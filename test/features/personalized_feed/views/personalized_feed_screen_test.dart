@@ -728,6 +728,16 @@ void main() {
     expect(find.text(AppLocalizationsEn().wallpaperFeedLoadError), findsNothing);
   });
 
+  testWidgets('Try again stays clear of the bottom bar on a small phone', (tester) async {
+    when(() => feedRepository.readCached()).thenAnswer((_) async => _page(<String>['starter-sunset', 'starter-prism']));
+    when(() => fetchUseCase(any())).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
+    await pumpScreen(tester, viewSize: const Size(360, 800), statusBar: 24);
+    await _settle(tester);
+
+    // The bar and the gesture area take about 100 of the 800 on the phone where the bar covered the button.
+    expect(tester.getRect(find.widgetWithText(PrismButton, 'Try again')).bottom, lessThan(700));
+  });
+
   testWidgets('Latest continues past an AI-only page by itself when AI is hidden', (tester) async {
     final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
     getIt.registerSingleton<SettingsLocalDataSource>(settings);

@@ -1105,6 +1105,8 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
           SliverToBoxAdapter(
             child: GlintState(
               kind: GlintStateKind.error,
+              // Small, so the button stays clear of the bottom bar on a small phone.
+              glintSize: 64,
               title: context.l10n.wallpaperFeedLoadError,
               body: context.l10n.wallpaperCheckConnection,
               actionLabel: context.l10n.wallpaperTryAgain,
