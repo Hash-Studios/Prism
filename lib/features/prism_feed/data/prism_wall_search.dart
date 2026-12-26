@@ -184,7 +184,8 @@ class PrismWallSearch {
   }
 
   /// One server query for an empty-query list. Depth, then spatial, then a kind, then the colour owns the query.
-  /// Light and dark with a colour leaves the query to the colour.
+  /// Light and dark with a colour leaves the query to the colour. These queries are the same each time, so they stay on
+  /// the Firestore with a disk copy: offline, nothing else has their walls.
   Future<List<PrismWallpaper>> _browse(
     int limit, {
     required String? colorId,
@@ -192,8 +193,10 @@ class PrismWallSearch {
     required bool spatialOnly,
     required Set<PrismWallKind> kinds,
   }) {
-    if (depthOnly) return _run('depth', limit, _depthFilter, _toWall);
-    if (spatialOnly) return _run('spatial', limit, _spatialFilter, _toWall, orderBy: _spatialStrongestThenNewest);
+    if (depthOnly) return _run('depth', limit, _depthFilter, _toWall, keepOnDevice: true);
+    if (spatialOnly) {
+      return _run('spatial', limit, _spatialFilter, _toWall, orderBy: _spatialStrongestThenNewest, keepOnDevice: true);
+    }
     // The members of a colour variant set have different colours, so with a colour the colour query lists every
     // member and the set is checked on the device.
     final Iterable<PrismWallKind> serverKinds = PrismWallKind.values.where(
@@ -202,13 +205,14 @@ class PrismWallSearch {
     if (serverKinds.isNotEmpty) {
       final PrismWallKind kind = serverKinds.first;
       final query = _kindQuery(kind);
-      return _run('kind.${kind.name}', limit, query.filter, _toWall, orderBy: query.orderBy);
+      return _run('kind.${kind.name}', limit, query.filter, _toWall, orderBy: query.orderBy, keepOnDevice: true);
     }
     return _run(
       'color',
       limit,
       FirestoreFilter(field: 'colors', op: FirestoreFilterOp.arrayContains, value: colorId),
       _toWall,
+      keepOnDevice: true,
     );
   }
 
@@ -240,12 +244,14 @@ class PrismWallSearch {
     FirestoreFilter match,
     T Function(Map<String, dynamic> data, String docId) map, {
     List<FirestoreOrderBy> orderBy = _newestFirst,
+    bool keepOnDevice = false,
   }) async {
     try {
       return await _firestoreClient.query<T>(
         FirestoreQuerySpec(
           collection: FirebaseCollections.walls,
           sourceTag: 'PrismWallSearch.$kind',
+          keepOnDevice: keepOnDevice,
           filters: <FirestoreFilter>[
             const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
             match,
