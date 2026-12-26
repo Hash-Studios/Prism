@@ -112,6 +112,21 @@ test("finishing an old invocation cannot release its successor's lease or cooldo
   assert.deepEqual(store.get(STATE), successor);
 });
 
+test("a stored cooldown from an older version still ends at its exact time", async (t) => {
+  let clock = NOW;
+  t.mock.method(Date, "now", () => clock);
+  const store = installFakeDb(t, seed());
+  store.set(STATE, {schemaVersion: 1, owner: null, leaseUntil: timestamp(NOW), notBefore: timestamp(NOW + 900_000)});
+  await enqueueCreatorStatsDaily(await db.doc("wallpaper_stats_daily/source").get(), NOW);
+  clock = NOW + 899_999;
+  await processCreatorStatsDailyQueue();
+  assert.deepEqual(views(store), []);
+  clock = NOW + 900_000;
+  await processCreatorStatsDailyQueue();
+  assert.deepEqual(views(store), [5]);
+  assert.equal(store.get(STATE)?.owner, null);
+});
+
 test("oldest-first batches keep hot work in place and break enqueue-time ties by document ID", async (t) => {
   t.mock.method(Date, "now", () => NOW + 3000);
   const store = installFakeDb(t, seed());
