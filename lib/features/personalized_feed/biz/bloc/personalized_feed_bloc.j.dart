@@ -4,10 +4,12 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/personalization/ranking_rules.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/user_blocks/blocked_creators_filter.dart';
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/drops/domain/repositories/drops_repository.dart';
@@ -430,20 +432,46 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
 
     result.fold(
       onSuccess: (page) {
-        // A user who already scrolls keeps the saved walls they saw. The fresh ones follow below, so nothing jumps.
-        final List<FeedItemEntity> kept = behindSavedPage && isScrolled() ? _seenItems() : const <FeedItemEntity>[];
-        if (kept.isEmpty) _recordedSeen.clear();
+        final BlockedCreators blocked = _userBlockRepository.blockedCreators;
+        final List<FeedItemEntity> rawKept = behindSavedPage && isScrolled() ? _seenItems() : const <FeedItemEntity>[];
+        final List<FeedItemEntity> kept = rawKept
+            .where(
+              (item) =>
+                  !BlockedCreatorsFilter.hidesFeedItem(item, blocked) &&
+                  (page.fromCache || !BundledWallpapers.isStarter(item)),
+            )
+            .toList(growable: false);
+        if (kept.isEmpty && !(behindSavedPage && page.fromCache)) _recordedSeen.clear();
         final Set<String> keptKeys = <String>{for (final item in kept) item.canonicalKey};
+        final Set<String> keptGroups = RankingRules.current.dedupeVariants
+            ? <String>{
+                for (final item in kept)
+                  if (item.maybeWhen(prism: (_, wall) => wall.variantGroupId, orElse: () => null)
+                      case final String group)
+                    group,
+              }
+            : const <String>{};
         emit(
           state.copyWith(
             status: LoadStatus.success,
             actionStatus: ActionStatus.success,
             page: 1,
-            items: BlockedCreatorsFilter.filterFeedItems(<FeedItemEntity>[
+            items: <FeedItemEntity>[
               ...kept,
-              ...page.items.where((item) => !keptKeys.contains(item.canonicalKey)),
-            ], _userBlockRepository.blockedCreators),
-            seenKeys: trimSeenKeys(<String>[...keptKeys, ...page.usedKeys]),
+              ...BlockedCreatorsFilter.filterFeedItems(
+                page.items
+                    .where(
+                      (item) =>
+                          !keptKeys.contains(item.canonicalKey) &&
+                          !keptGroups.contains(
+                            item.maybeWhen(prism: (_, wall) => wall.variantGroupId, orElse: () => null),
+                          ),
+                    )
+                    .toList(growable: false),
+                blocked,
+              ),
+            ],
+            seenKeys: trimSeenKeys(<String>{...keptKeys, ...page.usedKeys}.toList(growable: false)),
             hasMore: page.hasMore,
             isFetchingMore: false,
             isRefreshing: false,

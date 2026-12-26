@@ -202,7 +202,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         _now().difference(primed.at) >= _primedTtl) {
       return null;
     }
-    return (await _resolvePageOne(primed)).data;
+    return (await _resolvePageOne(primed, strictPrime: true)).data;
   }
 
   Future<PersonalizedFeedPage?> _readCachedPage(String scope, {Future<FeedSnapshot?>? snapshot}) async {
@@ -275,14 +275,15 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     return _primeResult(entry);
   }
 
-  Future<PersonalizedFeedPage?> _primeResult(_PrimedPage entry) async => (await _resolvePageOne(entry)).data;
+  Future<PersonalizedFeedPage?> _primeResult(_PrimedPage entry) async =>
+      (await _resolvePageOne(entry, strictPrime: true)).data;
 
-  Future<Result<PersonalizedFeedPage>> _resolvePageOne(_PrimedPage entry) async {
+  Future<Result<PersonalizedFeedPage>> _resolvePageOne(_PrimedPage entry, {bool strictPrime = false}) async {
     try {
       final Result<PersonalizedFeedPage> result = await entry.page;
       if (!result.isSuccess ||
           entry.generation != _feedGeneration ||
-          !_isCurrentPage(entry) ||
+          !(strictPrime ? entry.key == _primeKey() : _isCurrentPage(entry)) ||
           _now().difference(entry.at) >= _primedTtl ||
           _needsKnownBlocksRebuild(entry)) {
         return Result.error(const UnknownFailure('Primed feed page is no longer current'));
@@ -415,6 +416,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     final String userId = app_state.prismUser.id.trim();
     final int tasteRevision = _tasteSignals.revision;
     final int impressionRevision = _impressions.revision;
+    final int impressionVersion = _impressions.version;
     final int generation = operationGeneration ?? _feedGeneration;
     bool isCurrentSession() =>
         app_state.prismUser.id.trim() == userId &&
@@ -422,6 +424,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         _impressions.revision == impressionRevision;
     String? primeKey = expectedPrimeKey;
     final String primeContext = _primeContextKey();
+    final String refreshKey = expectedRefreshKey ?? _refreshKey();
     bool isCurrentPrime() => expectedRefreshKey != null
         ? expectedRefreshKey == _refreshKey()
         : primeKey == null || (primeContext == _primeContextKey() && primeKey == _primeKey());
@@ -466,6 +469,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         final Future<List<String>> followingFuture = isGuest
             ? Future.value(const <String>[])
             : _loadFollowingUids(userId);
+        final bool maySeedTaste = !isGuest && !_tasteSignals.isSeeded;
         final Future<void> seedFuture = isGuest
             ? Future<void>.value()
             : _seedTasteFromFavourites(userId, expectedRevision: tasteRevision);
@@ -475,11 +479,14 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         );
         final Map<String, dynamic> userDoc = await userDocFuture;
         await seedFuture;
-        if (primeKey != null && primeContext == _primeContextKey()) {
+        if (!isCurrentSession() || refreshKey != _refreshKey() || !isCurrentGeneration()) {
+          return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
+        }
+        if (maySeedTaste && primeKey != null && _impressions.version == impressionVersion) {
           primeKey = _primeKey();
           onPrimeKeyChanged?.call(primeKey);
         }
-        if (!isCurrentSession() || !isCurrentPrime() || !isCurrentGeneration()) {
+        if (!isCurrentPrime()) {
           return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
         }
         final List<String> interests = _resolveInterests(userDoc, catalog);
@@ -628,6 +635,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
       }
       if (skipped.isNotEmpty) {
+        final bool keyWasCurrent = primeKey != null && primeKey == _primeKey();
         try {
           await _tasteSignals.recordAll(skipped, expectedRevision: tasteRevision);
           if (isCurrentSession() && isCurrentGeneration()) {
@@ -641,10 +649,10 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         } catch (error) {
           logger.w('[PersonalizedFeed] scrolled-past signals failed: $error');
         }
-        if (!isCurrentSession() || primeContext != _primeContextKey() || !isCurrentGeneration()) {
+        if (!isCurrentSession() || refreshKey != _refreshKey() || !isCurrentGeneration()) {
           return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
         }
-        if (primeKey != null) {
+        if (keyWasCurrent) {
           primeKey = _primeKey();
           onPrimeKeyChanged?.call(primeKey);
         }

@@ -35,7 +35,7 @@ class _MockPersonalizedFeedRepository extends Mock implements PersonalizedFeedRe
 
 class _MockDropsRepository extends Mock implements DropsRepository {}
 
-FeedItemEntity _prismItem(String id, {required String authorUid, String? fullUrl}) {
+FeedItemEntity _prismItem(String id, {required String authorUid, String? fullUrl, String? variantGroupId}) {
   return FeedItemEntity.prism(
     id: id,
     wallpaper: PrismWallpaper(
@@ -46,6 +46,7 @@ FeedItemEntity _prismItem(String id, {required String authorUid, String? fullUrl
         thumbnailUrl: 'https://example.com/$id-thumb.jpg',
         authorUid: authorUid,
       ),
+      variantGroupId: variantGroupId,
     ),
   );
 }
@@ -499,6 +500,123 @@ void main() {
 
       expect(bloc.state.items.map((e) => e.id), <String>['fresh']);
       expect(bloc.state.isRefreshing, isFalse);
+    });
+
+    test('kept walls exclude matching variant groups from the fresh page and deduplicate seenKeys', () async {
+      final FeedItemEntity savedLight = _prismItem('saved-light', authorUid: 'c@x.com', variantGroupId: 'pair');
+      final FeedItemEntity savedOther = _prismItem('saved-other', authorUid: 'c@x.com');
+      final FeedItemEntity freshDark = _prismItem('fresh-dark', authorUid: 'f@x.com', variantGroupId: 'pair');
+      final FeedItemEntity freshOther = _prismItem('fresh-other', authorUid: 'f@x.com');
+      when(() => repository.readCached()).thenAnswer(
+        (_) async => PersonalizedFeedPage(
+          items: <FeedItemEntity>[savedLight, savedOther],
+          hasMore: true,
+          usedKeys: <String>[savedLight.canonicalKey, savedOther.canonicalKey],
+          fromCache: true,
+        ),
+      );
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+      final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository)
+        ..isScrolled = () => true;
+      addTearDown(bloc.close);
+
+      bloc.add(const PersonalizedFeedEvent.started());
+      await Future<void>.delayed(Duration.zero);
+      bloc.add(PersonalizedFeedEvent.tilesSeen(<String>[savedLight.canonicalKey]));
+      await Future<void>.delayed(Duration.zero);
+
+      fresh.complete(
+        Result.success(
+          PersonalizedFeedPage(
+            items: <FeedItemEntity>[savedLight, freshDark, freshOther],
+            hasMore: true,
+            usedKeys: <String>[savedLight.canonicalKey, freshDark.canonicalKey, freshOther.canonicalKey],
+          ),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(bloc.state.items.map((e) => e.id), <String>['saved-light', 'fresh-other']);
+      expect(bloc.state.seenKeys, <String>[savedLight.canonicalKey, freshDark.canonicalKey, freshOther.canonicalKey]);
+    });
+
+    test('bundled starters are not kept ahead of real fresh walls when scrolled', () async {
+      final FeedItemEntity starter = _prismItem('starter-sunset', authorUid: '');
+      final FeedItemEntity freshWall = _prismItem('fresh-1', authorUid: 'f@x.com');
+      when(() => repository.readCached()).thenAnswer(
+        (_) async => PersonalizedFeedPage(
+          items: <FeedItemEntity>[starter],
+          hasMore: false,
+          usedKeys: <String>[starter.canonicalKey],
+          fromCache: true,
+        ),
+      );
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+      final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository)
+        ..isScrolled = () => true;
+      addTearDown(bloc.close);
+
+      bloc.add(const PersonalizedFeedEvent.started());
+      await Future<void>.delayed(Duration.zero);
+      bloc.add(PersonalizedFeedEvent.tilesSeen(<String>[starter.canonicalKey]));
+      await Future<void>.delayed(Duration.zero);
+
+      fresh.complete(
+        Result.success(
+          PersonalizedFeedPage(
+            items: <FeedItemEntity>[freshWall],
+            hasMore: true,
+            usedKeys: <String>[freshWall.canonicalKey],
+          ),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(bloc.state.items.map((e) => e.id), <String>['fresh-1']);
+    });
+
+    test('offline fromCache fallback while unscrolled does not re-record already shown walls', () {
+      fakeAsync((async) {
+        final FeedItemEntity saved = _prismItem('saved-1', authorUid: 'c@x.com');
+        when(() => repository.readCached()).thenAnswer(
+          (_) async => PersonalizedFeedPage(
+            items: <FeedItemEntity>[saved],
+            hasMore: true,
+            usedKeys: <String>[saved.canonicalKey],
+            fromCache: true,
+          ),
+        );
+        final Completer<Result<PersonalizedFeedPage>> fallback = Completer<Result<PersonalizedFeedPage>>();
+        when(() => fetchUseCase(any())).thenAnswer((_) => fallback.future);
+        final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository);
+
+        bloc.add(const PersonalizedFeedEvent.started());
+        async.flushMicrotasks();
+        bloc.add(PersonalizedFeedEvent.tilesSeen(<String>[saved.canonicalKey]));
+        async.elapse(const Duration(seconds: 1));
+        verify(() => repository.recordShown(<String>[saved.canonicalKey])).called(1);
+
+        fallback.complete(
+          Result.success(
+            PersonalizedFeedPage(
+              items: <FeedItemEntity>[saved],
+              hasMore: true,
+              usedKeys: <String>[saved.canonicalKey],
+              fromCache: true,
+            ),
+          ),
+        );
+        async.flushMicrotasks();
+
+        bloc.add(PersonalizedFeedEvent.tilesSeen(<String>[saved.canonicalKey]));
+        async.elapse(const Duration(seconds: 1));
+        verifyNever(() => repository.recordShown(any()));
+
+        unawaited(bloc.close());
+        async.flushMicrotasks();
+      });
     });
   });
 
