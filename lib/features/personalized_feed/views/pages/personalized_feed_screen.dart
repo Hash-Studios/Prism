@@ -1016,7 +1016,8 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     final BuildContext? content = _contentKey.currentContext;
     final RenderObject? stack = _contentStackKey.currentContext?.findRenderObject();
     if (content == null || stack is! RenderBox || !stack.attached || !stack.hasSize) return const <String>{};
-    final double viewportBottom = stack.localToGlobal(Offset(0, stack.size.height)).dy;
+    // Half a pixel less: the row right below the screen starts at this edge, give or take a rounding error.
+    final double viewportBottom = stack.localToGlobal(Offset(0, stack.size.height)).dy - 0.5;
     int lastVisibleGridIndex = -1;
     bool carouselShown = false;
     void visit(Element element) {
