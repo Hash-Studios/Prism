@@ -68,6 +68,7 @@ class WallpaperSearchService {
   static const Duration _pageCacheTtl = Duration(minutes: 10);
   static const Duration _cachedSearchDecisionBudget = Duration(seconds: 3);
   static const int _prismLimit = 12;
+  static const int _localLimit = 100;
 
   /// The Depth Effect, Spatial and kind lists have no next page, so a browse asks for a full screen at once.
   static const int _depthBrowseLimit = 48;
@@ -127,13 +128,13 @@ class WallpaperSearchService {
         .then((walls) => <FeedItemEntity>[for (final wall in walls) PrismFeedItem(id: wall.id, wallpaper: wall)]);
     // A kind or Prism walls only keeps Wallhaven and Pexels out, so the ranked Prism walls are the whole page.
     if (photoFilters.prismOnly) {
-      return (
-        page: await _pageByFit(
-          await _withoutHidden(await _prismOnlyPage(await prism, photo.topLabel, photoFilters)),
-          photoFilters,
-        ),
-        query: '',
+      Future<WallpaperSearchPage> visiblePage(List<FeedItemEntity> walls, String label) async => _withoutHidden(
+        await _prismOnlyPage(walls, label, photoFilters, scanLimit: OfflineWallpaperCatalog.maxRecords),
       );
+      WallpaperSearchPage page = await visiblePage(await prism, photo.topLabel);
+      // The settings can hide every saved wall with the label, so try the colour alone.
+      if (page.isLocal && page.results.isEmpty) page = await visiblePage(const <FeedItemEntity>[], '');
+      return (page: await _pageByFit(page, photoFilters), query: '');
     }
     String query = photo.topLabel;
     WallpaperSearchPage? page;
@@ -314,11 +315,16 @@ class WallpaperSearchService {
       _prismOnlyPage(await _prismResults(query, filters), query, filters);
 
   /// A page of [results], or of saved Prism walls when there are none, for example offline.
-  Future<WallpaperSearchPage> _prismOnlyPage(List<FeedItemEntity> results, String query, SearchFilters filters) async {
+  Future<WallpaperSearchPage> _prismOnlyPage(
+    List<FeedItemEntity> results,
+    String query,
+    SearchFilters filters, {
+    int scanLimit = _localLimit,
+  }) async {
     bool isLocal = false;
     if (results.isEmpty) {
       try {
-        results = await _localResults(query, filters);
+        results = await _localResults(query, filters, scanLimit: scanLimit);
         isLocal = results.isNotEmpty;
       } catch (error) {
         logger.w('Local wallpaper catalog search failed: $error');
@@ -332,16 +338,17 @@ class WallpaperSearchService {
     );
   }
 
-  Future<List<FeedItemEntity>> _localResults(String query, SearchFilters filters) async {
+  /// Reads up to [scanLimit] saved walls that match the text, then keeps the first [_localLimit] that pass [filters].
+  Future<List<FeedItemEntity>> _localResults(String query, SearchFilters filters, {int scanLimit = _localLimit}) async {
     final List<FeedItemEntity> local = (await _offlineCatalog.search(
       query,
-      limit: 100,
-    )).where((item) => _matchesLocalFilters(item, filters)).toList(growable: false);
+      limit: scanLimit,
+    )).where((item) => _matchesLocalFilters(item, filters)).take(_localLimit).toList(growable: false);
     if (local.isNotEmpty || filters.color == null) return local;
     return (await _offlineCatalog.search(
       filters.color!.id,
-      limit: 100,
-    )).where((item) => _matchesLocalFilters(item, filters)).toList(growable: false);
+      limit: scanLimit,
+    )).where((item) => _matchesLocalFilters(item, filters)).take(_localLimit).toList(growable: false);
   }
 
   bool _matchesLocalFilters(FeedItemEntity item, SearchFilters filters) {

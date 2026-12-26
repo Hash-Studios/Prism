@@ -1269,6 +1269,55 @@ void main() {
       expect(page.isLocal, isTrue);
     });
 
+    group('offline photo search for Prism walls only', () {
+      PrismFeedItem saved(String id, {String? tag, String resolution = '1080x2400'}) => PrismFeedItem(
+        id: id,
+        wallpaper: PrismWallpaper(
+          core: WallpaperCore(
+            id: id,
+            source: WallpaperSource.prism,
+            fullUrl: '',
+            thumbnailUrl: 't',
+            resolution: resolution,
+          ),
+          tags: <String>[?tag],
+          colors: const <String>['orange'],
+        ),
+      );
+
+      Future<WallpaperSearchPage> search(List<FeedItemEntity> walls, String label) async {
+        final service = await serviceWithSaved(
+          walls,
+          firestore: FakeFirestoreClient()..queryError = StateError('offline'),
+          wallhaven: _FakeWallhavenRepository(Result.success(<WallhavenWallpaper>[])),
+          pexels: _FakePexelsRepository(Result.success(<PexelsWallpaper>[])),
+        );
+        final PhotoQuery photo = PhotoQuery(
+          preview: Uint8List(0),
+          palette: <PaletteShare>[(color: paletteColorById('orange')!, share: 1)],
+          labels: <String>[label],
+          labelsStatus: PhotoLabelsStatus.found,
+        );
+        return (await service.searchByPhoto(photo, filters: const SearchFilters(source: SearchSource.prism))).page;
+      }
+
+      test('tries the colour when the anime setting hides every saved wall with the label', () async {
+        final page = await search(<FeedItemEntity>[saved('hidden', tag: 'anime'), saved('orange-wall')], 'Anime');
+
+        expect(page.results.map((wall) => wall.id), <String>['orange-wall']);
+        expect(page.isLocal, isTrue);
+      });
+
+      test('finds a match older than 100 saved walls that the filters drop', () async {
+        final page = await search(<FeedItemEntity>[
+          saved('portrait'),
+          for (int i = 0; i < 100; i++) saved('landscape-$i', resolution: '2400x1080'),
+        ], 'Sunset');
+
+        expect(page.results.map((wall) => wall.id), <String>['portrait']);
+      });
+    });
+
     test('Prism matches win over saved walls', () async {
       final firestore = FakeFirestoreClient(
         onQuery: (spec) => <FakeDocRow>[(id: 'd1', data: _prismDoc('live', depthTier: 'menu'))],
