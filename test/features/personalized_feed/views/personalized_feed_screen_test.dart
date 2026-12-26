@@ -21,7 +21,6 @@ import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
-import 'package:Prism/core/widgets/home/wallpapers/loading.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_tile.dart';
@@ -680,6 +679,53 @@ void main() {
     await _settle(tester);
     expect(tryAgain, findsNothing);
     expect(find.byType(WallpaperTile), findsWidgets);
+  });
+
+  testWidgets('scrolling the starter-only error screen does not auto-page, and fetching more shows loading', (
+    tester,
+  ) async {
+    final PersonalizedFeedPage starters = _page(<String>['starter-sunset', 'starter-prism']);
+    int calls = 0;
+    final Completer<Result<PersonalizedFeedPage>> secondCall = Completer<Result<PersonalizedFeedPage>>();
+    when(() => feedRepository.readCached()).thenAnswer((_) async => starters);
+    when(() => fetchUseCase(any())).thenAnswer((_) {
+      calls++;
+      if (calls == 1) return Future<Result<PersonalizedFeedPage>>.value(Result.error(const NetworkFailure('offline')));
+      return secondCall.future;
+    });
+    await pumpScreen(tester, viewSize: const Size(400, 600), disableAnimations: true);
+
+    final Finder tryAgain = find.widgetWithText(PrismButton, 'Try again');
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await _settle(tester);
+    expect(tryAgain, findsOneWidget);
+    expect(calls, 1, reason: 'scrolling the offline starter error must not ask for page 2');
+
+    feedBloc(tester).add(const PersonalizedFeedEvent.fetchMoreRequested());
+    await _settle(tester);
+    expect(find.byType(LoadingCards), findsOneWidget);
+    expect(tryAgain, findsNothing);
+
+    secondCall.complete(Result.error(const NetworkFailure('offline')));
+    await _settle(tester);
+  });
+
+  testWidgets('hiding AI walls beside starters does not report a connection error', (tester) async {
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    await settings.set('showAiWallpapers', false);
+    when(() => fetchUseCase(any())).thenAnswer(
+      (_) async => Result.success(
+        PersonalizedFeedPage(
+          items: <FeedItemEntity>[_item('starter-sunset'), _item('starter-prism'), _item('ai-1', isAiGenerated: true)],
+          hasMore: false,
+        ),
+      ),
+    );
+    await pumpScreen(tester);
+
+    expect(find.widgetWithText(PrismButton, 'Try again'), findsNothing);
+    expect(find.text(AppLocalizationsEn().wallpaperFeedLoadError), findsNothing);
   });
 
   testWidgets('Latest continues past an AI-only page by itself when AI is hidden', (tester) async {

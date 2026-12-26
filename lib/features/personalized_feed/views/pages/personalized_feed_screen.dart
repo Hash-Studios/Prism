@@ -488,6 +488,9 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
 
   bool _showsSignIn(HomeFeedChip chip) => chip == HomeFeedChip.following && !app_state.prismUser.loggedIn;
 
+  static bool _isOnlyStarters(List<FeedItemEntity> rawItems, List<FeedItemEntity> visibleItems) =>
+      visibleItems.isEmpty && rawItems.isNotEmpty && rawItems.every(BundledWallpapers.isStarter);
+
   void _maybeFetchMore(ScrollMetrics metrics) {
     if (metrics.maxScrollExtent <= 0 || !isNearFeedEnd(metrics)) {
       return;
@@ -498,7 +501,8 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
       if (!state.isFetchingMore &&
           state.hasMore &&
           state.status != LoadStatus.loading &&
-          state.actionStatus != ActionStatus.failure) {
+          state.actionStatus != ActionStatus.failure &&
+          !_isOnlyStarters(state.items, _memoVisibleItems)) {
         _bloc.add(const PersonalizedFeedEvent.fetchMoreRequested());
       }
       return;
@@ -1026,6 +1030,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     final List<PrismWallpaper> boostedWalls = _memoBoostedWalls;
     final List<PrismFeedItem> previewWalls = _memoPreviewWalls;
     final List<FeedItemEntity> visibleItems = _memoVisibleItems;
+    final bool onlyStarters = _isOnlyStarters(state.items, visibleItems);
     final bool loadingFirstPage =
         state.items.isEmpty && (state.status == LoadStatus.initial || state.status == LoadStatus.loading);
     if (visibleItems.isNotEmpty) PerformanceProbe.markOnce('home.grid_first_paint');
@@ -1065,7 +1070,15 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
             ),
           ),
         if (!loadingFirstPage) const SliverToBoxAdapter(child: FollowingTopicsRow()),
-        ..._forYouGridSlivers(context, visibleState, visibleItems, moods, crossAxisCount, tileMemCacheHeight),
+        ..._forYouGridSlivers(
+          context,
+          visibleState,
+          visibleItems,
+          moods,
+          crossAxisCount,
+          tileMemCacheHeight,
+          onlyStarters: onlyStarters,
+        ),
       ],
     );
   }
@@ -1076,14 +1089,15 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     List<FeedItemEntity> visibleItems,
     List<MoodList> moods,
     int crossAxisCount,
-    int tileMemCacheHeight,
-  ) {
+    int tileMemCacheHeight, {
+    required bool onlyStarters,
+  }) {
     // On a first start with no connection, the bundled starters are the whole feed. The carousel shows them, so the grid
     // has nothing and must say what happens.
-    final bool onlyStarters =
-        visibleItems.isEmpty && state.items.isNotEmpty && state.items.every(BundledWallpapers.isStarter);
     if (state.items.isEmpty || onlyStarters) {
-      if (state.status == LoadStatus.initial || state.status == LoadStatus.loading) {
+      if (state.status == LoadStatus.initial ||
+          state.status == LoadStatus.loading ||
+          (onlyStarters && (state.isRefreshing || state.isFetchingMore))) {
         return const <Widget>[SliverToBoxAdapter(child: LoadingCards(useFeedLayout: true))];
       }
       if (state.status == LoadStatus.failure || onlyStarters) {
