@@ -1,10 +1,12 @@
 // ignore_for_file: depend_on_referenced_packages
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart';
+import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/feed_cache_local_data_source.dart';
@@ -43,9 +45,11 @@ class _MemoryFeedCache extends FeedCacheLocalDataSource {
   _MemoryFeedCache(this.snapshot);
 
   FeedSnapshot? snapshot;
+  final Map<String, FeedSnapshot> scoped = <String, FeedSnapshot>{};
+  int writeCalls = 0;
 
   @override
-  Future<FeedSnapshot?> read({required String source, required String scope}) async => snapshot;
+  Future<FeedSnapshot?> read({required String source, required String scope}) async => scoped[scope] ?? snapshot;
 
   @override
   Future<void> write({
@@ -54,18 +58,23 @@ class _MemoryFeedCache extends FeedCacheLocalDataSource {
     required Object? payload,
     required int ttlHours,
   }) async {
-    snapshot = FeedSnapshot(payload: payload, cachedAtUtc: DateTime.now().toUtc(), ttlHours: ttlHours);
+    writeCalls++;
+    final FeedSnapshot next = FeedSnapshot(payload: payload, cachedAtUtc: DateTime.now().toUtc(), ttlHours: ttlHours);
+    snapshot = next;
+    scoped[scope] = next;
   }
 }
 
 class _SequencedFirestore extends Fake implements FirestoreClient {
   int freshCalls = 0;
+  bool offline = false;
   Completer<void>? firstFreshGate;
   Completer<void>? firstFreshStarted;
   List<String>? customIds;
 
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic>, String) map) async {
+    if (offline) throw const SocketException('offline');
     if (spec.sourceTag != 'personalized.fresh') return <T>[];
     final int call = ++freshCalls;
     if (call == 1 && firstFreshGate != null) {
@@ -99,6 +108,10 @@ class _SequencedFirestore extends Fake implements FirestoreClient {
 }
 
 class _EmptyWallhaven extends Fake implements WallhavenWallpaperRepository {
+  _EmptyWallhaven({this.isOffline});
+
+  final bool Function()? isOffline;
+
   @override
   Future<Result<List<WallhavenWallpaper>>> fetchFeed({
     required String categoryName,
@@ -112,10 +125,16 @@ class _EmptyWallhaven extends Fake implements WallhavenWallpaperRepository {
     String? sorting,
     String? colors,
     bool preferFreshCache = false,
-  }) async => Result.success(<WallhavenWallpaper>[]);
+  }) async => isOffline?.call() == true
+      ? Result.error(const NetworkFailure('offline'))
+      : Result.success(<WallhavenWallpaper>[]);
 }
 
 class _EmptyPexels extends Fake implements PexelsWallpaperRepository {
+  _EmptyPexels({this.isOffline});
+
+  final bool Function()? isOffline;
+
   @override
   Future<Result<List<PexelsWallpaper>>> fetchFeed({
     required String categoryName,
@@ -125,7 +144,8 @@ class _EmptyPexels extends Fake implements PexelsWallpaperRepository {
     bool portraitOnly = true,
     String? color,
     bool preferFreshCache = false,
-  }) async => Result.success(<PexelsWallpaper>[]);
+  }) async =>
+      isOffline?.call() == true ? Result.error(const NetworkFailure('offline')) : Result.success(<PexelsWallpaper>[]);
 }
 
 class _EmptyFavourites extends Fake implements FavouriteWallsRepository {
@@ -184,7 +204,12 @@ class _GatedScrolledPastImpressions extends FeedImpressionStore {
   }
 }
 
-({PersonalizedFeedRepositoryImpl repository, SettingsLocalDataSource settings, FeedImpressionStore impressions})
+({
+  PersonalizedFeedRepositoryImpl repository,
+  SettingsLocalDataSource settings,
+  FeedImpressionStore impressions,
+  _MemoryFeedCache cache,
+})
 _buildRepository({
   required _SequencedFirestore firestore,
   FeedSnapshot? cached,
@@ -192,13 +217,14 @@ _buildRepository({
 }) {
   final settings = SettingsLocalDataSource(InMemoryLocalStore());
   final impressions = buildImpressions != null ? buildImpressions(settings) : FeedImpressionStore(settings);
+  final cache = _MemoryFeedCache(cached);
   return (
     repository: PersonalizedFeedRepositoryImpl(
       firestore,
-      _MemoryFeedCache(cached),
+      cache,
       settings,
-      _EmptyWallhaven(),
-      _EmptyPexels(),
+      _EmptyWallhaven(isOffline: () => firestore.offline),
+      _EmptyPexels(isOffline: () => firestore.offline),
       _EmptyBlocks(),
       _EmptyFavourites(),
       TasteSignalStore(settings),
@@ -207,6 +233,7 @@ _buildRepository({
     ),
     settings: settings,
     impressions: impressions,
+    cache: cache,
   );
 }
 
@@ -298,12 +325,15 @@ void main() {
           firestore: firestore,
           cached: _snapshot(<FeedItemEntity>[_item('saved-1'), _item('saved-2'), _item('saved-3')]),
         );
-        final bloc = PersonalizedFeedBloc(
-          FetchPersonalizedFeedUseCase(env.repository),
-          env.repository,
-          FakeUserBlockRepository.pending()..completeInitial(<String>{}),
-          _EmptyDrops(),
-        )..isOnScreen = (item) => built && item.id != 'saved-3';
+        final bloc =
+            PersonalizedFeedBloc(
+                FetchPersonalizedFeedUseCase(env.repository),
+                env.repository,
+                FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+                _EmptyDrops(),
+              )
+              ..onScreenKeys = () =>
+                  built ? <String>{_item('saved-1').canonicalKey, _item('saved-2').canonicalKey} : const <String>{};
 
         bloc.add(const PersonalizedFeedEvent.started());
         async.flushMicrotasks();
@@ -441,6 +471,101 @@ void main() {
       'saved-1',
       'saved-2',
     ]);
+  });
+
+  test('opened-with cache reordering does not leak across an account switch or sign-out', () async {
+    app_state.prismUser = createGuestPrismUser()
+      ..id = 'user-a'
+      ..loggedIn = true;
+    final firestore = _SequencedFirestore()..customIds = <String>['shared-wall'];
+    final env = _buildRepository(
+      firestore: firestore,
+      cached: _snapshot(<FeedItemEntity>[_item('shared-wall'), _item('user-a-only')]),
+    );
+    expect((await env.repository.readCached())!.items.map((item) => item.id), <String>['shared-wall', 'user-a-only']);
+
+    // Switch to another account: user-a's opened-with walls must not be demoted in user-b's cache.
+    app_state.prismUser = createGuestPrismUser()
+      ..id = 'user-b'
+      ..loggedIn = true;
+    await env.repository.fetch(
+      FetchPersonalizedFeedRequest(
+        page: 2,
+        refresh: false,
+        seenKeys: const <String>[],
+        existingItems: <FeedItemEntity>[_item('shared-wall'), _item('user-b-second')],
+      ),
+    );
+    await pumpEventQueue();
+    expect((await env.repository.readCached())!.items.map((item) => item.id), <String>['shared-wall', 'user-b-second']);
+
+    // Sign out (clearing impressions) and sign back in as the same account: stale opened-with is cleared.
+    app_state.prismUser = createGuestPrismUser()
+      ..id = 'user-a'
+      ..loggedIn = true;
+    await env.repository.readCached();
+    await env.impressions.clear();
+    await env.repository.fetch(
+      FetchPersonalizedFeedRequest(
+        page: 2,
+        refresh: false,
+        seenKeys: const <String>[],
+        existingItems: <FeedItemEntity>[_item('shared-wall'), _item('after-sign-in')],
+      ),
+    );
+    await pumpEventQueue();
+    expect((await env.repository.readCached())!.items.map((item) => item.id), <String>['shared-wall', 'after-sign-in']);
+  });
+
+  test('readCached returning a primed page clears stale opened-with walls', () async {
+    final env = _buildRepository(
+      firestore: _SequencedFirestore(),
+      cached: _snapshot(<FeedItemEntity>[_item('saved-1')]),
+    );
+    await env.repository.readCached();
+    await env.repository.primeFirstPage();
+    expect((await env.repository.readCached())!.items.map((item) => item.id), <String>['primed-result']);
+
+    await env.repository.fetch(
+      FetchPersonalizedFeedRequest(
+        page: 2,
+        refresh: false,
+        seenKeys: const <String>[],
+        existingItems: <FeedItemEntity>[_item('saved-1'), _item('second')],
+      ),
+    );
+    await pumpEventQueue();
+
+    final List<Object?> savedPayload =
+        (env.cache.snapshot!.payload! as Map<String, Object?>)['items']! as List<Object?>;
+    expect(savedPayload.map((raw) => decodeFeedItem(Map<String, dynamic>.from(raw! as Map))!.id).toList(), <String>[
+      'saved-1',
+      'second',
+      'primed-result',
+    ]);
+  });
+
+  test('offline start does not rewrite the saved cache', () async {
+    final firestore = _SequencedFirestore()..offline = true;
+    final env = _buildRepository(
+      firestore: firestore,
+      cached: _snapshot(<FeedItemEntity>[_item('saved-1'), _item('saved-2')]),
+    );
+    expect((await env.repository.readCached())!.items.map((item) => item.id), <String>['saved-1', 'saved-2']);
+
+    final Result<PersonalizedFeedPage> result = await env.repository.fetch(
+      const FetchPersonalizedFeedRequest(
+        page: 1,
+        refresh: true,
+        seenKeys: <String>[],
+        existingItems: <FeedItemEntity>[],
+      ),
+    );
+    await pumpEventQueue();
+
+    expect(result.isSuccess, isTrue);
+    expect(result.data!.fromCache, isTrue);
+    expect(env.cache.writeCalls, 0);
   });
 
   test('hiding a wall while the next page loads does not cancel that page', () async {

@@ -123,9 +123,6 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   static const int _carouselPreviewCount = PrismFeedLayout.carouselPreviewCount;
 
   late final PersonalizedFeedBloc _bloc;
-
-  /// The For you walls that the carousel or the grid has built.
-  final Set<String> _builtKeys = <String>{};
   final LayoutPrefsStore? _layout = getIt.isRegistered<LayoutPrefsStore>() ? getIt<LayoutPrefsStore>() : null;
   late final DateTime _sessionStart = widget.sessionStartedAt ?? DateTime.now();
   Listenable? _historyListenable;
@@ -214,7 +211,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   void initState() {
     super.initState();
     _bloc = getIt<PersonalizedFeedBloc>();
-    _bloc.isOnScreen = (item) => _shownChip == HomeFeedChip.forYou && _builtKeys.contains(item.canonicalKey);
+    _bloc.onScreenKeys = _onScreenKeys;
     _trending = getIt<TrendingBloc>()..add(const TrendingEvent.started());
     _moods = getIt<MoodsCubit>();
     unawaited(_loadHomeMoods());
@@ -1012,6 +1009,63 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     _memoVisibleItems = visibleItems;
   }
 
+  /// Canonical keys of the For you walls on screen, or above the fold, so the fresh page appends below them without
+  /// moving anything visible or keeping the off-screen cache extent.
+  Set<String> _onScreenKeys() {
+    if (!mounted || _shownChip != HomeFeedChip.forYou) return const <String>{};
+    final BuildContext? content = _contentKey.currentContext;
+    final RenderObject? stack = _contentStackKey.currentContext?.findRenderObject();
+    if (content == null || stack is! RenderBox || !stack.attached || !stack.hasSize) return const <String>{};
+    final double viewportBottom = stack.localToGlobal(Offset(0, stack.size.height)).dy;
+    int lastVisibleGridIndex = -1;
+    bool carouselShown = false;
+    void visit(Element element) {
+      final Widget widget = element.widget;
+      if (widget is FeedWallTile) {
+        final RenderObject? box = element.findRenderObject();
+        if (box is RenderBox &&
+            box.attached &&
+            box.hasSize &&
+            !box.size.isEmpty &&
+            box.localToGlobal(Offset.zero).dy < viewportBottom &&
+            widget.index > lastVisibleGridIndex) {
+          lastVisibleGridIndex = widget.index;
+        }
+        return;
+      }
+      if (widget is FeedCarousel) {
+        final RenderObject? box = element.findRenderObject();
+        if (box is RenderBox &&
+            box.attached &&
+            box.hasSize &&
+            !box.size.isEmpty &&
+            box.localToGlobal(Offset.zero).dy < viewportBottom) {
+          carouselShown = true;
+        }
+        return;
+      }
+      if (widget is MoodRow ||
+          widget is MoodChipRow ||
+          widget is FollowingTopicsRow ||
+          widget is EditorsChoiceRow ||
+          widget is CreatorsSection ||
+          widget is _PickUpRowSlot) {
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    content.visitChildElements(visit);
+    if (!carouselShown && lastVisibleGridIndex < 0) return const <String>{};
+    final Set<String> boostedIds = <String>{for (final PrismWallpaper wall in _memoBoostedWalls) wall.id};
+    return <String>{
+      for (final PrismFeedItem item in _memoPreviewWalls) item.canonicalKey,
+      for (final FeedItemEntity item in _memoFilteredItems)
+        if (item is PrismFeedItem && boostedIds.contains(item.id)) item.canonicalKey,
+      for (int i = 0; i <= lastVisibleGridIndex && i < _memoVisibleItems.length; i++) _memoVisibleItems[i].canonicalKey,
+    };
+  }
+
   /// The For you tab: the carousel, then the grid. Active boosted walls follow the Wall of the Day in the carousel and
   /// are left out of the grid, so a wall shows once.
   Widget _forYouSliver(
@@ -1032,7 +1086,6 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     final bool loadingFirstPage =
         state.items.isEmpty && (state.status == LoadStatus.initial || state.status == LoadStatus.loading);
     if (visibleItems.isNotEmpty) PerformanceProbe.markOnce('home.grid_first_paint');
-    _builtKeys.addAll(previewWalls.map((item) => item.canonicalKey));
     return SliverMainAxisGroup(
       slivers: <Widget>[
         SliverPadding(
@@ -1130,7 +1183,6 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
           ),
           delegate: SliverChildBuilderDelegate((context, index) {
             final FeedItemEntity item = visibleItems[start + index];
-            _builtKeys.add(item.canonicalKey);
             return KeyedSubtree(
               key: ValueKey<String>(item.id),
               child: FeedWallTile(

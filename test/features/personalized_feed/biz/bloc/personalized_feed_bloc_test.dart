@@ -518,7 +518,7 @@ void main() {
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
       when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
       final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository)
-        ..isOnScreen = (item) => item.id == savedLight.id;
+        ..onScreenKeys = () => <String>{savedLight.canonicalKey};
       addTearDown(bloc.close);
 
       bloc.add(const PersonalizedFeedEvent.started());
@@ -555,7 +555,7 @@ void main() {
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
       when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
       final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository)
-        ..isOnScreen = (_) => true;
+        ..onScreenKeys = () => <String>{starter.canonicalKey};
       addTearDown(bloc.close);
 
       bloc.add(const PersonalizedFeedEvent.started());
@@ -575,6 +575,69 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(bloc.state.items.map((e) => e.id), <String>['fresh-1']);
+    });
+
+    test('keeps only the on-screen keys without dragging in unbuilt items before a later preview wall', () async {
+      final FeedItemEntity extVisible = _wallhavenItem('ext-visible');
+      final FeedItemEntity extUnbuilt = _wallhavenItem('ext-unbuilt');
+      final FeedItemEntity previewPrism = _prismItem('preview-prism', authorUid: 'c@x.com');
+      final FeedItemEntity fresh1 = _prismItem('fresh-1', authorUid: 'f@x.com');
+      final FeedItemEntity page2Wall = _prismItem('page2-1', authorUid: 'p@x.com');
+      when(() => repository.readCached()).thenAnswer(
+        (_) async => PersonalizedFeedPage(
+          items: <FeedItemEntity>[extVisible, extUnbuilt, previewPrism],
+          hasMore: true,
+          usedKeys: <String>[extVisible.canonicalKey, extUnbuilt.canonicalKey, previewPrism.canonicalKey],
+          fromCache: true,
+        ),
+      );
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      FetchPersonalizedFeedRequest? pageTwoRequest;
+      when(() => fetchUseCase(any())).thenAnswer((invocation) {
+        final req = invocation.positionalArguments.single as FetchPersonalizedFeedRequest;
+        if (req.page == 1) return fresh.future;
+        pageTwoRequest = req;
+        return Future<Result<PersonalizedFeedPage>>.value(
+          Result.success(
+            PersonalizedFeedPage(
+              items: <FeedItemEntity>[fresh1, page2Wall],
+              hasMore: false,
+              usedKeys: <String>[fresh1.canonicalKey, page2Wall.canonicalKey],
+            ),
+          ),
+        );
+      });
+      final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository)
+        ..onScreenKeys = () => <String>{extVisible.canonicalKey, previewPrism.canonicalKey};
+      addTearDown(bloc.close);
+
+      bloc.add(const PersonalizedFeedEvent.started());
+      await Future<void>.delayed(Duration.zero);
+
+      fresh.complete(
+        Result.success(
+          PersonalizedFeedPage(items: <FeedItemEntity>[fresh1], hasMore: true, usedKeys: <String>[fresh1.canonicalKey]),
+        ),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(bloc.state.items.map((e) => e.id), <String>['ext-visible', 'preview-prism', 'fresh-1']);
+      expect(bloc.state.page, 1);
+      expect(bloc.state.hasMore, isTrue);
+      expect(bloc.state.seenKeys, <String>[extVisible.canonicalKey, previewPrism.canonicalKey, fresh1.canonicalKey]);
+
+      bloc.add(const PersonalizedFeedEvent.fetchMoreRequested());
+      await Future<void>.delayed(Duration.zero);
+
+      expect(pageTwoRequest?.page, 2);
+      expect(pageTwoRequest?.seenKeys, <String>[
+        extVisible.canonicalKey,
+        previewPrism.canonicalKey,
+        fresh1.canonicalKey,
+      ]);
+      expect(bloc.state.page, 2);
+      expect(bloc.state.hasMore, isFalse);
+      expect(bloc.state.items.map((e) => e.id), <String>['ext-visible', 'preview-prism', 'fresh-1', 'page2-1']);
     });
 
     test('offline fromCache fallback while unscrolled does not re-record already shown walls', () {

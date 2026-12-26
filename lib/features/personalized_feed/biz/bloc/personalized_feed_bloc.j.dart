@@ -85,8 +85,8 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
   final Set<String> _pendingSeen = <String>{};
   final Set<String> _recordedSeen = <String>{};
 
-  /// Set by the screen: whether For you is shown and has built a tile for this item.
-  bool Function(FeedItemEntity item) isOnScreen = (_) => false;
+  /// Set by the screen: canonical keys of For you items on screen, or above the fold, that must stay in place.
+  Set<String> Function() onScreenKeys = () => const <String>{};
   Timer? _seenTimer;
 
   Future<void> _onBlockedCreatorsChanged(_BlockedCreatorsChanged event, Emitter<PersonalizedFeedState> emit) async {
@@ -243,8 +243,12 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     }
   }
 
-  /// The items down to the last one that the screen has built.
-  List<FeedItemEntity> _builtItems() => state.items.sublist(0, state.items.lastIndexWhere(isOnScreen) + 1);
+  /// The items that the screen currently shows, or sits above them.
+  List<FeedItemEntity> _onScreenItems() {
+    final Set<String> keys = onScreenKeys();
+    if (keys.isEmpty) return const <FeedItemEntity>[];
+    return state.items.where((item) => keys.contains(item.canonicalKey)).toList(growable: false);
+  }
 
   void _flushSeen() {
     _seenTimer = null;
@@ -429,7 +433,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
       onSuccess: (page) {
         final BlockedCreators blocked = _userBlockRepository.blockedCreators;
         // The walls on screen stay, and the fresh ones follow below, so nothing changes under the finger.
-        final List<FeedItemEntity> rawKept = behindSavedPage ? _builtItems() : const <FeedItemEntity>[];
+        final List<FeedItemEntity> rawKept = behindSavedPage ? _onScreenItems() : const <FeedItemEntity>[];
         final List<FeedItemEntity> kept = rawKept
             .where(
               (item) =>

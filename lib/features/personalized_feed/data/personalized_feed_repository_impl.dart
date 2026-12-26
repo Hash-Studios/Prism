@@ -182,13 +182,26 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     final int impressionRevision = _impressions.revision;
     final PersonalizedFeedPage? primed = await _readPrimedPage();
     if (scope != _cacheScope || impressionRevision != _impressions.revision) return null;
-    if (primed != null) return primed;
+    if (primed != null) {
+      _clearOpenedWith();
+      return primed;
+    }
     final warm = _warm;
     _warm = null;
     final page = await _readCachedPage(scope, snapshot: warm?.scope == scope ? warm!.snapshot : null);
     final PersonalizedFeedPage? latestPrime = await _readPrimedPage();
     if (scope != _cacheScope || impressionRevision != _impressions.revision) return null;
-    if (latestPrime != null) return latestPrime;
+    if (latestPrime != null) {
+      _clearOpenedWith();
+      return latestPrime;
+    }
+    if (page != null && page.items.isNotEmpty && !page.items.every(BundledWallpapers.isStarter)) {
+      _openedWith = <String>{for (final item in page.items) item.canonicalKey};
+      _openedWithScope = scope;
+      _openedWithImpressionRevision = impressionRevision;
+    } else {
+      _clearOpenedWith();
+    }
     return page;
   }
 
@@ -222,7 +235,6 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     }
     final List<FeedItemEntity> items = _dedupeVariants(cached.items).take(_cachedPageSize).toList(growable: false);
     if (scope == _cacheScope) _rememberVariants(items, const <String>{});
-    _openedWith = <String>{for (final item in items) item.canonicalKey};
     return PersonalizedFeedPage(
       items: items,
       hasMore: true,
@@ -238,6 +250,14 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   /// The saved walls that Home opened with. They stay at the top of the screen, but not at the top of the next save, or
   /// each start would open with the same walls.
   Set<String> _openedWith = const <String>{};
+  String? _openedWithScope;
+  int? _openedWithImpressionRevision;
+
+  void _clearOpenedWith() {
+    _openedWith = const <String>{};
+    _openedWithScope = null;
+    _openedWithImpressionRevision = null;
+  }
 
   _PrimedPage? _primed;
   _PrimedPage? _inFlightPageOne;
@@ -629,11 +649,15 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       }
       // Pages 1 and 2 fill the cap, so later pages would only rewrite the same items.
       if (blocked is KnownBlockedCreators && (request.refresh || request.page <= 2)) {
+        final Set<String> openedWith =
+            _openedWithScope == cacheScope && _openedWithImpressionRevision == impressionRevision
+            ? _openedWith
+            : const <String>{};
         final Future<void> cacheWrite = _writeCachedItems(
           scope: cacheScope,
           cachedItems: <FeedItemEntity>[
-            ...merged.where((item) => !_openedWith.contains(item.canonicalKey)),
-            ...merged.where((item) => _openedWith.contains(item.canonicalKey)),
+            ...merged.where((item) => !openedWith.contains(item.canonicalKey)),
+            ...merged.where((item) => openedWith.contains(item.canonicalKey)),
           ].take(_cacheCap).toList(growable: false),
         );
         if (awaitCacheWrite) {
