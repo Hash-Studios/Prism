@@ -129,12 +129,7 @@ class WallpaperSearchService {
     if (photoFilters.prismOnly) {
       return (
         page: await _pageByFit(
-          await _withoutHidden((
-            provider: SearchProviderValue.prism,
-            results: await prism,
-            prismResults: const <FeedItemEntity>[],
-            isLocal: false,
-          )),
+          await _withoutHidden(await _prismOnlyPage(await prism, photo.topLabel, photoFilters)),
           photoFilters,
         ),
         query: '',
@@ -315,8 +310,11 @@ class WallpaperSearchService {
     throw WallpaperSearchException('Wallhaven and Pexels both failed: $failure');
   }
 
-  Future<WallpaperSearchPage> _prismOnlySearch(String query, SearchFilters filters) async {
-    List<FeedItemEntity> results = await _prismResults(query, filters);
+  Future<WallpaperSearchPage> _prismOnlySearch(String query, SearchFilters filters) async =>
+      _prismOnlyPage(await _prismResults(query, filters), query, filters);
+
+  /// A page of [results], or of saved Prism walls when there are none, for example offline.
+  Future<WallpaperSearchPage> _prismOnlyPage(List<FeedItemEntity> results, String query, SearchFilters filters) async {
     bool isLocal = false;
     if (results.isEmpty) {
       try {

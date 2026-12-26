@@ -361,6 +361,7 @@ void main() {
     });
 
     test('a cursor document of one instance gives the same page on the other', () async {
+      await Firebase.initializeApp();
       final FirebaseFirestore other = (await openPublicWallsFirestore())!;
       final _MockSnapshot cursor = _MockSnapshot();
       when(() => cursor.exists).thenReturn(true);

@@ -1242,6 +1242,33 @@ void main() {
       expect(wallhaven.calls, 0);
     });
 
+    test('offline, a photo search for Prism walls only shows saved walls that match', () async {
+      PrismFeedItem saved(String id, String color) => PrismFeedItem(
+        id: id,
+        wallpaper: PrismWallpaper(
+          core: WallpaperCore(id: id, source: WallpaperSource.prism, fullUrl: '', thumbnailUrl: 't'),
+          colors: <String>[color],
+        ),
+      );
+      final service = await serviceWithSaved(
+        <FeedItemEntity>[saved('orange-wall', 'orange'), saved('blue-wall', 'blue')],
+        firestore: FakeFirestoreClient()..queryError = StateError('offline'),
+        wallhaven: _FakeWallhavenRepository(Result.success(<WallhavenWallpaper>[])),
+        pexels: _FakePexelsRepository(Result.success(<PexelsWallpaper>[])),
+      );
+      final PhotoQuery photo = PhotoQuery(
+        preview: Uint8List(0),
+        palette: <PaletteShare>[(color: paletteColorById('orange')!, share: 1)],
+        labels: const <String>['Sunset'],
+        labelsStatus: PhotoLabelsStatus.found,
+      );
+
+      final page = (await service.searchByPhoto(photo, filters: const SearchFilters(source: SearchSource.prism))).page;
+
+      expect(page.results.map((wall) => wall.id), <String>['orange-wall']);
+      expect(page.isLocal, isTrue);
+    });
+
     test('Prism matches win over saved walls', () async {
       final firestore = FakeFirestoreClient(
         onQuery: (spec) => <FakeDocRow>[(id: 'd1', data: _prismDoc('live', depthTier: 'menu'))],
