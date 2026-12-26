@@ -518,7 +518,7 @@ void main() {
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
       when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
       final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository)
-        ..isScrolled = () => true;
+        ..isOnScreen = (item) => item.id == savedLight.id;
       addTearDown(bloc.close);
 
       bloc.add(const PersonalizedFeedEvent.started());
@@ -541,7 +541,7 @@ void main() {
       expect(bloc.state.seenKeys, <String>[savedLight.canonicalKey, freshDark.canonicalKey, freshOther.canonicalKey]);
     });
 
-    test('bundled starters are not kept ahead of real fresh walls when scrolled', () async {
+    test('bundled starters are not kept ahead of real fresh walls', () async {
       final FeedItemEntity starter = _prismItem('starter-sunset', authorUid: '');
       final FeedItemEntity freshWall = _prismItem('fresh-1', authorUid: 'f@x.com');
       when(() => repository.readCached()).thenAnswer(
@@ -555,7 +555,7 @@ void main() {
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
       when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
       final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository)
-        ..isScrolled = () => true;
+        ..isOnScreen = (_) => true;
       addTearDown(bloc.close);
 
       bloc.add(const PersonalizedFeedEvent.started());

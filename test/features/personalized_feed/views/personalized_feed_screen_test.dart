@@ -2095,6 +2095,48 @@ void main() {
       expect(position.pixels, 0);
     });
 
+    for (final double scrolled in <double>[0, 700]) {
+      testWidgets('a fresh page never changes the walls on screen, scrolled $scrolled', (tester) async {
+        final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+        when(
+          () => feedRepository.readCached(),
+        ).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i')));
+        when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+        await pumpScreen(tester, viewSize: const Size(600, 800));
+        final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+        if (scrolled > 0) await scroll(tester, -scrolled);
+        final double before = position.pixels;
+        Map<String, Rect> walls() => <String, Rect>{
+          for (final Element tile in find.byType(FeedWallTile).evaluate())
+            if ((tile.widget as FeedWallTile).item.id case final String id)
+              if (tester.getRect(find.byWidget(tile.widget)) case final Rect rect
+                  when rect.overlaps(const Rect.fromLTWH(0, 0, 600, 800)))
+                id: rect,
+        };
+        final Map<String, Rect> shown = walls();
+        expect(shown, isNotEmpty);
+
+        fresh.complete(Result.success(_page(List<String>.generate(60, (i) => 'new$i'))));
+        await _settle(tester);
+
+        expect(position.pixels, before);
+        expect(walls(), shown);
+        for (int i = 0; i < 6; i++) {
+          await scroll(tester, -700);
+        }
+        // The fresh walls follow below, each one once.
+        final List<String> feed = tester
+            .widget<FeedWallTile>(find.byType(FeedWallTile).last)
+            .feed!
+            .map((item) => item.id)
+            .toList(growable: false);
+        final int firstFresh = feed.indexWhere((id) => id.startsWith('new'));
+        expect(feed.take(firstFresh), everyElement(startsWith('old')));
+        expect(feed.skip(firstFresh), List<String>.generate(60, (i) => 'new$i'));
+        expect(firstFresh, lessThan(45));
+      });
+    }
+
     testWidgets('a fresh For you page moves For you to the top and leaves the shown tab alone', (tester) async {
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
       when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i')));

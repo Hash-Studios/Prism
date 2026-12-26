@@ -222,6 +222,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     }
     final List<FeedItemEntity> items = _dedupeVariants(cached.items).take(_cachedPageSize).toList(growable: false);
     if (scope == _cacheScope) _rememberVariants(items, const <String>{});
+    _openedWith = <String>{for (final item in items) item.canonicalKey};
     return PersonalizedFeedPage(
       items: items,
       hasMore: true,
@@ -233,6 +234,10 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
 
   /// How long a [primeFirstPage] result stays usable.
   static const Duration _primedTtl = Duration(minutes: 15);
+
+  /// The saved walls that Home opened with. They stay at the top of the screen, but not at the top of the next save, or
+  /// each start would open with the same walls.
+  Set<String> _openedWith = const <String>{};
 
   _PrimedPage? _primed;
   _PrimedPage? _inFlightPageOne;
@@ -626,7 +631,10 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       if (blocked is KnownBlockedCreators && (request.refresh || request.page <= 2)) {
         final Future<void> cacheWrite = _writeCachedItems(
           scope: cacheScope,
-          cachedItems: merged.take(_cacheCap).toList(growable: false),
+          cachedItems: <FeedItemEntity>[
+            ...merged.where((item) => !_openedWith.contains(item.canonicalKey)),
+            ...merged.where((item) => _openedWith.contains(item.canonicalKey)),
+          ].take(_cacheCap).toList(growable: false),
         );
         if (awaitCacheWrite) {
           await cacheWrite;

@@ -42,7 +42,7 @@ import '../../../../support/in_memory_local_store.dart';
 class _MemoryFeedCache extends FeedCacheLocalDataSource {
   _MemoryFeedCache(this.snapshot);
 
-  final FeedSnapshot? snapshot;
+  FeedSnapshot? snapshot;
 
   @override
   Future<FeedSnapshot?> read({required String source, required String scope}) async => snapshot;
@@ -53,7 +53,9 @@ class _MemoryFeedCache extends FeedCacheLocalDataSource {
     required String scope,
     required Object? payload,
     required int ttlHours,
-  }) async {}
+  }) async {
+    snapshot = FeedSnapshot(payload: payload, cachedAtUtc: DateTime.now().toUtc(), ttlHours: ttlHours);
+  }
 }
 
 class _SequencedFirestore extends Fake implements FirestoreClient {
@@ -286,8 +288,8 @@ void main() {
     expect(firestore.freshCalls, 2);
   });
 
-  for (final bool scrolled in <bool>[false, true]) {
-    test('the saved walls on screen do not cancel the fresh page, scrolled: $scrolled', () {
+  for (final bool built in <bool>[false, true]) {
+    test('the saved walls do not cancel the fresh page, and stay when they are on screen: $built', () {
       fakeAsync((async) {
         final firestore = _SequencedFirestore()
           ..firstFreshGate = Completer<void>()
@@ -301,7 +303,7 @@ void main() {
           env.repository,
           FakeUserBlockRepository.pending()..completeInitial(<String>{}),
           _EmptyDrops(),
-        )..isScrolled = () => scrolled;
+        )..isOnScreen = (item) => built && item.id != 'saved-3';
 
         bloc.add(const PersonalizedFeedEvent.started());
         async.flushMicrotasks();
@@ -318,7 +320,7 @@ void main() {
         expect(bloc.state.isRefreshing, isFalse);
         expect(bloc.state.refreshFailed, isFalse);
         expect(bloc.state.items.map((item) => item.id), <String>[
-          if (scrolled) ...<String>['saved-1', 'saved-2'],
+          if (built) ...<String>['saved-1', 'saved-2'],
           'older-result',
         ]);
         unawaited(bloc.close());
@@ -414,6 +416,31 @@ void main() {
     impressions.resume.complete();
 
     expect(await primed, isNull);
+  });
+
+  test('the next start opens with fresh walls, not with the saved walls that stayed on top', () async {
+    final env = _buildRepository(
+      firestore: _SequencedFirestore(),
+      cached: _snapshot(<FeedItemEntity>[_item('saved-1'), _item('saved-2')]),
+    );
+    final List<FeedItemEntity> saved = (await env.repository.readCached())!.items;
+
+    await env.repository.fetch(
+      FetchPersonalizedFeedRequest(
+        page: 2,
+        refresh: false,
+        seenKeys: const <String>[],
+        existingItems: <FeedItemEntity>[...saved, _item('fresh-1')],
+      ),
+    );
+    await pumpEventQueue();
+
+    expect((await env.repository.readCached())!.items.map((item) => item.id), <String>[
+      'fresh-1',
+      'primed-result',
+      'saved-1',
+      'saved-2',
+    ]);
   });
 
   test('hiding a wall while the next page loads does not cancel that page', () async {

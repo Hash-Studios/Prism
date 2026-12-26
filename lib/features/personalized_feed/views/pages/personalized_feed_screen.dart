@@ -123,6 +123,9 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   static const int _carouselPreviewCount = PrismFeedLayout.carouselPreviewCount;
 
   late final PersonalizedFeedBloc _bloc;
+
+  /// The For you walls that the carousel or the grid has built.
+  final Set<String> _builtKeys = <String>{};
   final LayoutPrefsStore? _layout = getIt.isRegistered<LayoutPrefsStore>() ? getIt<LayoutPrefsStore>() : null;
   late final DateTime _sessionStart = widget.sessionStartedAt ?? DateTime.now();
   Listenable? _historyListenable;
@@ -211,8 +214,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   void initState() {
     super.initState();
     _bloc = getIt<PersonalizedFeedBloc>();
-    _bloc.isScrolled = () =>
-        mounted && _shownChip == HomeFeedChip.forYou && _scrollController.hasClients && _scrollController.offset > 0;
+    _bloc.isOnScreen = (item) => _shownChip == HomeFeedChip.forYou && _builtKeys.contains(item.canonicalKey);
     _trending = getIt<TrendingBloc>()..add(const TrendingEvent.started());
     _moods = getIt<MoodsCubit>();
     unawaited(_loadHomeMoods());
@@ -1030,6 +1032,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     final bool loadingFirstPage =
         state.items.isEmpty && (state.status == LoadStatus.initial || state.status == LoadStatus.loading);
     if (visibleItems.isNotEmpty) PerformanceProbe.markOnce('home.grid_first_paint');
+    _builtKeys.addAll(previewWalls.map((item) => item.canonicalKey));
     return SliverMainAxisGroup(
       slivers: <Widget>[
         SliverPadding(
@@ -1127,6 +1130,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
           ),
           delegate: SliverChildBuilderDelegate((context, index) {
             final FeedItemEntity item = visibleItems[start + index];
+            _builtKeys.add(item.canonicalKey);
             return KeyedSubtree(
               key: ValueKey<String>(item.id),
               child: FeedWallTile(

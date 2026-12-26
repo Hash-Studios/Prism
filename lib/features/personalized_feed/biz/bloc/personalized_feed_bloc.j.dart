@@ -85,8 +85,8 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
   final Set<String> _pendingSeen = <String>{};
   final Set<String> _recordedSeen = <String>{};
 
-  /// Set by the screen: true while the user has scrolled down the For you list.
-  bool Function() isScrolled = () => false;
+  /// Set by the screen: whether For you is shown and has built a tile for this item.
+  bool Function(FeedItemEntity item) isOnScreen = (_) => false;
   Timer? _seenTimer;
 
   Future<void> _onBlockedCreatorsChanged(_BlockedCreatorsChanged event, Emitter<PersonalizedFeedState> emit) async {
@@ -243,13 +243,8 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     }
   }
 
-  /// The items down to the last one that was built on screen.
-  List<FeedItemEntity> _seenItems() {
-    final int last = state.items.lastIndexWhere(
-      (item) => _recordedSeen.contains(item.canonicalKey) || _pendingSeen.contains(item.canonicalKey),
-    );
-    return state.items.sublist(0, last + 1);
-  }
+  /// The items down to the last one that the screen has built.
+  List<FeedItemEntity> _builtItems() => state.items.sublist(0, state.items.lastIndexWhere(isOnScreen) + 1);
 
   void _flushSeen() {
     _seenTimer = null;
@@ -433,7 +428,8 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     result.fold(
       onSuccess: (page) {
         final BlockedCreators blocked = _userBlockRepository.blockedCreators;
-        final List<FeedItemEntity> rawKept = behindSavedPage && isScrolled() ? _seenItems() : const <FeedItemEntity>[];
+        // The walls on screen stay, and the fresh ones follow below, so nothing changes under the finger.
+        final List<FeedItemEntity> rawKept = behindSavedPage ? _builtItems() : const <FeedItemEntity>[];
         final List<FeedItemEntity> kept = rawKept
             .where(
               (item) =>
