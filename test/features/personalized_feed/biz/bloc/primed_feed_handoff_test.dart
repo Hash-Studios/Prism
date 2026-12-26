@@ -204,6 +204,20 @@ class _GatedScrolledPastImpressions extends FeedImpressionStore {
   }
 }
 
+class _GatedHideImpressions extends FeedImpressionStore {
+  _GatedHideImpressions(super.settings);
+
+  final Completer<void> started = Completer<void>();
+  final Completer<void> resume = Completer<void>();
+
+  @override
+  Future<void> hide(String key, DateTime now) async {
+    started.complete();
+    await resume.future;
+    return super.hide(key, now);
+  }
+}
+
 ({
   PersonalizedFeedRepositoryImpl repository,
   SettingsLocalDataSource settings,
@@ -377,6 +391,33 @@ void main() {
     firestore.firstFreshGate!.complete();
 
     expect((await page).isFailure, isTrue);
+  });
+
+  test('a fresh page that ends while a hide is still being saved is dropped', () async {
+    final firestore = _SequencedFirestore()
+      ..firstFreshGate = Completer<void>()
+      ..firstFreshStarted = Completer<void>();
+    late final _GatedHideImpressions impressions;
+    final env = _buildRepository(
+      firestore: firestore,
+      buildImpressions: (settings) => impressions = _GatedHideImpressions(settings),
+    );
+    final Future<Result<PersonalizedFeedPage>> page = env.repository.fetch(
+      const FetchPersonalizedFeedRequest(
+        page: 1,
+        refresh: true,
+        seenKeys: <String>[],
+        existingItems: <FeedItemEntity>[],
+      ),
+    );
+    await firestore.firstFreshStarted!.future;
+    final Future<void> hide = env.repository.lessLikeThis(_item('older-result'));
+    await impressions.started.future;
+    firestore.firstFreshGate!.complete();
+
+    expect((await page).isFailure, isTrue);
+    impressions.resume.complete();
+    await hide;
   });
 
   test('primeFirstPage joining an in-flight refresh keeps the strict prime key while the refresh survives', () async {
