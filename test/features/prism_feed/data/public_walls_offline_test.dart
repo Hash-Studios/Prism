@@ -94,13 +94,18 @@ void main() {
     await OfflineWallpaperCatalog.instance.remember(<FeedItemEntity>[
       const PrismFeedItem(id: 'SEEN', wallpaper: _wall),
     ]);
+    final FakeFirestoreClient client = FakeFirestoreClient()
+      ..queryError = FirestoreError(message: 'offline', code: 'unavailable');
     final PrismWallpaperRepositoryImpl repository = PrismWallpaperRepositoryImpl(
-      FakeFirestoreClient()..queryError = FirestoreError(message: 'offline', code: 'unavailable'),
+      client,
       FakeFeedCacheLocalDataSource(),
       blocks(),
     );
 
     expect((await repository.fetchById('SEEN')).data?.id, 'SEEN');
     expect((await repository.fetchById('NEVER')).isFailure, isTrue);
+
+    client.queryError = FirestoreError(message: 'refused', code: 'permission-denied');
+    expect((await repository.fetchById('SEEN')).isFailure, isTrue);
   });
 }

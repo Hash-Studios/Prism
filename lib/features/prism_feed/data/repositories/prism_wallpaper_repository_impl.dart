@@ -451,11 +451,13 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
       return Result.success(wall);
     } catch (error, stackTrace) {
       logger.e('[PrismWallpaperRepository] fetchById failed', error: error, stackTrace: stackTrace);
-      // Offline, a link to a wall that this phone has shown still opens.
-      final FeedItemEntity? saved = await OfflineWallpaperCatalog.instance
-          .find(WallpaperSource.prism, id)
-          .onError((_, _) => null);
-      if (saved is PrismFeedItem) return Result.success(saved.wallpaper, fromCache: true);
+      // Offline, a link to a wall that this phone has shown still opens. Any other error may mean that the wall is gone.
+      if (mapFirestoreError(error).code == 'unavailable') {
+        final FeedItemEntity? saved = await OfflineWallpaperCatalog.instance
+            .find(WallpaperSource.prism, id)
+            .onError((_, _) => null);
+        if (saved is PrismFeedItem) return Result.success(saved.wallpaper, fromCache: true);
+      }
       return Result.error(_lookupFailure(error));
     }
   }
