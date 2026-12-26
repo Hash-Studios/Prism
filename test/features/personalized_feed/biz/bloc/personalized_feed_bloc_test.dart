@@ -304,6 +304,35 @@ void main() {
     });
   }
 
+  test('hide, undo, hide again: the end of the first save does not end the second hide', () async {
+    final FeedItemEntity hidden = _prismItem('1', authorUid: 'a-uid');
+    final FeedItemEntity other = _prismItem('2', authorUid: 'b-uid');
+    when(() => fetchUseCase(any())).thenAnswer(
+      (_) async => Result.success(PersonalizedFeedPage(items: <FeedItemEntity>[hidden, other], hasMore: false)),
+    );
+    final List<Completer<void>> saves = <Completer<void>>[Completer<void>(), Completer<void>()];
+    var hides = 0;
+    when(() => repository.lessLikeThis(any())).thenAnswer((_) => saves[hides++].future);
+    final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository);
+    addTearDown(bloc.close);
+    bloc.add(const PersonalizedFeedEvent.started());
+    await pumpEventQueue();
+
+    bloc.add(PersonalizedFeedEvent.lessLikeThisRequested(hidden));
+    bloc.add(PersonalizedFeedEvent.lessLikeThisUndone(hidden, index: 0));
+    await pumpEventQueue();
+    expect(bloc.state.items.map((item) => item.id), <String>['1', '2']);
+    bloc.add(PersonalizedFeedEvent.lessLikeThisRequested(hidden));
+    saves.first.complete();
+    await pumpEventQueue();
+    expect(hides, 2);
+
+    bloc.add(const PersonalizedFeedEvent.refreshRequested());
+    await pumpEventQueue();
+    expect(bloc.state.items.map((item) => item.id), <String>['2']);
+    saves.last.complete();
+  });
+
   test('a saved wall whose hide is still being saved is neither shown nor kept on screen', () async {
     final FeedItemEntity hidden = _prismItem('1', authorUid: 'a-uid');
     final FeedItemEntity saved = _prismItem('2', authorUid: 'b-uid');
