@@ -245,6 +245,91 @@ void main() {
     verify(() => repository.lessLikeThis(item1)).called(1);
   });
 
+  test('a wall hidden while page one loads stays out of that page, also when its save already ended', () async {
+    final FeedItemEntity hidden = _prismItem('1', authorUid: 'a-uid');
+    final FeedItemEntity undone = _prismItem('2', authorUid: 'b-uid');
+    final Result<PersonalizedFeedPage> page = Result.success(
+      PersonalizedFeedPage(items: <FeedItemEntity>[hidden, undone], hasMore: false),
+    );
+    final Completer<Result<PersonalizedFeedPage>> loading = Completer<Result<PersonalizedFeedPage>>();
+    var calls = 0;
+    when(() => fetchUseCase(any())).thenAnswer((_) => ++calls == 2 ? loading.future : Future.value(page));
+    when(() => repository.lessLikeThis(any())).thenThrow(StateError('save failed'));
+    final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository);
+    addTearDown(bloc.close);
+    bloc.add(const PersonalizedFeedEvent.started());
+    await pumpEventQueue();
+
+    bloc.add(const PersonalizedFeedEvent.refreshRequested());
+    await pumpEventQueue();
+    bloc.add(PersonalizedFeedEvent.lessLikeThisRequested(hidden));
+    bloc.add(PersonalizedFeedEvent.lessLikeThisRequested(undone));
+    bloc.add(PersonalizedFeedEvent.lessLikeThisUndone(undone, index: 0));
+    await pumpEventQueue();
+    loading.complete(page);
+    await pumpEventQueue();
+    expect(bloc.state.items.map((item) => item.id), <String>['2']);
+
+    // The save failed, so the next load may show the wall again.
+    bloc.add(const PersonalizedFeedEvent.refreshRequested());
+    await pumpEventQueue();
+    expect(bloc.state.items.map((item) => item.id), <String>['1', '2']);
+  });
+
+  for (final bool undo in <bool>[false, true]) {
+    test('a wall hidden while the next page loads ${undo ? 'returns after an undo' : 'stays out of it'}', () async {
+      final FeedItemEntity first = _prismItem('1', authorUid: 'a-uid');
+      final FeedItemEntity hidden = _prismItem('2', authorUid: 'b-uid');
+      final Completer<Result<PersonalizedFeedPage>> next = Completer<Result<PersonalizedFeedPage>>();
+      when(() => fetchUseCase(any())).thenAnswer((call) {
+        final request = call.positionalArguments.single as FetchPersonalizedFeedRequest;
+        if (request.page == 2) return next.future;
+        return Future.value(Result.success(PersonalizedFeedPage(items: <FeedItemEntity>[first], hasMore: true)));
+      });
+      when(() => repository.undoLessLikeThis(any())).thenAnswer((_) async {});
+      final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository);
+      addTearDown(bloc.close);
+      bloc.add(const PersonalizedFeedEvent.started());
+      await pumpEventQueue();
+
+      bloc.add(const PersonalizedFeedEvent.fetchMoreRequested());
+      bloc.add(PersonalizedFeedEvent.lessLikeThisRequested(hidden));
+      if (undo) bloc.add(PersonalizedFeedEvent.lessLikeThisUndone(hidden, index: 1));
+      await pumpEventQueue();
+      next.complete(Result.success(PersonalizedFeedPage(items: <FeedItemEntity>[hidden], hasMore: false)));
+      await pumpEventQueue();
+
+      expect(bloc.state.page, 2);
+      expect(bloc.state.items.map((item) => item.id), <String>['1', if (undo) '2']);
+    });
+  }
+
+  test('a saved wall whose hide is still being saved is neither shown nor kept on screen', () async {
+    final FeedItemEntity hidden = _prismItem('1', authorUid: 'a-uid');
+    final FeedItemEntity saved = _prismItem('2', authorUid: 'b-uid');
+    final FeedItemEntity fresh = _prismItem('3', authorUid: 'c-uid');
+    final Completer<void> saving = Completer<void>();
+    when(() => repository.readCached()).thenAnswer(
+      (_) async => PersonalizedFeedPage(items: <FeedItemEntity>[hidden, saved], hasMore: true, fromCache: true),
+    );
+    when(() => repository.lessLikeThis(any())).thenAnswer((_) => saving.future);
+    final Completer<Result<PersonalizedFeedPage>> loading = Completer<Result<PersonalizedFeedPage>>();
+    when(() => fetchUseCase(any())).thenAnswer((_) => loading.future);
+    final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository)
+      ..onScreenKeys = () => <String>{hidden.canonicalKey, saved.canonicalKey};
+    addTearDown(bloc.close);
+
+    bloc.add(PersonalizedFeedEvent.lessLikeThisRequested(hidden));
+    bloc.add(const PersonalizedFeedEvent.started());
+    await pumpEventQueue();
+    expect(bloc.state.items.map((item) => item.id), <String>['2']);
+
+    loading.complete(Result.success(PersonalizedFeedPage(items: <FeedItemEntity>[hidden, fresh], hasMore: false)));
+    await pumpEventQueue();
+    expect(bloc.state.items.map((item) => item.id), <String>['2', '3']);
+    saving.complete();
+  });
+
   for (final bool emptyUrl in <bool>[false, true]) {
     test('less like this uses canonical identity with ${emptyUrl ? 'empty' : 'normalized'} URLs', () async {
       final item = _prismItem('1', authorUid: 'a-uid', fullUrl: emptyUrl ? '' : 'https://example.com/1.jpg');

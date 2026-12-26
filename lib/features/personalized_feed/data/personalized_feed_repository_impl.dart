@@ -128,7 +128,6 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
 
   @override
   Future<void> lessLikeThis(FeedItemEntity item) async {
-    _hidesStarted++;
     final String userId = app_state.prismUser.id.trim();
     final int tasteRevision = _tasteSignals.revision;
     final int impressionRevision = _impressions.revision;
@@ -272,10 +271,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   /// What a page-one refresh must match when it ends. The screen reports the saved walls as shown while the refresh still
   /// loads, and the user may open one. That changes the next ranking, not the use of this page.
   String _refreshKey() =>
-      '${_primeContextKey()}|${_tasteSignals.revision}|${_impressions.revision}:${_impressions.hiddenVersion}|$_hidesStarted';
-
-  /// Counts a hide before it is saved, so a page that ends during the save cannot bring the wall back.
-  int _hidesStarted = 0;
+      '${_primeContextKey()}|${_tasteSignals.revision}|${_impressions.revision}:${_impressions.hiddenVersion}';
 
   String _primeContextKey() => <Object?>[
     _cacheScope,

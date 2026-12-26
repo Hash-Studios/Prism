@@ -212,7 +212,7 @@ class _GatedHideImpressions extends FeedImpressionStore {
 
   @override
   Future<void> hide(String key, DateTime now) async {
-    started.complete();
+    if (!started.isCompleted) started.complete();
     await resume.future;
     return super.hide(key, now);
   }
@@ -393,31 +393,68 @@ void main() {
     expect((await page).isFailure, isTrue);
   });
 
-  test('a fresh page that ends while a hide is still being saved is dropped', () async {
-    final firestore = _SequencedFirestore()
-      ..firstFreshGate = Completer<void>()
-      ..firstFreshStarted = Completer<void>();
+  test(
+    'a fresh page that ends while a hide is still being saved leaves that wall out, also on the next start',
+    () async {
+      final firestore = _SequencedFirestore()
+        ..firstFreshGate = Completer<void>()
+        ..firstFreshStarted = Completer<void>()
+        ..customIds = <String>['hidden', 'fresh'];
+      late final _GatedHideImpressions impressions;
+      final env = _buildRepository(
+        firestore: firestore,
+        buildImpressions: (settings) => impressions = _GatedHideImpressions(settings),
+      );
+      final bloc = PersonalizedFeedBloc(
+        FetchPersonalizedFeedUseCase(env.repository),
+        env.repository,
+        FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+        _EmptyDrops(),
+      );
+      addTearDown(bloc.close);
+
+      bloc.add(const PersonalizedFeedEvent.refreshRequested());
+      await firestore.firstFreshStarted!.future;
+      bloc.add(PersonalizedFeedEvent.lessLikeThisRequested(_item('hidden')));
+      await impressions.started.future;
+      final Future<PersonalizedFeedState> loaded = bloc.stream.firstWhere((s) => s.status != LoadStatus.loading);
+      firestore.firstFreshGate!.complete();
+
+      expect((await loaded).items.map((item) => item.id), <String>['fresh']);
+      impressions.resume.complete();
+      await pumpEventQueue();
+      expect((await env.repository.readCached())!.items.map((item) => item.id), <String>['fresh']);
+    },
+  );
+
+  test('a refresh that starts and ends while hides are saved or queued does not bring those walls back', () async {
+    final firestore = _SequencedFirestore()..customIds = <String>['hidden-1', 'hidden-2', 'fresh'];
     late final _GatedHideImpressions impressions;
     final env = _buildRepository(
       firestore: firestore,
       buildImpressions: (settings) => impressions = _GatedHideImpressions(settings),
     );
-    final Future<Result<PersonalizedFeedPage>> page = env.repository.fetch(
-      const FetchPersonalizedFeedRequest(
-        page: 1,
-        refresh: true,
-        seenKeys: <String>[],
-        existingItems: <FeedItemEntity>[],
-      ),
+    final bloc = PersonalizedFeedBloc(
+      FetchPersonalizedFeedUseCase(env.repository),
+      env.repository,
+      FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+      _EmptyDrops(),
     );
-    await firestore.firstFreshStarted!.future;
-    final Future<void> hide = env.repository.lessLikeThis(_item('older-result'));
-    await impressions.started.future;
-    firestore.firstFreshGate!.complete();
+    addTearDown(bloc.close);
 
-    expect((await page).isFailure, isTrue);
+    bloc.add(PersonalizedFeedEvent.lessLikeThisRequested(_item('hidden-1')));
+    await impressions.started.future;
+    bloc.add(PersonalizedFeedEvent.lessLikeThisRequested(_item('hidden-2')));
+    bloc.add(const PersonalizedFeedEvent.refreshRequested());
+    await bloc.stream.firstWhere((state) => state.status == LoadStatus.success);
+
+    expect(bloc.state.items.map((item) => item.id), <String>['fresh']);
     impressions.resume.complete();
-    await hide;
+    await pumpEventQueue();
+    expect(
+      impressions.recentShows(DateTime.now().toUtc()).keys,
+      containsAll(<String>[_item('hidden-1').canonicalKey, _item('hidden-2').canonicalKey]),
+    );
   });
 
   test('primeFirstPage joining an in-flight refresh keeps the strict prime key while the refresh survives', () async {

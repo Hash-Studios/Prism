@@ -82,6 +82,11 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
   bool _blockRecoveryDuringLoad = false;
   int _loadVersion = 0;
   Future<void> _lessLikeThisInFlight = Future<void>.value();
+
+  /// Walls hidden since the last page-one load started, or whose hide is still queued or being saved. The repository
+  /// cannot leave these out of a page yet. Each hide has its own token, so an older hide never ends a newer one.
+  final Map<String, Object> _recentHides = <String, Object>{};
+  final Set<Object> _unsavedHides = <Object>{};
   final Set<String> _pendingSeen = <String>{};
   final Set<String> _recordedSeen = <String>{};
 
@@ -178,7 +183,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
       state.copyWith(
         status: LoadStatus.success,
         actionStatus: ActionStatus.idle,
-        items: BlockedCreatorsFilter.filterFeedItems(cached.items, _userBlockRepository.blockedCreators),
+        items: _withoutHidden(cached.items),
         seenKeys: trimSeenKeys(cached.usedKeys),
         page: 1,
         hasMore: true,
@@ -243,6 +248,12 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     }
   }
 
+  /// The last step before walls reach the screen: no blocked creators and no wall that the user just hid.
+  List<FeedItemEntity> _withoutHidden(Iterable<FeedItemEntity> items) => BlockedCreatorsFilter.filterFeedItems(
+    items.where((item) => !_recentHides.containsKey(item.canonicalKey)).toList(growable: false),
+    _userBlockRepository.blockedCreators,
+  );
+
   /// The items that the screen currently shows, or sits above them.
   List<FeedItemEntity> _onScreenItems() {
     final Set<String> keys = onScreenKeys();
@@ -277,7 +288,11 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
         ),
       ),
     );
+    final Object hide = Object();
+    _recentHides[key] = hide;
+    _unsavedHides.add(hide);
     await _afterPendingHide(() => _repository.lessLikeThis(event.item), 'less-like-this');
+    _unsavedHides.remove(hide);
   }
 
   /// Hide and undo run one after the other, so an undo never lands before the hide it reverses.
@@ -289,6 +304,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
 
   Future<void> _onLessLikeThisUndone(_LessLikeThisUndone event, Emitter<PersonalizedFeedState> emit) async {
     final String key = event.item.canonicalKey;
+    _recentHides.remove(key);
     if (!BlockedCreatorsFilter.hidesFeedItem(event.item, _userBlockRepository.blockedCreators) &&
         !state.items.any((item) => item.canonicalKey == key)) {
       final List<FeedItemEntity> restored = <FeedItemEntity>[...state.items]
@@ -334,11 +350,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     result.fold(
       onSuccess: (page) {
         final merged = <String, FeedItemEntity>{
-          for (final item in [
-            ...state.items,
-            ...BlockedCreatorsFilter.filterFeedItems(page.items, _userBlockRepository.blockedCreators),
-          ])
-            item.canonicalKey: item,
+          for (final item in [...state.items, ..._withoutHidden(page.items)]) item.canonicalKey: item,
         }.values.toList(growable: false);
 
         emit(
@@ -393,6 +405,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     bool behindSavedPage = false,
   }) async {
     final int loadVersion = ++_loadVersion;
+    _recentHides.removeWhere((_, hide) => !_unsavedHides.contains(hide));
     final bool hadItems = keepItems && state.items.isNotEmpty;
     emit(
       hadItems
@@ -431,16 +444,11 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
 
     result.fold(
       onSuccess: (page) {
-        final BlockedCreators blocked = _userBlockRepository.blockedCreators;
         // The walls on screen stay, and the fresh ones follow below, so nothing changes under the finger.
         final List<FeedItemEntity> rawKept = behindSavedPage ? _onScreenItems() : const <FeedItemEntity>[];
-        final List<FeedItemEntity> kept = rawKept
-            .where(
-              (item) =>
-                  !BlockedCreatorsFilter.hidesFeedItem(item, blocked) &&
-                  (page.fromCache || !BundledWallpapers.isStarter(item)),
-            )
-            .toList(growable: false);
+        final List<FeedItemEntity> kept = _withoutHidden(
+          rawKept.where((item) => page.fromCache || !BundledWallpapers.isStarter(item)),
+        );
         if (kept.isEmpty && !(behindSavedPage && page.fromCache)) _recordedSeen.clear();
         final Set<String> keptKeys = <String>{for (final item in kept) item.canonicalKey};
         final Set<String> keptGroups = RankingRules.current.dedupeVariants
@@ -458,17 +466,12 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
             page: 1,
             items: <FeedItemEntity>[
               ...kept,
-              ...BlockedCreatorsFilter.filterFeedItems(
-                page.items
-                    .where(
-                      (item) =>
-                          !keptKeys.contains(item.canonicalKey) &&
-                          !keptGroups.contains(
-                            item.maybeWhen(prism: (_, wall) => wall.variantGroupId, orElse: () => null),
-                          ),
-                    )
-                    .toList(growable: false),
-                blocked,
+              ..._withoutHidden(
+                page.items.where(
+                  (item) =>
+                      !keptKeys.contains(item.canonicalKey) &&
+                      !keptGroups.contains(item.maybeWhen(prism: (_, wall) => wall.variantGroupId, orElse: () => null)),
+                ),
               ),
             ],
             seenKeys: trimSeenKeys(<String>{...keptKeys, ...page.usedKeys}.toList(growable: false)),
