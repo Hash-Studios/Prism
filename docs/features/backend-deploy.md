@@ -129,6 +129,13 @@ A indexes  ->  wait READY  ->  B rules  ->  C functions  ->  D worker (flag per 
   2. Check CPU use in that region: metric `serviceruntime.googleapis.com/quota/rate/net_usage` with `quota_metric="run.googleapis.com/cpu_allocation"`, aligned with a 60-second `ALIGN_SUM` (not a rate). Wait until it is well below the quota (200,000 mCPU unless raised). Samples can be 240 seconds late, so use only a sample after the failed deploy ended. Do not use a fixed wait.
   3. With the owner's yes, deploy only the failed functions: `firebase deploy --only functions:<name1>,functions:<name2> --project prism-wallpapers --account <email> --non-interactive`.
 
+## Functions kept awake
+
+`keepFunctionsAwake` sends each function in `AWAKE_FUNCTIONS` one `OPTIONS` request every 10 minutes. Cloud Run stops an idle container after about 15 minutes, and a start takes about 3 s. A callable answers it before its handler runs, and `wallpaperPreview` refuses it with 405 before any work. This is not `minInstances`: idle time between requests is not billed, though each listed function still holds one live vCPU in `us-central1` against the regional quota.
+
+- Add a function to the list when someone waits for it and it is often cold. A test checks that each name is an HTTP function in `us-central1` with concurrency above 1 and answers `OPTIONS`.
+- To stop it: `gcloud scheduler jobs pause firebase-schedule-keepFunctionsAwake-us-central1 --location us-central1 --project prism-wallpapers`.
+
 ## Move a function to another region
 
 Firestore is in the US (`nam5`), so a background function in `us-central1` pays much less per read or write. Firebase treats a region change as a new function plus a delete of the old one. Both copies run until the old one is deleted, so move only a function that is safe to run twice at the same time.
@@ -170,6 +177,7 @@ Safe to run twice, with the reason. The exception is `buildWebCatalog`:
 | `onUserCreated` | The name reservation returns the name the user already holds. |
 | `onFavouriteWritten` | The ledger entry, the count and the quest coins are transactions with fixed ids. |
 | `sweepStalePhotoJobs` | The refund needs `state == "running"` and has a fixed transaction id. |
+| `keepFunctionsAwake` | It writes no data. A second copy only sends the same `OPTIONS` requests again. |
 
 Left in `asia-south1` on purpose:
 
