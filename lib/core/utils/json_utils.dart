@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
+
 /// Safely decodes JSON response body to [Map<String, dynamic>].
 ///
 /// Recursively normalizes map keys to strings and nested maps and lists.
@@ -27,6 +29,9 @@ Object? toJsonSafe(Object? value) {
   }
   if (value is DateTime) {
     return value.toUtc().toIso8601String();
+  }
+  if (value is Timestamp) {
+    return toJsonSafe(value.toDate());
   }
   if (value is Enum) {
     return value.name;
