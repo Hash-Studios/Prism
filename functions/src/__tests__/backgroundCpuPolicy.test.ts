@@ -45,7 +45,7 @@ test("only the background functions proven safe to move run in us-central1", () 
     .filter(([, fn]) => !isDeepStrictEqual(fn.__endpoint?.region, ["asia-south1"]));
   for (const [name, fn] of usBackground) assert.deepEqual(fn.__endpoint?.region, ["us-central1"], name);
   assert.deepEqual(usBackground.map(([name]) => name).sort(), [
-    "buildWebCatalog", "onCreatorStatsDailyWritten", "onFavouriteWritten", "onUserCreated", "placeTick",
+    "buildWebCatalog", "keepFunctionsAwake", "onCreatorStatsDailyWritten", "onFavouriteWritten", "onUserCreated", "placeTick",
     "processCreatorStatsDailyQueueScheduled", "projectUserProfile", "scheduleWeeklyChallenges",
     "settleCreatorFund", "sweepStalePhotoJobs",
   ]);
