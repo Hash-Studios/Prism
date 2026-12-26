@@ -7,6 +7,7 @@ abstract class OnboardingV2Event with _$OnboardingV2Event {
   const factory OnboardingV2Event.guestBrowseStarted() = _GuestBrowseStarted;
   const factory OnboardingV2Event.authLoadingChanged({required bool isLoading}) = _AuthLoadingChanged;
   const factory OnboardingV2Event.loadRetried() = _LoadRetried;
+  const factory OnboardingV2Event.linkWaitingChanged({required bool waiting}) = _LinkWaitingChanged;
   const factory OnboardingV2Event.interestsSkipped() = _InterestsSkipped;
   const factory OnboardingV2Event.starterPackSkipped() = _StarterPackSkipped;
 
@@ -25,7 +26,6 @@ abstract class OnboardingV2Event with _$OnboardingV2Event {
     WallpaperTarget? target,
   }) = _FirstWallpaperActionCompleted;
   const factory OnboardingV2Event.firstWallpaperStepContinued() = _FirstWallpaperStepContinued;
-  const factory OnboardingV2Event.paywallResultReceived({required bool didPurchase}) = _PaywallResultReceived;
   const factory OnboardingV2Event.completionRetried() = _CompletionRetried;
   const factory OnboardingV2Event.stepBack() = _StepBack;
   const factory OnboardingV2Event.aiGenerationRequested({required String targetSize}) = _AiGenerationRequested;

@@ -8041,6 +8041,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'Wallpaper set on your lock screen.';
 
   @override
+  String get onboardingFirstWallpaperSwapped => 'That wallpaper isn\'t available. Here is one you can use.';
+
+  @override
   String get onboardingFollow => 'follow';
 
   @override
@@ -8094,12 +8097,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingLoadCreatorsFailed => 'We could not load creators.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '  →  free for you';
 
   @override
   String get onboardingRecoveryCreatorsFailed => 'Couldn\'t load creators. Check your connection and tap Reload.';
@@ -8170,6 +8167,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingTryAgainLower => 'Try again';
+
+  @override
+  String get onboardingWaitingFolder => 'We kept your link. The folder opens after you sign in.';
+
+  @override
+  String get onboardingWaitingProfile => 'We kept your link. The profile opens after you sign in.';
+
+  @override
+  String get onboardingWaitingWallpaper => 'Your shared wallpaper is ready. Sign in to set it.';
 
   @override
   String onboardingWallpaperForInterest(String category) {

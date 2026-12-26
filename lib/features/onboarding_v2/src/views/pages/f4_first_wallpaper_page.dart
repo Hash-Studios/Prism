@@ -23,12 +23,16 @@ class _F4FirstWallpaperPageState extends State<F4FirstWallpaperPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final url = context.read<OnboardingV2Bloc>().state.wallpaperData.wallpaper?.thumbnailUrl;
-    if (url != null && url.isNotEmpty) _computeSkipColor(url);
+    if (url != null) _computeSkipColor(url);
   }
 
   Future<void> _computeSkipColor(String thumbnailUrl) async {
     final brightness = await wallpaperBrightness(thumbnailUrl);
-    if (brightness == null || !mounted) return;
+    if (brightness == null ||
+        !mounted ||
+        context.read<OnboardingV2Bloc>().state.wallpaperData.wallpaper?.thumbnailUrl != thumbnailUrl) {
+      return;
+    }
     setState(() {
       _skipColor = brightness == Brightness.light ? OnboardingColors.textPrimary : OnboardingColors.textOnDark;
     });
@@ -40,7 +44,7 @@ class _F4FirstWallpaperPageState extends State<F4FirstWallpaperPage> {
       listenWhen: (prev, curr) {
         final oldUrl = prev.wallpaperData.wallpaper?.thumbnailUrl;
         final newUrl = curr.wallpaperData.wallpaper?.thumbnailUrl;
-        return newUrl != null && newUrl.isNotEmpty && newUrl != oldUrl;
+        return newUrl != null && newUrl != oldUrl;
       },
       listener: (context, state) => _computeSkipColor(state.wallpaperData.wallpaper!.thumbnailUrl),
       child: OnboardingFrame(

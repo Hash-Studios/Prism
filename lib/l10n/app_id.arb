@@ -7160,6 +7160,7 @@
   "onboardingFirstWallpaperSetHome": "Wallpaper dipasang di layar utama.",
   "onboardingFirstWallpaperSetHomeLock": "Wallpaper dipasang di layar utama dan layar kunci.",
   "onboardingFirstWallpaperSetLock": "Wallpaper dipasang di layar kunci.",
+  "onboardingFirstWallpaperSwapped": "Wallpaper itu tidak tersedia. Anda bisa memakai yang ini.",
   "onboardingFollow": "Ikuti",
   "onboardingFollowCreatorMinimum": "Kami menyarankan Anda mengikuti {count} kreator ini",
   "@onboardingFollowCreatorMinimum": {
@@ -7189,8 +7190,6 @@
   "onboardingHeadlineInterests": "Pilih gaya yang Anda suka",
   "onboardingLoadCategoriesFailed": "Kategori tidak dapat dimuat.",
   "onboardingLoadCreatorsFailed": "Kreator tidak dapat dimuat.",
-  "onboardingPro": "Pro",
-  "onboardingProFree": "  →  gratis untuk Anda",
   "onboardingRecoveryCreatorsFailed": "Kreator tidak dapat dimuat. Periksa koneksi lalu ketuk Muat ulang.",
   "onboardingRecoveryFollowFailed": "Kreator ini tidak dapat diikuti. Coba lagi.",
   "onboardingRecoveryFollowFailedHelper": "Kreator ini tidak dapat diikuti. Periksa koneksi, lalu coba lagi.",
@@ -7220,6 +7219,9 @@
   "onboardingSkipLower": "Lewati",
   "onboardingTermsRequired": "Setujui Ketentuan dan Kebijakan Privasi terlebih dahulu.",
   "onboardingTryAgainLower": "Coba lagi",
+  "onboardingWaitingFolder": "Tautan Anda sudah kami simpan. Folder akan terbuka setelah Anda masuk.",
+  "onboardingWaitingProfile": "Tautan Anda sudah kami simpan. Profil akan terbuka setelah Anda masuk.",
+  "onboardingWaitingWallpaper": "Wallpaper yang dibagikan kepada Anda sudah siap. Masuk untuk memasangnya.",
   "onboardingWallpaperForInterest": "Wallpaper ini dipilih berdasarkan minat Anda pada {category}",
   "@onboardingWallpaperForInterest": {
     "placeholders": {

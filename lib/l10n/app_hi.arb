@@ -7097,6 +7097,7 @@
   "onboardingFirstWallpaperSetHome": "होम स्क्रीन पर वॉलपेपर सेट हो गया।",
   "onboardingFirstWallpaperSetHomeLock": "होम और लॉक स्क्रीन पर वॉलपेपर सेट हो गया।",
   "onboardingFirstWallpaperSetLock": "लॉक स्क्रीन पर वॉलपेपर सेट हो गया।",
+  "onboardingFirstWallpaperSwapped": "वह वॉलपेपर उपलब्ध नहीं है। आप यह वॉलपेपर इस्तेमाल कर सकते हैं।",
   "onboardingFollow": "फ़ॉलो करें",
   "onboardingFollowCreatorMinimum": "हम आपको इन {count} क्रिएटर को फ़ॉलो करने का सुझाव दे रहे हैं",
   "@onboardingFollowCreatorMinimum": {
@@ -7126,8 +7127,6 @@
   "onboardingHeadlineInterests": "अपना अंदाज़ चुनें",
   "onboardingLoadCategoriesFailed": "कैटेगरी लोड नहीं हो सकीं।",
   "onboardingLoadCreatorsFailed": "क्रिएटर लोड नहीं हो सके।",
-  "onboardingPro": "Pro",
-  "onboardingProFree": "  →  आपके लिए मुफ़्त",
   "onboardingRecoveryCreatorsFailed": "क्रिएटर लोड नहीं हो सके। अपना कनेक्शन जाँचें और फिर से लोड करें पर टैप करें।",
   "onboardingRecoveryFollowFailed": "इन क्रिएटर को फ़ॉलो नहीं किया जा सका। फिर कोशिश करें।",
   "onboardingRecoveryFollowFailedHelper": "इन क्रिएटर को फ़ॉलो नहीं किया जा सका। अपना कनेक्शन जाँचें और फिर कोशिश करें",
@@ -7157,6 +7156,9 @@
   "onboardingSkipLower": "छोड़ें",
   "onboardingTermsRequired": "कृपया पहले नियमों और गोपनीयता नीति से सहमत हों।",
   "onboardingTryAgainLower": "फिर कोशिश करें",
+  "onboardingWaitingFolder": "हमने आपका लिंक सेव कर लिया है। साइन इन करने के बाद फ़ोल्डर खुलेगा।",
+  "onboardingWaitingProfile": "हमने आपका लिंक सेव कर लिया है। साइन इन करने के बाद प्रोफ़ाइल खुलेगी।",
+  "onboardingWaitingWallpaper": "आपके साथ शेयर किया गया वॉलपेपर तैयार है। इसे लगाने के लिए साइन इन करें।",
   "onboardingWallpaperForInterest": "आपकी {category} में रुचि के आधार पर हमने यह वॉलपेपर चुना है",
   "@onboardingWallpaperForInterest": {
     "placeholders": {

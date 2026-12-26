@@ -7,6 +7,7 @@ import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/features/daily_flow/data/coins_daily_moment_repository.dart';
 import 'package:Prism/features/daily_flow/views/daily_moment_page.dart';
 import 'package:Prism/features/rewards/views/widgets/daily_claim_sheet.dart';
+import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
@@ -36,6 +37,7 @@ class _DailyClaimSheetHostState extends State<DailyClaimSheetHost> with WidgetsB
     WidgetsBinding.instance.addObserver(this);
     _notifier.addListener(_schedule);
     DailyMomentPresentationGate.instance.addListener(_schedule);
+    NotificationPermissionPromptService.instance.homeHeldOn.addListener(_schedule);
     _dayTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       if (DailyMomentConfig.enabled) _schedule();
     });
@@ -59,6 +61,7 @@ class _DailyClaimSheetHostState extends State<DailyClaimSheetHost> with WidgetsB
     WidgetsBinding.instance.removeObserver(this);
     _notifier.removeListener(_schedule);
     DailyMomentPresentationGate.instance.removeListener(_schedule);
+    NotificationPermissionPromptService.instance.homeHeldOn.removeListener(_schedule);
     _dayTimer?.cancel();
     super.dispose();
   }
@@ -75,6 +78,7 @@ class _DailyClaimSheetHostState extends State<DailyClaimSheetHost> with WidgetsB
   }
 
   void _tryShow() {
+    if (NotificationPermissionPromptService.instance.holdsHome(DateTime.now())) return;
     final StreakClaimResult? result = CoinsService.instance.pendingClaimForCurrentUser;
     if (!DailyMomentConfig.enabled && result == null) return;
     final bool current = ModalRoute.of(context)?.isCurrent ?? true;

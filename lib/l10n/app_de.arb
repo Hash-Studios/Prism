@@ -6896,6 +6896,7 @@
   "onboardingFirstWallpaperSetHome": "Hintergrundbild für den Startbildschirm festgelegt.",
   "onboardingFirstWallpaperSetHomeLock": "Hintergrundbild für Start- und Sperrbildschirm festgelegt.",
   "onboardingFirstWallpaperSetLock": "Hintergrundbild für den Sperrbildschirm festgelegt.",
+  "onboardingFirstWallpaperSwapped": "Dieses Hintergrundbild ist nicht verfügbar. Hier ist eins, das du nutzen kannst.",
   "onboardingFollow": "Folgen",
   "onboardingFollowCreatorMinimum": "Wir empfehlen dir, diesen {count} Künstlern zu folgen",
   "@onboardingFollowCreatorMinimum": {
@@ -6925,8 +6926,6 @@
   "onboardingHeadlineInterests": "Wähle deinen Stil",
   "onboardingLoadCategoriesFailed": "Kategorien konnten nicht geladen werden.",
   "onboardingLoadCreatorsFailed": "Künstler konnten nicht geladen werden.",
-  "onboardingPro": "Pro",
-  "onboardingProFree": "   →  kostenlos für dich",
   "onboardingRecoveryCreatorsFailed": "Künstler konnten nicht geladen werden. Prüfe deine Verbindung und tippe auf „Neu laden“.",
   "onboardingRecoveryFollowFailed": "Diesen Künstlern konnte nicht gefolgt werden. Versuche es erneut.",
   "onboardingRecoveryFollowFailedHelper": "Diesen Künstlern konnte nicht gefolgt werden. Prüfe deine Verbindung und versuche es erneut.",
@@ -6956,6 +6955,9 @@
   "onboardingSkipLower": "Überspringen",
   "onboardingTermsRequired": "Bitte stimme zuerst den Nutzungsbedingungen und der Datenschutzerklärung zu.",
   "onboardingTryAgainLower": "Erneut versuchen",
+  "onboardingWaitingFolder": "Wir haben deinen Link gespeichert. Der Ordner öffnet sich nach der Anmeldung.",
+  "onboardingWaitingProfile": "Wir haben deinen Link gespeichert. Das Profil öffnet sich nach der Anmeldung.",
+  "onboardingWaitingWallpaper": "Dein geteiltes Hintergrundbild ist bereit. Melde dich an, um es festzulegen.",
   "onboardingWallpaperForInterest": "Wir haben dieses Hintergrundbild passend zu deinem Interesse an {category} ausgewählt.",
   "@onboardingWallpaperForInterest": {
     "placeholders": {

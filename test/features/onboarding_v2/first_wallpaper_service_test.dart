@@ -1,10 +1,18 @@
+import 'dart:io';
+
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/original_access_service.dart';
+import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
+import 'package:Prism/data/categories/category_definition.dart';
+import 'package:Prism/features/category_feed/domain/entities/category_entity.dart';
+import 'package:Prism/features/category_feed/domain/entities/category_feed_page.dart';
+import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/domain/repositories/category_feed_repository.dart';
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
 import 'package:Prism/features/wall_of_the_day/domain/entities/wall_of_the_day_entity.dart';
@@ -93,6 +101,100 @@ void main() {
     expect(await service.recommendForOnboarding(const <String>[]), isNull);
   });
 
+  group('only free walls', () {
+    const category = CategoryEntity(
+      name: 'Nature',
+      source: WallpaperSource.prism,
+      searchType: CategorySearchType.search,
+      image: '',
+      image2: '',
+    );
+    FeedItemEntity wall(
+      String id, {
+      int price = 0,
+      bool streakExclusive = false,
+      List<String> collections = const <String>[],
+    }) => PrismFeedItem(
+      id: id,
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: id,
+          source: WallpaperSource.prism,
+          fullUrl: '',
+          thumbnailUrl: 'https://example.com/$id.jpg',
+        ),
+        collections: collections,
+        creatorPrice: price,
+        isStreakExclusive: streakExclusive,
+      ),
+    );
+
+    test('a priced creator wall, streak-exclusive wall and premium collection wall are never suggested', () async {
+      final feed = _MockCategoryFeedRepository();
+      when(feed.getCategories).thenAnswer((_) async => Result.success(<CategoryEntity>[category]));
+      when(() => feed.fetchCategoryFeed(category: category, refresh: false)).thenAnswer(
+        (_) async => Result.success(
+          CategoryFeedPage(
+            items: <FeedItemEntity>[
+              wall('priced', price: 50),
+              wall('streak', streakExclusive: true),
+              wall('premium', collections: <String>[app_state.premiumCollections.first]),
+              wall('free'),
+            ],
+            hasMore: false,
+          ),
+        ),
+      );
+      final service = FirstWallpaperService(feed, wotdRepository);
+
+      final picks = <String?>{
+        for (int i = 0; i < 30; i++) (await service.recommendForOnboarding(<String>['Nature']))?.wallpaperId,
+      };
+
+      expect(picks, <String>{'free'});
+    });
+
+    test('a streak-exclusive Wall of the Day is not suggested', () async {
+      stubWotd(
+        Result.success(
+          WallOfTheDayEntity(
+            wallId: 'streak',
+            url: '',
+            thumbnailUrl: 'https://example.com/thumb.jpg',
+            photographer: 'Ana',
+            wallpaper: (wall('streak', streakExclusive: true) as PrismFeedItem).wallpaper,
+          ),
+        ),
+      );
+
+      expect(await service.recommendForOnboarding(const <String>[]), isNull);
+    });
+
+    test('a paid Wall of the Day is not suggested', () async {
+      stubWotd(
+        Result.success(
+          WallOfTheDayEntity(
+            wallId: 'priced',
+            url: '',
+            thumbnailUrl: 'https://example.com/thumb.jpg',
+            photographer: 'Ana',
+            wallpaper: (wall('priced', price: 50) as PrismFeedItem).wallpaper,
+          ),
+        ),
+      );
+
+      expect(await service.recommendForOnboarding(const <String>[]), isNull);
+    });
+  });
+
+  test('the starter wallpaper is a local file that needs no server grant', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final starter = await service.starterWallpaper();
+
+    expect(File(starter!.fullUrl).existsSync(), isTrue);
+    expect(OriginalAccessService.requiresGrant(starter.fullUrl, starter.wallpaperId, starter.wallpaperSource), isFalse);
+  });
+
   group('performAction', () {
     late List<WallpaperTarget> appliedTargets;
     late List<String> appliedUrls;
@@ -162,9 +264,37 @@ void main() {
           originalAccess: OriginalAccessService(owner: () => 'user', call: (_) async => {'status': 'denied'}),
         ).performAction('', wallpaperId: 'protected', wallpaperSource: WallpaperSource.prism);
         expect(result.success, isFalse);
+        expect(result.errorCode, FirstWallpaperService.originalUnavailable);
         expect(appliedTargets, isEmpty);
         expect(savedRequests, isEmpty);
       }
+    });
+
+    test('account change during original access reports account_changed instead of original_unavailable', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      var currentOwner = 'user-1';
+      app_state.prismUser = profileUser(id: currentOwner);
+      final result = await build(
+        capabilities: bothSupported,
+        originalAccess: OriginalAccessService(
+          owner: () => currentOwner,
+          call: (_) async {
+            currentOwner = 'user-2';
+            app_state.prismUser = profileUser(id: currentOwner);
+            return {
+              'status': 'granted',
+              'currentBalance': 100,
+              'url': 'https://signed.example/original.jpg',
+              'expiresAt': DateTime.now().add(const Duration(minutes: 5)).millisecondsSinceEpoch,
+            };
+          },
+        ),
+      ).performAction('', wallpaperId: 'protected', wallpaperSource: WallpaperSource.prism);
+
+      expect(result.success, isFalse);
+      expect(result.errorCode, 'account_changed');
+      expect(appliedTargets, isEmpty);
+      expect(savedRequests, isEmpty);
     });
 
     test('granted canonical original, not the public URL, reaches the native operation', () async {
