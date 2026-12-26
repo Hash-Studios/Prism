@@ -416,6 +416,29 @@ void main() {
     expect(await primed, isNull);
   });
 
+  test('hiding a wall while the next page loads does not cancel that page', () async {
+    late _GatedScrolledPastImpressions impressions;
+    final env = _buildRepository(
+      firestore: _SequencedFirestore(),
+      buildImpressions: (settings) => impressions = _GatedScrolledPastImpressions(settings),
+    );
+    await impressions.recordShown(<String>['https://example.com/primed-result.jpg'], DateTime.now().toUtc());
+
+    final Future<Result<PersonalizedFeedPage>> next = env.repository.fetch(
+      const FetchPersonalizedFeedRequest(
+        page: 2,
+        refresh: false,
+        seenKeys: <String>[],
+        existingItems: <FeedItemEntity>[],
+      ),
+    );
+    await impressions.started.future;
+    await impressions.hide('https://example.com/other.jpg', DateTime.now().toUtc());
+    impressions.resume.complete();
+
+    expect((await next).isSuccess, isTrue);
+  });
+
   test('walls shown while the refresh loads are fatigued below unseen walls in ranking', () async {
     final firestore = _SequencedFirestore()
       ..firstFreshGate = Completer<void>()

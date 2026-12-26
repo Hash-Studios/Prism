@@ -425,6 +425,9 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     String? primeKey = expectedPrimeKey;
     final String primeContext = _primeContextKey();
     final String refreshKey = expectedRefreshKey ?? _refreshKey();
+    // Only a first page is dropped when the user hides a wall. The next pages stay useful.
+    bool contextChanged() =>
+        expectedPrimeKey == null ? primeContext != _primeContextKey() : refreshKey != _refreshKey();
     bool isCurrentPrime() => expectedRefreshKey != null
         ? expectedRefreshKey == _refreshKey()
         : primeKey == null || (primeContext == _primeContextKey() && primeKey == _primeKey());
@@ -479,7 +482,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         );
         final Map<String, dynamic> userDoc = await userDocFuture;
         await seedFuture;
-        if (!isCurrentSession() || refreshKey != _refreshKey() || !isCurrentGeneration()) {
+        if (!isCurrentSession() || contextChanged() || !isCurrentGeneration()) {
           return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
         }
         if (maySeedTaste && primeKey != null && _impressions.version == impressionVersion) {
@@ -649,7 +652,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         } catch (error) {
           logger.w('[PersonalizedFeed] scrolled-past signals failed: $error');
         }
-        if (!isCurrentSession() || refreshKey != _refreshKey() || !isCurrentGeneration()) {
+        if (!isCurrentSession() || contextChanged() || !isCurrentGeneration()) {
           return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
         }
         if (keyWasCurrent) {
