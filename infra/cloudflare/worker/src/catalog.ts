@@ -1443,7 +1443,9 @@ function documentHtml(input: PageInput): string {
   <meta name="theme-color" content="#0e0e12">
   <meta name="color-scheme" content="dark">
   ${input.appUrl ? `<meta name="apple-itunes-app" content="app-id=6670200846, app-argument=${escapeAttribute(input.appUrl)}">` : ''}
-  <link rel="icon" href="/assets/ios.png">
+  <link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="/assets/ios-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180" type="image/png">
   ${ld}
   <link rel="stylesheet" href="${STYLE_PATH}">
 </head>
