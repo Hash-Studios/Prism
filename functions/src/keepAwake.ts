@@ -3,10 +3,10 @@ import {onSchedule} from "firebase-functions/v2/scheduler";
 import {US_REGION} from "./common";
 
 /**
- * Callables that make someone wait and that often start cold. Each has its own container, and Cloud Run stops one
- * after about 15 quiet minutes, so 38% of these calls paid about 3 s for a start instead of about 0.4 s.
+ * Functions that make someone wait and that often start cold. Each has its own container, and Cloud Run stops one
+ * after about 15 quiet minutes. Before this list, 38% of these callable calls waited about 3 s instead of about 0.4 s.
  */
-export const AWAKE_CALLABLES = [
+export const AWAKE_FUNCTIONS = [
   "awardCoins",
   "beginRewardedSession",
   "checkBadges",
@@ -23,34 +23,22 @@ export const AWAKE_CALLABLES = [
   "setFollow",
   "spendCoins",
   "syncSubscription",
+  "wallpaperPreview",
 ] as const;
 
-const PROJECT_ID_RE = /^[a-z0-9-]+$/i;
-
-export function resolveProjectId(env: NodeJS.ProcessEnv = process.env): string {
-  const direct = env.GCLOUD_PROJECT?.trim() || env.GOOGLE_CLOUD_PROJECT?.trim() || "";
-  if (direct) return direct;
-  try {
-    const parsed = JSON.parse(env.FIREBASE_CONFIG ?? "{}") as {projectId?: unknown};
-    return typeof parsed.projectId === "string" ? parsed.projectId.trim() : "";
-  } catch {
-    return "";
-  }
-}
-
-/** Sends each callable a CORS preflight. It reaches the container, and the handler never runs. Returns the failed names. */
-export async function wakeCallables(projectId: string, names: readonly string[] = AWAKE_CALLABLES): Promise<string[]> {
-  const id = projectId.trim();
-  if (!PROJECT_ID_RE.test(id)) return [...names];
+/**
+ * Sends each function one OPTIONS request. Callables answer it as a CORS preflight, before the handler, and
+ * wallpaperPreview refuses it with 405 before any work. Returns the names that did not answer.
+ */
+export async function wakeFunctions(projectId: string, names: readonly string[] = AWAKE_FUNCTIONS): Promise<string[]> {
   const awake = await Promise.all(names.map(async (name) => {
     try {
-      const response = await fetch(`https://${US_REGION}-${id}.cloudfunctions.net/${name}`, {
+      const response = await fetch(`https://${US_REGION}-${projectId}.cloudfunctions.net/${name}`, {
         method: "OPTIONS",
         headers: {"Origin": "https://prismwalls.com", "Access-Control-Request-Method": "POST"},
         signal: AbortSignal.timeout(20_000),
       });
-      await response.body?.cancel();
-      return response.ok;
+      return response.ok || response.status === 405;
     } catch {
       return false;
     }
@@ -58,16 +46,11 @@ export async function wakeCallables(projectId: string, names: readonly string[] 
   return names.filter((_, i) => !awake[i]);
 }
 
-export const keepCallablesAwake = onSchedule(
+export const keepFunctionsAwake = onSchedule(
   {schedule: "*/10 * * * *", region: US_REGION, timeZone: "UTC", retryCount: 0, timeoutSeconds: 60, cpu: "gcf_gen1"},
   async () => {
     if (process.env.FUNCTIONS_EMULATOR === "true") return;
-    const projectId = resolveProjectId();
-    if (!projectId) {
-      logger.warn("keepCallablesAwake: missing project id");
-      return;
-    }
-    const failed = await wakeCallables(projectId);
-    if (failed.length) logger.warn("keepCallablesAwake: no answer", {failed});
+    const failed = await wakeFunctions(process.env.GCLOUD_PROJECT ?? "");
+    if (failed.length) logger.warn("keepFunctionsAwake: no answer", {failed});
   },
 );
