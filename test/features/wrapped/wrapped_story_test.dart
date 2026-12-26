@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
+import 'package:Prism/core/widgets/prism_image_tile.dart';
 import 'package:Prism/features/wrapped/domain/wrapped.dart';
 import 'package:Prism/features/wrapped/views/pages/wrapped_page.dart';
 import 'package:Prism/features/wrapped/views/wrapped_copy.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -125,6 +128,27 @@ void main() {
 
     await _tapLeft(tester);
     expect(find.text('Your year in walls'), findsOneWidget);
+  });
+
+  testWidgets('loads the next card into the cache entry its tile uses', (tester) async {
+    // The earlier tests drew the same card.
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    await _pumpStory(tester, share: _FakeShare());
+    final String next = fixtureWrappedYear().cards[1].heroUrl;
+    final int? height = tester.widget<PrismImageTile>(find.byType(PrismImageTile)).memCacheHeight;
+    final ImageProvider provider = ResizeImage.resizeIfNeeded(
+      null,
+      height,
+      CachedNetworkImageProvider(next, cacheManager: PrismImageCache.instance),
+    );
+    final Object key = (await tester.runAsync(() => provider.obtainKey(ImageConfiguration.empty)))!;
+    expect(PaintingBinding.instance.imageCache.containsKey(key), isTrue);
+
+    await _tapRight(tester);
+    final PrismImageTile tile = tester.widget<PrismImageTile>(find.byType(PrismImageTile).last);
+    expect((tile.url, tile.memCacheHeight), (next, height));
   });
 
   testWidgets('skips the ai card and ends on the summary with a share button', (tester) async {
