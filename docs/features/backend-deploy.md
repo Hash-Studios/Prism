@@ -129,6 +129,13 @@ A indexes  ->  wait READY  ->  B rules  ->  C functions  ->  D worker (flag per 
   2. Check CPU use in that region: metric `serviceruntime.googleapis.com/quota/rate/net_usage` with `quota_metric="run.googleapis.com/cpu_allocation"`, aligned with a 60-second `ALIGN_SUM` (not a rate). Wait until it is well below the quota (200,000 mCPU unless raised). Samples can be 240 seconds late, so use only a sample after the failed deploy ended. Do not use a fixed wait.
   3. With the owner's yes, deploy only the failed functions: `firebase deploy --only functions:<name1>,functions:<name2> --project prism-wallpapers --account <email> --non-interactive`.
 
+## Callables kept awake
+
+`keepCallablesAwake` sends each callable in `AWAKE_CALLABLES` one `OPTIONS` request every 10 minutes. Cloud Run stops an idle container after about 15 minutes, and a start takes about 3 s. The request never runs the handler. This is not `minInstances`: idle time between requests is not billed.
+
+- Add a callable to the list when someone waits for it and it is often cold. A test checks that each name is a callable in `us-central1`.
+- To stop it: `gcloud scheduler jobs pause firebase-schedule-keepCallablesAwake-us-central1 --location us-central1 --project prism-wallpapers`.
+
 ## Move a function to another region
 
 Firestore is in the US (`nam5`), so a background function in `us-central1` pays much less per read or write. Firebase treats a region change as a new function plus a delete of the old one. Both copies run until the old one is deleted, so move only a function that is safe to run twice at the same time.
