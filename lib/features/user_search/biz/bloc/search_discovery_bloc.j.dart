@@ -42,12 +42,11 @@ class SearchDiscoveryBloc extends Bloc<SearchDiscoveryEvent, SearchDiscoveryStat
         .search('', limit: 1, kinds: const <PrismWallKind>{PrismWallKind.live})
         .then((walls) => walls.isNotEmpty);
     final result = await _wallhavenRepo.fetchToplist(forceRefresh: forceRefresh);
-    final bool live = await hasLiveWalls;
     final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     final String sourceContext = forceRefresh ? 'search_discovery_refresh' : 'search_discovery_initial';
     result.fold(
       onSuccess: (walls) {
-        emit(state.copyWith(status: LoadStatus.success, trendingWalls: walls, hasLiveWalls: live));
+        emit(state.copyWith(status: LoadStatus.success, trendingWalls: walls));
         unawaited(
           analytics.track(
             SurfaceContentLoadedEvent(
@@ -62,7 +61,7 @@ class SearchDiscoveryBloc extends Bloc<SearchDiscoveryEvent, SearchDiscoveryStat
         );
       },
       onFailure: (failure) {
-        emit(state.copyWith(status: LoadStatus.failure, failure: failure, hasLiveWalls: live));
+        emit(state.copyWith(status: LoadStatus.failure, failure: failure));
         unawaited(
           analytics.track(
             SurfaceContentLoadedEvent(
@@ -78,5 +77,7 @@ class SearchDiscoveryBloc extends Bloc<SearchDiscoveryEvent, SearchDiscoveryStat
         );
       },
     );
+    // The live wallpapers row is below the trending grid, so the grid does not wait for it.
+    emit(state.copyWith(hasLiveWalls: await hasLiveWalls));
   }
 }
