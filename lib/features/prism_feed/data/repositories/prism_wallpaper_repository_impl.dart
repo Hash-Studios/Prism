@@ -12,9 +12,10 @@ import 'package:Prism/core/user_blocks/blocked_creators_filter.dart';
 import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
+import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
-import 'package:Prism/data/offline/offline_wallpaper_catalog.dart';
 import 'package:Prism/data/offline/offline_snapshot_codec.dart';
+import 'package:Prism/data/offline/offline_wallpaper_catalog.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/prism_feed/data/dtos/prism_wall_doc_dto.dart';
 import 'package:Prism/features/prism_feed/data/mappers/prism_wall_doc_mapper.dart';
@@ -245,6 +246,7 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
         const FirestoreQuerySpec(
           collection: FirebaseCollections.walls,
           sourceTag: 'PrismWallpaperRepository.fetchStreakShop',
+          keepOnDevice: true,
           filters: <FirestoreFilter>[
             FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
             FirestoreFilter(field: 'is_streak_exclusive', op: FirestoreFilterOp.isEqualTo, value: true),
@@ -449,6 +451,11 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
       return Result.success(wall);
     } catch (error, stackTrace) {
       logger.e('[PrismWallpaperRepository] fetchById failed', error: error, stackTrace: stackTrace);
+      // Offline, a link to a wall that this phone has shown still opens.
+      final FeedItemEntity? saved = await OfflineWallpaperCatalog.instance
+          .find(WallpaperSource.prism, id)
+          .onError((_, _) => null);
+      if (saved is PrismFeedItem) return Result.success(saved.wallpaper, fromCache: true);
       return Result.error(_lookupFailure(error));
     }
   }

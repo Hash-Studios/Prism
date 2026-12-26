@@ -12,6 +12,7 @@ Prism's offline promise covers bundled content, saved metadata, and originals av
 - Guest entry: Android does not permit guests (`lib/core/auth/guest_browsing_policy.dart`). iOS is browse-only. A first offline install uses two bundled wallpapers. Bundled wallpapers have no public server identity, so link-only actions use the Prism landing page.
 - Offline premium keeps the last known paid capability. It cannot detect a refund, revocation or clock rollback the device has not received. Retained image bytes never grant premium. Spends, rewards, purchases and restores still need server or store acknowledgement. Ownerless legacy auto-rotate pass records grant nothing.
 - Draw, Drops and Leaderboard refreshes wait up to five seconds for a server snapshot before the saved fallback. Cached empty SDK snapshots do not erase saved content. Confirmed absence and permission denial can invalidate saved metadata. Private economy reads clear saved state only on confirmed server absence. A permission error keeps last-known passes and inventory.
+- Lists of public walls come from a second Firebase app, `publicWalls`, whose Firestore keeps no disk copy (`openPublicWallsFirestore`). With a disk copy, each new query first reads every wall that the phone has cached. So offline these lists fail with `unavailable` instead of an old or empty answer, and the screen must show its own saved copy. A list that has no saved copy sets `keepOnDevice` on its query and stays on the main Firestore.
 
 ## Run the automated checks
 

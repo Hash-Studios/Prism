@@ -30,6 +30,7 @@ class WallTraitsSource {
               FirestoreQuerySpec(
                 collection: FirebaseCollections.walls,
                 sourceTag: 'folders.section_suggestions',
+                keepOnDevice: true,
                 filters: <FirestoreFilter>[
                   const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
                   FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: batch),

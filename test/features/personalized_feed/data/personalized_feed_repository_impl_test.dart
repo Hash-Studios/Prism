@@ -2943,6 +2943,7 @@ void main() {
       expect(wallQuery.filters.map((filter) => filter.field), contains('creatorUid'));
       expect(wallQuery.filters.map((filter) => filter.field), isNot(contains('email')));
       expect(wallQuery.filters.last.value, <String>['creator-uid']);
+      expect(wallQuery.keepOnDevice, isTrue, reason: 'offline, no other copy exists');
     });
 
     test('refresh reads follow and unfollow changes from the UID graph, not session email follows', () async {
@@ -3287,6 +3288,7 @@ void main() {
       expect(result.data!.hasMore, isFalse);
       expect(firestore.sourceTags, containsAll(<String>['popular.current', 'popular.walls']));
       expect(firestore.sourceTags, isNot(contains('popular.stats')));
+      expect(firestore.keptOnDevice, <String>['popular.walls'], reason: 'offline, no other copy exists');
     });
 
     test('fails instead of an empty page while the block list is unknown', () async {
@@ -3733,6 +3735,7 @@ class _PopularFirestore extends _EmptyFirestore {
   final List<String> walls;
   final List<String> sourceTags = <String>[];
   final List<int> whereInSizes = <int>[];
+  final List<String> keptOnDevice = <String>[];
 
   @override
   Future<T?> getById<T>(
@@ -3751,6 +3754,7 @@ class _PopularFirestore extends _EmptyFirestore {
 
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    if (spec.keepOnDevice) keptOnDevice.add(spec.sourceTag);
     sourceTags.add(spec.sourceTag);
     if (spec.sourceTag == 'popular.stats') {
       return <T>[

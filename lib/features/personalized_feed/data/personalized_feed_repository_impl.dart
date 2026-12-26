@@ -968,6 +968,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
               FirestoreQuerySpec(
                 collection: FirebaseCollections.walls,
                 sourceTag: 'personalized.creator_chunk_${index + 1}',
+                keepOnDevice: true,
                 filters: <FirestoreFilter>[
                   const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
                   FirestoreFilter(field: 'creatorUid', op: FirestoreFilterOp.whereIn, value: chunk.emails),
@@ -1071,6 +1072,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
                 FirestoreQuerySpec(
                   collection: FirebaseCollections.walls,
                   sourceTag: 'popular.walls',
+                  keepOnDevice: true,
                   filters: <FirestoreFilter>[
                     const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
                     FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: chunk),

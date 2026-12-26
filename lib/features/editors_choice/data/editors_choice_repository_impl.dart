@@ -56,6 +56,7 @@ class EditorsChoiceRepositoryImpl implements EditorsChoiceRepository {
       FirestoreQuerySpec(
         collection: FirebaseCollections.walls,
         sourceTag: 'editors_choice.picks',
+        keepOnDevice: true,
         filters: const <FirestoreFilter>[
           FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
         ],

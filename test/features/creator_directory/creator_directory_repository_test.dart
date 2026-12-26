@@ -163,6 +163,7 @@ void main() {
           firestore.specs.singleWhere((spec) => spec.collection == FirebaseCollections.walls).cachePolicy,
           FirestoreCachePolicy.memoryFirst,
         );
+        expect(firestore.specs.last.keepOnDevice, isTrue, reason: 'offline, no other copy exists');
       }
     });
 

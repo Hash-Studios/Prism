@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/firestore/firestore_telemetry.dart';
@@ -9,6 +10,7 @@ import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/env/env.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart';
 
 const _transientFirestoreCodes = {'unavailable', 'deadline-exceeded', 'internal', 'resource-exhausted'};
 
@@ -40,6 +42,34 @@ FirebaseFirestore configureFirestoreInstance(FirebaseFirestore instance) {
   }
   return instance;
 }
+
+/// The result of [openPublicWallsFirestore]. Set only on a normal start; without it, every list uses the default instance.
+Future<FirebaseFirestore?>? publicWallsFirestore;
+
+/// Opens a second Firebase app whose Firestore keeps no disk copy, for lists of public walls.
+///
+/// Before each query that the phone has not run before, the SDK reads every cached document of the collection from disk,
+/// also for a server read. With 1,000 cached walls on Android that takes longer than the network. Nobody is signed in to
+/// this app, and the rules let anyone list reviewed walls. Returns null when it cannot open: the lists then use the
+/// default instance.
+Future<FirebaseFirestore?> openPublicWallsFirestore() async {
+  try {
+    final FirebaseApp app = await Firebase.initializeApp(
+      name: 'publicWalls',
+      options: Firebase.app().options,
+    ).timeout(const Duration(seconds: 3));
+    return FirebaseFirestore.instanceFor(app: app)..settings = const Settings(persistenceEnabled: false);
+  } catch (error, stackTrace) {
+    logger.w('Public walls app did not open; using the default Firestore.', error: error, stackTrace: stackTrace);
+    return null;
+  }
+}
+
+bool _isPublicWallList(FirestoreQuerySpec spec) =>
+    spec.collection == FirebaseCollections.walls &&
+    spec.filters.any(
+      (filter) => filter.field == 'review' && filter.op == FirestoreFilterOp.isEqualTo && filter.value == true,
+    );
 
 /// Document-id filters and orders use [FieldPath.documentId]. The string `__name__` is not that field.
 Object firestoreQueryField(String field) => field == firestoreDocumentIdField ? FieldPath.documentId : field;
@@ -172,13 +202,18 @@ class _FirestoreBatchBridge implements FirestoreBatch {
 }
 
 class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInvalidator, FirestoreUnaryServerReader {
-  FirestoreTrackedClient(FirebaseFirestore firestore, this._telemetry, {DateTime Function()? clock})
-    : _telemetryIsNoop = _telemetry.isNoop,
-      _firestoreFactory = (() => firestore),
-      _waitUntilReady = null,
-      _waitUntilStreamReady = null,
-      _now = clock ?? DateTime.now,
-      _ready = true;
+  FirestoreTrackedClient(
+    FirebaseFirestore firestore,
+    this._telemetry, {
+    DateTime Function()? clock,
+    Future<FirebaseFirestore?> Function()? publicWalls,
+  }) : _telemetryIsNoop = _telemetry.isNoop,
+       _publicWalls = publicWalls,
+       _firestoreFactory = (() => firestore),
+       _waitUntilReady = null,
+       _waitUntilStreamReady = null,
+       _now = clock ?? DateTime.now,
+       _ready = true;
 
   /// One-shot operations use the bounded startup wait and fail as `unavailable` if Firebase is still not ready. Streams
   /// wait for eventual initialization so a slow startup does not permanently close their subscriptions.
@@ -187,7 +222,9 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     this._telemetry, {
     Future<bool> Function()? waitUntilReady,
     DateTime Function()? clock,
+    Future<FirebaseFirestore?> Function()? publicWalls,
   }) : _telemetryIsNoop = _telemetry.isNoop,
+       _publicWalls = publicWalls,
        _waitUntilReady = waitUntilReady ?? _waitForFirebaseInit,
        _waitUntilStreamReady = waitUntilReady ?? _waitForFirebaseStreamInit,
        _now = clock ?? DateTime.now,
@@ -217,6 +254,9 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
 
   final FirebaseFirestore Function() _firestoreFactory;
   FirebaseFirestore get _firestore => _firestoreFactory();
+
+  /// See [openPublicWallsFirestore].
+  final Future<FirebaseFirestore?> Function()? _publicWalls;
 
   Future<bool> _ensureReady() async {
     if (!_ready) _ready = await _waitUntilReady!();
@@ -340,9 +380,10 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
   static const int _maxCountCacheEntries = 200;
   static const int _maxCursorDocCacheEntries = 600;
   static const int _transactionMaxRetries = 2;
+  static const Duration _publicWallsPatience = Duration(seconds: 3);
 
-  Query<Map<String, dynamic>> _applySpec(FirestoreQuerySpec spec) {
-    Query<Map<String, dynamic>> query = _firestore.collection(spec.collection);
+  Query<Map<String, dynamic>> _applySpec(FirestoreQuerySpec spec, {FirebaseFirestore? on}) {
+    Query<Map<String, dynamic>> query = (on ?? _firestore).collection(spec.collection);
     for (final FirestoreFilter filter in spec.filters) {
       final Object field = firestoreQueryField(filter.field);
       switch (filter.op) {
@@ -370,10 +411,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
           query = query.where(field, isNull: filter.value as bool? ?? true);
       }
     }
-    if (spec.collection == 'walls' &&
-        spec.filters.any(
-          (filter) => filter.field == 'review' && filter.op == FirestoreFilterOp.isEqualTo && filter.value == true,
-        )) {
+    if (_isPublicWallList(spec)) {
       query = query
           .where('originalProtected', isEqualTo: true)
           .where('wallpaper_url', isEqualTo: '')
@@ -629,9 +667,16 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       limit: spec.limit,
       resultCount: (cached) => cached.docs.length,
       body: () async {
-        Query<Map<String, dynamic>> query = _applySpec(spec);
-        query = await _applyCursorIfRequired(query, spec);
-        final QuerySnapshot<Map<String, dynamic>> result = spec.cachePolicy == FirestoreCachePolicy.serverOnly
+        Future<Query<Map<String, dynamic>>> queryOn(FirebaseFirestore? on) =>
+            _applyCursorIfRequired(_applySpec(spec, on: on), spec);
+        final FirebaseFirestore? publicWalls = _isPublicWallList(spec) && !spec.keepOnDevice
+            ? await _publicWalls?.call()
+            : null;
+        // A cursor is only the document's field values, so a snapshot of the other instance is fine.
+        final Query<Map<String, dynamic>> query = await queryOn(publicWalls);
+        final QuerySnapshot<Map<String, dynamic>> result = publicWalls != null
+            ? await _getPublicWalls(query, () => queryOn(null))
+            : spec.cachePolicy == FirestoreCachePolicy.serverOnly
             ? await query.get(const GetOptions(source: Source.server))
             : await query.get();
         final bool stillValid = isValid() && cacheGeneration == _cacheGenerationFor(spec.collection);
@@ -649,6 +694,26 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         return cached;
       },
     );
+  }
+
+  /// Reads from the server only: without a disk copy, a plain get answers an empty list when offline.
+  ///
+  /// The public walls instance has no open listener, so offline it can need 10 s to see that. The default instance knows
+  /// it at once. After [_publicWallsPatience] this asks the default instance too, and the first answer wins.
+  static Future<QuerySnapshot<Map<String, dynamic>>> _getPublicWalls(
+    Query<Map<String, dynamic>> query,
+    Future<Query<Map<String, dynamic>>> Function() onDefault,
+  ) async {
+    const GetOptions server = GetOptions(source: Source.server);
+    final Future<QuerySnapshot<Map<String, dynamic>>> public = query.get(server);
+    try {
+      return await public.timeout(_publicWallsPatience);
+    } on TimeoutException {
+      return Future.any(<Future<QuerySnapshot<Map<String, dynamic>>>>[
+        public,
+        onDefault().then((query) => query.get(server)),
+      ]);
+    }
   }
 
   void _refreshInBackground(FirestoreQuerySpec spec) {

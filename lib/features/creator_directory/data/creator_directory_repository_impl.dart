@@ -338,6 +338,7 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
                   FirestoreQuerySpec(
                     collection: FirebaseCollections.walls,
                     sourceTag: 'creator_directory.walls',
+                    keepOnDevice: true,
                     filters: <FirestoreFilter>[
                       FirestoreFilter(
                         field: 'id',

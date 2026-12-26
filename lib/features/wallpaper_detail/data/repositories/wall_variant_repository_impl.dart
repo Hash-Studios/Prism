@@ -22,6 +22,7 @@ final class WallVariantRepositoryImpl implements WallVariantRepository {
       FirestoreQuerySpec(
         collection: FirebaseCollections.walls,
         sourceTag: 'WallVariantRepository.load',
+        keepOnDevice: true,
         filters: <FirestoreFilter>[
           FirestoreFilter(field: 'variantGroupId', op: FirestoreFilterOp.isEqualTo, value: groupId),
           const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),

@@ -27,6 +27,7 @@ import 'package:Prism/core/debug/log_toast_overlay.dart';
 import 'package:Prism/core/debug/perf_autodrive.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_tracked_client.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/monitoring/error_reporter.dart';
 import 'package:Prism/core/monitoring/field_diagnostics.dart';
@@ -374,6 +375,11 @@ Future<void> main() async {
             );
             return false;
           }),
+        );
+        // Startup does not wait for this. Only the first lists of public walls do.
+        publicWallsFirestore = FirebaseInit.readyFuture.then(
+          (ready) async =>
+              ready ? await PerformanceProbe.measure('startup', 'public_walls_init', openPublicWallsFirestore) : null,
         );
         // Register FCM as soon as Firebase is ready (no-op if init failed).
         unawaited(

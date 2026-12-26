@@ -157,6 +157,7 @@ class MoodRepositoryImpl implements MoodRepository {
           FirestoreQuerySpec(
             collection: FirebaseCollections.walls,
             sourceTag: 'moods.walls',
+            keepOnDevice: true,
             filters: <FirestoreFilter>[
               const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
               FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: batch),

@@ -51,6 +51,7 @@ class FirestoreQuerySpec {
     this.isStream = false,
     this.cachePolicy = FirestoreCachePolicy.networkOnly,
     this.dedupeWindowMs = 0,
+    this.keepOnDevice = false,
   });
 
   final String collection;
@@ -63,6 +64,10 @@ class FirestoreQuerySpec {
   final bool isStream;
   final FirestoreCachePolicy cachePolicy;
   final int dedupeWindowMs;
+
+  /// For a list of public walls that the app saves nowhere else: it stays on the Firestore with a disk copy, so it still
+  /// shows offline. See `openPublicWallsFirestore`.
+  final bool keepOnDevice;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'collection': collection,
