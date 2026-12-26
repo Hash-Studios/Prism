@@ -22,6 +22,10 @@ const double _maxTiltAngle = 0.35;
 /// Largest shift as a share of the visible image.
 const double _strength = 0.025;
 
+/// Smallest tilt change that is drawn: at most a quarter of a pixel of shift on a 1440 x 3200 screen. The easing never
+/// quite reaches its target, so without this a phone at rest draws the same picture again for each sensor event.
+const double _minTiltStep = 0.003;
+
 /// Width the depth map is decoded at. The shader only needs a soft map.
 const int _mapDecodeWidth = 128;
 
@@ -70,6 +74,7 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
   final List<ImageStreamListener> _listeners = <ImageStreamListener>[];
   StreamSubscription<Object?>? _sensor;
   Offset? _baseline;
+  Offset _eased = Offset.zero;
   bool _noSensor = false;
   bool _reduceMotion = false;
   bool _foreground = false;
@@ -186,6 +191,7 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
     final bool listen = _mode == SpatialTiltMode.sensor && _foreground && _shown;
     if (listen && _sensor == null) {
       _baseline = null;
+      _eased = _tilt.value;
       _sensor = widget.tiltSource().listen(_onSensor, onError: _onSensorError);
     } else if (!listen && _sensor != null) {
       unawaited(_sensor!.cancel());
@@ -212,7 +218,8 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
       (delta.dx / _maxTiltAngle).clamp(-1.0, 1.0),
       (delta.dy / _maxTiltAngle).clamp(-1.0, 1.0),
     );
-    _tilt.value += (target - _tilt.value) * 0.25;
+    _eased += (target - _eased) * 0.25;
+    if ((_eased - _tilt.value).distance >= _minTiltStep) _tilt.value = _eased;
     _report(SpatialTiltMode.sensor);
   }
 
