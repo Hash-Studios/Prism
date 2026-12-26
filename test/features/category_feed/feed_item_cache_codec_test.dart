@@ -129,6 +129,24 @@ void main() {
     expect(encodeFeedItem(unchecked)['wallpaper'], isNot(contains('spatial')));
   });
 
+  test('Prism palette colours survive a JSON round trip in order, and a wall without them stays null', () {
+    for (final List<String>? colors in <List<String>?>[
+      null,
+      <String>[],
+      <String>['orange', 'black'],
+    ]) {
+      final item = FeedItemEntity.prism(
+        id: 'p5',
+        wallpaper: PrismWallpaper(core: _core('p5', WallpaperSource.prism), colors: colors),
+      );
+
+      expect(
+        decodeFeedItem(_viaJson(item)),
+        isA<PrismFeedItem>().having((decoded) => decoded.wallpaper.colors, 'colors', colors),
+      );
+    }
+  });
+
   test('desktop companion version survives a category feed cache JSON round trip', () {
     final item = FeedItemEntity.prism(
       id: 'desktop-wall',
@@ -262,6 +280,8 @@ void main() {
       changed('id', <String>['bad'], core: true),
       changed('collections', 'bad'),
       changed('tags', <Object>[<String, Object>{}]),
+      changed('colors', 'bad'),
+      changed('colors', <Object>[1]),
       changed('review', 'bad'),
       changed('requiredStreakDays', 'bad'),
       changed('width', 'bad', core: true),
@@ -338,6 +358,7 @@ void main() {
     expect(decoded!.wallpaper.remixCount, 0);
     expect(decoded.wallpaper.isStreakExclusive, isFalse);
     expect(decoded.wallpaper.collections, isNull);
+    expect(decoded.wallpaper.colors, isNull);
   });
 
   test('creator price survives a JSON round trip, and a wall without one decodes to 0', () {

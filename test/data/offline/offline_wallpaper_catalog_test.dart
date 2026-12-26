@@ -229,6 +229,19 @@ void main() {
     expect((updated! as PrismFeedItem).wallpaper.title, 'Updated Title 7');
   });
 
+  test('Prism walls with and without colours are not written again after a restart', () async {
+    List<FeedItemEntity> walls() => <FeedItemEntity>[
+      prismItem('plain'),
+      prismItem('coloured', colors: <String>['orange', 'black']),
+    ];
+    await OfflineWallpaperCatalog(store: DurableJsonStore('catalog', directory: directory)).remember(walls());
+
+    final store = _CountingDurableJsonStore('catalog', directory: directory);
+    await OfflineWallpaperCatalog(store: store).remember(walls());
+
+    expect(store.writeBatchCalls, 0);
+  });
+
   test('remember reconciles committed keys into the index on partial batch write failure', () async {
     final store = _PartialFailDurableJsonStore('catalog', directory: directory);
     final catalog = OfflineWallpaperCatalog(store: store);
