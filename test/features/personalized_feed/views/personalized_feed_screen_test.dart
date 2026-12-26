@@ -21,6 +21,7 @@ import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
+import 'package:Prism/core/widgets/home/wallpapers/loading.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_tile.dart';
@@ -645,6 +646,40 @@ void main() {
 
     expect(find.byKey(const ValueKey<String>('following-human')), findsOneWidget);
     expect(pageTwoCalls, 2);
+  });
+
+  testWidgets('a first start with no connection loads, then offers Try again below the bundled starters', (
+    tester,
+  ) async {
+    final PersonalizedFeedPage starters = _page(<String>['starter-sunset', 'starter-prism']);
+    Completer<Result<PersonalizedFeedPage>> load = Completer<Result<PersonalizedFeedPage>>();
+    when(() => feedRepository.readCached()).thenAnswer((_) async => starters);
+    when(() => fetchUseCase(any())).thenAnswer((_) => load.future);
+    await pumpScreen(tester);
+    final Finder tryAgain = find.widgetWithText(PrismButton, 'Try again');
+    expect(find.byType(LoadingCards), findsOneWidget);
+    expect(tryAgain, findsNothing);
+
+    load.complete(Result.error(const NetworkFailure('offline')));
+    await _settle(tester);
+    expect(find.byType(LoadingCards), findsNothing);
+    expect(tryAgain, findsOneWidget);
+
+    // With no source at all the repository answers with the starters again, and no more pages.
+    load = Completer<Result<PersonalizedFeedPage>>();
+    await tester.tap(tryAgain);
+    await tester.pump();
+    load.complete(Result.success(PersonalizedFeedPage(items: starters.items, hasMore: false, fromCache: true)));
+    await _settle(tester);
+    expect(find.text(AppLocalizationsEn().wallpaperFeedCaughtUpTitle), findsNothing);
+    expect(tryAgain, findsOneWidget);
+
+    load = Completer<Result<PersonalizedFeedPage>>()
+      ..complete(Result.success(_page(<String>['w1', 'w2', 'w3', 'w4', 'w5', 'w6'])));
+    await tester.tap(tryAgain);
+    await _settle(tester);
+    expect(tryAgain, findsNothing);
+    expect(find.byType(WallpaperTile), findsWidgets);
   });
 
   testWidgets('Latest continues past an AI-only page by itself when AI is hidden', (tester) async {

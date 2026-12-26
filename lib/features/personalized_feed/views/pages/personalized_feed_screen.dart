@@ -21,6 +21,7 @@ import 'package:Prism/core/widgets/home/feed_scroll.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/core/widgets/sign_in_prompt.dart';
+import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/ads/data/ad_experiment_config.dart';
 import 'package:Prism/features/ads/views/widgets/experimental_inline_ad.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -1077,11 +1078,15 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     int crossAxisCount,
     int tileMemCacheHeight,
   ) {
-    if (state.items.isEmpty) {
+    // On a first start with no connection, the bundled starters are the whole feed. The carousel shows them, so the grid
+    // has nothing and must say what happens.
+    final bool onlyStarters =
+        visibleItems.isEmpty && state.items.isNotEmpty && state.items.every(BundledWallpapers.isStarter);
+    if (state.items.isEmpty || onlyStarters) {
       if (state.status == LoadStatus.initial || state.status == LoadStatus.loading) {
         return const <Widget>[SliverToBoxAdapter(child: LoadingCards(useFeedLayout: true))];
       }
-      if (state.status == LoadStatus.failure) {
+      if (state.status == LoadStatus.failure || onlyStarters) {
         return <Widget>[
           SliverToBoxAdapter(
             child: GlintState(
