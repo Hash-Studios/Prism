@@ -57,6 +57,25 @@ test("the emulator never sends requests to production", async () => {
   assert.equal(fetchMock.mock.callCount(), 0);
 });
 
+test("the job calls every function in its own project and logs the ones that did not answer", async () => {
+  const urls: string[] = [];
+  mock.method(globalThis, "fetch", async (url: string) => {
+    urls.push(url);
+    return new Response(null, {status: url.endsWith("/spendCoins") ? 503 : 204});
+  });
+  const warnMock = mock.method(logger, "warn", () => undefined);
+  const saved = process.env.GCLOUD_PROJECT;
+  process.env.GCLOUD_PROJECT = "demo";
+  try {
+    await keepFunctionsAwake.run({scheduleTime: "2026-12-26T00:00:00Z"});
+  } finally {
+    if (saved === undefined) delete process.env.GCLOUD_PROJECT;
+    else process.env.GCLOUD_PROJECT = saved;
+  }
+  assert.deepEqual(urls, AWAKE_FUNCTIONS.map((name) => `https://us-central1-demo.cloudfunctions.net/${name}`));
+  assert.deepEqual(warnMock.mock.calls.map((call) => call.arguments), [["keepFunctionsAwake: no answer", {failed: ["spendCoins"]}]]);
+});
+
 test("every real function in AWAKE_FUNCTIONS answers OPTIONS without an error", async () => {
   const warnMock = mock.method(logger, "warn", () => undefined);
   const errorMock = mock.method(logger, "error", () => undefined);

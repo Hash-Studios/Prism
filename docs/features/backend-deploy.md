@@ -177,6 +177,7 @@ Safe to run twice, with the reason. The exception is `buildWebCatalog`:
 | `onUserCreated` | The name reservation returns the name the user already holds. |
 | `onFavouriteWritten` | The ledger entry, the count and the quest coins are transactions with fixed ids. |
 | `sweepStalePhotoJobs` | The refund needs `state == "running"` and has a fixed transaction id. |
+| `keepFunctionsAwake` | It writes no data. A second copy only sends the same `OPTIONS` requests again. |
 
 Left in `asia-south1` on purpose:
 
