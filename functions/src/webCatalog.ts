@@ -1,6 +1,6 @@
 import * as admin from "firebase-admin";
 import {getRemoteConfig} from "firebase-admin/remote-config";
-import {createHash} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 import {logger} from "firebase-functions/v2";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
 import {onSchedule} from "firebase-functions/v2/scheduler";
@@ -10,7 +10,7 @@ import {isSectionId, publicFolderName, publicFolderSections, type PublicSection}
 import {DISCOVER_WEB_PAGE, FOLDER_TRENDING, FOLDER_TRENDING_DOC} from "./folderSignals";
 import {hasBlockedWord} from "./textSafety";
 import {r2Secrets} from "./r2Storage";
-import {parseDesktopVariant, readyDesktopCompanion} from "./studio/desktop";
+import {DESKTOP_COMPANIONS, parseDesktopVariant, readyDesktopCompanion} from "./studio/desktop";
 import {PALETTE} from "./wallColors";
 import {isWotdEligible, parseCollectionList} from "./wallEligibility";
 
@@ -23,6 +23,14 @@ import {isWotdEligible, parseCollectionList} from "./wallEligibility";
 export const WEB_WALLS = "webWalls";
 export const WEB_PAGES = "webPages";
 const STATE = "webCatalogState";
+// Heals what a quiet run cannot see. Below 24h so scheduler jitter does not move it to the next 2-hour slot.
+const FULL_REBUILD_MS = 23 * 60 * 60 * 1000;
+// A wall copy is stamped before its transaction commits, and Firestore allows a transaction 270 seconds.
+const SYNC_LAG_MS = 10 * 60 * 1000;
+// Some previews never work, so a build tries a missing blur again only while its wall copy is this new.
+const BLUR_RETRY_MS = 6 * 60 * 60 * 1000;
+const PROFILE_FIELDS = ["username", "name", "bio", "profilePhoto"];
+const FOLDER_FIELDS = ["name", "ownerId", "sections", "itemCount", "updatedAt", "discoveryHidden"];
 export const PAGE_SIZE = 24;
 const FOLDER_WALLS = 60;
 const CREATOR_FOLDERS = 12;
@@ -286,13 +294,70 @@ function sameWall(a: WebWall | undefined, b: WebWall): boolean {
 async function profilesOf(uids: string[]): Promise<Map<string, PublicProfile>> {
   const found = new Map<string, PublicProfile>();
   const unique = [...new Set(uids.filter((uid) => uid && !uid.includes("/")))];
-  for (let i = 0; i < unique.length; i += WRITE_CHUNK) {
-    await Promise.all(unique.slice(i, i + WRITE_CHUNK).map(async (uid) => {
-      const profile = publicProfile((await db.collection("profiles").doc(uid).get()).data());
-      if (profile) found.set(uid, profile);
-    }));
-  }
+  if (unique.length === 0) return found;
+  await Promise.all(chunks(unique, WRITE_CHUNK).map(async (part) => {
+    const snaps = await db.getAll(
+      ...part.map((uid) => db.collection("profiles").doc(uid)),
+      {fieldMask: PROFILE_FIELDS},
+    );
+    snaps.forEach((snap, i) => {
+      const profile = publicProfile(snap.data());
+      if (profile) found.set(part[i], profile);
+    });
+  }));
   return found;
+}
+
+/** Holds only `owner` from the start of a build until it ends, so a build that fails leaves no `inputs`. */
+interface BuildState {
+  owner: string;
+  startedAt: string;
+  revision: string;
+  // ponytail: one document holds every visible creator, good to about 30,000. Split it before that.
+  profileUids: string[];
+  inputs: string;
+}
+
+const buildRef = () => db.collection(STATE).doc("build");
+/** A newer build took over. The older one must not write any more, because its reads can be out of date. */
+class Superseded extends Error {}
+/** Cloud Run names each deploy, so new code or configuration rebuilds the pages once. */
+const revision = () => process.env.K_REVISION ?? "";
+const syncedSince = (startedAt: string) => new Date(Date.parse(startedAt) - SYNC_LAG_MS).toISOString();
+
+const popularIdsOf = (data: Doc | undefined): string[] => Array.isArray(data?.wallIds) ? data.wallIds.map(str) : [];
+
+function discoverOf(data: Doc | undefined): {trending: string[]; new: string[]} {
+  const ids = (list: unknown) => Array.isArray(list) ? list.map((entry) => str(entry?.id)).filter(Boolean) : [];
+  return {trending: ids(data?.trending), new: ids(data?.new)};
+}
+
+/** Moves when a companion or a creator uid comes or goes, which can leave the wall copy alone. 1 read per 1,000 documents. */
+async function countsNow(): Promise<number[] | null> {
+  try {
+    return await Promise.all([
+      db.collection(DESKTOP_COMPANIONS).where("status", "==", "ready"), db.collection("walls").where("creatorUid", ">", ""),
+    ].map(async (query) => (await query.count().get()).data().count));
+  } catch (error) {
+    // No page needs the counts, so a failure here starts a build and must not stop one.
+    logger.warn("webCatalog: could not count, so the pages are built.", {error: String(error)});
+    return null;
+  }
+}
+
+/** Everything the pages are made from. A build hashes what it read, so a change during the build differs next time. */
+function hashInputs(input: {
+  counts: number[] | null; premium: string[]; popularIds: string[]; discover: {trending: string[]; new: string[]};
+  folders: admin.firestore.QueryDocumentSnapshot[]; discoverPage: Doc | undefined;
+  profiles: Map<string, PublicProfile>; synced: Array<[string, string]>;
+}): string {
+  return hashOf({
+    ...input,
+    folders: input.folders.map((doc) => [doc.id, ...FOLDER_FIELDS.map((field) => doc.data()[field])]),
+    discoverPage: input.discoverPage && {...input.discoverPage, updatedAt: ""},
+    profiles: Object.fromEntries(input.profiles),
+    synced: Object.fromEntries(input.synced),
+  });
 }
 
 /**
@@ -493,7 +558,7 @@ export function buildPages(
   return pages;
 }
 
-const hashOf = (doc: PageDoc) => createHash("sha256").update(stableJson(doc)).digest("hex").slice(0, 20);
+const hashOf = (doc: unknown) => createHash("sha256").update(stableJson(doc)).digest("hex").slice(0, 20);
 
 async function inChunks<T>(values: T[], run: (value: T) => Promise<unknown>, size = WRITE_CHUNK): Promise<void> {
   for (let i = 0; i < values.length; i += size) await Promise.all(values.slice(i, i + size).map(run));
@@ -524,8 +589,33 @@ export function sectionGroups(shown: Array<{card: WebCard; sectionId?: string}>,
  * Docs are written only when they change, and a page that no longer exists is deleted.
  */
 export async function rebuildWebCatalog(): Promise<{walls: number; pages: number; written: number}> {
+  try {
+    return await build();
+  } catch (error) {
+    if (!(error instanceof Superseded)) throw error;
+    logger.info("webCatalog: stopped, a newer build took over.");
+    return {walls: 0, pages: 0, written: 0};
+  }
+}
+
+async function build(): Promise<{walls: number; pages: number; written: number}> {
+  const owner = randomUUID();
+  // After a build that did not end, this one compares every stored page.
+  const lastBuildEnded = await db.runTransaction(async (tx) => {
+    const ended = Boolean((await tx.get(buildRef())).data()?.inputs);
+    tx.set(buildRef(), {owner});
+    return ended;
+  });
+  // Every write goes through here, so an older build cannot put its pages over those of a newer one.
+  const whileOwner = <T>(run: (tx: admin.firestore.Transaction) => Promise<T>): Promise<T> =>
+    db.runTransaction(async (tx) => {
+      if ((await tx.get(buildRef())).data()?.owner !== owner) throw new Superseded();
+      return run(tx);
+    });
+  // Read every input after the claim. A build that read one before could take over from a newer build with old data.
   const now = webCatalogDeps.now();
   const premium = await webCatalogDeps.premium();
+  const counts = await countsNow();
   const [approved, existing, popularDoc, folderDocs, manifestDoc, discoverDoc] = await Promise.all([
     db.collection("walls").get(),
     db.collection(WEB_WALLS).get(),
@@ -541,9 +631,16 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
     if (SHARE_ID.test(id)) byId.set(id, [...(byId.get(id) ?? []), doc.data()]);
   }
   const ownerIds = folderDocs.docs.map((doc) => str(doc.data().ownerId));
-  const profiles = await profilesOf([...[...byId.values()].flat().map((wall) => str(wall.creatorUid)), ...ownerIds]);
+  const profileUids = [...new Set([
+    ...[...byId.values()]
+      .filter((rows) => rows.length === 1 && rows[0].review === true)
+      .map((rows) => str(rows[0].creatorUid)),
+    ...ownerIds,
+  ].filter((uid) => uid && !uid.includes("/")))].sort();
+  const profiles = await profilesOf(profileUids);
 
   let written = 0;
+  let settled = counts !== null;
   const ids = [...new Set([...byId.keys(), ...previous.keys()])];
   const projected = new Map<string, WebWall>();
   // One wall at a time could not finish a cold build of ~3,300 walls inside the timeout, so walls run in chunks.
@@ -559,7 +656,7 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
       return;
     }
     const ref = db.collection(WEB_WALLS).doc(id);
-    const current = await db.runTransaction(async (tx) => {
+    const current = await whileOwner(async (tx) => {
       const [latestRows, previousSnap] = await Promise.all([
         tx.get(db.collection("walls").where("id", "==", id).limit(2)), tx.get(ref),
       ]);
@@ -577,10 +674,14 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
       return {wall: next, written: true};
     });
     projected.set(id, current.wall);
+    // The wall or its creator changed after the reads above, so the creator pages may miss it.
+    if (!sameWall(current.wall, candidate)) settled = false;
     if (current.written) written++;
   }, WALL_CHUNK);
   // Pages keep the same wall order on every run, so their hashes only change when the walls do.
   const walls = new Map(ids.map((id) => [id, projected.get(id) as WebWall]));
+  const retryBlurSince = new Date(now.getTime() - BLUR_RETRY_MS).toISOString();
+  if ([...walls.values()].some((w) => w.state === "gated" && !w.blur && w.updatedAt >= retryBlurSince)) settled = false;
 
   const folders = await Promise.all(folderDocs.docs.map(async (doc) => {
     const data = doc.data();
@@ -600,11 +701,8 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
         Number(data.itemCount) >= 8,
     };
   }));
-  const popularIds = Array.isArray(popularDoc.data()?.wallIds) ? (popularDoc.data()?.wallIds as unknown[]).map(str) : [];
-  const discoverIds = (list: unknown) => Array.isArray(list) ? list.map((entry) => str(entry?.id)).filter(Boolean) : [];
-  const discover = {
-    trending: discoverIds(discoverDoc.data()?.trending), new: discoverIds(discoverDoc.data()?.new),
-  };
+  const popularIds = popularIdsOf(popularDoc.data());
+  const discover = discoverOf(discoverDoc.data());
   const pages = buildPages(walls, popularIds, folders.filter((f) => f.name), profiles, discover);
   const discoveryHeaders = new Map(folderDocs.docs.map((doc) => {
     const data = doc.data();
@@ -633,12 +731,12 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
     hashes[key] = hashOf(doc);
     // Incremental hide operations patch webPages/folders without touching this manifest. Compare that page
     // against the desired document on every build so a later unhide can restore identical content.
-    if (oldHashes[key] !== hashes[key] || key === DISCOVER_WEB_PAGE) writes.push([key, doc]);
+    if (!lastBuildEnded || oldHashes[key] !== hashes[key] || key === DISCOVER_WEB_PAGE) writes.push([key, doc]);
   }
   await inChunks(writes, async ([key, doc]) => {
     const ref = db.collection(WEB_PAGES).doc(key);
     if (key === DISCOVER_WEB_PAGE) {
-      await db.runTransaction(async (tx) => {
+      await whileOwner(async (tx) => {
         if (!(await discoverySnapshotCurrent(tx))) return;
         const current = await tx.get(ref);
         if (current.exists && stableJson({...current.data(), updatedAt: ""}) === stableJson({...doc, updatedAt: ""})) return;
@@ -649,16 +747,18 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
     }
     const current = (await ref.get()).data();
     if (current && stableJson({...current, updatedAt: ""}) === stableJson({...doc, updatedAt: ""})) return;
-    await ref.set({...doc, updatedAt: now.toISOString()});
+    await whileOwner(async (tx) => tx.set(ref, {...doc, updatedAt: now.toISOString()}));
     written++;
   });
   // A prior build may have removed this key from the manifest after its deletion guard saw a racing snapshot.
   // Keep retrying the concrete /folders document until a stable snapshot can safely delete it.
-  await inChunks([...new Set([...Object.keys(oldHashes).filter((key) => !(key in hashes)),
+  // A build that did not end may have stored pages that no manifest names, so look at the stored pages then.
+  const storedKeys = lastBuildEnded ? [] : (await db.collection(WEB_PAGES).select().get()).docs.map((doc) => doc.id);
+  await inChunks([...new Set([...[...Object.keys(oldHashes), ...storedKeys].filter((key) => !(key in hashes)),
     ...(!pages.has(DISCOVER_WEB_PAGE) ? [DISCOVER_WEB_PAGE] : [])])], async (key) => {
     const ref = db.collection(WEB_PAGES).doc(key);
     if (key === DISCOVER_WEB_PAGE) {
-      await db.runTransaction(async (tx) => {
+      await whileOwner(async (tx) => {
         if (!(await discoverySnapshotCurrent(tx))) return;
         const current = await tx.get(ref);
         if (!current.exists) return;
@@ -668,20 +768,64 @@ export async function rebuildWebCatalog(): Promise<{walls: number; pages: number
       return;
     }
     if (!(await ref.get()).exists) return;
-    await ref.delete();
+    await whileOwner(async (tx) => tx.delete(ref));
     written++;
   });
-  if (stableJson(oldHashes) !== stableJson(hashes)) {
-    await db.collection(STATE).doc("pages").set({hashes, builtAt: now.toISOString()});
-  }
+  const startedAt = now.toISOString();
+  const since = syncedSince(startedAt);
+  const state: BuildState = {owner, startedAt, revision: revision(), profileUids, inputs: hashInputs({
+    counts, premium, popularIds, discover, folders: folderDocs.docs, discoverPage: pages.get(DISCOVER_WEB_PAGE), profiles,
+    synced: [...walls].filter(([, wall]) => wall.updatedAt >= since).map(([id, wall]) => [id, wall.updatedAt]),
+  })};
+  await whileOwner(async (tx) => {
+    if (stableJson(oldHashes) !== stableJson(hashes)) {
+      tx.set(db.collection(STATE).doc("pages"), {hashes, builtAt: now.toISOString()});
+    }
+    if (settled) tx.set(buildRef(), state);
+  });
   logger.info("webCatalog: rebuilt.", {walls: walls.size, pages: pages.size, written});
   return {walls: walls.size, pages: pages.size, written};
+}
+
+/** The same hash as the last build made, from what the inputs are now. */
+async function inputsNow(state: BuildState): Promise<string> {
+  const [counts, premium, popularDoc, folderDocs, discoverDoc, discoverPage, profiles, synced] = await Promise.all([
+    countsNow(),
+    webCatalogDeps.premium(),
+    db.collection("popular").doc("current").get(),
+    db.collection("publicFolders").get(),
+    db.collection(FOLDER_TRENDING).doc(FOLDER_TRENDING_DOC).get(),
+    db.collection(WEB_PAGES).doc(DISCOVER_WEB_PAGE).get(),
+    profilesOf(state.profileUids),
+    db.collection(WEB_WALLS).where("updatedAt", ">=", syncedSince(state.startedAt)).select("updatedAt").get(),
+  ]);
+  return hashInputs({
+    counts, premium, popularIds: popularIdsOf(popularDoc.data()), discover: discoverOf(discoverDoc.data()),
+    folders: folderDocs.docs, discoverPage: discoverPage.data(), profiles,
+    synced: synced.docs.map((doc) => [doc.id, str(doc.data().updatedAt)]),
+  });
+}
+
+/** Rebuilds only when an input changed since the last build, after a deploy, and once a day. */
+export async function runScheduledWebCatalog(): Promise<{walls: number; pages: number; written: number; skipped?: boolean}> {
+  const state = (await buildRef().get()).data() as BuildState | undefined;
+  const age = webCatalogDeps.now().getTime() - Date.parse(state?.startedAt ?? "");
+  // The owner creates webCatalogState/alwaysBuild to make every run a full build again.
+  if (!state?.inputs || state.revision !== revision() || !(age >= 0 && age < FULL_REBUILD_MS) ||
+    (await db.collection(STATE).doc("alwaysBuild").get()).exists) return rebuildWebCatalog();
+  const inputs = await inputsNow(state).catch((error) => {
+    logger.warn("webCatalog: could not check for changes, so the pages are built.", {error: String(error)});
+    return "";
+  });
+  if (inputs !== state.inputs) return rebuildWebCatalog();
+  logger.info("webCatalog: skipped (no changes).");
+  return {walls: 0, pages: 0, written: 0, skipped: true};
 }
 
 export const buildWebCatalog = onSchedule(
   {schedule: "20 */2 * * *", timeZone: "UTC", region: US_REGION, retryCount: 1, memory: "1GiB", timeoutSeconds: 1800,
     secrets: r2Secrets},
   async () => {
-    await rebuildWebCatalog();
+    await runScheduledWebCatalog();
   },
 );
