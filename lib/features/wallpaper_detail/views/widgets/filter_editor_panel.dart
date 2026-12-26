@@ -9,6 +9,7 @@ import 'package:Prism/features/wallpaper_detail/domain/entities/crop_spec.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_edit_pipeline.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_filters.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
@@ -44,7 +45,9 @@ class FilterEditorPanel extends StatelessWidget {
 
   /// The filters in use, in the order they were picked.
   final List<WallpaperFilter> stack;
-  final WallpaperAdjustments adjustments;
+
+  /// A change rebuilds only the slider row whose value moved.
+  final ValueListenable<WallpaperAdjustments> adjustments;
   final bool effectsAvailable;
 
   /// Filters for the effect thumbnails. Filled as tiles are built, so they are not rebuilt on every frame.
@@ -302,7 +305,6 @@ class FilterEditorPanel extends StatelessWidget {
   }
 
   Widget _buildAdjustTab(BuildContext context, ColorScheme cs) {
-    final WallpaperAdjustments a = adjustments;
     final NumberFormat numberFormat = NumberFormat.decimalPattern(context.l10n.localeName);
     String localizedNumber(double value) => numberFormat.format(value.round());
     String signed(double value) => value.round() > 0 ? '+${localizedNumber(value)}' : localizedNumber(value);
@@ -320,10 +322,10 @@ class FilterEditorPanel extends StatelessWidget {
             cs,
             icon: Icons.blur_on_rounded,
             label: context.l10n.wallpaperFilterBlur,
-            value: a.blur * 100,
+            valueOf: (a) => a.blur * 100,
             min: 0,
             max: 100,
-            text: localizedNumber(a.blur * 100),
+            text: localizedNumber,
             onChanged: (v) => onAdjust((current) => current.copyWith(blur: v / 100)),
             onChangeEnd: (v) {
               final int bucket = (v.round() ~/ 10) * 10;
@@ -344,10 +346,10 @@ class FilterEditorPanel extends StatelessWidget {
             cs,
             icon: Icons.palette_outlined,
             label: context.l10n.wallpaperFilterHue,
-            value: a.hue,
+            valueOf: (a) => a.hue,
             min: -180,
             max: 180,
-            text: '${localizedNumber(a.hue)}°',
+            text: (v) => '${localizedNumber(v)}°',
             onChanged: (v) => onAdjust((current) => current.copyWith(hue: v)),
             onReset: () => onAdjust((current) => current.copyWith(hue: 0)),
           ),
@@ -356,10 +358,10 @@ class FilterEditorPanel extends StatelessWidget {
             cs,
             icon: Icons.water_drop_outlined,
             label: context.l10n.wallpaperFilterSaturation,
-            value: a.saturation * 100,
+            valueOf: (a) => a.saturation * 100,
             min: -100,
             max: 100,
-            text: signed(a.saturation * 100),
+            text: signed,
             onChanged: (v) => onAdjust((current) => current.copyWith(saturation: v / 100)),
             onReset: () => onAdjust((current) => current.copyWith(saturation: 0)),
           ),
@@ -368,10 +370,10 @@ class FilterEditorPanel extends StatelessWidget {
             cs,
             icon: Icons.light_mode_outlined,
             label: context.l10n.wallpaperFilterLightness,
-            value: a.lightness * 100,
+            valueOf: (a) => a.lightness * 100,
             min: -100,
             max: 100,
-            text: signed(a.lightness * 100),
+            text: signed,
             enabled: effectsAvailable,
             onChanged: (v) => onAdjust((current) => current.copyWith(lightness: v / 100)),
             onReset: () => onAdjust((current) => current.copyWith(lightness: 0)),
@@ -381,10 +383,10 @@ class FilterEditorPanel extends StatelessWidget {
             cs,
             icon: Icons.brightness_6_outlined,
             label: context.l10n.wallpaperFilterBrightness,
-            value: a.brightness * 100,
+            valueOf: (a) => a.brightness * 100,
             min: -100,
             max: 100,
-            text: signed(a.brightness * 100),
+            text: signed,
             onChanged: (v) => onAdjust((current) => current.copyWith(brightness: v / 100)),
             onReset: () => onAdjust((current) => current.copyWith(brightness: 0)),
           ),
@@ -398,16 +400,16 @@ class FilterEditorPanel extends StatelessWidget {
     ColorScheme cs, {
     required IconData icon,
     required String label,
-    required double value,
+    required double Function(WallpaperAdjustments) valueOf,
     required double min,
     required double max,
-    required String text,
+    required String Function(double) text,
     bool enabled = true,
     required ValueChanged<double> onChanged,
     ValueChanged<double>? onChangeEnd,
     required VoidCallback onReset,
   }) {
-    return Row(
+    Widget row(double value) => Row(
       children: [
         GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -444,12 +446,24 @@ class FilterEditorPanel extends StatelessWidget {
         SizedBox(
           width: 44,
           child: Text(
-            text,
+            text(value),
             textAlign: TextAlign.end,
             style: PrismTextStyles.body(context).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
           ),
         ),
       ],
+    );
+
+    double? shown;
+    Widget? current;
+    return ValueListenableBuilder<WallpaperAdjustments>(
+      valueListenable: adjustments,
+      builder: (_, adjustments, _) {
+        final double value = valueOf(adjustments);
+        if (value != shown) current = row(shown = value);
+        // The same widget again makes Flutter skip the row.
+        return current!;
+      },
     );
   }
 }
