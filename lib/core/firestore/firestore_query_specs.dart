@@ -80,6 +80,7 @@ class FirestoreQuerySpec {
     'isStream': isStream,
     'cachePolicy': cachePolicy.name,
     'dedupeWindowMs': dedupeWindowMs,
+    if (keepOnDevice) 'keepOnDevice': true,
   };
 
   Map<String, Object?> _toCacheKeyJson() => <String, Object?>{
@@ -89,6 +90,7 @@ class FirestoreQuerySpec {
     'limit': limit,
     'startAfterDocId': startAfterDocId,
     'startAfterFieldValues': startAfterFieldValues?.map(toJsonSafe).toList(growable: false),
+    if (keepOnDevice) 'keepOnDevice': true,
   };
 
   /// Structural query identity for in-memory caching and in-flight coalescing.

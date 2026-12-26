@@ -421,9 +421,9 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
 
   @override
   Future<Result<PrismWallpaper?>> fetchById(String id) async {
+    final blockedFuture = _userBlockRepository.loadBlockedCreators();
+    blockedFuture.ignore();
     try {
-      final blockedFuture = _userBlockRepository.loadBlockedCreators();
-      blockedFuture.ignore();
       final List<_PrismRow> results = await _firestoreClient.query<_PrismRow>(
         FirestoreQuerySpec(
           collection: FirebaseCollections.walls,
@@ -456,7 +456,22 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
         final FeedItemEntity? saved = await OfflineWallpaperCatalog.instance
             .find(WallpaperSource.prism, id)
             .onError((_, _) => null);
-        if (saved is PrismFeedItem) return Result.success(saved.wallpaper, fromCache: true);
+        if (saved is PrismFeedItem) {
+          final BlockedCreators? blocked = await blockedFuture.then<BlockedCreators?>(
+            (v) => v,
+            onError: (_, _) => null,
+          );
+          if (blocked != null) {
+            if (BlockedCreatorsFilter.hidesCreatorUid(saved.wallpaper.core.authorUid, blocked)) {
+              return Result.success(null);
+            }
+            return Result.success(saved.wallpaper, fromCache: true);
+          }
+        }
+        final Result<PrismWallpaper?> byDocId = await fetchByDocumentId(id);
+        if (byDocId.isSuccess && byDocId.data?.review == true) {
+          return Result.success(byDocId.data, fromCache: true);
+        }
       }
       return Result.error(_lookupFailure(error));
     }

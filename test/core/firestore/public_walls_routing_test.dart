@@ -48,7 +48,6 @@ class _Side {
     when(() => row.id).thenReturn(name);
     when(() => row.exists).thenReturn(true);
     when(row.data).thenReturn(<String, dynamic>{});
-    final _MockQuerySnapshot rows = _MockQuerySnapshot();
     when(() => rows.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[row]);
     final _MockMetadata metadata = _MockMetadata();
     when(() => metadata.isFromCache).thenReturn(false);
@@ -74,6 +73,7 @@ class _Side {
 
   final _MockFirestore firestore = _MockFirestore();
   final _MockCollection collection = _MockCollection();
+  final _MockQuerySnapshot rows = _MockQuerySnapshot();
   final _MockDoc doc = _MockDoc();
   final _MockBatch batch = _MockBatch();
 }
@@ -194,6 +194,129 @@ void main() {
         expect(result, <String>['account']);
       });
     });
+
+    test('a fast non-unavailable error from the default instance does not cancel a slow public read', () {
+      when(
+        () => account.collection.get(any()),
+      ).thenThrow(FirebaseException(plugin: 'cloud_firestore', code: 'internal'));
+      fakeAsync((async) {
+        final Completer<QuerySnapshot<Map<String, dynamic>>> slowPublic =
+            Completer<QuerySnapshot<Map<String, dynamic>>>();
+        when(() => public.collection.get(any())).thenAnswer((_) => slowPublic.future);
+        List<String>? result;
+        Object? error;
+        ids(_publicList).then<void>((value) => result = value, onError: (Object e) => error = e);
+        async.elapse(const Duration(seconds: 3));
+        expect(error, isNull);
+        expect(result, isNull);
+        slowPublic.complete(public.rows);
+        async.flushMicrotasks();
+        expect(error, isNull);
+        expect(result, <String>['public']);
+      });
+    });
+
+    test('a late error from the public instance does not cancel a slow default read', () {
+      fakeAsync((async) {
+        final Completer<QuerySnapshot<Map<String, dynamic>>> slowPublic =
+            Completer<QuerySnapshot<Map<String, dynamic>>>();
+        final Completer<QuerySnapshot<Map<String, dynamic>>> slowAccount =
+            Completer<QuerySnapshot<Map<String, dynamic>>>();
+        when(() => public.collection.get(any())).thenAnswer((_) => slowPublic.future);
+        when(() => account.collection.get(any())).thenAnswer((_) => slowAccount.future);
+        List<String>? result;
+        Object? error;
+        ids(_publicList).then<void>((value) => result = value, onError: (Object e) => error = e);
+        async.elapse(const Duration(seconds: 3));
+        slowPublic.completeError(FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'));
+        async.flushMicrotasks();
+        expect(error, isNull);
+        expect(result, isNull);
+        slowAccount.complete(account.rows);
+        async.flushMicrotasks();
+        expect(error, isNull);
+        expect(result, <String>['account']);
+      });
+    });
+
+    test('both sides failing after three seconds reports an error with no unhandled async error', () {
+      when(
+        () => account.collection.get(any()),
+      ).thenThrow(FirebaseException(plugin: 'cloud_firestore', code: 'internal'));
+      final List<Object> unhandled = <Object>[];
+      Object? error;
+      runZonedGuarded(() {
+        fakeAsync((async) {
+          final Completer<QuerySnapshot<Map<String, dynamic>>> zonedSlow =
+              Completer<QuerySnapshot<Map<String, dynamic>>>();
+          when(() => public.collection.get(any())).thenAnswer((_) => zonedSlow.future);
+          ids(_publicList).then<void>((_) {}, onError: (Object e) => error = e);
+          async.elapse(const Duration(seconds: 3));
+          expect(error, isNull);
+          zonedSlow.completeError(FirebaseException(plugin: 'cloud_firestore', code: 'deadline-exceeded'));
+          async.flushMicrotasks();
+        });
+      }, (Object e, StackTrace _) => unhandled.add(e));
+      expect(unhandled, isEmpty);
+      expect(error, isA<FirestoreError>().having((e) => e.code, 'code', 'internal'));
+    });
+
+    test('a late error from the losing public read does not become an unhandled async error', () {
+      final List<Object> unhandled = <Object>[];
+      List<String>? result;
+      runZonedGuarded(() {
+        fakeAsync((async) {
+          final Completer<QuerySnapshot<Map<String, dynamic>>> zonedSlow =
+              Completer<QuerySnapshot<Map<String, dynamic>>>();
+          when(() => public.collection.get(any())).thenAnswer((_) => zonedSlow.future);
+          ids(_publicList).then((value) => result = value);
+          async.elapse(const Duration(seconds: 4));
+          zonedSlow.completeError(FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'));
+          async.flushMicrotasks();
+        });
+      }, (Object e, StackTrace _) => unhandled.add(e));
+      expect(unhandled, isEmpty);
+      expect(result, <String>['account']);
+    });
+  });
+
+  test('an error from the public instance before three seconds fails without asking the default', () async {
+    when(
+      () => public.collection.get(any()),
+    ).thenThrow(FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'));
+
+    await expectLater(ids(_publicList), throwsA(isA<FirestoreError>().having((e) => e.code, 'code', 'unavailable')));
+    verifyNever(() => account.firestore.collection(any()));
+  });
+
+  test('keepOnDevice does not reuse a cached read from the public instance', () async {
+    const FirestoreQuerySpec publicSpec = FirestoreQuerySpec(
+      collection: 'walls',
+      sourceTag: 'test.public.cached',
+      filters: <FirestoreFilter>[_reviewed],
+      cachePolicy: FirestoreCachePolicy.memoryFirst,
+    );
+    const FirestoreQuerySpec keptSpec = FirestoreQuerySpec(
+      collection: 'walls',
+      sourceTag: 'test.kept.cached',
+      filters: <FirestoreFilter>[_reviewed],
+      cachePolicy: FirestoreCachePolicy.memoryFirst,
+      keepOnDevice: true,
+    );
+    expect(await ids(publicSpec), <String>['public']);
+    expect(await ids(keptSpec), <String>['account']);
+    verify(() => account.collection.get()).called(1);
+  });
+
+  test('queryUnaryServer preserves keepOnDevice', () async {
+    const FirestoreQuerySpec keptSpec = FirestoreQuerySpec(
+      collection: 'walls',
+      sourceTag: 'test.kept.server',
+      filters: <FirestoreFilter>[_reviewed],
+      keepOnDevice: true,
+    );
+    expect(await client.queryUnaryServer<String>(keptSpec, (_, id) => id), <String>['account']);
+    verifyNever(() => public.firestore.collection(any()));
   });
 
   test('a failed read is not kept, so the next one works when the network is back', () async {
@@ -214,7 +337,7 @@ void main() {
   });
 
   group('with Firebase', () {
-    setUpAll(() async {
+    setUpAll(() {
       TestWidgetsFlutterBinding.ensureInitialized();
       setupFirebaseCoreMocks();
     });
@@ -231,6 +354,10 @@ void main() {
       expect(firestore.app.options.projectId, Firebase.app().options.projectId);
       expect(firestore.settings.persistenceEnabled, isFalse);
       expect(FirebaseFirestore.instance.settings.persistenceEnabled, isNot(isFalse));
+
+      final FirebaseFirestore? reopened = await openPublicWallsFirestore();
+      expect(reopened!.app.name, 'publicWalls');
+      expect(reopened.settings.persistenceEnabled, isFalse);
     });
 
     test('a cursor document of one instance gives the same page on the other', () async {

@@ -108,4 +108,64 @@ void main() {
     client.queryError = FirestoreError(message: 'refused', code: 'permission-denied');
     expect((await repository.fetchById('SEEN')).isFailure, isTrue);
   });
+
+  test('offline, a link hides a blocked creator and still opens a cached doc-id wall', () async {
+    final Directory directory = Directory.systemTemp.createTempSync('prism_public_walls_blocked');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    PathProviderPlatform.instance = _Paths(directory.path);
+    const PrismWallpaper blockedWall = PrismWallpaper(
+      core: WallpaperCore(
+        id: 'BLOCKED',
+        source: WallpaperSource.prism,
+        fullUrl: '',
+        thumbnailUrl: 'https://example.com/blocked.jpg',
+        authorUid: 'creator-blocked',
+      ),
+      firestoreDocumentId: 'doc-blocked',
+    );
+    await OfflineWallpaperCatalog.instance.remember(<FeedItemEntity>[
+      const PrismFeedItem(id: 'BLOCKED', wallpaper: blockedWall),
+    ]);
+    final FakeFirestoreClient client = FakeFirestoreClient(
+      docs: <String, Map<String, Map<String, dynamic>>>{
+        'walls': <String, Map<String, dynamic>>{
+          'wotd-doc': <String, dynamic>{
+            'id': 'WOTD1',
+            'review': true,
+            'originalProtected': true,
+            'wallpaper_url': '',
+            'wallpaper_thumb': 'https://example.com/wotd.jpg',
+            'creatorUid': 'creator-ok',
+          },
+          'unreviewed-doc': <String, dynamic>{
+            'id': 'PENDING1',
+            'review': false,
+            'originalProtected': true,
+            'wallpaper_url': '',
+            'wallpaper_thumb': 'https://example.com/pending.jpg',
+            'creatorUid': 'creator-ok',
+          },
+        },
+      },
+    )..queryError = FirestoreError(message: 'offline', code: 'unavailable');
+    final FakeUserBlockRepository blockRepo = FakeUserBlockRepository.pending()
+      ..completeInitial(<String>{'creator-blocked'});
+    final PrismWallpaperRepositoryImpl repository = PrismWallpaperRepositoryImpl(
+      client,
+      FakeFeedCacheLocalDataSource(),
+      blockRepo,
+    );
+
+    final blockedResult = await repository.fetchById('BLOCKED');
+    expect(blockedResult.isSuccess, isTrue);
+    expect(blockedResult.data, isNull);
+
+    final wotdResult = await repository.fetchById('wotd-doc');
+    expect(wotdResult.isSuccess, isTrue);
+    expect(wotdResult.fromCache, isTrue);
+    expect(wotdResult.data?.id, 'WOTD1');
+
+    final unreviewedResult = await repository.fetchById('unreviewed-doc');
+    expect(unreviewedResult.isFailure, isTrue);
+  });
 }

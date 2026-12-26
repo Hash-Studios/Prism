@@ -53,6 +53,7 @@ Future<FirebaseFirestore?>? publicWallsFirestore;
 /// this app, and the rules let anyone list reviewed walls. Returns null when it cannot open: the lists then use the
 /// default instance.
 Future<FirebaseFirestore?> openPublicWallsFirestore() async {
+  if (Env.localQa || Env.creatorStatsEmulator) return null;
   try {
     final FirebaseApp app = await Firebase.initializeApp(
       name: 'publicWalls',
@@ -709,10 +710,35 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     try {
       return await public.timeout(_publicWallsPatience);
     } on TimeoutException {
-      return Future.any(<Future<QuerySnapshot<Map<String, dynamic>>>>[
-        public,
-        onDefault().then((query) => query.get(server)),
-      ]);
+      final Completer<QuerySnapshot<Map<String, dynamic>>> winner = Completer<QuerySnapshot<Map<String, dynamic>>>();
+      Object? firstError;
+      StackTrace? firstStackTrace;
+      int pending = 2;
+
+      void onValue(QuerySnapshot<Map<String, dynamic>> snapshot) {
+        if (!winner.isCompleted) winner.complete(snapshot);
+      }
+
+      void onError(Object error, StackTrace stackTrace, {required bool endOfflineWait}) {
+        if (winner.isCompleted) return;
+        pending--;
+        if (endOfflineWait && mapFirestoreError(error).code == 'unavailable') {
+          winner.completeError(error, stackTrace);
+          return;
+        }
+        if (pending == 0) {
+          winner.completeError(firstError ?? error, firstStackTrace ?? stackTrace);
+        } else {
+          firstError = error;
+          firstStackTrace = stackTrace;
+        }
+      }
+
+      public.then(onValue, onError: (Object e, StackTrace s) => onError(e, s, endOfflineWait: false));
+      Future<Query<Map<String, dynamic>>>.sync(onDefault)
+          .then((query) => query.get(server))
+          .then(onValue, onError: (Object e, StackTrace s) => onError(e, s, endOfflineWait: true));
+      return winner.future;
     }
   }
 
@@ -1074,6 +1100,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       startAfterDocId: spec.startAfterDocId,
       startAfterFieldValues: spec.startAfterFieldValues,
       cachePolicy: FirestoreCachePolicy.serverOnly,
+      keepOnDevice: spec.keepOnDevice,
     );
     return query<T>(serverSpec, map);
   }
