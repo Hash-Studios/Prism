@@ -329,11 +329,15 @@ class _WrappedStoryState extends State<WrappedStory> with TickerProviderStateMix
       );
     }
     if (!LowDataMode.enabled.value && index + 1 < _cards.length) {
-      for (final String url in wrappedCardImages(_cards[index + 1])) {
+      final List<String> urls = wrappedCardImages(_cards[index + 1]);
+      for (final String url in urls) {
         if (url.isNotEmpty) {
           unawaited(
             precacheImage(
-              CachedNetworkImageProvider(url, cacheManager: PrismImageCache.instance),
+              ResizeImage(
+                CachedNetworkImageProvider(url, cacheManager: PrismImageCache.instance),
+                height: _decodeHeight(urls),
+              ),
               context,
               onError: (_, _) {},
             ),
@@ -418,12 +422,15 @@ class _WrappedStoryState extends State<WrappedStory> with TickerProviderStateMix
 
   Widget _background(WrappedCard card) {
     final List<String> urls = wrappedCardImages(card);
-    final int cache = (MediaQuery.sizeOf(context).height * MediaQuery.devicePixelRatioOf(context)).round();
     return WrappedCollage(
-      tiles: <Widget>[
-        for (final String url in urls) PrismImageTile(url: url, memCacheHeight: urls.length > 1 ? cache ~/ 2 : cache),
-      ],
+      tiles: <Widget>[for (final String url in urls) PrismImageTile(url: url, memCacheHeight: _decodeHeight(urls))],
     );
+  }
+
+  /// The tiles and the precache of the next card share this, else each image decodes twice.
+  int _decodeHeight(List<String> urls) {
+    final int screen = (MediaQuery.sizeOf(context).height * MediaQuery.devicePixelRatioOf(context)).round();
+    return urls.length > 1 ? screen ~/ 2 : screen;
   }
 
   @override

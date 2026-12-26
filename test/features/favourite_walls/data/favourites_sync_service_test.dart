@@ -738,7 +738,7 @@ void main() {
     expect(firestore.writes.single.data!['createdAt'], DateTime.utc(2026, 1, 2, 3, 4, 5));
     expect(firestore.writes.single.data!['favouritedAt'], DateTime.utc(2026, 2, 3, 4, 5, 6));
     expect(firestore.writes.single.data!.containsKey('pinnedAt'), isFalse);
-    expect((await local.readFavouriteOperation('u', 'replayed'))!['status'], 'synced');
+    expect(await local.readFavouriteOperation('u', 'replayed'), isNull);
     expect(operation['status'], 'pending');
   });
 
@@ -849,7 +849,7 @@ void main() {
     await local.waitForStatus('starter-sunset', 'synced');
 
     expect(firestore.writes, isEmpty);
-    expect((await local.readFavouriteOperation('u', 'starter-sunset'))!['status'], 'synced');
+    expect(await local.readFavouriteOperation('u', 'starter-sunset'), isNull);
   });
 
   test('a failed guest merge does not stop the sync and keeps the guest list', () async {

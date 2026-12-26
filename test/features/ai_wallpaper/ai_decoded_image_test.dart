@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/features/ai_wallpaper/views/widgets/ai_decoded_image.dart';
+import 'package:Prism/features/ai_wallpaper/views/widgets/ai_result_view.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -20,6 +21,16 @@ class _PendingOfflineAssetStore extends OfflineAssetStore {
 
   @override
   Future<File?> lookup(String source) => lookupResult;
+}
+
+class _FileOrMissStore extends OfflineAssetStore {
+  _FileOrMissStore(this.file) : super(directory: Directory.systemTemp);
+
+  static const String url = 'https://example.com/take-1.png';
+  final File file;
+
+  @override
+  Future<File?> lookup(String source) async => source == url && file.existsSync() ? file : null;
 }
 
 void main() {
@@ -171,5 +182,48 @@ void main() {
     expect(sheet.cacheManager, same(fullCache));
     expect(sheet.memCacheWidth, 192);
     expect(sheet.memCacheHeight, 336);
+  });
+
+  testWidgets('loads from the network when the cached file is deleted after the lookup', (tester) async {
+    const String url = 'https://example.com/ai-deleted.png';
+    final StreamController<FileResponse> response = StreamController<FileResponse>.broadcast();
+    addTearDown(response.close);
+    OfflineAssetStore.testOverride = _PendingOfflineAssetStore(
+      Future<File?>.value(File('${directory.path}/deleted.png')),
+    );
+    when(() => fullCache.getFileStream(url, withProgress: true)).thenAnswer((_) => response.stream);
+
+    await tester.pumpWidget(const MaterialApp(home: AiDecodedImage(url: url, logicalWidth: 120, logicalHeight: 200)));
+    for (int i = 0; i < 20 && find.byType(CachedNetworkImage).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+
+    expect(find.byType(CachedNetworkImage), findsOneWidget);
+  });
+
+  testWidgets('the result hero loads a take from the network after its cached file is deleted', (tester) async {
+    final StreamController<FileResponse> response = StreamController<FileResponse>.broadcast();
+    addTearDown(response.close);
+    when(() => fullCache.getFileStream(any(), withProgress: true)).thenAnswer((_) => response.stream);
+    final File cached = File('${directory.path}/hero.gif')
+      ..writeAsBytesSync(base64Decode('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='));
+    OfflineAssetStore.testOverride = _FileOrMissStore(cached);
+    ImageProvider shown() => (tester.widget<Image>(find.byType(Image).last).image as ResizeImage).imageProvider;
+    Future<void> show(String url) async {
+      await tester.pumpWidget(MaterialApp(home: AiResultHero(url: url)));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await tester.pump();
+    }
+
+    await show(_FileOrMissStore.url);
+    expect(shown(), isA<FileImage>());
+
+    // The second take never finishes loading here, so the first one is still on screen.
+    await show('https://example.com/take-2.png');
+    cached.deleteSync();
+    await show(_FileOrMissStore.url);
+
+    verify(() => fullCache.getFileStream(_FileOrMissStore.url, withProgress: true)).called(1);
   });
 }

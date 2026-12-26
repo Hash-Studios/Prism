@@ -70,7 +70,7 @@ class _PanelHostState extends State<_PanelHost> with SingleTickerProviderStateMi
     controller: _controller,
     thumbProvider: const AssetImage(''),
     stack: const <WallpaperFilter>[],
-    adjustments: WallpaperAdjustments.none,
+    adjustments: ValueNotifier(WallpaperAdjustments.none),
     effectsAvailable: false,
     kernelThumbFilters: const <KernelEffect, ui.ImageFilter>{},
     onClear: () {},
