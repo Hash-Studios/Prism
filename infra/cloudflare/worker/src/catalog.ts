@@ -2,7 +2,7 @@
 // Pages render from the webWalls and webPages projections (functions/src/webCatalog.ts), which hold public fields
 // only. The HTML is the same for every visitor, so one edge-cached copy serves crawlers and people alike.
 
-import { computeWeakEtag, edgeCache, etagMatches, hashHexSync, notModifiedResponse, utf8ByteLength } from './http_cache';
+import { FIRESTORE_ORIGIN, computeWeakEtag, edgeCache, etagMatches, hashHexSync, notModifiedResponse, utf8ByteLength } from './http_cache';
 import { formatCount, renderOgCardHtml } from './og_card';
 import {
   buildAndroidIntentUrl, escapeAttribute, escapeHtml, FOLDER_INVITE_CODE, NOT_OPENED_SCRIPT, playStoreLink, screenshotCard,
@@ -478,7 +478,7 @@ async function readDoc<T>(
   env: CatalogEnv, path: string, timeoutMs = FIRESTORE_TIMEOUT_MS, fieldPaths?: readonly string[],
 ): Promise<T | null> {
   if (!env.FIREBASE_PROJECT_ID) throw new FirestoreUnavailable('no project id');
-  const origin = env.CATALOG_FIRESTORE_ORIGIN || 'https://firestore.googleapis.com';
+  const origin = env.CATALOG_FIRESTORE_ORIGIN || FIRESTORE_ORIGIN;
   const url = new URL(`${origin}/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/`
     + path.split('/').map(encodeURIComponent).join('/'));
   if (fieldPaths) {

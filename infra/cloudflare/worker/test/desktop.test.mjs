@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import worker from '../src/index.ts';
 
 const DESKTOP_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36';
-const FIRESTORE_PREFIX = 'https://firestore.googleapis.com/v1/projects/prism-test/databases/(default)/documents/';
+const FIRESTORE_PREFIX = 'https://firestore.us.rep.googleapis.com/v1/projects/prism-test/databases/(default)/documents/';
 const PREVIEW_PREFIX = 'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview';
 const MIXPANEL_PREFIX = 'https://api-js.mixpanel.com/';
 const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.hash.prism';
