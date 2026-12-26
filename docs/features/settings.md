@@ -16,6 +16,7 @@
 - Copy: row titles use sentence case. User text says "wallpaper", not "wall". Toasts have no trailing "!". The retry text is "Try again."
 - The Wallpaper history row shows on Android only. iOS cannot set a wallpaper from the app, so the list would stay empty.
 - Auto-rotate wallpapers is Premium and Android only.
+- Clear cache and the cache size cover `libCachedImageData`, `prism_images`, `prism_full`, `prism_live_videos` and `prism_tint`. Clear cache also deletes files without a database row, but not a download that is in progress. The originals in `OfflineAssetStore` stay.
 
 ## Limits
 

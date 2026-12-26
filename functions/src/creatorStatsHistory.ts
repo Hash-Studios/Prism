@@ -2,8 +2,6 @@ import * as admin from "firebase-admin";
 import {createHash} from "node:crypto";
 import {onDocumentCreated} from "firebase-functions/v2/firestore";
 import {db, REGION, str} from "./common";
-import {HttpsError} from "firebase-functions/v2/https";
-import {logger} from "firebase-functions/v2";
 import {normalizeId} from "./viewStats";
 import {prepareFundEvent} from "./creatorFund/events";
 
@@ -69,35 +67,20 @@ export async function activeOwner(tx: admin.firestore.Transaction, uid: string):
   return user.exists && user.data()?.deleted !== true && barrier.data()?.closed !== true;
 }
 
-export class IdentityCapacityError extends HttpsError {
-  constructor() {
-    super("resource-exhausted", "Creator stats global identity capacity exceeded. Contact support.");
-  }
-}
-
-async function projectHistoryEvent(path: string, project: () => Promise<void>): Promise<void> {
-  try {
-    await project();
-  } catch (error) {
-    if (!(error instanceof IdentityCapacityError)) throw error;
-    logger.error("Creator stats history skipped because identity capacity was exceeded.", {path});
-  }
-}
-
-export const MAX_IDENTITY_WALLS = 20000;
-export async function readWallIdentities(tx: admin.firestore.Transaction) {
-  const walls = await tx.get(db.collection("walls").select("id", "creatorUid", "review").limit(MAX_IDENTITY_WALLS + 1));
-  if (walls.size > MAX_IDENTITY_WALLS) {
-    throw new IdentityCapacityError();
-  }
+const RESUBMITTED_ID = /^RS[0-9A-F]{40}$/;
+/**
+ * The walls that store one of these IDs, by normalized ID. Null means that two walls share it. An `in` query matches
+ * the exact spelling: a resubmitted wall stores `RS` plus lower-case hex, every other server and app ID is normalized.
+ */
+export async function readWallIdentities(tx: admin.firestore.Transaction, ids: string[]) {
+  const stored = [...new Set(ids.flatMap((id) =>
+    RESUBMITTED_ID.test(id) ? [id, `RS${id.slice(2).toLowerCase()}`] : [id]))];
+  const chunks = Array.from({length: Math.ceil(stored.length / 30)}, (_, i) => stored.slice(i * 30, (i + 1) * 30));
+  const pages = await Promise.all(chunks.map((chunk) =>
+    tx.get(db.collection("walls").where("id", "in", chunk).select("id", "creatorUid", "review"))));
   const identities = new Map<string, admin.firestore.QueryDocumentSnapshot | null>();
-  for (const wall of walls.docs) {
-    let id: string;
-    try {
-      id = normalizeId(wall.data().id);
-    } catch {
-      continue;
-    }
+  for (const wall of pages.flatMap((page) => page.docs)) {
+    const id = normalizeId(wall.data().id);
     identities.set(id, identities.has(id) ? null : wall);
   }
   return identities;
@@ -126,7 +109,8 @@ export async function countFolderCreation(source: admin.firestore.DocumentSnapsh
     }
     const docId = str(item.wallpaperDocumentId);
     if (docId.includes("/")) return;
-    const wall = docId ? await tx.get(db.doc(`walls/${docId}`)) : canonicalWall(await readWallIdentities(tx), id);
+    const wall = docId ? await tx.get(db.doc(`walls/${docId}`)) :
+      canonicalWall(await readWallIdentities(tx, [id, item.id]), id);
     let wallId: string;
     try {
       wallId = normalizeId(wall?.data()?.id);
@@ -150,6 +134,6 @@ export const onCreatorStatsFolderCreated = onDocumentCreated(
   {document: "folders/{folderId}/items/{itemId}", region: REGION, retry: true},
   async (event) => {
     const source = event.data;
-    if (source) await projectHistoryEvent(source.ref.path, () => countFolderCreation(source));
+    if (source) await countFolderCreation(source);
   },
 );

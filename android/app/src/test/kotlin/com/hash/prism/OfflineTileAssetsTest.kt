@@ -14,7 +14,7 @@ internal class OfflineTileAssetsTest {
     @Test fun categoryWallpaperUsesLiveFetchWhenNoRetainedCandidatesExist() {
         var fetched = false
 
-        val wallpaper = MyTileService.categoryWallpaper(emptyList()) {
+        val wallpaper = MyTileService.categoryWallpaper({ emptyList() }) {
             fetched = true
             "https://example.com/live.jpg"
         }
@@ -23,10 +23,10 @@ internal class OfflineTileAssetsTest {
         org.junit.Assert.assertEquals("https://example.com/live.jpg", wallpaper)
     }
 
-    @Test fun categoryWallpaperPrefersLiveResultWhenRetainedCandidatesExist() {
+    @Test fun categoryWallpaperNeverOpensRetainedCandidatesWhenLiveFetchWorks() {
         var fetched = false
 
-        val wallpaper = MyTileService.categoryWallpaper(listOf("file-url")) {
+        val wallpaper = MyTileService.categoryWallpaper({ throw AssertionError("opened saved pictures") }) {
             fetched = true
             "https://example.com/live.jpg"
         }
@@ -36,7 +36,7 @@ internal class OfflineTileAssetsTest {
     }
 
     @Test fun categoryWallpaperFallsBackToRetainedCandidateWhenLiveFetchFails() {
-        val wallpaper = MyTileService.categoryWallpaper(listOf("file-url")) {
+        val wallpaper = MyTileService.categoryWallpaper({ listOf("file-url") }) {
             throw java.io.IOException("offline")
         }
 
@@ -46,10 +46,22 @@ internal class OfflineTileAssetsTest {
     @Test fun categoryWallpaperPreservesLiveFailureWhenNoRetainedCandidateExists() {
         val failure = java.io.IOException("offline")
         try {
-            MyTileService.categoryWallpaper(emptyList()) { throw failure }
+            MyTileService.categoryWallpaper({ emptyList() }) { throw failure }
             throw AssertionError("Expected live failure")
         } catch (error: java.io.IOException) {
             org.junit.Assert.assertSame(failure, error)
+        }
+    }
+
+    @Test fun categoryWallpaperPreservesLiveFailureWhenRetainedLookupThrows() {
+        val failure = java.io.IOException("offline")
+        val fallbackFailure = RuntimeException("storage unavailable")
+        try {
+            MyTileService.categoryWallpaper({ throw fallbackFailure }) { throw failure }
+            throw AssertionError("Expected live failure")
+        } catch (error: java.io.IOException) {
+            org.junit.Assert.assertSame(failure, error)
+            org.junit.Assert.assertArrayEquals(arrayOf(fallbackFailure), error.suppressed)
         }
     }
 }

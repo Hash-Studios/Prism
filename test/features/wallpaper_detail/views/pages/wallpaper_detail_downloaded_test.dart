@@ -254,10 +254,9 @@ void main() {
       ),
     );
 
-    ImageProvider unwrap(ImageProvider provider) => provider is ResizeImage ? provider.imageProvider : provider;
     final localImages = tester
         .widgetList<Image>(find.byType(Image))
-        .map((image) => unwrap(image.image))
+        .map((image) => unwrapImageProvider(image.image))
         .whereType<FileImage>()
         .toList();
     expect(localImages.length, greaterThan(1));
@@ -383,9 +382,7 @@ void main() {
           find
               .byWidgetPredicate((Widget widget) {
                 if (widget is! Image) return false;
-                final ImageProvider provider = widget.image is ResizeImage
-                    ? (widget.image as ResizeImage).imageProvider
-                    : widget.image;
+                final ImageProvider provider = unwrapImageProvider(widget.image);
                 return provider is FileImage && provider.file.path == setup.retained.path;
               })
               .evaluate()
@@ -403,9 +400,7 @@ void main() {
     expect(resolved?.path, setup.retained.path);
     Finder retainedImageFinder() => find.byWidgetPredicate((Widget widget) {
       if (widget is! Image) return false;
-      final ImageProvider provider = widget.image is ResizeImage
-          ? (widget.image as ResizeImage).imageProvider
-          : widget.image;
+      final ImageProvider provider = unwrapImageProvider(widget.image);
       return provider is FileImage && provider.file.path == setup.retained.path;
     });
     for (var i = 0; i < 50 && retainedImageFinder().evaluate().isEmpty; i++) {
@@ -416,7 +411,7 @@ void main() {
 
     final List<FileImage> displayedLocalImages = tester
         .widgetList<Image>(find.byType(Image))
-        .map((Image image) => image.image is ResizeImage ? (image.image as ResizeImage).imageProvider : image.image)
+        .map((Image image) => unwrapImageProvider(image.image))
         .whereType<FileImage>()
         .toList(growable: false);
     final List<FileImage> retainedImages = displayedLocalImages

@@ -7,6 +7,22 @@ if (!admin.apps.length) {
 
 export const db = admin.firestore();
 export const REGION = "asia-south1";
+
+/**
+ * The Firestore host for a function that runs at `source`, or undefined for the default. The database is in the US
+ * (nam5). From asia-south1 a query through the default host takes up to four trips across the ocean, and one through
+ * the US host takes one. The US host has no real-time listeners, and no function uses them.
+ */
+export function firestoreHost(
+  source = process.env.EVENTARC_CLOUD_EVENT_SOURCE,
+  emulatorHost = process.env.FIRESTORE_EMULATOR_HOST,
+): string | undefined {
+  if (emulatorHost) return undefined;
+  return source?.includes(`/locations/${REGION}/`) ? "firestore.us.rep.googleapis.com" : undefined;
+}
+
+const host = firestoreHost();
+if (host) db.settings({host});
 export const US_REGION = "us-central1";
 export const CALLABLE_REGIONS = [REGION, US_REGION];
 

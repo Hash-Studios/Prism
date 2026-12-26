@@ -96,7 +96,7 @@ void main() {
               controller: TabController(length: 3, vsync: const TestVSync()),
               thumbProvider: MemoryImage(Uint8List.fromList(pixel)),
               stack: const <WallpaperFilter>[],
-              adjustments: WallpaperAdjustments.none,
+              adjustments: ValueNotifier(WallpaperAdjustments.none),
               effectsAvailable: false,
               kernelThumbFilters: const <KernelEffect, ui.ImageFilter>{},
               onClear: () {},

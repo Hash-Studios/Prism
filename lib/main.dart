@@ -38,6 +38,7 @@ import 'package:Prism/core/monitoring/sentry_user_scope.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/persistence/bootstrap/persistence_bootstrap.dart';
+import 'package:Prism/core/persistence/data_sources/cache_maintenance_service.dart';
 import 'package:Prism/core/persistence/data_sources/notifications_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_runtime.dart';
@@ -411,6 +412,7 @@ Future<void> main() async {
         unawaited(AdConsent.instance.requestTracking());
         unawaited(PurchasesService.instance.configureEarly());
         unawaited(MetaAttribution.instance.start());
+        unawaited(deleteUntrackedCacheFilesOnce(SettingsLocalDataSource(PersistenceRuntime.store)));
         unawaited(
           FirebaseInit.readyFuture.then(
             (firebaseInitialized) => _deferredStartup(firebaseInitialized: firebaseInitialized),

@@ -17,19 +17,19 @@ internal class MyTileService : WallpaperTileService() {
         val category = readPreferenceString { prefs.getString("flutter.quick_tile.category.name", null) }?.trim()
         check(!category.isNullOrEmpty()) { "Open Prism and configure the Quick Tile first" }
         val target = TileWallpaperTarget.parse(prefs.getString("flutter.quick_tile.category.target", null))
-        val roots = listOf(
+        val url = categoryWallpaper({ retainedUrls(prefs) }) { fetchLiveWallpaper(prefs, category) }
+        return Wallpaper(url, target)
+    }
+
+    private fun retainedUrls(prefs: SharedPreferences): List<String> = retainedCategoryUrls(
+        readPreferenceString { prefs.getString(OfflineTileAssets.CATEGORY_URLS_PREFERENCE, null) },
+        readPreferenceString { prefs.getString(OfflineTileAssets.PATHS_PREFERENCE, null) },
+        listOf(
             File(filesDir, "prism/offline/assets/assets"),
             File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Prism/Downloads"),
             File(Environment.getExternalStorageDirectory(), "Prism/Downloads"),
-        )
-        val urls = retainedCategoryUrls(
-            readPreferenceString { prefs.getString(OfflineTileAssets.CATEGORY_URLS_PREFERENCE, null) },
-            readPreferenceString { prefs.getString(OfflineTileAssets.PATHS_PREFERENCE, null) },
-            roots,
-        )
-        val url = categoryWallpaper(urls) { fetchLiveWallpaper(prefs, category) }
-        return Wallpaper(url, target)
-    }
+        ),
+    )
 
     private fun fetchLiveWallpaper(prefs: SharedPreferences, category: String): String {
         val query = URLEncoder.encode(category, "UTF-8")
@@ -88,10 +88,17 @@ internal class MyTileService : WallpaperTileService() {
         const val PEXELS_SOURCE = "pexels"
         const val WALLHAVEN_SOURCE = "wallhaven"
 
-        internal fun categoryWallpaper(retainedCandidates: List<String>, fetchLive: () -> String): String = try {
+        /** [retainedCandidates] opens each saved picture, so it runs only when [fetchLive] fails. */
+        internal fun categoryWallpaper(retainedCandidates: () -> List<String>, fetchLive: () -> String): String = try {
             fetchLive()
         } catch (error: Exception) {
-            retainedCandidates.randomOrNull() ?: throw error
+            val candidates = try {
+                retainedCandidates()
+            } catch (fallbackError: Exception) {
+                if (fallbackError !== error) error.addSuppressed(fallbackError)
+                throw error
+            }
+            candidates.randomOrNull() ?: throw error
         }
 
         internal fun retainedCategoryUrls(rawUrls: String?, rawPaths: String?, allowedRoots: List<File>): List<String> {

@@ -192,6 +192,45 @@ void main() {
     expect(FakeVideoController.created.single.playCalls, greaterThanOrEqualTo(1));
   });
 
+  testWidgets('hiding a feed tab passes the feed slot and resumes playback on return', (WidgetTester tester) async {
+    Widget tabs({required int active}) => _app(
+      IndexedStack(
+        index: active,
+        children: <Widget>[
+          TickerMode(
+            enabled: active == 0,
+            child: Center(child: SizedBox(width: 300, height: 600, child: _video(LiveSurface.feed))),
+          ),
+          TickerMode(
+            enabled: active == 1,
+            child: Center(child: SizedBox(width: 300, height: 600, child: _video(LiveSurface.feed))),
+          ),
+        ],
+      ),
+    );
+
+    await tester.pumpWidget(tabs(active: 0));
+    await _settle(tester);
+    expect(FakeVideoController.created, hasLength(1));
+    final FakeVideoController firstTab = FakeVideoController.created.single;
+    expect(firstTab.playCalls, greaterThanOrEqualTo(1));
+
+    await tester.pumpWidget(tabs(active: 1));
+    await _settle(tester);
+    await _settle(tester);
+    expect(firstTab.disposed, isTrue);
+    expect(FakeVideoController.created, hasLength(2));
+    final FakeVideoController secondTab = FakeVideoController.created.last;
+    expect(secondTab.playCalls, greaterThanOrEqualTo(1));
+
+    await tester.pumpWidget(tabs(active: 0));
+    await _settle(tester);
+    await _settle(tester);
+    expect(secondTab.disposed, isTrue);
+    expect(FakeVideoController.created, hasLength(3));
+    expect(FakeVideoController.created.last.playCalls, greaterThanOrEqualTo(1));
+  });
+
   testWidgets('reduced motion shows the detail poster and a play button, not a video', (WidgetTester tester) async {
     await tester.pumpWidget(
       _app(Center(child: SizedBox(width: 300, height: 600, child: _video(LiveSurface.detail))), reducedMotion: true),

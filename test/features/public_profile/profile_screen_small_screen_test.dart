@@ -103,6 +103,7 @@ class _FakeProfileRepository implements PublicProfileRepository {
   Future<Result<({List<PublicProfileWallEntity> items, bool hasMore})>> fetchWalls({
     required String userId,
     required bool refresh,
+    void Function(({List<PublicProfileWallEntity> items, bool hasMore}))? onCached,
   }) => throw UnimplementedError();
 
   @override

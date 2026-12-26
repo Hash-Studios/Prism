@@ -1,7 +1,7 @@
 # Coin packs (roadmap J2)
 
 - Users buy Prism Coins with real money. Each pack is a consumable in-app purchase sold through RevenueCat. The server grants the coins. The app never does.
-- Remote Config flag `coin_packs_enabled`, default `false`.
+- Remote Config flag `coin_packs_enabled`. The code default is `false`. Remote Config sets it to `true` for everyone.
 
 ## Packs
 
@@ -38,6 +38,7 @@
 - A refund ignores the flag. A sandbox receipt stays refundable after sandbox goes off.
 - Apple App Review buys with sandbox accounts against the production backend. With sandbox off, a reviewer gets no coins.
 - Before you submit the consumables for review, either keep the flag off for the review build (the reviewer then cannot find the packs, and Apple may ask for them), or turn sandbox on in production only for the review window. The ledger row keeps `environment`, so sandbox grants are easy to find and remove.
+- The first review (3.36.1, 2026-12-12) kept sandbox off. The review notes said that a review purchase gets no coins. Apple approved the 4 packs.
 
 ## Limits
 
@@ -84,15 +85,16 @@ Run this before `coin_packs_enabled` goes on.
 5. Keep one granted sandbox purchase. Deploy with `make functions-env` (sandbox `false`). Send a signed refund for it: `200`, `revoked`. A sandbox receipt stays refundable.
 6. Turn on `coin_packs_enabled` only after steps 2 to 5 pass.
 
-## Live state (2026-12-11)
+## Live state (2026-12-24)
 
 | Part | State |
 |---|---|
-| App Store Connect | 4 consumables, priced, `MISSING_METADATA`: no review screenshot. |
-| Play Console | Not checked. No Play service account on the agent's Mac. |
-| RevenueCat | Offering `coins` has the 4 packages on iOS and Android. Webhook URL, Authorization header and HMAC signing are set. Sandbox testing access is "Allowed App User IDs only" for the proof. |
+| App Store Connect | The 4 consumables are `APPROVED`. They were submitted with 3.36.1 (382). |
+| Play Console | The 4 one-time products are active. |
+| RevenueCat | Offering `coins` has the 4 packages on iOS and Android. Webhook URL, Authorization header and HMAC signing are set. Sandbox testing access is back to its old value. |
 | Secrets | `REVENUECAT_SECRET_KEY`, `REVENUECAT_WEBHOOK_AUTH`, `REVENUECAT_WEBHOOK_SIGNING_SECRET` are in Doppler `prd` and Firebase. |
 | Functions | `verifyCoinPurchase` and `revenueCatWebhook` are live in `us-central1`, deployed from PR #959. |
 | Sandbox | `false` in production. It was `true` only for the proof. |
 | Proof | Steps 1 to 5 passed on the iOS Simulator with an Xcode StoreKit file. Android is not verified. |
-| Flag | `coin_packs_enabled` is not in the Remote Config template. 3.36.0 (381) and later read it. |
+| Flag | `coin_packs_enabled` default is `true` (template v103). The old conditions for Android and for iOS 3.36.1 and later also give `true`. 3.36.0 (381) and later read the flag. |
+| Sales | No real purchases from 2026-12-12 to 2026-12-24. `coinPackReceipts` has only the 2 sandbox proof receipts. |

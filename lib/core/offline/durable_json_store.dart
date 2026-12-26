@@ -202,7 +202,7 @@ class DurableJsonStore {
     final (directoryPath, key, recordId, value, temporaryId, currentOtherBytes) = request;
     final Uint8List bytes = utf8.encode(jsonEncode(<String, Object?>{'key': key, 'value': value}));
     if (bytes.length > maxRecordBytes) {
-      throw const DurableJsonStoreLimitException('The JSON record is too large.');
+      throw const DurableJsonRecordTooLargeException();
     }
     if (currentOtherBytes + bytes.length > maxStoreBytes) {
       throw const DurableJsonStoreLimitException('The JSON store has reached its byte limit.');
@@ -223,7 +223,7 @@ class DurableJsonStore {
     for (final (key, recordId, value, temporaryId) in entries) {
       final Uint8List bytes = utf8.encode(jsonEncode(<String, Object?>{'key': key, 'value': value}));
       if (bytes.length > maxRecordBytes) {
-        throw const DurableJsonStoreLimitException('The JSON record is too large.');
+        throw const DurableJsonRecordTooLargeException();
       }
       totalBatchBytes += bytes.length;
       if (baseOtherBytes + totalBatchBytes > maxStoreBytes) {
@@ -629,4 +629,9 @@ class DurableJsonBatchDeleteException implements Exception {
 
   @override
   String toString() => 'DurableJsonBatchDeleteException(deleted=${deletedKeys.length}, cause=$cause)';
+}
+
+/// One record is over its own limit. The store itself is not full.
+class DurableJsonRecordTooLargeException extends DurableJsonStoreLimitException {
+  const DurableJsonRecordTooLargeException() : super('The JSON record is too large.');
 }

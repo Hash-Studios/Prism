@@ -10,6 +10,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/image_dimensions.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/upload/github_content_api.dart';
 import 'package:Prism/data/upload/upload_failure.dart';
@@ -435,10 +436,12 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
         return;
       }
       final Uint8List imgList = await widget.image.readAsBytes();
-      final decodedImage = await decodeImageFromList(imgList);
-      final int width = decodedImage.width;
-      final int height = decodedImage.height;
-      decodedImage.dispose();
+      final ImageDimensions? dimensions = await measureUprightImageSize(imgList);
+      if (dimensions == null) {
+        throw const FormatException('Could not decode image dimensions');
+      }
+      final int width = dimensions.width;
+      final int height = dimensions.height;
       if (_draftsEnabled) {
         _draftId ??= _idForImage(imgList);
         final UploadDraft? restoredDraft = await _draftStore.read(owner: _draftOwner, draftId: _draftId!);

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:Prism/core/firestore/dtos/wall_doc_dto.dart';
+import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/core/wallpaper/wall_spatial.dart';
@@ -49,7 +50,7 @@ class PublicProfileSnapshotCodec {
   static Map<String, Object?> encodeWalls(Iterable<PublicProfileSnapshotWall> items, {required bool hasMore}) {
     final List<PublicProfileSnapshotWall> walls = items.toList(growable: false);
     return <String, Object?>{
-      'itemsJson': jsonEncode(walls.map((wall) => wall.doc.toJson()).toList(growable: false)),
+      'itemsJson': jsonEncode(toJsonSafe(walls.map((wall) => wall.doc.toJson()))),
       'documentIdsJson': jsonEncode(walls.map((wall) => wall.documentId).toList(growable: false)),
       'hasMore': hasMore,
     };
