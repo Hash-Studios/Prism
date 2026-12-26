@@ -61,7 +61,7 @@ After seed and assertions, run once in a dedicated fresh emulator session:
 node tool/creator_stats_qa/capacity.cjs demo-prism
 ```
 
-It leaves the demo database over capacity (20,001 walls). Stop and restart the dedicated emulators before app screenshots or another capacity run. The 15-minute cooldown recovery is simulated with a local Admin `notBefore` write, not a wall-clock wait.
+It proves 500 walls for one creator and a full 100-item daily batch, with exact read and write counts.
 
 ## Creator premium walls
 

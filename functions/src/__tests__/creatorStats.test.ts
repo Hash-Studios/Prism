@@ -3,7 +3,7 @@ import test from "node:test";
 import * as admin from "firebase-admin";
 import {db} from "../common";
 import {readCreatorStats, deliverCreatorWeek, sendCreatorWeeklyStats} from "../creatorStats";
-import {addHistory, atOrAfter, countFolderCreation, historyRef, isoWeek, MAX_IDENTITY_WALLS, METRICS, onCreatorStatsFolderCreated, weekWindows} from "../creatorStatsHistory";
+import {addHistory, atOrAfter, countFolderCreation, historyRef, isoWeek, METRICS, onCreatorStatsFolderCreated, readWallIdentities, weekWindows} from "../creatorStatsHistory";
 import {enqueueCreatorStatsDaily, onCreatorStatsDailyWritten, processCreatorStatsDailyQueue} from "../creatorStatsDaily";
 import {syncRemixCredit} from "../wallRemix";
 import {nativeNotificationLocalization, renderNotificationCopy} from "../notificationCatalog";
@@ -394,26 +394,24 @@ test("missing individual lifetime fields and remix counters count as 0, like a g
 });
 
 
-test("normalized aliases block attribution and approval changes do not recover deleted daily work", async (t) => {
+test("duplicate exact wall IDs block attribution and approval changes do not recover deleted daily work", async (t) => {
   const path = "wallpaper_stats_daily/20261025_WALL";
   const store = installFakeDb(t, seed({[path]: {wallId: "WALL", day: "20261025", views: 5}}));
   await enqueueCreatorStatsDaily(await db.doc(path).get(), NOW);
   assert.equal((await readCreatorStats("alice", {}, NOW)).totals.views, 10);
-  for (const alias of ["wall", "WaLl", " WALL ", "\twall\n"]) {
-    store.set("walls/alias", wall({id: alias, creatorUid: "bob", review: false}));
-    assert.equal((await readCreatorStats("alice", {}, NOW + 1)).totals.views, null);
-    await enqueueCreatorStatsDaily(await db.doc(path).get(), NOW);
-    await processCreatorStatsDailyQueue(NOW);
-    assert.equal([...store.keys()].some((p) => p.startsWith("creatorStatsHistory/")), false);
-    assert.equal([...store.keys()].some((p) => p.startsWith("creatorStatsDailyQueue/")), false);
-    assert.equal([...store.keys()].some((p) => p.startsWith("creatorStatsDailyCheckpoints/")), false);
-  }
+  store.set("walls/alias", wall({id: "WALL", creatorUid: "bob", review: false}));
+  assert.equal((await readCreatorStats("alice", {}, NOW + 1)).totals.views, null);
+  await enqueueCreatorStatsDaily(await db.doc(path).get(), NOW);
+  await processCreatorStatsDailyQueue(NOW);
+  assert.equal([...store.keys()].some((p) => p.startsWith("creatorStatsHistory/")), false);
+  assert.equal([...store.keys()].some((p) => p.startsWith("creatorStatsDailyQueue/")), false);
+  assert.equal([...store.keys()].some((p) => p.startsWith("creatorStatsDailyCheckpoints/")), false);
   store.delete("walls/alias");
   await processCreatorStatsDailyQueue(NOW + 1);
   assert.equal([...store.keys()].some((p) => p.startsWith("creatorStatsHistory/")), false);
 });
 
-test("500 caller walls share one census with foreign aliases and warm invalidation", async (t) => {
+test("500 caller walls share one chunked lookup with duplicate IDs and warm invalidation", async (t) => {
   const docs: Record<string, Doc> = {"usersv2/alice": {email: "alice@example.com"}};
   for (let i = 0; i < 500; i++) {
     docs[`walls/w${i}`] = wall({id: `W${i}`});
@@ -422,7 +420,7 @@ test("500 caller walls share one census with foreign aliases and warm invalidati
   const observed = {reads: 0, writes: 0};
   const store = installFakeDb(t, docs, observed);
   assert.equal((await readCreatorStats("alice", {}, NOW)).totals.views, 500);
-  store.set("walls/foreign", wall({id: "  w499 ", creatorUid: "bob"}));
+  store.set("walls/foreign", wall({id: "W499", creatorUid: "bob"}));
   observed.reads = 0;
   const warm = await readCreatorStats("alice", {}, NOW + 1);
   assert.equal(warm.walls.length, 500);
@@ -431,26 +429,185 @@ test("500 caller walls share one census with foreign aliases and warm invalidati
   assert.equal(observed.reads, 1506);
 });
 
-test("global census capacity stops daily processing without losing queued work", async (t) => {
+test("targeted identity lookup chunks by 30 in parallel and deduplicates across chunks", async (t) => {
+  const docs: Record<string, Doc> = {
+    "usersv2/alice": {email: "alice@example.com"},
+    "walls/w_raw": wall({id: "  w000 ", creatorUid: "alice"}),
+    "walls/w_norm": wall({id: "W000", creatorUid: "bob"}),
+  };
+  for (let i = 1; i <= 68; i++) docs[`walls/extra${i}`] = wall({id: `X${i}`, creatorUid: "bob"});
+  const observed = {reads: 0, writes: 0, readRounds: 0};
+  installFakeDb(t, docs, observed);
+  const ids = ["W000", ...Array.from({length: 68}, (_, i) => `X${i + 1}`), "  w000 "];
+  const identities = await db.runTransaction(async (tx) => {
+    await tx.get(db.doc("usersv2/alice"));
+    return readWallIdentities(tx, ids);
+  });
+  assert.equal(identities.get("W000"), null);
+  assert.equal(identities.get("X1")?.id, "extra1");
+  // 1 round to open the transaction, then 70 unique IDs -> 3 chunks (30 + 30 + 10) in parallel in 1 round.
+  assert.equal(observed.readRounds, 2);
+  assert.equal(observed.reads, 71);
+});
+
+test("getCreatorStats includes raw stored id and blocks collision with normalized foreign wall", async (t) => {
+  const store = installFakeDb(t, seed({"walls/wall": wall({id: "  wAll ", remixCount: 0})}));
+  assert.equal((await readCreatorStats("alice", {}, NOW)).totals.views, 10);
+  store.set("walls/foreign", wall({id: "WALL", creatorUid: "bob", review: false}));
+  assert.equal((await readCreatorStats("alice", {}, NOW + 1)).totals.views, null);
+});
+
+test("an approved copy of an ID in another case never sees or earns the real wall's numbers", async (t) => {
   const path = "wallpaper_stats_daily/20261025_WALL";
-  const store = installFakeDb(t, seed({[path]: {wallId: "WALL", day: "20261025", views: 5}}));
-  await readCreatorStats("alice", {}, NOW);
+  for (const id of ["wall", "WaLl", " WALL "]) {
+    await t.test(JSON.stringify(id), async (st) => {
+      installFakeDb(st, seed({"walls/copy": wall({id, creatorUid: "bob", remixCount: 0}),
+        [path]: {wallId: "WALL", day: "20261025", views: 5}, "folders/f": {ownerId: "carol"},
+        "usersv2/carol": {email: "carol@example.com"},
+        "folders/f/items/copy": {id, ownerId: "carol", provider: "Prism"}}));
+      await enqueueCreatorStatsDaily(await db.doc(path).get(), NOW);
+      await processCreatorStatsDailyQueue(NOW);
+      await countFolderCreation(await db.doc("folders/f/items/copy").get(), NOW);
+      const [real, copy] = [await readCreatorStats("alice", {}, NOW), await readCreatorStats("bob", {}, NOW)];
+      assert.equal(real.totals.views, 10);
+      assert.equal(real.weeks[6].metrics.views, 5);
+      assert.equal(real.totals.folderAdds, 0);
+      for (const metric of ["views", "saves", "sets", "downloads", "shares"] as const) assert.equal(copy.totals[metric], null);
+      assert.equal(copy.totals.folderAdds, 0);
+      assert.equal((await historyRef(await db.doc("walls/copy").get()).get()).exists, false);
+    });
+  }
+});
+
+test("chunk read error in processCreatorStatsDailyQueue leaves queue intact with no partial history", async (t) => {
+  const docs: Record<string, Doc> = {};
+  for (let i = 0; i < 40; i++) {
+    docs[`usersv2/u${i}`] = {email: `u${i}@example.com`};
+    docs[`walls/w${i}`] = wall({id: `W${i}`, creatorUid: `u${i}`});
+    docs[`wallpaper_stats_daily/20261025_W${i}`] = {wallId: `W${i}`, day: "20261025", views: 1};
+  }
+  const store = installFakeDb(t, docs);
+  for (let i = 0; i < 40; i++) {
+    await enqueueCreatorStatsDaily(await db.doc(`wallpaper_stats_daily/20261025_W${i}`).get(), NOW);
+  }
+  const collection = db.collection.bind(db);
+  let wallQueries = 0;
+  t.mock.method(db, "collection", (name: string) => {
+    const col = collection(name);
+    if (name !== "walls") return col;
+    const where = col.where.bind(col);
+    col.where = ((field: string, op: FirebaseFirestore.WhereFilterOp, value: unknown) => {
+      const q = where(field, op, value);
+      if (field === "id" && op === "in") {
+        const select = q.select.bind(q);
+        q.select = ((...fields: string[]) => {
+          const projected = select(...fields);
+          const get = projected.get.bind(projected);
+          projected.get = async () => {
+            wallQueries++;
+            if (wallQueries === 2) throw new Error("chunk query failed");
+            return get();
+          };
+          return projected;
+        }) as typeof q.select;
+      }
+      return q;
+    }) as typeof col.where;
+    return col;
+  });
+  await assert.rejects(processCreatorStatsDailyQueue(NOW), /chunk query failed/);
+  assert.equal([...store.keys()].filter((k) => k.startsWith("creatorStatsHistory/")).length, 0);
+  assert.equal([...store.keys()].filter((k) => k.startsWith("creatorStatsDailyCheckpoints/")).length, 0);
+  assert.equal([...store.keys()].filter((k) => k.startsWith("creatorStatsDailyQueue/")).length, 40);
+});
+
+test("daily processor runs normally above 20,000 walls without reading unrelated walls", async (t) => {
+  const path = "wallpaper_stats_daily/20261025_WALL";
+  const observed = {reads: 0, writes: 0};
+  const store = installFakeDb(t, seed({[path]: {wallId: "WALL", day: "20261025", views: 5}}), observed);
   await enqueueCreatorStatsDaily(await db.doc(path).get(), NOW);
-  await enqueueCreatorStatsDaily(await db.doc(path).get(), NOW);
-  for (let i = 0; i < MAX_IDENTITY_WALLS; i++) store.set(`walls/foreign${i}`, wall({id: `X${i}`, creatorUid: "bob"}));
-  await assert.rejects(readCreatorStats("alice", {}, NOW + 1), fails("resource-exhausted"));
-  let capacityClock = NOW;
-  await processCreatorStatsDailyQueue(NOW, () => capacityClock);
-  assert.equal([...store.keys()].filter((key) => key.startsWith("creatorStatsDailyQueue/")).length, 1);
-  const notBefore = (store.get("creatorStatsProcessorState/daily")?.notBefore as admin.firestore.Timestamp).toMillis();
-  assert.equal(notBefore, NOW + 900_000);
-  for (const path of [...store.keys()]) if (path.startsWith("walls/foreign")) store.delete(path);
-  await processCreatorStatsDailyQueue(NOW + 1, () => capacityClock + 1);
-  assert.equal([...store.keys()].filter((key) => key.startsWith("creatorStatsDailyQueue/")).length, 1);
-  capacityClock = notBefore + 1;
-  await processCreatorStatsDailyQueue(capacityClock, () => capacityClock);
+  for (let i = 0; i < 20_005; i++) store.set(`walls/foreign${i}`, wall({id: `X${i}`, creatorUid: "bob"}));
+  observed.reads = 0;
+  await processCreatorStatsDailyQueue(NOW);
   assert.equal([...store.keys()].some((key) => key.startsWith("creatorStatsDailyQueue/")), false);
   assert.equal([...store.keys()].some((key) => key.startsWith("creatorStatsDailyCheckpoints/")), true);
+  assert.ok(observed.reads < 20, `expected < 20 reads, got ${observed.reads}`);
+});
+
+test("resubmitted lower-case RS wall resolves in daily queue, folder creation, and getCreatorStats", async (t) => {
+  const hex = "0123456789abcdef0123456789abcdef01234567";
+  const storedId = `RS${hex}`;
+  const upperId = `RS${hex.toUpperCase()}`;
+  const dailyPath = `wallpaper_stats_daily/20261025_${upperId}`;
+  const folderPath = "folders/f/items/resub";
+  const baseSeed = (): Record<string, Doc> => ({
+    "usersv2/alice": {email: "alice@example.com"},
+    "usersv2/bob": {email: "bob@example.com"},
+    "walls/resub": wall({id: storedId, creatorUid: "alice", remixCount: 0}),
+    [`wallpaper_stats/${upperId}`]: {views: 12},
+    [dailyPath]: {wallId: upperId, day: "20261025", views: 4},
+    "folders/f": {ownerId: "bob"},
+    [folderPath]: {id: upperId, ownerId: "bob", provider: "Prism"},
+  });
+
+  await t.test("processCreatorStatsDailyQueue", async (st) => {
+    const store = installFakeDb(st, baseSeed());
+    await enqueueCreatorStatsDaily(await db.doc(dailyPath).get(), NOW);
+    await processCreatorStatsDailyQueue(NOW);
+    const resubSnap = await db.doc("walls/resub").get();
+    assert.equal((await historyRef(resubSnap).get()).data()?.weeks["2026-W43"].views, 4);
+    assert.equal([...store.keys()].some((k) => k.startsWith("creatorStatsDailyQueue/")), false);
+  });
+
+  await t.test("countFolderCreation without wallpaperDocumentId", async (st) => {
+    installFakeDb(st, baseSeed());
+    await countFolderCreation(await db.doc(folderPath).get(), NOW);
+    const resubSnap = await db.doc("walls/resub").get();
+    assert.equal((await historyRef(resubSnap).get()).data()?.folderAdds, 1);
+  });
+
+  await t.test("readCreatorStats and duplicate RS collision", async (st) => {
+    const store = installFakeDb(st, baseSeed());
+    assert.equal((await readCreatorStats("alice", {}, NOW)).totals.views, 12);
+    store.set("walls/resub_dup", wall({id: upperId, creatorUid: "bob", review: false}));
+    assert.equal((await readCreatorStats("alice", {}, NOW + 1)).totals.views, null);
+    await enqueueCreatorStatsDaily(await db.doc(dailyPath).get(), NOW);
+    await processCreatorStatsDailyQueue(NOW);
+    const resubSnap = await db.doc("walls/resub").get();
+    assert.equal((await historyRef(resubSnap).get()).exists, false);
+  });
+});
+
+test("RS expansion keeps every in-query chunk at most 30 values and a wall never collides with itself", async (t) => {
+  const docs: Record<string, Doc> = {};
+  const ids: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    const hex = i.toString(16).padStart(40, "a");
+    ids.push(`RS${hex.toUpperCase()}`);
+    docs[`walls/r${i}`] = wall({id: `RS${hex}`, creatorUid: "alice"});
+  }
+  installFakeDb(t, docs);
+  const collection = db.collection.bind(db);
+  const chunkSizes: number[] = [];
+  t.mock.method(db, "collection", (name: string) => {
+    const col = collection(name);
+    if (name !== "walls") return col;
+    const where = col.where.bind(col);
+    col.where = ((field: string, op: FirebaseFirestore.WhereFilterOp, value: unknown) => {
+      if (field === "id" && op === "in" && Array.isArray(value)) chunkSizes.push(value.length);
+      return where(field, op, value);
+    }) as typeof col.where;
+    return col;
+  });
+  const identities = await db.runTransaction(async (tx) => {
+    await tx.get(db.doc("walls/r0"));
+    // Pass both upper and lower forms for the same wall to confirm a doc never collides with itself.
+    return readWallIdentities(tx, [...ids, `RS${"0".padStart(40, "a")}`]);
+  });
+  assert.equal(chunkSizes.length, 2);
+  assert.ok(chunkSizes.every((n) => n <= 30), `chunk sizes exceeded 30: ${chunkSizes}`);
+  assert.equal(identities.size, 20);
+  assert.equal(identities.get(ids[0])?.id, "r0");
 });
 
 test("rollout weeks preserve recorded partial values and never invent pre-coverage zeroes", async (t) => {
@@ -491,7 +648,7 @@ test("a uniquely identified lowercase wall uses normalized lifetime and explicit
 test("daily trigger only enqueues work and does not run the census", async (t) => {
   const path = "wallpaper_stats_daily/20261025_WALL";
   const store = installFakeDb(t, seed({[path]: {wallId: "WALL", day: "20261025", views: 5}}));
-  for (let i = 0; i < MAX_IDENTITY_WALLS; i++) store.set(`walls/foreign${i}`, wall({id: `X${i}`, creatorUid: "bob"}));
+  for (let i = 0; i < 20_000; i++) store.set(`walls/foreign${i}`, wall({id: `X${i}`, creatorUid: "bob"}));
   const daily = await db.doc(path).get();
   await onCreatorStatsDailyWritten.run({data: {after: daily}} as Parameters<typeof onCreatorStatsDailyWritten.run>[0]);
   assert.equal([...store.keys()].filter((key) => key.startsWith("creatorStatsDailyQueue/")).length, 1);

@@ -73,6 +73,7 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
   bool _noSensor = false;
   bool _reduceMotion = false;
   bool _foreground = false;
+  bool _shown = true;
   SpatialTiltMode? _reportedMode;
   int _imageGeneration = 0;
 
@@ -90,6 +91,8 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reduceMotion = context.reduceMotion;
+    // Off under an opaque route and in a hidden tab. A sheet on top leaves the picture in view, so it stays on.
+    _shown = TickerMode.valuesOf(context).enabled;
     final ImageConfiguration config = createLocalImageConfiguration(context);
     if (_streams.isEmpty) {
       _loadImages(config);
@@ -178,9 +181,9 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
     _syncSensor();
   }
 
-  /// Listens to the sensor only while it drives the tilt and the app is in front.
+  /// Listens to the sensor only while it drives the tilt, the app is in front and the view is shown.
   void _syncSensor() {
-    final bool listen = _mode == SpatialTiltMode.sensor && _foreground;
+    final bool listen = _mode == SpatialTiltMode.sensor && _foreground && _shown;
     if (listen && _sensor == null) {
       _baseline = null;
       _sensor = widget.tiltSource().listen(_onSensor, onError: _onSensorError);
@@ -188,7 +191,7 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
       unawaited(_sensor!.cancel());
       _sensor = null;
     }
-    if (_mode == SpatialTiltMode.drag || _noSensor) _report(SpatialTiltMode.drag);
+    if (_shown && (_mode == SpatialTiltMode.drag || _noSensor)) _report(SpatialTiltMode.drag);
   }
 
   void _report(SpatialTiltMode mode) {

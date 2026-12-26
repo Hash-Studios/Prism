@@ -651,3 +651,167 @@ test("tombstone sweep preserves objects and cursor on malformed config, then rec
   assert.deepEqual(store.get("r2ObjectRegistryState/tombstoneSweep"), {cursorId: ""},
     "the recovered sweep completes and resets its cursor");
 });
+
+function makeTombstoneRow(index: number, overrides: Record<string, unknown> = {}) {
+  const isThumb = index % 2 === 1;
+  const sha = index.toString(16).padStart(40, "a");
+  const digest = index.toString(16).padStart(64, "b");
+  const identity = {uid: "owner", repo: "walls", path: isThumb ? `thumb_${index}.jpg` : `wall_${index}.jpg`,
+    sha, sourceKind: "owned" as const, uploadId: `up-${index}`};
+  const objectId = r2ObjectId(identity, digest);
+  return {
+    objectId,
+    doc: {
+      status: "tombstoned",
+      cleanupNotBeforeMs: 1,
+      bucket: "private-assets",
+      objectId,
+      object: `private-originals/${objectId}`,
+      sha256: digest,
+      uid: identity.uid,
+      repo: identity.repo,
+      path: identity.path,
+      sha,
+      sourceKind: "owned",
+      uploadId: identity.uploadId,
+      ...(isThumb ? {previewObjectId: objectId} : {}),
+      ...overrides,
+    },
+  };
+}
+
+test("tombstone sweep deletes 10 files at a time and never moves the cursor past an unfinished file", async (t) => {
+  const previous = {...process.env};
+  t.after(() => {
+    process.env = previous;
+  });
+  configured();
+  const rows = Array.from({length: 25}, (_, i) => makeTombstoneRow(i));
+  const ids = rows.map((row) => row.objectId).sort();
+  const store = installFakeDb(t, Object.fromEntries(rows.map((row) => [`r2ObjectRegistry/${row.objectId}`, row.doc])));
+  const cursor = () => store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId;
+  let inFlight = 0;
+  let peakInFlight = 0;
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const index = ids.indexOf(new URL(String(input)).pathname.split("/").pop()!.replace(/\.img$/, ""));
+    peakInFlight = Math.max(peakInFlight, ++inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(cursor(), ids[Math.floor(index / 10) * 10 - 1], "a timeout here resumes at the start of this chunk");
+    inFlight--;
+    return new Response(null, {status: 204});
+  });
+
+  assert.equal(await sweepR2Tombstones(10), 25);
+  assert.equal(peakInFlight, 10);
+  assert.equal(cursor(), "");
+});
+
+for (const count of [100, 105]) {
+  test(`tombstone sweep handles ${count} rows in two runs, then starts again`, async (t) => {
+    const previous = {...process.env};
+    t.after(() => {
+      process.env = previous;
+    });
+    configured();
+    const rows = Array.from({length: count}, (_, i) => makeTombstoneRow(i));
+    const ids = rows.map((row) => row.objectId).sort();
+    const store = installFakeDb(t, Object.fromEntries(rows.map((row) => [`r2ObjectRegistry/${row.objectId}`, row.doc])));
+    t.mock.method(globalThis, "fetch", async () => new Response(null, {status: 204}));
+
+    assert.equal(await sweepR2Tombstones(10), 100);
+    assert.equal(store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId, ids[99]);
+    assert.equal(await sweepR2Tombstones(10), count - 100);
+    assert.equal(store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId, "");
+  });
+}
+
+test("tombstone sweep finishes its chunk on R2 failure, keeps cursor before the failed row, and resumes", async (t) => {
+  const previous = {...process.env};
+  t.after(() => {
+    process.env = previous;
+  });
+  configured();
+  const rows = Array.from({length: 20}, (_, i) => makeTombstoneRow(i)).sort((a, b) => a.objectId.localeCompare(b.objectId));
+  const seed: Record<string, Record<string, unknown>> = {};
+  for (const row of rows) seed[`r2ObjectRegistry/${row.objectId}`] = row.doc;
+  const store = installFakeDb(t, seed);
+  const failId = rows[14].objectId;
+  const attemptedPrivate = new Set<string>();
+  let failActive = true;
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const pathname = new URL(String(input)).pathname;
+    if (pathname.includes("/private-originals/")) {
+      const id = pathname.split("/").pop()!;
+      attemptedPrivate.add(id);
+      if (failActive && id === failId) return new Response(null, {status: 500});
+    }
+    return new Response(null, {status: 204});
+  });
+
+  await assert.rejects(sweepR2Tombstones(10), /R2 DELETE failed \(500\)/);
+  for (const row of rows.slice(10, 20)) {
+    assert.ok(attemptedPrivate.has(row.objectId), "other rows in the failing chunk still run");
+  }
+  assert.equal(store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId, rows[13].objectId,
+    "cursor stops right before the failed row");
+
+  failActive = false;
+  assert.equal(await sweepR2Tombstones(10), 6, "resume starts at the failed row through the end of the chunk");
+  assert.equal(store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId, "");
+});
+
+test("tombstone sweep does not advance cursor when the first row of a chunk fails", async (t) => {
+  const previous = {...process.env};
+  t.after(() => {
+    process.env = previous;
+  });
+  configured();
+  const rows = Array.from({length: 12}, (_, i) => makeTombstoneRow(i)).sort((a, b) => a.objectId.localeCompare(b.objectId));
+  const seed: Record<string, Record<string, unknown>> = {};
+  for (const row of rows) seed[`r2ObjectRegistry/${row.objectId}`] = row.doc;
+  const store = installFakeDb(t, seed);
+  const failId = rows[10].objectId;
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    if (String(input).endsWith(`/private-originals/${failId}`)) return new Response(null, {status: 500});
+    return new Response(null, {status: 204});
+  });
+
+  await assert.rejects(sweepR2Tombstones(10), /R2 DELETE failed \(500\)/);
+  assert.equal(store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId, rows[9].objectId,
+    "cursor stays at the end of the previous finished chunk");
+});
+
+test("tombstone sweep skips rows turned active, grace-period rows, and invalid rows", async (t) => {
+  const previous = {...process.env};
+  t.after(() => {
+    process.env = previous;
+  });
+  configured();
+  const valid = makeTombstoneRow(1);
+  const flipped = makeTombstoneRow(2);
+  const grace = makeTombstoneRow(3, {cleanupNotBeforeMs: 100});
+  const store = installFakeDb(t, {
+    [`r2ObjectRegistry/${valid.objectId}`]: valid.doc,
+    [`r2ObjectRegistry/${flipped.objectId}`]: flipped.doc,
+    [`r2ObjectRegistry/${grace.objectId}`]: grace.doc,
+    "r2ObjectRegistry/0000-invalid": {status: "tombstoned", objectId: "not-a-hash", object: "private-originals/bad",
+      bucket: "private-assets", cleanupNotBeforeMs: 1},
+  });
+  const deleted: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const pathname = new URL(String(input)).pathname;
+    deleted.push(pathname);
+    if (pathname.endsWith(`/${flipped.objectId}`)) {
+      store.set(`r2ObjectRegistry/${flipped.objectId}`, {...flipped.doc, status: "active"});
+    }
+    return new Response(null, {status: 204});
+  });
+
+  assert.equal(await sweepR2Tombstones(10), 2);
+  assert.ok(!deleted.some((p) => p.includes("bad")), "invalid row is never deleted");
+  assert.ok(!deleted.some((p) => p.includes(grace.objectId)), "grace-period row is never deleted");
+  assert.equal(store.get(`r2ObjectRegistry/${flipped.objectId}`)?.lastCleanupAt, undefined,
+    "row flipped back to active is not stamped");
+  assert.ok(store.get(`r2ObjectRegistry/${valid.objectId}`)?.lastCleanupAt !== undefined);
+  assert.equal(store.get("r2ObjectRegistryState/tombstoneSweep")?.cursorId, "");
+});
