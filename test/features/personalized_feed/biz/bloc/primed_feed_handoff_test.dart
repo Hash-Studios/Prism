@@ -28,6 +28,7 @@ import 'package:Prism/features/personalized_feed/biz/bloc/personalized_feed_bloc
 import 'package:Prism/features/personalized_feed/data/feed_impression_store.dart';
 import 'package:Prism/features/personalized_feed/data/personalized_feed_repository_impl.dart';
 import 'package:Prism/features/personalized_feed/domain/entities/personalized_feed_page.dart';
+import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:Prism/features/personalized_feed/domain/usecases/personalized_feed_usecases.dart';
 import 'package:Prism/features/pexels_feed/domain/repositories/pexels_wallpaper_repository.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
@@ -256,5 +257,60 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     expect(env.impressions.recentShows(DateTime.now().toUtc()), <String, int>{for (final key in keys) key: 1});
     expect(firestore.freshCalls, 2);
+  });
+
+  for (final bool scrolled in <bool>[false, true]) {
+    test('the saved walls on screen do not cancel the fresh page, scrolled: $scrolled', () async {
+      final firestore = _SequencedFirestore()
+        ..firstFreshGate = Completer<void>()
+        ..firstFreshStarted = Completer<void>();
+      final env = _buildRepository(
+        firestore: firestore,
+        cached: _snapshot(<FeedItemEntity>[_item('saved-1'), _item('saved-2'), _item('saved-3')]),
+      );
+      final bloc = PersonalizedFeedBloc(
+        FetchPersonalizedFeedUseCase(env.repository),
+        env.repository,
+        FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+        _EmptyDrops(),
+      )..isScrolled = () => scrolled;
+      addTearDown(bloc.close);
+
+      bloc.add(const PersonalizedFeedEvent.started());
+      await firestore.firstFreshStarted!.future;
+      final List<FeedItemEntity> saved = bloc.state.items;
+      expect(saved.map((item) => item.id), <String>['saved-1', 'saved-2', 'saved-3']);
+      bloc.add(PersonalizedFeedEvent.tilesSeen(<String>[saved[0].canonicalKey, saved[1].canonicalKey]));
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      expect(env.impressions.recentShows(DateTime.now().toUtc()), hasLength(2));
+      firestore.firstFreshGate!.complete();
+      await bloc.stream.firstWhere((state) => state.status == LoadStatus.success && !state.isRefreshing);
+
+      expect(bloc.state.refreshFailed, isFalse);
+      expect(bloc.state.items.map((item) => item.id), <String>[
+        if (scrolled) ...<String>['saved-1', 'saved-2'],
+        'older-result',
+      ]);
+    });
+  }
+
+  test('hiding a wall while the fresh page loads still cancels that page', () async {
+    final firestore = _SequencedFirestore()
+      ..firstFreshGate = Completer<void>()
+      ..firstFreshStarted = Completer<void>();
+    final env = _buildRepository(firestore: firestore);
+    final Future<Result<PersonalizedFeedPage>> page = env.repository.fetch(
+      const FetchPersonalizedFeedRequest(
+        page: 1,
+        refresh: true,
+        seenKeys: <String>[],
+        existingItems: <FeedItemEntity>[],
+      ),
+    );
+    await firestore.firstFreshStarted!.future;
+    await env.impressions.hide('hidden', DateTime.now().toUtc());
+    firestore.firstFreshGate!.complete();
+
+    expect((await page).isFailure, isTrue);
   });
 }

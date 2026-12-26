@@ -211,6 +211,8 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   void initState() {
     super.initState();
     _bloc = getIt<PersonalizedFeedBloc>();
+    _bloc.isScrolled = () =>
+        mounted && _shownChip == HomeFeedChip.forYou && _scrollController.hasClients && _scrollController.offset > 0;
     _trending = getIt<TrendingBloc>()..add(const TrendingEvent.started());
     _moods = getIt<MoodsCubit>();
     unawaited(_loadHomeMoods());

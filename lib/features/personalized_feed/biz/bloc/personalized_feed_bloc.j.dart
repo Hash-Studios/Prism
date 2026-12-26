@@ -82,6 +82,9 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
   Future<void> _lessLikeThisInFlight = Future<void>.value();
   final Set<String> _pendingSeen = <String>{};
   final Set<String> _recordedSeen = <String>{};
+
+  /// Set by the screen: true while the user has scrolled down the For you list.
+  bool Function() isScrolled = () => false;
   Timer? _seenTimer;
 
   Future<void> _onBlockedCreatorsChanged(_BlockedCreatorsChanged event, Emitter<PersonalizedFeedState> emit) async {
@@ -186,6 +189,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
       emit,
       sourceContext: cached.isStale ? 'personalized_feed_initial_cache_stale' : 'personalized_feed_initial_cache_hit',
       keepItems: true,
+      behindSavedPage: true,
     );
   }
 
@@ -235,6 +239,14 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     if (_pendingSeen.isNotEmpty) {
       _seenTimer ??= Timer(const Duration(seconds: 1), _flushSeen);
     }
+  }
+
+  /// The items down to the last one that was built on screen.
+  List<FeedItemEntity> _seenItems() {
+    final int last = state.items.lastIndexWhere(
+      (item) => _recordedSeen.contains(item.canonicalKey) || _pendingSeen.contains(item.canonicalKey),
+    );
+    return state.items.sublist(0, last + 1);
   }
 
   void _flushSeen() {
@@ -377,6 +389,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     Emitter<PersonalizedFeedState> emit, {
     required String sourceContext,
     required bool keepItems,
+    bool behindSavedPage = false,
   }) async {
     final int loadVersion = ++_loadVersion;
     final bool hadItems = keepItems && state.items.isNotEmpty;
@@ -417,14 +430,20 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
 
     result.fold(
       onSuccess: (page) {
-        _recordedSeen.clear();
+        // A user who already scrolls keeps the saved walls they saw. The fresh ones follow below, so nothing jumps.
+        final List<FeedItemEntity> kept = behindSavedPage && isScrolled() ? _seenItems() : const <FeedItemEntity>[];
+        if (kept.isEmpty) _recordedSeen.clear();
+        final Set<String> keptKeys = <String>{for (final item in kept) item.canonicalKey};
         emit(
           state.copyWith(
             status: LoadStatus.success,
             actionStatus: ActionStatus.success,
             page: 1,
-            items: BlockedCreatorsFilter.filterFeedItems(page.items, _userBlockRepository.blockedCreators),
-            seenKeys: trimSeenKeys(page.usedKeys),
+            items: BlockedCreatorsFilter.filterFeedItems(<FeedItemEntity>[
+              ...kept,
+              ...page.items.where((item) => !keptKeys.contains(item.canonicalKey)),
+            ], _userBlockRepository.blockedCreators),
+            seenKeys: trimSeenKeys(<String>[...keptKeys, ...page.usedKeys]),
             hasMore: page.hasMore,
             isFetchingMore: false,
             isRefreshing: false,
