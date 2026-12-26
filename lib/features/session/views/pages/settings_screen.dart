@@ -62,7 +62,6 @@ import 'package:Prism/features/session/views/widgets/settings_account_card.dart'
 import 'package:Prism/features/theme_mode/views/widgets/diwali_decor.dart';
 import 'package:Prism/features/theme_mode/views/widgets/spooky_decor.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
-import 'package:Prism/features/wallpaper_detail/data/wallpaper_tint_renderer.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
@@ -74,7 +73,6 @@ import 'package:flutter/foundation.dart' show compute, defaultTargetPlatform, vi
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
-import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
 const Set<String> _applyTargetKeys = <String>{'ask', 'home', 'lock', 'both'};
@@ -116,22 +114,10 @@ String formatStorageBytes(AppLocalizations l10n, int bytes) {
   return l10n.accountStorageSizeGigabytes(number.format(bytes / (1024 * 1024 * 1024)));
 }
 
-int _computeImageCacheBytesInIsolate(String tempPath) {
-  int total = 0;
-  for (final String name in const <String>['libCachedImageData', 'prism_images', 'prism_full', tintedWallpaperFolder]) {
-    final Directory dir = Directory(path.join(tempPath, name));
-    if (!dir.existsSync()) continue;
-    for (final FileSystemEntity entry in dir.listSync(recursive: true, followLinks: false)) {
-      if (entry is File) total += entry.lengthSync();
-    }
-  }
-  return total;
-}
-
 Future<int?> _imageCacheBytes() async {
   try {
     final Directory temp = await getTemporaryDirectory();
-    return await compute(_computeImageCacheBytesInIsolate, temp.path);
+    return await compute(computeImageCacheBytesInIsolate, temp.path);
   } catch (_) {
     return null;
   }

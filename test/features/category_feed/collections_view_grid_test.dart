@@ -41,6 +41,9 @@ class _FailingHttpOverrides extends HttpOverrides {
 
 class _FailingHttpClient implements HttpClient {
   @override
+  set connectionTimeout(Duration? value) {}
+
+  @override
   Future<HttpClientRequest> postUrl(Uri url) =>
       Future<HttpClientRequest>.error(const SocketException('Network disabled in widget test'));
 

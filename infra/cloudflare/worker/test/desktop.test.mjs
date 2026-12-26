@@ -45,6 +45,10 @@ class FakeCache {
       body: await response.arrayBuffer(),
     });
   }
+
+  async delete(request) {
+    return this.entries.delete(request.url);
+  }
 }
 
 function encode(value) {
@@ -133,8 +137,12 @@ function setup(t) {
   const state = {
     docs: seedDocs(),
     reads: [],
+    readUrls: [],
+    firestoreStatus: null,
     previewCalls: [],
     previewStatus: 200,
+    previewError: null,
+    previewGate: null,
     mixpanelCalls: [],
     otherFetches: [],
     pending: [],
@@ -145,13 +153,24 @@ function setup(t) {
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url.startsWith(FIRESTORE_PREFIX)) {
-      const path = url.slice(FIRESTORE_PREFIX.length).split('/').map((segment) => decodeURIComponent(segment)).join('/');
+      const parsed = new URL(url);
+      const rawPath = `${parsed.origin}${parsed.pathname}`.slice(FIRESTORE_PREFIX.length);
+      const path = rawPath.split('/').map((segment) => decodeURIComponent(segment)).join('/');
       state.reads.push(path);
+      state.readUrls.push(url);
+      if (state.firestoreStatus) return new Response('', { status: state.firestoreStatus });
       if (!Object.hasOwn(state.docs, path)) return new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
-      return Response.json({ fields: encodeFields(state.docs[path]) });
+      const doc = state.docs[path];
+      const masks = parsed.searchParams.getAll('mask.fieldPaths');
+      const masked = masks.length > 0
+        ? Object.fromEntries(masks.filter((field) => Object.hasOwn(doc, field)).map((field) => [field, doc[field]]))
+        : doc;
+      return Response.json({ fields: encodeFields(masked) });
     }
     if (url.startsWith(PREVIEW_PREFIX)) {
       state.previewCalls.push(url);
+      if (state.previewGate) await state.previewGate;
+      if (state.previewError) throw state.previewError;
       const variant = new URL(url).searchParams.get('variant') || 'phone';
       return new Response(state.previewStatus === 200 ? `JPEGBYTES-${variant}` : 'Not found', {
         status: state.previewStatus, headers: { 'content-type': 'image/jpeg' },
@@ -540,4 +559,195 @@ test('one allowed download counts once in Mixpanel, and blocked or uncounted dow
   await uncounted.arrayBuffer();
   await h.flush();
   assert.equal(h.state.mixpanelCalls.length, 1);
+});
+
+test('desktop rendition caches bytes at the edge behind a live masked check and keeps browser no-store', async (t) => {
+  const h = setup(t);
+  const url = `/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`;
+  const cacheKey = `https://prismwalls.com/__catalog/v1/desktop-image/LIVE1/${DESKTOP_V}`;
+
+  const first = await h.get(url);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('cache-control'), 'no-store');
+  assert.equal(await first.text(), 'JPEGBYTES-desktop');
+  await h.flush();
+  assert.equal(h.state.reads.length, 1);
+  assert.deepEqual(new URL(h.state.readUrls[0]).searchParams.getAll('mask.fieldPaths'), ['state', 'thumb', 'desktop', 'updatedAt']);
+  assert.equal(h.state.previewCalls.length, 1);
+  assert.ok(h.cache.entries.has(cacheKey));
+
+  const warm = await h.get(url);
+  assert.equal(warm.status, 200);
+  assert.equal(warm.headers.get('cache-control'), 'no-store');
+  assert.equal(await warm.text(), 'JPEGBYTES-desktop');
+  await h.flush();
+  assert.equal(h.state.reads.length, 2);
+  assert.equal(h.state.previewCalls.length, 1, 'warm hit skips wallpaperPreview');
+
+  h.state.docs['webWalls/LIVE1'] = { ...liveWall(), state: 'gated' };
+  const withdrawn = await h.get(url);
+  assert.equal(withdrawn.status, 404);
+  assert.equal(withdrawn.headers.get('cache-control'), 'no-store');
+  assert.equal(h.cache.entries.has(cacheKey), false, 'withdrawn wall drops cached entry');
+  assert.equal(h.state.previewCalls.length, 1);
+});
+
+test('desktop rendition handles new version, origin 500 or timeout, Firestore outage, and concurrent cold hits', async (t) => {
+  const h = setup(t);
+  const v1Url = `/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`;
+  const v2Url = `/api/catalog/desktop/LIVE1.jpg?v=${NEXT_DESKTOP_V}`;
+  const v1Key = `https://prismwalls.com/__catalog/v1/desktop-image/LIVE1/${DESKTOP_V}`;
+  const v2Key = `https://prismwalls.com/__catalog/v1/desktop-image/LIVE1/${NEXT_DESKTOP_V}`;
+
+  let release;
+  h.state.previewGate = new Promise((resolve) => { release = resolve; });
+  const bothPromise = Promise.all([h.get(v1Url), h.get(v1Url)]);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  release();
+  h.state.previewGate = null;
+  const [c1, c2] = await bothPromise;
+  await h.flush();
+  assert.equal(c1.status, 200);
+  assert.equal(c2.status, 200);
+  assert.equal(c1.headers.get('cache-control'), 'no-store');
+  assert.equal(c2.headers.get('cache-control'), 'no-store');
+  assert.equal(await c1.text(), 'JPEGBYTES-desktop');
+  assert.equal(await c2.text(), 'JPEGBYTES-desktop');
+  assert.equal(h.state.reads.length, 2, 'both concurrent requests run the live check');
+  assert.equal(h.state.previewCalls.length, 2, 'a request never waits on the download of another request');
+
+  h.state.firestoreStatus = 503;
+  const fsDown = await h.get(v1Url);
+  assert.equal(fsDown.status, 503);
+  assert.equal(fsDown.headers.get('cache-control'), 'no-store');
+  assert.equal(h.state.previewCalls.length, 2);
+
+  h.state.firestoreStatus = null;
+  const recovered = await h.get(v1Url);
+  assert.equal(recovered.status, 200);
+  assert.equal(h.state.previewCalls.length, 2, 'cached bytes survive outage and serve after recovery');
+
+  h.state.docs['webWalls/LIVE1'] = liveWall({ desktop: { ...liveWall().desktop, v: NEXT_DESKTOP_V } });
+  const staleV1 = await h.get(v1Url);
+  assert.equal(staleV1.status, 404);
+  assert.equal(staleV1.headers.get('cache-control'), 'no-store');
+  assert.equal(h.cache.entries.has(v1Key), false);
+
+  h.state.previewStatus = 500;
+  const err500 = await h.get(v2Url);
+  await h.flush();
+  assert.equal(err500.status, 503);
+  assert.equal(err500.headers.get('cache-control'), 'no-store');
+  assert.equal(h.cache.entries.has(v2Key), false, '500 must not be cached');
+
+  h.state.previewStatus = 200;
+  h.state.previewError = new DOMException('timed out', 'TimeoutError');
+  const timedOut = await h.get(v2Url);
+  await h.flush();
+  assert.equal(timedOut.status, 503);
+  assert.equal(timedOut.headers.get('cache-control'), 'no-store');
+  assert.equal(h.cache.entries.has(v2Key), false, 'timeout must not be cached');
+
+  h.state.previewError = null;
+  const okV2 = await h.get(v2Url);
+  await h.flush();
+  assert.equal(okV2.status, 200);
+  assert.equal(okV2.headers.get('cache-control'), 'no-store');
+  assert.equal(new URL(h.state.previewCalls.at(-1)).searchParams.get('v'), NEXT_DESKTOP_V);
+  assert.ok(h.cache.entries.has(v2Key));
+});
+
+test('a desktop version from the URL cannot delete the cache entry of another page', async (t) => {
+  const h = setup(t);
+  await (await h.get('/wallpaper/LIVE1')).text();
+  await h.flush();
+  const pageKey = 'https://prismwalls.com/__catalog/v1/wall/LIVE1';
+  assert.ok(h.cache.entries.has(pageKey));
+  const response = await h.get(`/api/catalog/desktop/LIVE1.jpg?v=${encodeURIComponent('../../wall/LIVE1')}`);
+  assert.equal(response.status, 404);
+  assert.ok(h.cache.entries.has(pageKey));
+});
+
+test('a desktop download that breaks off or is empty answers 503 and is never cached', async (t) => {
+  const h = setup(t);
+  const fakeFetch = globalThis.fetch;
+  let body;
+  globalThis.fetch = (input, init) => `${input}`.startsWith(PREVIEW_PREFIX)
+    ? Promise.resolve(new Response(body, { headers: { 'content-type': 'image/jpeg' } }))
+    : fakeFetch(input, init);
+  const broken = new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array([1, 2])); },
+    pull(controller) { controller.error(new Error('connection lost')); },
+  });
+  for (body of [broken, '']) {
+    const response = await h.get(`/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`);
+    await h.flush();
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(h.cache.entries.size, 0);
+  }
+});
+
+test('desktop bytes stored after a wall is gated are not served, and If-None-Match does not skip the check', async (t) => {
+  const h = setup(t);
+  const url = `/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`;
+  let release;
+  h.state.previewGate = new Promise((resolve) => { release = resolve; });
+  const slow = h.get(url);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  h.state.docs['webWalls/LIVE1'] = liveWall({ state: 'gated' });
+  release();
+  const etag = (await slow).headers.get('etag');
+  await h.flush();
+  assert.equal(h.cache.entries.size, 1, 'the slow request stored its bytes late');
+
+  h.state.docs['webWalls/LIVE1'] = liveWall();
+  const same = await h.get(url, { 'if-none-match': etag });
+  assert.equal(same.status, 304);
+  assert.equal(same.headers.get('cache-control'), 'no-store');
+
+  h.state.docs['webWalls/LIVE1'] = liveWall({ state: 'gated' });
+  assert.equal((await h.get(url, { 'if-none-match': etag })).status, 404);
+  assert.equal(h.cache.entries.size, 0);
+});
+
+test('a background refresh that wallpaperPreview refuses drops the stored desktop image, and an outage keeps it', async (t) => {
+  const h = setup(t);
+  const url = `/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`;
+  const realNow = Date.now;
+  t.after(() => { Date.now = realNow; });
+  const view = async () => {
+    const response = await h.get(url);
+    await response.arrayBuffer();
+    await h.flush();
+    return response.status;
+  };
+  assert.equal(await view(), 200);
+  Date.now = () => realNow() + 700_000;
+
+  for (const status of [429, 500, 503]) {
+    h.state.previewStatus = status;
+    assert.equal(await view(), 200);
+    assert.equal(h.cache.entries.size, 1, `${status} keeps the image`);
+  }
+  h.state.previewError = new Error('connection lost');
+  assert.equal(await view(), 200);
+  assert.equal(h.cache.entries.size, 1, 'a network error keeps the image');
+  h.state.previewError = null;
+
+  for (const status of [403, 404]) {
+    h.state.previewStatus = status;
+    assert.equal(await view(), 200, 'the view that starts the refresh still gets the old image');
+    assert.equal(h.cache.entries.size, 0, `${status} drops the image`);
+    const refused = await h.get(url);
+    assert.equal(refused.status, 503);
+    assert.equal(refused.headers.get('cache-control'), 'no-store');
+    await h.flush();
+    assert.equal(h.cache.entries.size, 0);
+
+    h.state.previewStatus = 200;
+    Date.now = realNow;
+    assert.equal(await view(), 200);
+    Date.now = () => realNow() + 700_000;
+  }
 });

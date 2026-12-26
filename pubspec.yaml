@@ -44,7 +44,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   flutter_bloc: ^8.1.6
-  flutter_cache_manager: ^3.4.1
+  flutter_cache_manager: ">=3.4.8 <3.5.0"
   flutter_displaymode: ^0.7.0
   flutter_floating_bottom_bar: ^3.0.1
   flutter_image_compress: ^2.5.1

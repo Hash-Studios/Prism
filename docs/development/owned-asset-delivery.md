@@ -14,7 +14,31 @@ Originals live in `R2_PRIVATE_BUCKET`. Public thumbnails are served only from `R
 - The Worker needs no private-bucket credentials or second R2 binding. Set its `R2_PREVIEW_BASE_URL` to the same HTTPS base URL as Functions and the app before migrated walls appear in share and OG cards. Set its `GH_USERNAME` and `GH_REPO_WALLS` to keep safe legacy GitHub thumbnails. Deploy the Worker change before metadata migration.
 - Put all three public Worker variables under `[vars]` in the Wrangler config (examples in `infra/cloudflare/worker/wrangler.toml`; for a named environment use that environment's `vars` table). Do not rely on dashboard-only variables: a Wrangler deploy can remove variables absent from its config. Do not put bucket secrets in `wrangler.toml`.
 - Existing GitHub-backed assets keep their GitHub receipt provenance. A migration must not claim them as new private-origin uploads or fabricate creator receipts. Legacy rows need explicit reviewed-legacy opt-in and a reserved migration identity.
-- Preview keys end in `.img` and are immutable by object id. Set `Content-Type` to the detected image MIME type. Set a Cloudflare Cache Rule to cache `/previews/*.img` (this extension is not cached by default). A preview delete does not purge edge or browser caches. Any approved preview removal needs a Cloudflare cache purge plan.
+- Preview keys end in `.img` and are immutable by object id. Set `Content-Type` to the detected image MIME type. Cloudflare does not cache this extension by default, so the cache rule below is required. A preview delete does not purge edge or browser caches. Any approved preview removal needs a Cloudflare cache purge plan.
+
+## Cache rule for previews
+
+In the Cloudflare dashboard, open the `prismwalls.com` zone, then **Caching > Cache Rules > Create rule**:
+
+| Field | Value |
+|---|---|
+| Name | `Prism previews` |
+| When | Hostname equals `img.prismwalls.com` and URI Path starts with `/previews/` |
+| Cache eligibility | Eligible for cache |
+| Edge TTL | Ignore cache-control header and use this TTL: 1 day |
+| Status code TTL | Greater than or equal to 300: No-store |
+| Browser TTL | Respect origin |
+
+The status code line stops the edge from keeping a "not found" for a picture that is still uploading.
+
+The edge keeps a deleted preview for up to 1 day. For an urgent takedown, purge the URL in **Caching > Configuration > Custom Purge**. Phones and browsers that already have the picture keep it, with or without this rule.
+
+To check the rule, ask for one preview twice. The second answer must say `cf-cache-status: HIT`. `DYNAMIC` means that the rule does not work.
+
+```sh
+url=$(curl -s https://prismwalls.com/wallpapers | grep -oE 'https://img\.prismwalls\.com/previews/[a-f0-9]{64}\.img' | head -1)
+curl -s -o /dev/null "$url"; curl -s -o /dev/null -D - "$url" | grep -i cf-cache-status
+```
 
 ## Delivery and deletion
 

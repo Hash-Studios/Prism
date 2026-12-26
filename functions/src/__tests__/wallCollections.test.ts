@@ -103,3 +103,33 @@ test("a collection takes the cover and time of its newest approved wall when tha
   assert.equal(store.get("collections/c2")?.thumb1, "flat");
   assert.equal(store.get("collections/c3")?.thumb1, "empty");
 });
+
+test("covers are read 20 collections at a time, in collection order, and a shared name updates both", async (t) => {
+  const seed: Record<string, Doc> = {};
+  const names = Array.from({length: 28}, (_, i) => i === 27 ? "col_0" : `col_${i}`);
+  names.forEach((name, i) => {
+    seed[`collections/c${String(i).padStart(2, "0")}`] = {name, thumb1: "old", lastEditTime: at("2021-01-01T00:00:00Z")};
+    seed[`walls/w${i}`] = {review: true, collections: [name], createdAt: at(`2026-10-01T00:00:${i + 10}Z`),
+      wallpaper_thumb: `t${i}`};
+  });
+  const observed = {reads: 0, writes: 0, readRounds: 0};
+  const store = installFakeDb(t, seed, observed);
+
+  assert.deepEqual(await refreshCollectionCovers(), names);
+  assert.equal(observed.readRounds, 3, "one read of the collections, then 20 and 8 walls");
+  assert.equal(store.get("collections/c00")?.thumb1, "t27");
+  assert.equal(store.get("collections/c27")?.thumb1, "t27");
+});
+
+test("a collection deleted during the refresh fails the job, and the others keep their new cover", async (t) => {
+  const store = installFakeDb(t, {
+    "collections/c1": {name: "alpha", thumb1: "old"},
+    "collections/c2": {name: "beta", thumb1: "old"},
+    "walls/w1": {review: true, collections: ["alpha", "beta"], createdAt: at("2026-10-01T00:00:00Z"), wallpaper_thumb: "t1"},
+  });
+  const refresh = refreshCollectionCovers();
+  store.delete("collections/c2");
+  await assert.rejects(refresh, {code: 5});
+  assert.equal(store.get("collections/c1")?.thumb1, "t1");
+  assert.equal(store.has("collections/c2"), false);
+});

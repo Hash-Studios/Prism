@@ -384,6 +384,19 @@ test('wall page renders the public metadata, structured data and related grid', 
   assert.ok(h.state.reads[1].endsWith('/webPages/category~nature~1'));
 });
 
+test('the small thumb is painted behind the preview, so the page is not empty while a first preview renders', async (t) => {
+  const h = setup(t);
+  const body = await (await h.get('/wallpaper/W1')).text();
+  assert.ok(body.includes(`style="background-image: url('${THUMB}')"`));
+});
+
+test('a quote or a line break in the thumb URL cannot end the backdrop style', async (t) => {
+  const h = setup(t);
+  h.state.docs['webWalls/W1'].thumb = "https://img.prismwalls.com/previews/a')\n;b.img";
+  const body = await (await h.get('/wallpaper/W1')).text();
+  assert.ok(body.includes(`url('https://img.prismwalls.com/previews/a%27%29;b.img')`));
+});
+
 test('wall description clipping does not split a Unicode surrogate pair', async (t) => {
   const h = setup(t);
   h.state.docs['webWalls/W1'].title = 'x'.repeat(90);
@@ -1202,6 +1215,8 @@ test('preview image streams the wallpaperPreview derivative and falls back to th
   assert.equal(preview.status, 200);
   assert.equal(preview.headers.get('content-type'), 'image/jpeg');
   assert.deepEqual([...new Uint8Array(await preview.arrayBuffer())], [1, 2, 3]);
+  assert.equal(h.state.reads.length, 1, 'cold miss reads webWalls once');
+  assert.deepEqual(new URL(h.state.reads[0]).searchParams.getAll('mask.fieldPaths'), ['state', 'thumb', 'updatedAt']);
   assert.equal(h.state.previewCalls.length, 1);
   const called = new URL(h.state.previewCalls[0]);
   assert.equal(called.origin + called.pathname, PREVIEW_PREFIX);
@@ -1212,6 +1227,31 @@ test('preview image streams the wallpaperPreview derivative and falls back to th
   await gated.text();
   assert.equal(gated.status, 404);
   assert.equal(h.state.previewCalls.length, 1, 'the function was not called for G1');
+});
+
+test('preview stale refresh reuses the live check read and refreshes the cache', async (t) => {
+  const clock = stubClock(t);
+  const h = setup(t);
+  const first = await h.get('/api/catalog/preview/W1.jpg');
+  await first.arrayBuffer();
+  await h.flush();
+  assert.equal(h.state.reads.length, 1);
+  assert.equal(h.state.previewCalls.length, 1);
+
+  clock.advance(700);
+  const nextThumb = 'https://img.prismwalls.com/previews/updated.img';
+  h.state.docs['webWalls/W1'].thumb = nextThumb;
+  const stale = await h.get('/api/catalog/preview/W1.jpg');
+  await stale.arrayBuffer();
+  await h.flush();
+  assert.equal(stale.status, 200);
+  assert.equal(h.state.reads.length, 2, 'stale hit reads webWalls once, not twice');
+  assert.equal(h.state.previewCalls.length, 2);
+  assert.equal(new URL(h.state.previewCalls[1]).searchParams.get('thumb'), nextThumb);
+
+  await (await h.get('/api/catalog/preview/W1.jpg')).arrayBuffer();
+  await h.flush();
+  assert.equal(h.state.previewCalls.length, 2, 'the refreshed entry is stored, so the next view is a fresh hit');
 });
 
 test('preview stops serving a cached image once the wall is no longer live', async (t) => {
@@ -1981,4 +2021,15 @@ test('Get the app goes to /download from the header and the footer, on phones to
   assert.ok(!body.includes('#download'));
   const css = await (await h.get(body.match(/href="(\/api\/catalog\/style\.[^"]+)"/)[1])).text();
   assert.doesNotMatch(css, /a\.get\{display:none\}/);
+});
+
+test('catalogue pages use sized favicon icons instead of the 1024px ios.png', async (t) => {
+  const h = setup(t);
+  for (const path of ['/wallpapers', '/wallpaper/W1', '/folder/F1', '/wallpapers/not/a/page']) {
+    const body = await (await h.get(path)).text();
+    assert.ok(body.includes('<link rel="icon" href="/assets/favicon-32.png" sizes="32x32" type="image/png">'), path);
+    assert.ok(body.includes('<link rel="icon" href="/assets/ios-192.png" sizes="192x192" type="image/png">'), path);
+    assert.ok(body.includes('<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180" type="image/png">'), path);
+    assert.ok(!body.includes('/assets/ios.png'), path);
+  }
 });

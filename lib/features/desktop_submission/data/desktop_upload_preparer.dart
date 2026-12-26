@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
+import 'package:Prism/core/wallpaper/image_dimensions.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 
 /// Matches `DESKTOP_SIZE.width` and `DESKTOP_WIDE_SIZE.width` in `functions/src/studio/desktop.ts`.
@@ -13,7 +13,7 @@ const int desktopUploadMinHeight = 1440;
 /// Exceeds `DESKTOP_JPEG_QUALITY` (90) on the server so client downscaling adds no visible loss.
 const int desktopUploadJpegQuality = 92;
 
-typedef DesktopImageDimensions = ({int width, int height});
+typedef DesktopImageDimensions = ImageDimensions;
 typedef DesktopUploadTarget = ({int width, int height, bool resized});
 typedef MeasureDesktopUploadImage = Future<DesktopImageDimensions?> Function(Uint8List bytes);
 typedef CompressDesktopUploadImage =
@@ -84,37 +84,6 @@ bool hasSupportedDesktopImageHeader(Uint8List bytes) {
 
 bool _isJpeg(Uint8List bytes) => bytes.length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
 
-/// Reads the upright pixel dimensions of [bytes] by decoding a tiny 256 px probe frame.
-Future<DesktopImageDimensions?> _defaultMeasure(Uint8List bytes) async {
-  ui.ImmutableBuffer? buffer;
-  ui.Codec? codec;
-  try {
-    int storedWidth = 0;
-    int storedHeight = 0;
-    buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    codec = await ui.instantiateImageCodecWithSize(
-      buffer,
-      getTargetSize: (int width, int height) {
-        storedWidth = width;
-        storedHeight = height;
-        return width >= height ? const ui.TargetImageSize(width: 256) : const ui.TargetImageSize(height: 256);
-      },
-    );
-    final ui.Image small = (await codec.getNextFrame()).image;
-    try {
-      final bool turned = small.width != small.height && (storedWidth > storedHeight) != (small.width > small.height);
-      return turned ? (width: storedHeight, height: storedWidth) : (width: storedWidth, height: storedHeight);
-    } finally {
-      small.dispose();
-    }
-  } on Object {
-    return null;
-  } finally {
-    codec?.dispose();
-    buffer?.dispose();
-  }
-}
-
 Future<Uint8List> _defaultCompress(
   Uint8List bytes, {
   required int minWidth,
@@ -138,7 +107,7 @@ Future<Uint8List> prepareDesktopUploadBytes(
   CompressDesktopUploadImage? compress,
 }) async {
   if (bytes.isEmpty) return bytes;
-  final DesktopImageDimensions? measured = await (measure ?? _defaultMeasure)(bytes);
+  final DesktopImageDimensions? measured = await (measure ?? measureUprightImageSize)(bytes);
   final int minWidth;
   final int minHeight;
   if (measured != null) {
