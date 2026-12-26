@@ -593,63 +593,68 @@ void main() {
       repository = CategoryFeedRepositoryImpl(SettingsLocalDataSource(store), cache, prism, wallhaven, pexels);
     });
 
-    test('getCategories hides Desktop when the desktop check returns 6 walls', () async {
+    Future<bool> showsDesktop() async =>
+        (await repository.getCategories()).data!.any((category) => category.searchType == CategorySearchType.desktop);
+
+    void restartApp() =>
+        repository = CategoryFeedRepositoryImpl(SettingsLocalDataSource(store), cache, prism, wallhaven, pexels);
+
+    test('getCategories never waits for the desktop check', () async {
+      when(() => prism.fetchDesktopCompanions()).thenAnswer((_) => Completer<Result<List<PrismWallpaper>>>().future);
+
+      expect(await showsDesktop().timeout(const Duration(seconds: 1)), isTrue);
+      expect(await showsDesktop(), isTrue);
+      verify(() => prism.fetchDesktopCompanions()).called(1);
+    });
+
+    test('a check that finds 6 walls hides Desktop from then on, also after a restart', () async {
       when(
         () => prism.fetchDesktopCompanions(),
       ).thenAnswer((_) async => Result.success(<PrismWallpaper>[for (int n = 1; n <= 6; n++) desktopWall(n)]));
+      await showsDesktop();
+      await pumpEventQueue();
+      expect(await showsDesktop(), isFalse);
 
-      final categories = (await repository.getCategories()).data!;
+      restartApp();
+      expect(await showsDesktop(), isFalse);
 
-      expect(categories.map((category) => category.name), isNot(contains('Desktop')));
-    });
-
-    test('getCategories shows Desktop when the desktop check returns 12 walls', () async {
       when(
         () => prism.fetchDesktopCompanions(),
       ).thenAnswer((_) async => Result.success(<PrismWallpaper>[for (int n = 1; n <= 12; n++) desktopWall(n)]));
-
-      final categories = (await repository.getCategories()).data!;
-
-      final CategoryEntity shown = categories.singleWhere((category) => category.name == 'Desktop');
-      expect(shown.searchType, CategorySearchType.desktop);
-      expect(shown.source, WallpaperSource.prism);
+      restartApp();
+      await showsDesktop();
+      await pumpEventQueue();
+      expect(await showsDesktop(), isTrue);
     });
 
-    test('getCategories hides Desktop when the desktop check fails', () async {
+    test('a failed check keeps the last answer and runs again', () async {
       when(
         () => prism.fetchDesktopCompanions(),
       ).thenAnswer((_) async => Result.error<List<PrismWallpaper>>(const ServerFailure('x')));
-
-      final categories = (await repository.getCategories()).data!;
-
-      expect(categories.map((category) => category.name), isNot(contains('Desktop')));
+      expect(await showsDesktop(), isTrue);
+      await pumpEventQueue();
+      when(() => prism.fetchDesktopCompanions()).thenThrow(StateError('x'));
+      expect(await showsDesktop(), isTrue);
+      await pumpEventQueue();
+      expect(await showsDesktop(), isTrue);
+      verify(() => prism.fetchDesktopCompanions()).called(3);
     });
 
-    test('getCategories counts only walls visible under AI and anime settings', () async {
+    test('Desktop counts only walls visible under the AI and anime settings', () async {
       final SettingsLocalDataSource settings = SettingsLocalDataSource(store);
       for (final bool hideAi in <bool>[true, false]) {
-        final bool hideAnime = !hideAi;
         await AiContentFilter.setShowsAi(settings, !hideAi);
-        await settings.set('WHcategories', hideAnime ? 100 : 110);
+        await settings.set('WHcategories', hideAi ? 110 : 100);
         when(() => prism.fetchDesktopCompanions()).thenAnswer(
           (_) async => Result.success(<PrismWallpaper>[
             for (int n = 1; n <= 11; n++) desktopWall(n),
-            for (int n = 12; n <= 24; n++) desktopWall(n, ai: hideAi, anime: hideAnime),
+            for (int n = 12; n <= 24; n++) desktopWall(n, ai: hideAi, anime: !hideAi),
           ]),
         );
-
-        final categories = (await repository.getCategories()).data!;
-
-        expect(categories.map((category) => category.name), isNot(contains('Desktop')));
+        expect(await showsDesktop(), !hideAi);
+        await pumpEventQueue();
+        expect(await showsDesktop(), isFalse);
       }
-    });
-
-    test('getCategories hides Desktop when its first page query takes over three seconds', () async {
-      when(() => prism.fetchDesktopCompanions()).thenAnswer((_) => Completer<Result<List<PrismWallpaper>>>().future);
-
-      final categories = (await repository.getCategories()).data!;
-
-      expect(categories.map((category) => category.name), isNot(contains('Desktop')));
     });
 
     test('a Pexels category searches its query, not its name', () async {
