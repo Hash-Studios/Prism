@@ -149,7 +149,7 @@ class PrismWallSearch {
 
   /// Reviewed walls that share the top colour of [query] or any of its label terms, newest first, without blocked
   /// creators. Each comes with its stored `searchTerms` so the caller can rank by label overlap. Never throws. Stays on
-  /// the Firestore with a disk copy: offline, nothing else has these walls.
+  /// the Firestore with a disk copy: offline, photo search does not look in the saved catalogue.
   Future<List<PhotoCandidate>> photoCandidates(PhotoQuery query, {int limit = 48}) async {
     final List<String> terms = photoQueryTerms(query).take(_maxTerms).toList(growable: false);
     PhotoCandidate toCandidate(Map<String, dynamic> data, String docId) =>
