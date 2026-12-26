@@ -22,7 +22,7 @@ const double _maxTiltAngle = 0.35;
 /// Largest shift as a share of the visible image.
 const double _strength = 0.025;
 
-/// Smallest tilt change that is drawn: at most a quarter of a pixel of shift on a 1440 x 3200 screen. The easing never
+/// Smallest tilt change that is drawn: about a quarter of a pixel of shift on a 1440 x 3200 screen. The easing never
 /// quite reaches its target, so without this a phone at rest draws the same picture again for each sensor event.
 const double _minTiltStep = 0.003;
 
@@ -190,6 +190,7 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
   void _syncSensor() {
     final bool listen = _mode == SpatialTiltMode.sensor && _foreground && _shown;
     if (listen && _sensor == null) {
+      _settle.stop();
       _baseline = null;
       _eased = _tilt.value;
       _sensor = widget.tiltSource().listen(_onSensor, onError: _onSensorError);
