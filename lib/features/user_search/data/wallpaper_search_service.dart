@@ -128,9 +128,19 @@ class WallpaperSearchService {
         .then((walls) => <FeedItemEntity>[for (final wall in walls) PrismFeedItem(id: wall.id, wallpaper: wall)]);
     // A kind or Prism walls only keeps Wallhaven and Pexels out, so the ranked Prism walls are the whole page.
     if (photoFilters.prismOnly) {
-      Future<WallpaperSearchPage> visiblePage(List<FeedItemEntity> walls, String label) async => _withoutHidden(
-        await _prismOnlyPage(walls, label, photoFilters, scanLimit: OfflineWallpaperCatalog.maxRecords),
-      );
+      Future<WallpaperSearchPage> visiblePage(List<FeedItemEntity> walls, String label) async {
+        final WallpaperSearchPage page = await _withoutHidden(
+          await _prismOnlyPage(walls, label, photoFilters, scanLimit: OfflineWallpaperCatalog.maxRecords),
+        );
+        // Hidden walls must not use up the limit.
+        return (
+          provider: page.provider,
+          results: page.results.take(_localLimit).toList(growable: false),
+          prismResults: page.prismResults,
+          isLocal: page.isLocal,
+        );
+      }
+
       WallpaperSearchPage page = await visiblePage(await prism, photo.topLabel);
       // The settings can hide every saved wall with the label, so try the colour alone.
       if (page.isLocal && page.results.isEmpty) page = await visiblePage(const <FeedItemEntity>[], '');
@@ -338,17 +348,17 @@ class WallpaperSearchService {
     );
   }
 
-  /// Reads up to [scanLimit] saved walls that match the text, then keeps the first [_localLimit] that pass [filters].
+  /// Reads up to [scanLimit] saved walls that match the text, then keeps those that pass [filters].
   Future<List<FeedItemEntity>> _localResults(String query, SearchFilters filters, {int scanLimit = _localLimit}) async {
     final List<FeedItemEntity> local = (await _offlineCatalog.search(
       query,
       limit: scanLimit,
-    )).where((item) => _matchesLocalFilters(item, filters)).take(_localLimit).toList(growable: false);
+    )).where((item) => _matchesLocalFilters(item, filters)).toList(growable: false);
     if (local.isNotEmpty || filters.color == null) return local;
     return (await _offlineCatalog.search(
       filters.color!.id,
       limit: scanLimit,
-    )).where((item) => _matchesLocalFilters(item, filters)).take(_localLimit).toList(growable: false);
+    )).where((item) => _matchesLocalFilters(item, filters)).toList(growable: false);
   }
 
   bool _matchesLocalFilters(FeedItemEntity item, SearchFilters filters) {

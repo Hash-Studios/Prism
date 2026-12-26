@@ -1316,6 +1316,15 @@ void main() {
 
         expect(page.results.map((wall) => wall.id), <String>['portrait']);
       });
+
+      test('finds a match older than 100 saved walls that the anime setting hides', () async {
+        final page = await search(<FeedItemEntity>[
+          saved('visible'),
+          for (int i = 0; i < 100; i++) saved('hidden-$i', tag: 'anime'),
+        ], 'Sunset');
+
+        expect(page.results.map((wall) => wall.id), <String>['visible']);
+      });
     });
 
     test('Prism matches win over saved walls', () async {
