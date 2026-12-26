@@ -91,7 +91,7 @@ void main() {
     await pumpEventQueue();
     expect(bloc.state.status, LoadStatus.success);
 
-    liveWalls.complete(const <PrismWallpaper>[live]);
+    liveWalls.complete(const <PrismWallpaper>[]);
     await pumpEventQueue();
     expect(bloc.state.status, LoadStatus.success);
     expect(bloc.state.failure, isNull);
