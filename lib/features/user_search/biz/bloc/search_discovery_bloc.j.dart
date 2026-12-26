@@ -78,6 +78,8 @@ class SearchDiscoveryBloc extends Bloc<SearchDiscoveryEvent, SearchDiscoveryStat
       },
     );
     // The live wallpapers row is below the trending grid, so the grid does not wait for it.
-    emit(state.copyWith(hasLiveWalls: await hasLiveWalls));
+    // Wait before reading [state], or a slow check would undo a refresh that finished meanwhile.
+    final bool live = await hasLiveWalls;
+    emit(state.copyWith(hasLiveWalls: live));
   }
 }

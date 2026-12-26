@@ -24,12 +24,13 @@ void main() {
   );
   late _MockWallhaven wallhaven;
   late Completer<List<PrismWallpaper>> liveWalls;
+  late _MockSearch search;
   late SearchDiscoveryBloc bloc;
 
   setUp(() {
     wallhaven = _MockWallhaven();
     liveWalls = Completer<List<PrismWallpaper>>();
-    final search = _MockSearch();
+    search = _MockSearch();
     when(
       () => search.search(
         any(),
@@ -65,6 +66,35 @@ void main() {
     expect(bloc.state.status, LoadStatus.failure);
     liveWalls.complete(const <PrismWallpaper>[live]);
     await pumpEventQueue();
+    expect(bloc.state.hasLiveWalls, isTrue);
+  });
+
+  test('a slow live wallpapers answer does not undo a retry that already worked', () async {
+    when(
+      () => wallhaven.fetchToplist(forceRefresh: false),
+    ).thenAnswer((_) async => Result.error<List<WallhavenWallpaper>>(const ServerFailure('x')));
+    when(
+      () => wallhaven.fetchToplist(forceRefresh: true),
+    ).thenAnswer((_) async => Result.success(const <WallhavenWallpaper>[]));
+    bloc.add(const SearchDiscoveryEvent.fetchRequested());
+    await pumpEventQueue();
+    expect(bloc.state.status, LoadStatus.failure);
+
+    when(
+      () => search.search(
+        any(),
+        limit: any(named: 'limit'),
+        kinds: any(named: 'kinds'),
+      ),
+    ).thenAnswer((_) async => const <PrismWallpaper>[live]);
+    bloc.add(const SearchDiscoveryEvent.refreshRequested());
+    await pumpEventQueue();
+    expect(bloc.state.status, LoadStatus.success);
+
+    liveWalls.complete(const <PrismWallpaper>[live]);
+    await pumpEventQueue();
+    expect(bloc.state.status, LoadStatus.success);
+    expect(bloc.state.failure, isNull);
     expect(bloc.state.hasLiveWalls, isTrue);
   });
 }
