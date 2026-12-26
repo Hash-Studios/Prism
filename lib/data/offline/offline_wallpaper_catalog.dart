@@ -241,7 +241,6 @@ class OfflineWallpaperCatalog {
         a.requiredStreakDays == b.requiredStreakDays &&
         a.streakShopCoinCost == b.streakShopCoinCost &&
         _stringListEquals(a.tags, b.tags) &&
-        _stringListEquals(a.colors, b.colors) &&
         _deepEquals(a.aiMetadata, b.aiMetadata) &&
         a.isAiGenerated == b.isAiGenerated &&
         a.aiModel == b.aiModel &&

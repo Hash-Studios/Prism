@@ -21,7 +21,7 @@ void main() {
     await directory.delete(recursive: true);
   });
 
-  FeedItemEntity prismItem(String id, {String title = '', List<String>? tags, List<String>? colors}) => PrismFeedItem(
+  FeedItemEntity prismItem(String id, {String title = '', List<String>? tags}) => PrismFeedItem(
     id: id,
     wallpaper: PrismWallpaper(
       core: WallpaperCore(
@@ -32,7 +32,6 @@ void main() {
       ),
       title: title,
       tags: tags,
-      colors: colors,
     ),
   );
 
@@ -71,19 +70,6 @@ void main() {
     final matches = await catalog.search('MOSS');
 
     expect(matches.map((item) => item.id), <String>['one']);
-  });
-
-  test('a Prism wall saved before without colours gets them, and keeps them after a restart', () async {
-    final first = OfflineWallpaperCatalog(store: DurableJsonStore('catalog', directory: directory));
-    await first.remember(<FeedItemEntity>[prismItem('one')]);
-    await first.remember(<FeedItemEntity>[
-      prismItem('one', colors: <String>['orange']),
-    ]);
-
-    final restarted = OfflineWallpaperCatalog(store: DurableJsonStore('catalog', directory: directory));
-
-    final PrismFeedItem match = (await restarted.search('orange')).single as PrismFeedItem;
-    expect(match.wallpaper.colors, <String>['orange']);
   });
 
   test('find and search hide Prism items from the current blocked set', () async {
@@ -227,19 +213,6 @@ void main() {
 
     final FeedItemEntity? updated = await catalog.find(WallpaperSource.prism, 'wall-7');
     expect((updated! as PrismFeedItem).wallpaper.title, 'Updated Title 7');
-  });
-
-  test('Prism walls with and without colours are not written again after a restart', () async {
-    List<FeedItemEntity> walls() => <FeedItemEntity>[
-      prismItem('plain'),
-      prismItem('coloured', colors: <String>['orange', 'black']),
-    ];
-    await OfflineWallpaperCatalog(store: DurableJsonStore('catalog', directory: directory)).remember(walls());
-
-    final store = _CountingDurableJsonStore('catalog', directory: directory);
-    await OfflineWallpaperCatalog(store: store).remember(walls());
-
-    expect(store.writeBatchCalls, 0);
   });
 
   test('remember reconciles committed keys into the index on partial batch write failure', () async {

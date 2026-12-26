@@ -148,7 +148,8 @@ class PrismWallSearch {
   }
 
   /// Reviewed walls that share the top colour of [query] or any of its label terms, newest first, without blocked
-  /// creators. Each comes with its stored `searchTerms` so the caller can rank by label overlap. Never throws.
+  /// creators. Each comes with its stored `searchTerms` so the caller can rank by label overlap. Never throws. Stays on
+  /// the Firestore with a disk copy: offline, nothing else has these walls.
   Future<List<PhotoCandidate>> photoCandidates(PhotoQuery query, {int limit = 48}) async {
     final List<String> terms = photoQueryTerms(query).take(_maxTerms).toList(growable: false);
     PhotoCandidate toCandidate(Map<String, dynamic> data, String docId) =>
@@ -160,6 +161,7 @@ class PrismWallSearch {
           limit,
           FirestoreFilter(field: 'colors', op: FirestoreFilterOp.arrayContains, value: query.topColor.id),
           toCandidate,
+          keepOnDevice: true,
         ),
         if (terms.isNotEmpty)
           _run(
@@ -167,6 +169,7 @@ class PrismWallSearch {
             limit,
             FirestoreFilter(field: 'searchTerms', op: FirestoreFilterOp.arrayContainsAny, value: terms),
             toCandidate,
+            keepOnDevice: true,
           ),
       ]);
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();

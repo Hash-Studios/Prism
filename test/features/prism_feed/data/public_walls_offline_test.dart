@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+
+import 'package:Prism/core/color/prism_palette.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
@@ -11,6 +14,7 @@ import 'package:Prism/features/personalized_feed/domain/repositories/personalize
 import 'package:Prism/features/prism_feed/data/prism_wall_search.dart';
 import 'package:Prism/features/prism_feed/data/repositories/prism_wallpaper_repository_impl.dart';
 import 'package:Prism/features/user_search/data/search_filters.dart';
+import 'package:Prism/features/user_search/domain/entities/photo_query.dart';
 import 'package:Prism/features/wallpaper_detail/data/repositories/wall_variant_repository_impl.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -42,6 +46,13 @@ const PrismWallpaper _wall = PrismWallpaper(
   variantGroupId: 'group',
 );
 
+final PhotoQuery _photo = PhotoQuery(
+  preview: Uint8List(0),
+  palette: <PaletteShare>[(color: prismPalette.first, share: 1)],
+  labels: const <String>['forest'],
+  labelsStatus: PhotoLabelsStatus.found,
+);
+
 void main() {
   FakeUserBlockRepository blocks() => FakeUserBlockRepository.pending()..completeInitial(<String>{});
 
@@ -67,6 +78,7 @@ void main() {
     'live in Search': (client) =>
         PrismWallSearch(client, blocks()).search('', kinds: const <PrismWallKind>{PrismWallKind.live}),
     'a colour in Search': (client) => PrismWallSearch(client, blocks()).search('', colorId: 'blue'),
+    'photo search': (client) => PrismWallSearch(client, blocks()).photoCandidates(_photo),
     'colour variants': (client) => WallVariantRepositoryImpl(firestore: () => client).load(_wall),
     'folder suggestions': (client) => WallTraitsSource(
       client,
@@ -76,7 +88,9 @@ void main() {
     test('${list.key} keeps its walls on the device', () async {
       final _Recorder client = _Recorder();
       await list.value(client);
-      expect(client.specs.singleWhere((spec) => spec.collection == 'walls').keepOnDevice, isTrue);
+      final Iterable<FirestoreQuerySpec> walls = client.specs.where((spec) => spec.collection == 'walls');
+      expect(walls, isNotEmpty);
+      expect(walls.every((spec) => spec.keepOnDevice), isTrue);
     });
   }
 }

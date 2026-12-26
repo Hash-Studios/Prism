@@ -23,7 +23,6 @@ Map<String, Object?> encodeFeedItem(FeedItemEntity item) => item.when(
       if (wall.requiredStreakDays != null) 'requiredStreakDays': wall.requiredStreakDays,
       if (wall.streakShopCoinCost != null) 'streakShopCoinCost': wall.streakShopCoinCost,
       'tags': wall.tags,
-      if (wall.colors != null) 'colors': wall.colors,
       'aiMetadata': wall.aiMetadata,
       if (wall.isAiGenerated) 'isAiGenerated': true,
       if (wall.aiModel != null) 'aiModel': wall.aiModel,
@@ -120,7 +119,7 @@ FeedItemEntity? decodeFeedItem(Map<String, dynamic> map) {
   if (!validNumbers(core, const <String>['sizeBytes', 'width', 'height', 'favourites'])) return null;
   switch (type) {
     case 'prism':
-      if (!validLists(wallpaper, const <String>['collections', 'tags', 'colors']) ||
+      if (!validLists(wallpaper, const <String>['collections', 'tags']) ||
           !validNumbers(wallpaper, const <String>[
             'requiredStreakDays',
             'streakShopCoinCost',
@@ -161,7 +160,6 @@ FeedItemEntity? decodeFeedItem(Map<String, dynamic> map) {
           requiredStreakDays: integer(wallpaper['requiredStreakDays']),
           streakShopCoinCost: integer(wallpaper['streakShopCoinCost']),
           tags: strings(wallpaper['tags']),
-          colors: strings(wallpaper['colors']),
           aiMetadata: aiMetadata.isEmpty ? null : aiMetadata.cast<String, Object?>(),
           isAiGenerated: wallpaper['isAiGenerated'] == true,
           aiModel: wallpaper['aiModel']?.toString(),
