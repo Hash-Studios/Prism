@@ -1325,6 +1325,16 @@ void main() {
 
         expect(page.results.map((wall) => wall.id), <String>['visible']);
       });
+
+      test('the label lookup reads past 100 saved walls before it tries the colour', () async {
+        final page = await search(<FeedItemEntity>[
+          saved('target', tag: 'sunset'),
+          for (int i = 0; i < 100; i++) saved('landscape-$i', tag: 'sunset', resolution: '2400x1080'),
+          saved('colour-only'),
+        ], 'Sunset');
+
+        expect(page.results.map((wall) => wall.id), <String>['target']);
+      });
     });
 
     test('Prism matches win over saved walls', () async {
