@@ -7,14 +7,16 @@ import { AiQuotaCoordinator, classifyCategory, gptImageSize, seedreamImageSize }
 import {composeDuoPrompt, parseDuoPrompt, imageDimensions} from '../src/ai_duo_prompt.ts';
 import {hasBannedDuoPhrase} from '../src/duo_reveal_spec.ts';
 import { verifyFirebaseIdTokenFromRequest } from '../src/firebase_auth.ts';
-import { computeWeakEtag } from '../src/http_cache.ts';
+import { FIRESTORE_ORIGIN, computeWeakEtag } from '../src/http_cache.ts';
 import worker from '../src/index.ts';
 import { formatCount, renderOgCardHtml } from '../src/og_card.ts';
 import { iosUniversalLinkUrl } from '../src/page_kit.ts';
 
 // Landings read public Firestore documents. No test in this file may reach the real database.
 const networkFetch = globalThis.fetch;
-globalThis.fetch = (input, init) => `${input?.url ?? input}`.startsWith('https://firestore.googleapis.com/')
+const blockedFirestore = (url) => url.startsWith('https://firestore.googleapis.com/')
+  || url.startsWith(`${FIRESTORE_ORIGIN}/`);
+globalThis.fetch = (input, init) => blockedFirestore(`${input?.url ?? input}`)
   ? Promise.resolve(new Response('', { status: 503 })) : networkFetch(input, init);
 
 globalThis.crypto ??= webcrypto;
@@ -4923,5 +4925,12 @@ test('short link details, crawler previews and OG images support Cache-Control, 
   } finally {
     if (hadCaches) globalThis.caches = originalCaches;
     else delete globalThis.caches;
+  }
+});
+
+test('Firestore fetch guard blocks both the global and US REST hosts', async () => {
+  for (const origin of ['https://firestore.googleapis.com', FIRESTORE_ORIGIN]) {
+    const response = await fetch(`${origin}/v1/projects/${projectId}/databases/(default)/documents/webWalls/W1`);
+    assert.equal(response.status, 503);
   }
 });

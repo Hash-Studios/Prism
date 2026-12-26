@@ -1,4 +1,4 @@
-import { computeWeakEtag, edgeCache, etagMatches, notModifiedResponse, utf8ByteLength, weakEtagSync } from './http_cache';
+import { FIRESTORE_ORIGIN, computeWeakEtag, edgeCache, etagMatches, notModifiedResponse, utf8ByteLength, weakEtagSync } from './http_cache';
 
 interface AgentEnv {
   FIREBASE_PROJECT_ID?: string;
@@ -227,7 +227,7 @@ function isPublicWall(wall: Wall | null): wall is Wall {
 
 async function readDoc<T>(env: AgentEnv, path: string, fieldPaths?: readonly string[]): Promise<T | null> {
   if (!env.FIREBASE_PROJECT_ID) throw new AgentReadError('FIREBASE_PROJECT_ID is not configured');
-  const origin = env.CATALOG_FIRESTORE_ORIGIN || 'https://firestore.googleapis.com';
+  const origin = env.CATALOG_FIRESTORE_ORIGIN || FIRESTORE_ORIGIN;
   const url = new URL(`${origin}/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/`
     + path.split('/').map(encodeURIComponent).join('/'));
   if (fieldPaths) {
@@ -267,7 +267,7 @@ async function readListWalls(env: AgentEnv, ids: string[]): Promise<Map<string, 
   const walls = new Map<string, Wall>();
   if (ids.length === 0) return walls;
   if (!env.FIREBASE_PROJECT_ID) throw new AgentReadError('FIREBASE_PROJECT_ID is not configured');
-  const origin = env.CATALOG_FIRESTORE_ORIGIN || 'https://firestore.googleapis.com';
+  const origin = env.CATALOG_FIRESTORE_ORIGIN || FIRESTORE_ORIGIN;
   const root = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
   const prefix = `${root}/webWalls/`;
   const documents = ids.map((id) => `${prefix}${id}`);
