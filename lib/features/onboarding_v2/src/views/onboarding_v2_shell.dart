@@ -42,7 +42,6 @@ import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_recove
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_scrollable_canvas.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_staggered_fade.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/welcome_background.dart';
-import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/features/taste_quiz/taste_quiz.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -160,12 +159,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
   Future<void> _handleNavRequest(BuildContext context, OnboardingV2NavRequest request) async {
     switch (request) {
       case OnboardingV2NavRequest.openPaywall:
-        // Remote Config can turn the paywall off, and a new install can get here before it loads.
-        await StartupRepositoryImpl.bootstrapping;
         if (!context.mounted) return;
-        // The step stays usable during the wait, so the user can go back or ask again.
-        if (_bloc.state.navRequest != request) return;
-        if (PaywallOrchestrator.instance.presenting.value) return;
         final paywallResult = await PaywallOrchestrator.instance.present(
           placement: OnboardingV2Config.paywallPlacement,
           source: OnboardingV2Config.paywallSource,

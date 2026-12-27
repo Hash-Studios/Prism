@@ -229,7 +229,7 @@ void main() {
     verify(() => remoteConfig.getString(app_constants.personalizedInterestsRemoteConfigKey)).called(1);
   });
 
-  test('starter pack waits for Remote Config when sign-in finishes before bootstrap', () async {
+  test('a sign-in that ends before Remote Config settles stays on the sign-in step until then', () async {
     when(
       () => fetchStarterPackUseCase(const NoParams()),
     ).thenAnswer((_) async => Result.success(<OnboardingStarterCreatorEntity>[_creator(2), _creator(1), _creator(0)]));
@@ -243,14 +243,38 @@ void main() {
     bloc.add(const OnboardingV2Event.authCompleted());
     await pumpEventQueue();
 
-    expect(bloc.state.step, OnboardingV2Step.interests);
+    expect(bloc.state.step, OnboardingV2Step.auth);
+    expect(bloc.state.isAuthLoading, isTrue);
     verifyNever(() => fetchStarterPackUseCase(const NoParams()));
 
     settled.complete();
     await pumpEventQueue();
 
+    expect(bloc.state.step, OnboardingV2Step.interests);
+    expect(bloc.state.isAuthLoading, isFalse);
     verify(() => fetchStarterPackUseCase(const NoParams())).called(1);
     expect(bloc.state.starterPackData.creators.map((c) => c.userId), <String>['creator-0', 'creator-1', 'creator-2']);
+  });
+
+  test('a guest leaves the sign-in step only after Remote Config settles', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.started())
+      ..add(const OnboardingV2Event.guestBrowseStarted());
+    addTearDown(bloc.close);
+    await pumpEventQueue();
+
+    expect(bloc.state.step, OnboardingV2Step.auth);
+    expect(bloc.state.isAuthLoading, isTrue);
+
+    settled.complete();
+    await pumpEventQueue();
+
+    expect(bloc.state.step, OnboardingV2Step.interests);
+    expect(bloc.state.isGuest, isTrue);
+    expect(bloc.state.isAuthLoading, isFalse);
   });
 
   testWidgets('waiting for Remote Config does not use up the starter pack time limit', (tester) async {

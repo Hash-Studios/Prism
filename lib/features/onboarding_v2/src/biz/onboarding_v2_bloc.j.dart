@@ -218,16 +218,20 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
   Future<void> _onLoadRetried(_LoadRetried event, Emitter<OnboardingV2State> emit) => _loadData(emit);
 
+  /// Null once Remote Config has settled. On a new install the splash opens sign-in before that, so nobody leaves the
+  /// sign-in step until then: every later step, and the paywall, can read Remote Config.
+  Future<void>? get _remoteConfigPending => _remoteConfigSettled ?? StartupRepositoryImpl.bootstrapping;
+
   Future<void> _waitForRemoteConfig() async {
-    final Future<void>? remoteConfigSettled = _remoteConfigSettled ?? StartupRepositoryImpl.bootstrapping;
-    if (remoteConfigSettled != null) await remoteConfigSettled;
+    final Future<void>? pending = _remoteConfigPending;
+    if (pending != null) await pending;
   }
 
   Future<void> _loadData(Emitter<OnboardingV2State> emit) async {
     final wallpaperAtStart = state.wallpaperData;
     _onboardingStopwatch ??= Stopwatch()..start();
     emit(state.copyWith(loadStatus: LoadStatus.loading, navRequest: null));
-    // The splash does not wait for Remote Config on a new install, but the interests come from it.
+    // The interests come from Remote Config.
     await _waitForRemoteConfig();
     if (isClosed) return;
     final catalog = await PersonalizedInterestsCatalog.load(
@@ -314,15 +318,12 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       );
     }
 
+    await _waitForRemoteConfig();
+    if (isClosed) return;
+
     if (alreadyCompleted) {
       await _skipForReturningUser(emit);
       return;
-    }
-
-    if (skipInterests) {
-      // Remote Config can turn the paywall off. The wait also stays out of the creators' time limit below.
-      await _waitForRemoteConfig();
-      if (isClosed) return;
     }
 
     final isPremium = app_state.prismUser.premium;
@@ -405,10 +406,16 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     emit(state.copyWith(interestsData: state.interestsData.copyWith(selected: updated), navRequest: null));
   }
 
-  void _onGuestBrowseStarted(_GuestBrowseStarted event, Emitter<OnboardingV2State> emit) {
+  Future<void> _onGuestBrowseStarted(_GuestBrowseStarted event, Emitter<OnboardingV2State> emit) async {
     if (!guestBrowsingAllowed) return;
     if (state.step == OnboardingV2Step.auth && _trackedStep == OnboardingV2Step.auth) {
       _trackStepExited(_stepAuth, stepEnum: OnboardingV2Step.auth, action: OnboardingStepActionValue.skip);
+    }
+    final Future<void>? remoteConfigPending = _remoteConfigPending;
+    if (remoteConfigPending != null) {
+      emit(state.copyWith(isAuthLoading: true, navRequest: null));
+      await remoteConfigPending;
+      if (isClosed) return;
     }
     emit(
       state.copyWith(
@@ -648,8 +655,6 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   /// Loads the starter pack sorted by rank, with the top creators preselected. Call it only after sign-in: the
   /// rules refuse creator profile reads from a signed-out user.
   Future<OnboardingStarterPackData> _fetchStarterPack() async {
-    await _waitForRemoteConfig();
-    if (isClosed) return OnboardingStarterPackData.initial();
     final result = await _fetchStarterPackUseCase(const NoParams());
     final seenEmails = <String>{};
     final List<OnboardingStarterCreatorEntity> creators = result.fold(
