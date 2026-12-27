@@ -164,7 +164,31 @@ void main() {
     expect(find.text(DashboardRoute.name), findsNothing);
   });
 
-  testWidgets('a user who has not onboarded does not skip bootstrap', (tester) async {
+  for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('a new install reaches onboarding before bootstrap ends on $platform', (tester) async {
+      app_state.prismUser = createGuestPrismUser();
+
+      await pumpApp(tester);
+
+      expect(bloc.state.config, isNull);
+      expect(find.text(OnboardingV2ShellRoute.name), findsOneWidget);
+
+      await finishBootstrap(tester, Result.success(_config('1.0.0')));
+      expect(find.text(OnboardingV2ShellRoute.name), findsOneWidget);
+    }, variant: TargetPlatformVariant({platform}));
+  }
+
+  testWidgets('a new install that turns out to be obsolete still shows the update screen', (tester) async {
+    app_state.prismUser = createGuestPrismUser();
+    await pumpApp(tester);
+
+    await finishBootstrap(tester, Result.success(_config('99.0.0')));
+
+    expect(find.byType(OldVersion), findsOneWidget);
+    expect(find.text(OnboardingV2ShellRoute.name), findsNothing);
+  });
+
+  testWidgets('a signed-in user who has not onboarded does not skip bootstrap', (tester) async {
     await storeObsoleteVersion('1.0.0');
 
     await pumpApp(tester);

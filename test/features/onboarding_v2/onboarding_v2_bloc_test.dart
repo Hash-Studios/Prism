@@ -188,6 +188,7 @@ void main() {
 
   OnboardingV2Bloc buildBloc({
     bool includeRemoteConfig = true,
+    Future<void>? remoteConfigSettled,
     Future<AppLocalizationsEn> Function()? loadLocalizations,
     Future<String> Function(String)? acquireGeneratedImage,
   }) => OnboardingV2Bloc(
@@ -201,12 +202,32 @@ void main() {
     settingsLocalDataSource,
     tasteQuizRepository,
     remoteConfig: includeRemoteConfig ? remoteConfig : null,
+    remoteConfigSettled: remoteConfigSettled,
     aiRepository: aiRepository,
     acquireGeneratedImage: acquireGeneratedImage ?? (_) async => '/tmp/generated-wallpaper.jpg',
     loadLocalizations: loadLocalizations ?? () async => AppLocalizationsEn(),
   );
 
   Iterable<String> trackedNames() => analytics.events.map((event) => event.eventName);
+
+  test('sign-in shows at once, and the interests wait for Remote Config', () async {
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.started());
+    addTearDown(bloc.close);
+    await pumpEventQueue();
+
+    expect(bloc.state.step, OnboardingV2Step.auth);
+    expect(bloc.state.loadStatus, LoadStatus.loading);
+    expect(trackedNames(), contains('onboarding_started'));
+    verifyNever(() => remoteConfig.getString(any()));
+
+    settled.complete();
+    await pumpEventQueue();
+
+    expect(bloc.state.loadStatus, LoadStatus.success);
+    verify(() => remoteConfig.getString(app_constants.personalizedInterestsRemoteConfigKey)).called(1);
+  });
 
   blocTest<OnboardingV2Bloc, OnboardingV2State>(
     'starts with local interest defaults when Remote Config is unavailable',

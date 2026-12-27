@@ -34,6 +34,7 @@ import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wal
 import 'package:Prism/features/taste_quiz/domain/entities/taste_quiz.dart';
 import 'package:Prism/features/taste_quiz/domain/repositories/taste_quiz_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:bloc/bloc.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
@@ -60,12 +61,14 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     this._settingsLocal,
     this._tasteQuizRepository, {
     @ignoreParam FirebaseRemoteConfig? remoteConfig,
+    @ignoreParam Future<void>? remoteConfigSettled,
     @ignoreParam AiGenerationRepositoryImpl? aiRepository,
     @ignoreParam Future<String> Function(String)? acquireGeneratedImage,
     @ignoreParam Future<AppLocalizations> Function()? loadLocalizations,
   }) : _aiRepositoryOverride = aiRepository,
        _acquireGeneratedImage = acquireGeneratedImage ?? _acquireGeneratedFile,
        _remoteConfigOverride = remoteConfig,
+       _remoteConfigSettled = remoteConfigSettled,
        _loadLocalizations = loadLocalizations ?? loadDeviceAppLocalizations,
        super(OnboardingV2State.initial()) {
     on<_Started>(_onStarted);
@@ -103,6 +106,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   final SettingsLocalDataSource _settingsLocal;
   final TasteQuizRepository _tasteQuizRepository;
   final FirebaseRemoteConfig? _remoteConfigOverride;
+  final Future<void>? _remoteConfigSettled;
   final Future<AppLocalizations> Function() _loadLocalizations;
   FirebaseRemoteConfig? get _remoteConfig => _remoteConfigOverride ?? FirebaseInit.remoteConfigIfInitialized;
   final AiGenerationRepositoryImpl? _aiRepositoryOverride;
@@ -217,6 +221,9 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     final wallpaperAtStart = state.wallpaperData;
     _onboardingStopwatch ??= Stopwatch()..start();
     emit(state.copyWith(loadStatus: LoadStatus.loading, navRequest: null));
+    // The splash does not wait for Remote Config on a new install, but the interests come from it.
+    final Future<void>? remoteConfigSettled = _remoteConfigSettled ?? StartupRepositoryImpl.bootstrapping;
+    if (remoteConfigSettled != null) await remoteConfigSettled;
     final catalog = await PersonalizedInterestsCatalog.load(
       remoteConfig: _remoteConfig,
       settingsLocal: _settingsLocal,

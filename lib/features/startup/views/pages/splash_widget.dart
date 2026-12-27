@@ -69,24 +69,24 @@ class _SplashWidgetState extends State<SplashWidget> {
     });
   }
 
-  /// A returning user only waits on bootstrap to learn whether this version is obsolete. The last answer is stored, so
-  /// route on it; [ObsoleteVersionGate] covers a version that turns obsolete later.
+  /// Bootstrap only decides whether this version is obsolete, and whether a signed-in user who never finished onboarding
+  /// sees it. A signed-out user on a new install gets onboarding either way, and a new install has no stored answer yet,
+  /// so it does not wait. A returning user routes on the last stored answer. [ObsoleteVersionGate] covers a version that
+  /// turns out to be obsolete later.
   bool _canSkipBootstrap() {
-    final String lastObsolete = _settingsLocal.get<String>(PersistenceKeys.obsoleteAppVersion, defaultValue: '');
-    if (lastObsolete.isEmpty || isVersionOlder(app_state.currentAppVersion, lastObsolete)) {
-      return false;
-    }
     final bool isOnboarded =
         !(OnboardingV2Config.debugForceOnboarding && !_debugOnboardingShownThisSession) &&
         _settingsLocal.get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: false);
-    return !<bool>[true, false].any(
-      (v2) => shouldShowOnboarding(
-        isLoggedIn: app_state.prismUser.loggedIn,
-        isOnboarded: isOnboarded,
-        v2Enabled: v2,
-        guestBrowsingAllowed: guestBrowsingAllowed,
-      ),
+    bool showsOnboarding({required bool v2Enabled}) => shouldShowOnboarding(
+      isLoggedIn: app_state.prismUser.loggedIn,
+      isOnboarded: isOnboarded,
+      v2Enabled: v2Enabled,
+      guestBrowsingAllowed: guestBrowsingAllowed,
     );
+    final bool onboarding = showsOnboarding(v2Enabled: true);
+    if (onboarding != showsOnboarding(v2Enabled: false)) return false;
+    final String lastObsolete = _settingsLocal.get<String>(PersistenceKeys.obsoleteAppVersion, defaultValue: '');
+    return lastObsolete.isEmpty ? onboarding : !isVersionOlder(app_state.currentAppVersion, lastObsolete);
   }
 
   void _navigatePostBootstrap(BuildContext context) {

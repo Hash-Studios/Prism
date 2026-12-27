@@ -126,6 +126,10 @@ class StartupRepositoryImpl implements StartupRepository {
   static bool? lastFirebaseReady;
   static RemoteConfigStatusValue? lastRemoteConfigStatus;
 
+  /// Set while [bootstrap] runs, and completes when it ends. Onboarding can open before that, so what it reads from
+  /// Remote Config waits here.
+  static Future<void>? bootstrapping;
+
   StartupConfigEntity? _currentConfig;
 
   @override
@@ -142,7 +146,13 @@ class StartupRepositoryImpl implements StartupRepository {
   }
 
   @override
-  Future<Result<StartupConfigEntity>> bootstrap() async {
+  Future<Result<StartupConfigEntity>> bootstrap() {
+    final Future<Result<StartupConfigEntity>> result = _bootstrap();
+    bootstrapping = result.then<void>((_) {}, onError: (Object _) {}).whenComplete(() => bootstrapping = null);
+    return result;
+  }
+
+  Future<Result<StartupConfigEntity>> _bootstrap() async {
     // Wait for Firebase (started in background from main()) before touching RemoteConfig.
     final bool firebaseReady = await FirebaseInit.waitUntilReady();
     lastFirebaseReady = firebaseReady;
