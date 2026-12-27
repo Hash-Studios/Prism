@@ -2344,6 +2344,68 @@ void main() {
         );
       }
 
+      test('a link that opens with no server shows no error first and counts one completion', () async {
+        when(
+          () => completeOnboardingUseCase(any()),
+        ).thenAnswer((_) async => Result.error(const ServerFailure('no server', code: 'unavailable')));
+        final bloc = defaultBloc();
+        addTearDown(bloc.close);
+        await openInterests(bloc);
+        final states = <OnboardingV2State>[];
+        final subscription = bloc.stream.listen(states.add);
+        addTearDown(subscription.cancel);
+        bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+        await pumpEventQueue();
+        expect(states.last.navRequest, OnboardingV2NavRequest.completeOnboarding);
+        // The shell shows an error toast for every state that failed.
+        expect(states.map((s) => s.actionStatus), isNot(contains(ActionStatus.failure)));
+        expect(trackedNames().where((name) => name == 'onboarding_v2_completed'), hasLength(1));
+      });
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'a phone that could not store the end of onboarding offers a retry, not the link',
+        setUp: () {
+          when(() => settingsLocalDataSource.set('onboarded_v2_new', true)).thenThrow(StateError('disk full'));
+          when(
+            () => completeOnboardingUseCase(any()),
+          ).thenAnswer((_) async => Result.error(const ServerFailure('disk full')));
+        },
+        build: defaultBloc,
+        act: (bloc) async {
+          await openInterests(bloc);
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await pumpEventQueue();
+        },
+        verify: (bloc) {
+          expect(bloc.state.navRequest, isNull);
+          expect(bloc.state.completionFailed, isTrue);
+        },
+      );
+
+      for (final bool waiting in <bool>[true, false]) {
+        blocTest<OnboardingV2Bloc, OnboardingV2State>(
+          'offline, a write that never answers ${waiting ? 'lets the link open' : 'ends in a retry with no link'}',
+          setUp: () {
+            completionWriteWait = const Duration(milliseconds: 20);
+            when(() => completeOnboardingUseCase(any())).thenAnswer((_) => Completer<Result<void>>().future);
+          },
+          tearDown: () => completionWriteWait = const Duration(seconds: 8),
+          build: defaultBloc,
+          act: (bloc) async {
+            await openInterests(bloc);
+            bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+            await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.inProgress);
+            // The link can also go away while the write runs.
+            if (!waiting) bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: false));
+          },
+          wait: const Duration(milliseconds: 200),
+          verify: (bloc) {
+            expect(bloc.state.navRequest, waiting ? OnboardingV2NavRequest.completeOnboarding : isNull);
+            expect(bloc.state.completionFailed, !waiting);
+          },
+        );
+      }
+
       blocTest<OnboardingV2Bloc, OnboardingV2State>(
         'a save that fails because the session ended asks for sign-in first, not the link',
         build: defaultBloc,
