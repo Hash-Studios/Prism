@@ -2384,12 +2384,34 @@ void main() {
 
       for (final bool waiting in <bool>[true, false]) {
         blocTest<OnboardingV2Bloc, OnboardingV2State>(
+          'offline, saving the interests ${waiting ? 'lets the link open' : 'ends in a retry with no link'}',
+          setUp: () => onboardingWriteWait = const Duration(milliseconds: 20),
+          tearDown: () => onboardingWriteWait = const Duration(seconds: 8),
+          build: defaultBloc,
+          act: (bloc) async {
+            when(() => saveInterestsUseCase(any())).thenAnswer((_) => Completer<Result<void>>().future);
+            when(() => completeOnboardingUseCase(any())).thenAnswer((_) => Completer<Result<void>>().future);
+            await confirmInterests(bloc);
+            await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.inProgress);
+            if (waiting) bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          },
+          wait: const Duration(milliseconds: 200),
+          verify: (bloc) {
+            expect(bloc.state.navRequest, waiting ? OnboardingV2NavRequest.completeOnboarding : isNull);
+            expect(bloc.state.actionStatus, waiting ? ActionStatus.success : ActionStatus.failure);
+            expect(bloc.state.step, OnboardingV2Step.interests);
+          },
+        );
+      }
+
+      for (final bool waiting in <bool>[true, false]) {
+        blocTest<OnboardingV2Bloc, OnboardingV2State>(
           'offline, a write that never answers ${waiting ? 'lets the link open' : 'ends in a retry with no link'}',
           setUp: () {
-            completionWriteWait = const Duration(milliseconds: 20);
+            onboardingWriteWait = const Duration(milliseconds: 20);
             when(() => completeOnboardingUseCase(any())).thenAnswer((_) => Completer<Result<void>>().future);
           },
-          tearDown: () => completionWriteWait = const Duration(seconds: 8),
+          tearDown: () => onboardingWriteWait = const Duration(seconds: 8),
           build: defaultBloc,
           act: (bloc) async {
             await openInterests(bloc);

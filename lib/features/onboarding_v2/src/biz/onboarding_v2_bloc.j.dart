@@ -49,10 +49,15 @@ part 'onboarding_v2_state.dart';
 
 const Duration _onboardingEnrichmentBudget = Duration(seconds: 3);
 
-/// How long the write that ends onboarding may take. Offline, Firestore keeps the write and answers only after it
-/// reconnects, so without a limit the step would wait forever.
+/// How long a save in onboarding may take. Offline, Firestore keeps the write and answers only after it reconnects, so
+/// without a limit the step would wait forever.
 @visibleForTesting
-Duration completionWriteWait = const Duration(seconds: 8);
+Duration onboardingWriteWait = const Duration(seconds: 8);
+
+Future<Result<void>> _withinWriteWait(Future<Result<void>> write) => write.timeout(
+  onboardingWriteWait,
+  onTimeout: () => Result.error(const ServerFailure('No answer from the server.', code: 'deadline-exceeded')),
+);
 
 @injectable
 class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
@@ -555,7 +560,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     final Future<TasteQuizPlan?> quizPlan = _tasteQuizOffered || !state.steps.contains(OnboardingV2Step.tasteQuiz)
         ? Future<TasteQuizPlan?>.value()
         : _tasteQuizRepository.loadPlan(selectedInterests);
-    final result = await _saveInterestsUseCase(SaveInterestsParams(interests: selectedInterests));
+    final result = await _withinWriteWait(_saveInterestsUseCase(SaveInterestsParams(interests: selectedInterests)));
     if (attemptId != _saveAttemptId) return;
 
     if (result.isFailure) {
@@ -707,7 +712,9 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         .where((c) => state.starterPackData.selectedEmails.contains(c.userId))
         .toList(growable: false);
 
-    final result = await _followStarterPackUseCase(FollowStarterPackParams(creators: selectedCreators));
+    final result = await _withinWriteWait(
+      _followStarterPackUseCase(FollowStarterPackParams(creators: selectedCreators)),
+    );
     if (attemptId != _saveAttemptId) return;
 
     if (result.isFailure) {
@@ -946,10 +953,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         );
       }
       final totalMs = _onboardingStopwatch?.elapsedMilliseconds ?? 0;
-      final result = await _completeOnboardingUseCase(const NoParams()).timeout(
-        completionWriteWait,
-        onTimeout: () => Result.error(const ServerFailure('No answer from the server.', code: 'deadline-exceeded')),
-      );
+      final result = await _withinWriteWait(_completeOnboardingUseCase(const NoParams()));
       if (attemptId != _completionAttemptId || isClosed) return;
       result.fold(
         onSuccess: (_) {
