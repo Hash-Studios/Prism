@@ -820,7 +820,9 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
             _ => null,
           },
       ];
-      await _tasteSignals.recordAll(signals);
+      if (signals.isNotEmpty) {
+        await _tasteSignals.recordAll(signals, expectedRevision: expectedRevision);
+      }
       if (_tasteSignals.revision == expectedRevision && app_state.prismUser.id.trim() == userId) {
         await _tasteSignals.markSeeded();
       }

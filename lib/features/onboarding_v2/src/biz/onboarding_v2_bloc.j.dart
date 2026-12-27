@@ -314,10 +314,10 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     if (skipInterests && skipStarterPack) {
       // All steps already done — set skip flags then go to paywall (or complete if premium).
       emit(state.copyWith(isAuthLoading: false, skipInterests: true, skipStarterPack: true, navRequest: null));
+      _prepareHome();
       if (isPremium) {
         await _finishOnboarding(emit, didPurchase: false);
       } else {
-        _prepareHome();
         emit(state.copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
       }
     } else if (skipInterests) {
@@ -616,10 +616,10 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     if (state.skipInterests) {
       // Interests was skipped, so the wallpaper step is skipped too: go straight to the paywall.
       emit(state.copyWith(actionStatus: ActionStatus.success, navRequest: null));
+      _prepareHome();
       if (app_state.prismUser.premium) {
         await _finishOnboarding(emit, didPurchase: false);
       } else {
-        _prepareHome();
         emit(state.copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
       }
     } else {
@@ -777,6 +777,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         action: OnboardingStepActionValue.skip,
       );
     }
+    _prepareHome();
     if (app_state.prismUser.premium || _paywallHandled) {
       await _finishOnboarding(emit, didPurchase: false);
     } else {

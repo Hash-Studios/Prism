@@ -2468,5 +2468,77 @@ void main() {
 
       expect(bloc.state.navRequest, OnboardingV2NavRequest.openPaywall);
     });
+
+    test('while finishing onboarding for a premium user skipping ahead', () async {
+      app_state.prismUser = _user(id: 'resume-user', loggedIn: true, premium: true);
+      final Completer<Result<void>> completeFromAuth = Completer<Result<void>>();
+      when(() => completeOnboardingUseCase(const NoParams())).thenAnswer((_) => completeFromAuth.future);
+      resume(hasFollows: true);
+      final OnboardingV2Bloc fromAuth = buildBloc(preloadHome: () async => loads++)
+        ..add(const OnboardingV2Event.authCompleted());
+      addTearDown(fromAuth.close);
+      await pumpEventQueue();
+      expect(loads, 1);
+
+      completeFromAuth.complete(Result.success(null));
+      await pumpEventQueue();
+      expect(fromAuth.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
+
+      loads = 0;
+      when(() => completeOnboardingUseCase(const NoParams())).thenAnswer((_) async => Result.success(null));
+      when(
+        () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
+      ).thenAnswer((_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: false)));
+      final OnboardingV2Bloc fromStarterPack = buildBloc(preloadHome: () async => loads++)
+        ..add(const OnboardingV2Event.authCompleted());
+      addTearDown(fromStarterPack.close);
+      await pumpEventQueue();
+      expect(fromStarterPack.state.step, OnboardingV2Step.starterPack);
+      expect(loads, 0);
+
+      fromStarterPack.add(const OnboardingV2Event.starterPackSkipped());
+      await pumpEventQueue();
+      expect(fromStarterPack.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
+      expect(loads, 1);
+    });
+
+    test('before the paywall after the first wallpaper step too', () async {
+      resume(hasFollows: false);
+      final OnboardingV2Bloc bloc = buildBloc(preloadHome: () async => loads++)
+        ..add(const OnboardingV2Event.authCompleted());
+      addTearDown(bloc.close);
+      await pumpEventQueue();
+      bloc.add(const OnboardingV2Event.interestsSkipped());
+      await pumpEventQueue();
+      bloc.add(const OnboardingV2Event.starterPackSkipped());
+      await pumpEventQueue();
+      expect(bloc.state.step, OnboardingV2Step.aiGenerate);
+      expect(loads, 1);
+
+      bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
+      await pumpEventQueue();
+      expect(bloc.state.step, OnboardingV2Step.firstWallpaper);
+
+      bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
+      await pumpEventQueue();
+      expect(bloc.state.navRequest, OnboardingV2NavRequest.openPaywall);
+      expect(loads, 2);
+    });
+
+    test('and a slow or async-failing preload does not block onboarding or close', () async {
+      resume(hasFollows: true);
+      final Completer<void> stalled = Completer<void>();
+      final OnboardingV2Bloc slowBloc = buildBloc(preloadHome: () => stalled.future)
+        ..add(const OnboardingV2Event.authCompleted());
+      await pumpEventQueue();
+      expect(slowBloc.state.navRequest, OnboardingV2NavRequest.openPaywall);
+      await slowBloc.close();
+
+      final OnboardingV2Bloc failingBloc = buildBloc(preloadHome: () => Future<void>.error(StateError('async fail')))
+        ..add(const OnboardingV2Event.authCompleted());
+      addTearDown(failingBloc.close);
+      await pumpEventQueue();
+      expect(failingBloc.state.navRequest, OnboardingV2NavRequest.openPaywall);
+    });
   });
 }
