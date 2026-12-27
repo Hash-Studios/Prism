@@ -1747,7 +1747,7 @@ void main() {
       payload: <String, Object?>{'filters': '100.100', 'items': items.map(encodeFeedItem).toList()},
     );
 
-    int gems(_GatedWallsFirestore f) => f.sourceTags.where((tag) => tag == 'personalized.gems').length;
+    int gems(_CountingWallsFirestore f) => f.sourceTags.where((tag) => tag == 'personalized.gems').length;
 
     test('a completed unknown-block prime is discarded and rebuilt once the list is known', () async {
       final _GatedWallsFirestore firestore = _GatedWallsFirestore()..gate.complete();
@@ -2279,6 +2279,27 @@ void main() {
       expect(result.isSuccess, isTrue);
       expect(result.data!.items, isNotEmpty);
       expect(firestore.sourceTags.where((tag) => tag == 'personalized.gems'), hasLength(2));
+    });
+
+    test('a prime that fell back offline does not stand in for the live refresh', () async {
+      app_state.prismUser = _signedInUser();
+      final firestore = _CountingWallsFirestore()..fail = true;
+      final repository = _repository(
+        firestore: firestore,
+        settings: SettingsLocalDataSource(InMemoryLocalStore()),
+        favourites: _CountingFavourites(),
+        wallhaven: _OfflineWallhaven(),
+        pexels: _OfflinePexels(),
+      );
+
+      final PersonalizedFeedPage? primed = await repository.primeFirstPage();
+      expect(primed!.items.every(BundledWallpapers.isStarter), isTrue);
+      firestore.fail = false;
+      final result = await repository.fetch(_firstPage);
+
+      expect(result.data!.fromCache, isFalse);
+      expect(result.data!.items.where(BundledWallpapers.isStarter), isEmpty);
+      expect(gems(firestore), 2);
     });
 
     test('readCached paints the disk page instead of waiting for a prime still in flight', () async {

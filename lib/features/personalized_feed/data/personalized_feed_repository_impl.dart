@@ -336,7 +336,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         entry.completed = true;
         if (identical(_inFlightPageOne, entry)) _inFlightPageOne = null;
         completer.complete(result);
-        if (result.isFailure && identical(_primed, entry)) _primed = null;
+        // An offline fallback is not a live page, so the next refresh asks the sources again.
+        if ((result.isFailure || result.data!.fromCache) && identical(_primed, entry)) _primed = null;
       } catch (error, stackTrace) {
         entry.completed = true;
         if (identical(_inFlightPageOne, entry)) _inFlightPageOne = null;
