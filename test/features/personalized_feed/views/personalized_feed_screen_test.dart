@@ -2096,35 +2096,6 @@ void main() {
       expect(position.pixels, 0);
     });
 
-    testWidgets('a steady fast scroll does not wait at the end for the next page', (tester) async {
-      int page = 0;
-      when(() => fetchUseCase(any())).thenAnswer((_) async {
-        final int current = page++;
-        // A page takes this long on a real phone.
-        if (current > 0) await Future<void>.delayed(const Duration(milliseconds: 1100));
-        return Result.success(_page(List<String>.generate(24, (i) => 'p$current-$i'), hasMore: true));
-      });
-      await pumpScreen(tester, viewSize: const Size(360, 800));
-      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
-
-      int waitedMs = 0;
-      // 1,500 pixels a second for 12,000 pixels.
-      for (double scrolled = 0; scrolled < 12000 && waitedMs < 20000;) {
-        final double next = math.min(position.pixels + 24, position.maxScrollExtent);
-        if (next > position.pixels) {
-          scrolled += next - position.pixels;
-          position.jumpTo(next);
-        } else {
-          waitedMs += 16;
-        }
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      await _settle(tester);
-
-      expect(page, greaterThan(2));
-      expect(waitedMs, lessThan(100));
-    });
-
     testWidgets('a fresh For you page moves For you to the top and leaves the shown tab alone', (tester) async {
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
       when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i')));
@@ -2327,6 +2298,35 @@ void main() {
 
       expect(scrollable.position.pixels, 0);
       expect(tester.getRect(find.byType(PrismTopAppBar)).top, 0);
+    });
+
+    testWidgets('a steady fast scroll does not wait at the end for the next page', (tester) async {
+      int page = 0;
+      when(() => fetchUseCase(any())).thenAnswer((_) async {
+        final int current = page++;
+        // A page takes this long on a real phone.
+        if (current > 0) await Future<void>.delayed(const Duration(milliseconds: 1100));
+        return Result.success(_page(List<String>.generate(24, (i) => 'p$current-$i'), hasMore: true));
+      });
+      await pumpScreen(tester, viewSize: const Size(360, 800));
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+      int waitedMs = 0;
+      // 1,500 pixels a second for 12,000 pixels.
+      for (double scrolled = 0; scrolled < 12000 && waitedMs < 20000;) {
+        final double next = math.min(position.pixels + 24, position.maxScrollExtent);
+        if (next > position.pixels) {
+          scrolled += next - position.pixels;
+          position.jumpTo(next);
+        } else {
+          waitedMs += 16;
+        }
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await _settle(tester);
+
+      expect(page, greaterThan(2));
+      expect(waitedMs, lessThan(100));
     });
 
     testWidgets('switching from a scrolled tab to a short tab at the top does not fetch page 2', (tester) async {
