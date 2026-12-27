@@ -6,6 +6,7 @@ import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/debug/in_memory_log_sink.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
@@ -30,6 +31,9 @@ import 'package:Prism/features/onboarding_v2/src/domain/usecases/save_interests_
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
+import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
+import 'package:Prism/features/startup/domain/entities/startup_config_entity.dart';
+import 'package:Prism/features/startup/domain/repositories/startup_repository.dart';
 import 'package:Prism/features/taste_quiz/domain/repositories/taste_quiz_repository.dart';
 import 'package:Prism/l10n/generated/app_localizations.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
@@ -64,6 +68,8 @@ class _MockFirebaseRemoteConfig extends Mock implements FirebaseRemoteConfig {}
 class _MockAiGenerationRepository extends Mock implements AiGenerationRepositoryImpl {}
 
 class _MockTasteQuizRepository extends Mock implements TasteQuizRepository {}
+
+class _MockStartupRepository extends Mock implements StartupRepository {}
 
 PrismUsersV2 _user({required String id, required bool loggedIn, bool premium = false}) {
   final now = DateTime.now().toUtc().toIso8601String();
@@ -390,6 +396,187 @@ void main() {
 
     expect(trackedNames(), <String>['onboarding_step_completed']);
     verifyNever(() => fetchStarterPackUseCase(const NoParams()));
+  });
+
+  test('duplicate authCompleted events run once and track one step completion', () async {
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.started())
+      ..add(const OnboardingV2Event.authCompleted())
+      ..add(const OnboardingV2Event.authCompleted());
+    addTearDown(bloc.close);
+    await pumpEventQueue();
+
+    settled.complete();
+    await pumpEventQueue();
+
+    verify(() => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user')).called(1);
+    expect(trackedNames().where((name) => name == 'onboarding_step_completed'), hasLength(1));
+  });
+
+  test('a failed sign-in notification does not clear loading while authCompleted is waiting', () async {
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.authCompleted());
+    addTearDown(bloc.close);
+    await pumpEventQueue();
+
+    bloc.add(const OnboardingV2Event.authLoadingChanged(isLoading: false));
+    await pumpEventQueue();
+
+    expect(bloc.state.isAuthLoading, isTrue);
+
+    settled.complete();
+    await pumpEventQueue();
+    expect(bloc.state.step, OnboardingV2Step.interests);
+    expect(bloc.state.isAuthLoading, isFalse);
+  });
+
+  test('guest browsing is ignored while sign-in is loading and does not run twice during the wait', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final OnboardingV2Bloc signInBloc = buildBloc()
+      ..add(const OnboardingV2Event.started())
+      ..add(const OnboardingV2Event.authLoadingChanged(isLoading: true))
+      ..add(const OnboardingV2Event.guestBrowseStarted());
+    addTearDown(signInBloc.close);
+    await pumpEventQueue();
+
+    expect(signInBloc.state.step, OnboardingV2Step.auth);
+    expect(signInBloc.state.isGuest, isFalse);
+    expect(signInBloc.state.isAuthLoading, isTrue);
+    expect(trackedNames(), isNot(contains('onboarding_step_exited')));
+
+    analytics.events.clear();
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc guestBloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.started())
+      ..add(const OnboardingV2Event.guestBrowseStarted())
+      ..add(const OnboardingV2Event.guestBrowseStarted())
+      ..add(const OnboardingV2Event.authLoadingChanged(isLoading: false));
+    addTearDown(guestBloc.close);
+    await pumpEventQueue();
+
+    expect(guestBloc.state.step, OnboardingV2Step.auth);
+    expect(guestBloc.state.isAuthLoading, isTrue);
+
+    settled.complete();
+    await pumpEventQueue();
+
+    expect(guestBloc.state.step, OnboardingV2Step.interests);
+    expect(guestBloc.state.isGuest, isTrue);
+    expect(guestBloc.state.isAuthLoading, isFalse);
+    expect(trackedNames().where((name) => name == 'onboarding_step_exited'), hasLength(1));
+  });
+
+  test('sign-in and guest waits follow a second bootstrap started during the wait', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() {
+      debugDefaultTargetPlatformOverride = null;
+      StartupRepositoryImpl.bootstrapping = null;
+    });
+
+    final Completer<void> first = Completer<void>();
+    final Completer<void> second = Completer<void>();
+    StartupRepositoryImpl.bootstrapping = first.future;
+
+    final OnboardingV2Bloc guestBloc = buildBloc()
+      ..add(const OnboardingV2Event.started())
+      ..add(const OnboardingV2Event.guestBrowseStarted());
+    addTearDown(guestBloc.close);
+    await pumpEventQueue();
+    expect(guestBloc.state.isAuthLoading, isTrue);
+
+    StartupRepositoryImpl.bootstrapping = second.future;
+    first.complete();
+    await pumpEventQueue();
+
+    expect(guestBloc.state.step, OnboardingV2Step.auth);
+    expect(guestBloc.state.isAuthLoading, isTrue);
+
+    StartupRepositoryImpl.bootstrapping = null;
+    second.complete();
+    await pumpEventQueue();
+
+    expect(guestBloc.state.step, OnboardingV2Step.interests);
+    expect(guestBloc.state.isGuest, isTrue);
+    expect(guestBloc.state.isAuthLoading, isFalse);
+  });
+
+  test('a failing Remote Config wait does not leave the sign-in screen stuck loading', () async {
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.authCompleted());
+    addTearDown(bloc.close);
+    await pumpEventQueue();
+    expect(bloc.state.isAuthLoading, isTrue);
+
+    settled.completeError(StateError('remote config failed'));
+    await pumpEventQueue();
+
+    expect(bloc.state.step, OnboardingV2Step.interests);
+    expect(bloc.state.isAuthLoading, isFalse);
+  });
+
+  test('an obsolete version reported during the wait stops sign-in from opening a paywall', () async {
+    final _MockStartupRepository startupRepo = _MockStartupRepository();
+    StartupConfigEntity? currentConfig;
+    when(() => startupRepo.currentConfig).thenAnswer((_) => currentConfig);
+    getIt.registerSingleton<StartupRepository>(startupRepo);
+    addTearDown(getIt.reset);
+
+    when(
+      () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
+    ).thenAnswer((_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: true)));
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.authCompleted());
+    addTearDown(bloc.close);
+    await pumpEventQueue();
+
+    currentConfig = const StartupConfigEntity(
+      topImageLink: 'top',
+      bannerText: 'banner',
+      bannerTextOn: false,
+      bannerUrl: 'https://example.com',
+      obsoleteAppVersion: '99.0.0',
+      verifiedUsers: <String>[],
+      premiumCollections: <String>[],
+      aiEnabled: true,
+      aiRolloutPercent: 100,
+      aiSubmitEnabled: false,
+      aiVariationsEnabled: false,
+      useRcPaywalls: true,
+      onboardingV2Enabled: true,
+    );
+    settled.complete();
+    await pumpEventQueue();
+
+    expect(bloc.state.navRequest, isNull);
+  });
+
+  test('closing onboarding while fetching the starter pack does not track the starter pack step', () async {
+    when(
+      () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
+    ).thenAnswer((_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: false)));
+    final Completer<Result<List<OnboardingStarterCreatorEntity>>> pack =
+        Completer<Result<List<OnboardingStarterCreatorEntity>>>();
+    when(() => fetchStarterPackUseCase(const NoParams())).thenAnswer((_) => pack.future);
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    final OnboardingV2Bloc bloc = buildBloc()..add(const OnboardingV2Event.authCompleted());
+    await pumpEventQueue();
+
+    final Future<void> closing = bloc.close();
+    pack.complete(Result.success(<OnboardingStarterCreatorEntity>[_creator(0)]));
+    await closing;
+    await pumpEventQueue();
+
+    expect(trackedNames(), <String>['onboarding_step_completed']);
   });
 
   blocTest<OnboardingV2Bloc, OnboardingV2State>(
