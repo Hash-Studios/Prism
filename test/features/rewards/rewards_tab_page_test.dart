@@ -7,6 +7,7 @@ import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/sign_in_prompt.dart';
+import 'package:Prism/features/quests/biz/bloc/quests_bloc.j.dart';
 import 'package:Prism/features/rewards/views/pages/rewards_page.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
@@ -14,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
+import '../quests/fake_quests_repository.dart';
 
 class _TabsRouter extends RootStackRouter {
   @override
@@ -92,6 +94,7 @@ void main() {
     addTearDown(() => signedInActionSignIn = previousSignIn);
     final CoinsTestFirestore firestore = CoinsTestFirestore();
     getIt.registerSingleton<FirestoreClient>(firestore);
+    getIt.registerFactory<QuestsBloc>(() => QuestsBloc(FakeQuestsRepository()));
     addTearDown(getIt.reset);
     final CoinsTestBackend backend = CoinsTestBackend();
     await backend.install();
