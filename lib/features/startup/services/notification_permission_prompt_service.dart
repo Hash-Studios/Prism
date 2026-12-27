@@ -85,6 +85,7 @@ class NotificationPermissionPromptService {
 
   static bool _homeIsFree() =>
       DeepLinkStartupGate.isStartupOver &&
+      DeepLinkStartupGate.isHomeOnTop &&
       !DailyMomentPresentationGate.instance.deepLinkActive &&
       !DailyMomentPresentationGate.instance.purchaseActive;
 

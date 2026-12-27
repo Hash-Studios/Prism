@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/push_tap_startup.dart';
 import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
@@ -28,6 +29,14 @@ class DeepLinkStartupGate {
 
   /// True once the splash and onboarding are gone, or when no app router runs.
   static bool get isStartupOver => _current?.isReady ?? true;
+
+  /// True while the Home tab is the page on screen, or when no app router runs.
+  static bool get isHomeOnTop {
+    final StackRouter? router = _current?._router;
+    if (router == null) return true;
+    // The dashboard is the top route itself until its tabs are built.
+    return router.hasEntries && const <String>{DashboardRoute.name, HomeTabRoute.name}.contains(router.topRoute.name);
+  }
 
   final StackRouter _router;
   final List<Completer<bool>> _waiters = <Completer<bool>>[];
