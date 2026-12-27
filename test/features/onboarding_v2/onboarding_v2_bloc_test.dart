@@ -253,6 +253,31 @@ void main() {
     expect(bloc.state.starterPackData.creators.map((c) => c.userId), <String>['creator-0', 'creator-1', 'creator-2']);
   });
 
+  testWidgets('waiting for Remote Config does not use up the starter pack time limit', (tester) async {
+    when(
+      () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
+    ).thenAnswer((_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: false)));
+    when(() => fetchStarterPackUseCase(const NoParams())).thenAnswer(
+      (_) => Future<Result<List<OnboardingStarterCreatorEntity>>>.delayed(
+        const Duration(seconds: 2),
+        () => Result.success(<OnboardingStarterCreatorEntity>[_creator(0)]),
+      ),
+    );
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    final OnboardingV2Bloc bloc = buildBloc(
+      remoteConfigSettled: Future<void>.delayed(const Duration(milliseconds: 1500)),
+    )..add(const OnboardingV2Event.authCompleted());
+
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump();
+
+    expect(bloc.state.step, OnboardingV2Step.starterPack);
+    expect(bloc.state.starterPackData.creators.map((c) => c.userId), <String>['creator-0']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    unawaited(bloc.close());
+  });
+
   test('finishing Remote Config during sign-in does not advance auth early', () async {
     final Completer<void> settled = Completer<void>();
     final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)

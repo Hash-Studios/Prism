@@ -330,6 +330,8 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         emit(state.copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
       }
     } else if (skipInterests) {
+      // Outside the time limit below, which is only for the creators.
+      await _waitForRemoteConfig();
       final starterPackData = await _fetchStarterPack().timeout(
         _onboardingEnrichmentBudget,
         onTimeout: OnboardingStarterPackData.initial,
