@@ -278,6 +278,26 @@ void main() {
     unawaited(bloc.close());
   });
 
+  test('the paywall after sign-in waits for Remote Config, which can turn it off', () async {
+    when(
+      () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
+    ).thenAnswer((_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: true)));
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.authCompleted());
+    addTearDown(bloc.close);
+    await pumpEventQueue();
+
+    expect(bloc.state.navRequest, isNull);
+    expect(bloc.state.isAuthLoading, isTrue);
+
+    settled.complete();
+    await pumpEventQueue();
+
+    expect(bloc.state.navRequest, OnboardingV2NavRequest.openPaywall);
+  });
+
   test('finishing Remote Config during sign-in does not advance auth early', () async {
     final Completer<void> settled = Completer<void>();
     final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)

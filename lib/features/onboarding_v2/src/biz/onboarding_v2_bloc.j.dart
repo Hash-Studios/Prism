@@ -319,6 +319,12 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       return;
     }
 
+    if (skipInterests) {
+      // Remote Config can turn the paywall off. The wait also stays out of the creators' time limit below.
+      await _waitForRemoteConfig();
+      if (isClosed) return;
+    }
+
     final isPremium = app_state.prismUser.premium;
 
     if (skipInterests && skipStarterPack) {
@@ -330,9 +336,6 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         emit(state.copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
       }
     } else if (skipInterests) {
-      // Outside the time limit below, which is only for the creators.
-      await _waitForRemoteConfig();
-      if (isClosed) return;
       final starterPackData = await _fetchStarterPack().timeout(
         _onboardingEnrichmentBudget,
         onTimeout: OnboardingStarterPackData.initial,
