@@ -148,7 +148,11 @@ class StartupRepositoryImpl implements StartupRepository {
   @override
   Future<Result<StartupConfigEntity>> bootstrap() {
     final Future<Result<StartupConfigEntity>> result = _bootstrap();
-    bootstrapping = result.then<void>((_) {}, onError: (Object _) {}).whenComplete(() => bootstrapping = null);
+    late final Future<void> pending;
+    pending = result.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(bootstrapping, pending)) bootstrapping = null;
+    });
+    bootstrapping = pending;
     return result;
   }
 

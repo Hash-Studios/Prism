@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
@@ -17,6 +19,8 @@ class _Config extends FirebaseRemoteConfigPlatform {
   bool failPreparation = false;
   bool failRead = false;
   int rollout = 150;
+  RemoteConfigFetchStatus fetchStatus = RemoteConfigFetchStatus.success;
+  Future<bool> Function()? onFetchAndActivate;
 
   @override
   FirebaseRemoteConfigPlatform delegateFor({required FirebaseApp app}) => this;
@@ -32,11 +36,11 @@ class _Config extends FirebaseRemoteConfigPlatform {
   @override
   Future<bool> activate() async => true;
   @override
-  Future<bool> fetchAndActivate() async => true;
+  Future<bool> fetchAndActivate() => onFetchAndActivate?.call() ?? Future<bool>.value(true);
   @override
   DateTime get lastFetchTime => DateTime.now();
   @override
-  RemoteConfigFetchStatus get lastFetchStatus => RemoteConfigFetchStatus.success;
+  RemoteConfigFetchStatus get lastFetchStatus => fetchStatus;
   @override
   String getString(String key) {
     if (failRead) throw StateError('corrupt config');
@@ -74,7 +78,9 @@ void main() {
     config
       ..failPreparation = false
       ..failRead = false
-      ..rollout = 150;
+      ..rollout = 150
+      ..fetchStatus = RemoteConfigFetchStatus.success
+      ..onFetchAndActivate = null;
     settings = SettingsLocalDataSource(InMemoryLocalStore());
     getIt.registerSingleton<SettingsLocalDataSource>(settings);
     getIt.registerSingleton<FirestoreClient>(FakeFirestoreClient());
@@ -120,5 +126,31 @@ void main() {
     expect(result.isSuccess, isFalse);
     expect(result.failure!.message, contains('corrupt config'));
     expect(repository.currentConfig, same(previous));
+  });
+
+  test('an earlier bootstrap finishing does not clear bootstrapping for a newer call', () async {
+    final Completer<bool> firstFetch = Completer<bool>();
+    final Completer<bool> secondFetch = Completer<bool>();
+    int calls = 0;
+    config
+      ..fetchStatus = RemoteConfigFetchStatus.noFetchYet
+      ..onFetchAndActivate = () => (calls++ == 0 ? firstFetch : secondFetch).future;
+
+    final repository = StartupRepositoryImpl();
+    final first = repository.bootstrap();
+    await pumpEventQueue();
+    final second = repository.bootstrap();
+    final Future<void>? secondPending = StartupRepositoryImpl.bootstrapping;
+    expect(secondPending, isNotNull);
+
+    firstFetch.complete(true);
+    await first;
+    await pumpEventQueue();
+    expect(StartupRepositoryImpl.bootstrapping, same(secondPending));
+
+    secondFetch.complete(true);
+    await second;
+    await pumpEventQueue();
+    expect(StartupRepositoryImpl.bootstrapping, isNull);
   });
 }

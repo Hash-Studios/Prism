@@ -45,6 +45,33 @@ class _SplashRouter extends AppRouter {
   ];
 }
 
+class _CallbackOnboardingRouter extends AppRouter {
+  _CallbackOnboardingRouter({required this.onOnboardingBuilt});
+
+  final VoidCallback onOnboardingBuilt;
+
+  @override
+  RouteType get defaultRouteType => const RouteType.material();
+
+  @override
+  List<AutoRoute> get routes => [
+    AutoRoute(
+      path: '/',
+      page: PageInfo(SplashWidgetRoute.name, builder: (_) => const SplashWidget()),
+    ),
+    AutoRoute(
+      path: '/onboarding/v2',
+      page: PageInfo(
+        OnboardingV2ShellRoute.name,
+        builder: (_) {
+          onOnboardingBuilt();
+          return const Text(OnboardingV2ShellRoute.name);
+        },
+      ),
+    ),
+  ];
+}
+
 StartupConfigEntity _config(String obsoleteAppVersion) => StartupConfigEntity(
   topImageLink: 'top',
   bannerText: 'banner',
@@ -181,11 +208,86 @@ void main() {
   testWidgets('a new install that turns out to be obsolete still shows the update screen', (tester) async {
     app_state.prismUser = createGuestPrismUser();
     await pumpApp(tester);
+    expect(find.text(OnboardingV2ShellRoute.name), findsOneWidget);
 
     await finishBootstrap(tester, Result.success(_config('99.0.0')));
 
     expect(find.byType(OldVersion), findsOneWidget);
     expect(find.text(OnboardingV2ShellRoute.name), findsNothing);
+  });
+
+  testWidgets('a signed-out user with a stored obsolete version waits for bootstrap', (tester) async {
+    app_state.prismUser = createGuestPrismUser();
+    await storeObsoleteVersion('99.0.0');
+
+    await pumpApp(tester);
+
+    expect(find.text(OnboardingV2ShellRoute.name), findsNothing);
+  });
+
+  testWidgets('returning to splash after onboarding while bootstrap is still running waits before entering Home', (
+    tester,
+  ) async {
+    app_state.prismUser = createGuestPrismUser();
+    await pumpApp(tester);
+    expect(find.text(OnboardingV2ShellRoute.name), findsOneWidget);
+
+    app_state.prismUser = createGuestPrismUser()..loggedIn = true;
+    await storeOnboarded();
+    unawaited(router.replaceAll([const SplashWidgetRoute()]));
+    await tester.pumpAndSettle();
+
+    expect(find.text(DashboardRoute.name), findsNothing);
+
+    await finishBootstrap(tester, Result.success(_config('1.0.0')));
+    expect(find.text(DashboardRoute.name), findsOneWidget);
+  });
+
+  testWidgets('returning to splash after onboarding shows the retry screen when bootstrap failed', (tester) async {
+    app_state.prismUser = createGuestPrismUser();
+    await pumpApp(tester);
+    await finishBootstrap(tester, Result.error(const ServerFailure('boom')));
+    expect(find.text(OnboardingV2ShellRoute.name), findsOneWidget);
+
+    app_state.prismUser = createGuestPrismUser()..loggedIn = true;
+    await storeOnboarded();
+    unawaited(router.replaceAll([const SplashWidgetRoute()]));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    expect(find.text('Prism could not start'), findsOneWidget);
+    expect(find.text(DashboardRoute.name), findsNothing);
+  });
+
+  testWidgets('lazy StartupBloc starts bootstrap before onboarding builds', (tester) async {
+    app_state.prismUser = createGuestPrismUser();
+    bool bootstrapCalledBeforeOnboarding = false;
+    bool bootstrapStarted = false;
+    final Completer<Result<StartupConfigEntity>> pending = Completer<Result<StartupConfigEntity>>();
+    final _MockBootstrapAppUseCase lazyBootstrap = _MockBootstrapAppUseCase();
+    when(() => lazyBootstrap(const NoParams())).thenAnswer((_) {
+      bootstrapStarted = true;
+      return pending.future;
+    });
+    final _CallbackOnboardingRouter lazyRouter = _CallbackOnboardingRouter(
+      onOnboardingBuilt: () => bootstrapCalledBeforeOnboarding = bootstrapStarted,
+    );
+
+    await tester.pumpWidget(
+      BlocProvider<StartupBloc>(
+        create: (_) => StartupBloc(lazyBootstrap)..add(const StartupEvent.started(currentVersion: '3.0.0')),
+        child: MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: lazyRouter.config(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text(OnboardingV2ShellRoute.name), findsOneWidget);
+    expect(bootstrapCalledBeforeOnboarding, isTrue);
   });
 
   testWidgets('a signed-in user who has not onboarded does not skip bootstrap', (tester) async {

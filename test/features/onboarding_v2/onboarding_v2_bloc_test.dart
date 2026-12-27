@@ -229,6 +229,81 @@ void main() {
     verify(() => remoteConfig.getString(app_constants.personalizedInterestsRemoteConfigKey)).called(1);
   });
 
+  test('starter pack waits for Remote Config when sign-in finishes before bootstrap', () async {
+    when(
+      () => fetchStarterPackUseCase(const NoParams()),
+    ).thenAnswer((_) async => Result.success(<OnboardingStarterCreatorEntity>[_creator(2), _creator(1), _creator(0)]));
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.started());
+    addTearDown(bloc.close);
+    await pumpEventQueue();
+
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    bloc.add(const OnboardingV2Event.authCompleted());
+    await pumpEventQueue();
+
+    expect(bloc.state.step, OnboardingV2Step.interests);
+    verifyNever(() => fetchStarterPackUseCase(const NoParams()));
+
+    settled.complete();
+    await pumpEventQueue();
+
+    verify(() => fetchStarterPackUseCase(const NoParams())).called(1);
+    expect(bloc.state.starterPackData.creators.map((c) => c.userId), <String>['creator-0', 'creator-1', 'creator-2']);
+  });
+
+  test('finishing Remote Config during sign-in does not advance auth early', () async {
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.started());
+    addTearDown(bloc.close);
+    await pumpEventQueue();
+
+    bloc.add(const OnboardingV2Event.authLoadingChanged(isLoading: true));
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    await pumpEventQueue();
+
+    settled.complete();
+    await pumpEventQueue();
+
+    expect(bloc.state.step, OnboardingV2Step.auth);
+    verifyNever(() => onboardingRepository.fetchUserCompletionStatus(userId: any(named: 'userId')));
+  });
+
+  test('finishing Remote Config after authCompleted does not run authCompleted twice', () async {
+    when(() => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user')).thenAnswer(
+      (_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: true, completed: true)),
+    );
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.started());
+    addTearDown(bloc.close);
+    await pumpEventQueue();
+
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    bloc.add(const OnboardingV2Event.authCompleted());
+    await pumpEventQueue();
+
+    settled.complete();
+    await pumpEventQueue();
+
+    verify(() => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user')).called(1);
+  });
+
+  test('closing onboarding while waiting for Remote Config skips the late load', () async {
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.started());
+    await pumpEventQueue();
+
+    await bloc.close();
+    settled.complete();
+    await pumpEventQueue();
+
+    verifyNever(() => remoteConfig.getString(any()));
+  });
+
   blocTest<OnboardingV2Bloc, OnboardingV2State>(
     'starts with local interest defaults when Remote Config is unavailable',
     build: () => buildBloc(includeRemoteConfig: false),

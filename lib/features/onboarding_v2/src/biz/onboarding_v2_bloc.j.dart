@@ -31,10 +31,10 @@ import 'package:Prism/features/onboarding_v2/src/domain/usecases/save_interests_
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
+import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
 import 'package:Prism/features/taste_quiz/domain/entities/taste_quiz.dart';
 import 'package:Prism/features/taste_quiz/domain/repositories/taste_quiz_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:bloc/bloc.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
@@ -137,6 +137,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   int _saveAttemptId = 0;
   int _completionAttemptId = 0;
   int _aiStyleSelectionAttemptId = 0;
+  bool _authCompletedHandled = false;
   bool _paywallHandled = false;
 
   /// The quiz runs at most once per onboarding, so going back and forward never records the picks twice.
@@ -217,13 +218,18 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
   Future<void> _onLoadRetried(_LoadRetried event, Emitter<OnboardingV2State> emit) => _loadData(emit);
 
+  Future<void> _waitForRemoteConfig() async {
+    final Future<void>? remoteConfigSettled = _remoteConfigSettled ?? StartupRepositoryImpl.bootstrapping;
+    if (remoteConfigSettled != null) await remoteConfigSettled;
+  }
+
   Future<void> _loadData(Emitter<OnboardingV2State> emit) async {
     final wallpaperAtStart = state.wallpaperData;
     _onboardingStopwatch ??= Stopwatch()..start();
     emit(state.copyWith(loadStatus: LoadStatus.loading, navRequest: null));
     // The splash does not wait for Remote Config on a new install, but the interests come from it.
-    final Future<void>? remoteConfigSettled = _remoteConfigSettled ?? StartupRepositoryImpl.bootstrapping;
-    if (remoteConfigSettled != null) await remoteConfigSettled;
+    await _waitForRemoteConfig();
+    if (isClosed) return;
     final catalog = await PersonalizedInterestsCatalog.load(
       remoteConfig: _remoteConfig,
       settingsLocal: _settingsLocal,
@@ -267,7 +273,11 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       ),
     );
     // A signed-in user who left onboarding part way resumes after sign-in.
-    if (app_state.prismUser.loggedIn && state.step == OnboardingV2Step.auth) {
+    if (!isClosed &&
+        !_authCompletedHandled &&
+        !state.isAuthLoading &&
+        app_state.prismUser.loggedIn &&
+        state.step == OnboardingV2Step.auth) {
       add(const OnboardingV2Event.authCompleted());
     }
   }
@@ -281,6 +291,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   }
 
   Future<void> _onAuthCompleted(_AuthCompleted event, Emitter<OnboardingV2State> emit) async {
+    _authCompletedHandled = true;
     emit(state.copyWith(isAuthLoading: true, navRequest: null));
     _trackStepCompleted(_stepAuth, stepEnum: OnboardingV2Step.auth);
 
@@ -347,7 +358,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       _enterStep(OnboardingV2Step.interests);
       if (skipStarterPack) return;
       final starterPackData = await _fetchStarterPack();
-      if (state.starterPackData.creators.isEmpty) emit(state.copyWith(starterPackData: starterPackData));
+      if (!isClosed && state.starterPackData.creators.isEmpty) emit(state.copyWith(starterPackData: starterPackData));
     }
   }
 
@@ -631,6 +642,8 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   /// Loads the starter pack sorted by rank, with the top creators preselected. Call it only after sign-in: the
   /// rules refuse creator profile reads from a signed-out user.
   Future<OnboardingStarterPackData> _fetchStarterPack() async {
+    await _waitForRemoteConfig();
+    if (isClosed) return OnboardingStarterPackData.initial();
     final result = await _fetchStarterPackUseCase(const NoParams());
     final seenEmails = <String>{};
     final List<OnboardingStarterCreatorEntity> creators = result.fold(
