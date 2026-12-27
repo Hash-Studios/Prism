@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -16,9 +17,12 @@ import '../../support/profile_user_fixture.dart';
 class _FailingWriteStore extends InMemoryLocalStore {
   bool failWrite = false;
 
+  /// Only writes to this setting fail.
+  String? failKey;
+
   @override
   Future<void> set(String key, Object? value) async {
-    if (failWrite) throw StateError('disk full');
+    if (failWrite || (failKey != null && key == PersistenceKeys.settings(failKey!))) throw StateError('disk full');
     await super.set(key, value);
   }
 }
@@ -178,11 +182,31 @@ void main() {
       PaywallResultValue.unknown,
     ]) {
       shown.clear();
+      app_state.prismUser = profileUser(id: 'user-${result.name}');
       await FirstWallpaperPaywall.arm(settings);
       expect(await maybeShow(tester), isTrue, reason: result.name);
       expect(await maybeShow(tester), isFalse, reason: result.name);
       expect(shown, hasLength(1), reason: result.name);
     }
+  });
+
+  testWidgets('does not open again for the same account after another onboarding', (tester) async {
+    await FirstWallpaperPaywall.arm(settings);
+    expect(await maybeShow(tester), isTrue);
+
+    // Signs out, starts the app again, signs in and goes through onboarding again.
+    await resetOnboardingLocalState(settings);
+    FirstWallpaperPaywall.resetSession();
+    await FirstWallpaperPaywall.arm(settings);
+    expect(await maybeShow(tester), isFalse);
+    expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: true), isFalse);
+
+    // A new account on the same phone still gets it once.
+    app_state.prismUser = profileUser(id: 'new-account');
+    await FirstWallpaperPaywall.arm(settings);
+    expect(await maybeShow(tester), isTrue);
+    expect(await maybeShow(tester), isFalse);
+    expect(shown, hasLength(2));
   });
 
   testWidgets('does not open twice in a session when the phone cannot store that it showed', (tester) async {
@@ -201,6 +225,66 @@ void main() {
     app_state.prismUser = profileUser(id: 'someone-else');
     await FirstWallpaperPaywall.arm(settings);
     expect(await maybeShow(tester), isTrue);
+  });
+
+  testWidgets('one stored write is enough to keep it closed after the app starts again', (tester) async {
+    for (final String failKey in <String>[FirstWallpaperPaywall.dueKey, FirstWallpaperPaywall.seenKey]) {
+      shown.clear();
+      app_state.prismUser = profileUser(id: 'user-$failKey');
+      await FirstWallpaperPaywall.arm(settings);
+      store.failKey = failKey;
+      expect(await maybeShow(tester), isTrue, reason: failKey);
+
+      store.failKey = null;
+      FirstWallpaperPaywall.resetSession();
+      expect(await maybeShow(tester), isFalse, reason: failKey);
+      expect(shown, hasLength(1), reason: failKey);
+    }
+  });
+
+  testWidgets('the next wallpaper stores who saw it when only that write failed', (tester) async {
+    await FirstWallpaperPaywall.arm(settings);
+    store.failKey = FirstWallpaperPaywall.seenKey;
+    expect(await maybeShow(tester), isTrue);
+    store.failKey = null;
+    expect(await maybeShow(tester), isFalse);
+
+    // The app starts again and the person goes through onboarding again.
+    FirstWallpaperPaywall.resetSession();
+    await FirstWallpaperPaywall.arm(settings);
+    expect(await maybeShow(tester), isFalse);
+    expect(shown, hasLength(1));
+  });
+
+  testWidgets('remembers every account that saw it in this session while the phone could not store that', (
+    tester,
+  ) async {
+    app_state.prismUser = profileUser(id: 'user-a');
+    await FirstWallpaperPaywall.arm(settings);
+    store.failWrite = true;
+    expect(await maybeShow(tester), isTrue);
+
+    store.failWrite = false;
+    app_state.prismUser = profileUser(id: 'user-b');
+    await FirstWallpaperPaywall.arm(settings);
+    expect(await maybeShow(tester), isTrue);
+
+    app_state.prismUser = profileUser(id: 'user-a');
+    await FirstWallpaperPaywall.arm(settings);
+    expect(await maybeShow(tester), isFalse);
+    expect(shown, hasLength(2));
+  });
+
+  testWidgets('a Pro member who never saw it is not remembered as someone who did', (tester) async {
+    await FirstWallpaperPaywall.arm(settings);
+    app_state.prismUser = profileUser()..premium = true;
+    store.failWrite = true;
+    expect(await maybeShow(tester), isFalse);
+
+    store.failWrite = false;
+    app_state.prismUser = profileUser();
+    expect(await maybeShow(tester), isTrue);
+    expect(shown, hasLength(1));
   });
 
   testWidgets('an account change that stops the load does not count as shown', (tester) async {
