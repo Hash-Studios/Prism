@@ -311,6 +311,18 @@ void main() {
       expect(service.freeSavesLeft, 0);
     });
 
+    test('a used day after the device day still counts as used, as on the server', () {
+      addTearDown(() => service.clock = DateTime.now);
+      service.clock = () => DateTime.utc(2026, 12, 28, 23, 59);
+      service.setPassesForTest(Passes.empty);
+      service.graceDownloadsUsedNotifier.value = CoinPolicy.graceDownloads;
+      service.dailyFreeSaveDayNotifier.value = '2026-12-29';
+      expect(service.freeSavesLeft, 0);
+
+      service.clock = () => DateTime.utc(2026, 12, 30);
+      expect(service.freeSavesLeft, 1);
+    });
+
     test('the server switch turns the daily free save off', () {
       addTearDown(EconomyConfig.resetForTest);
       final int withDaily = service.freeSavesLeft;

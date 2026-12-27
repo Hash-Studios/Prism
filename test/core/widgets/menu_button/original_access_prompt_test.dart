@@ -907,10 +907,11 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
     });
 
-    testWidgets('pair quote with a free save still left today does not say next free save is tomorrow', (tester) async {
+    testWidgets('a pair never says next free save is tomorrow, even with no free save left today', (tester) async {
       CoinsService.instance.setPassesForTest(Passes.empty);
       CoinsService.instance.graceDownloadsUsedNotifier.value = CoinPolicy.graceDownloads;
-      CoinsService.instance.dailyFreeSaveDayNotifier.value = '';
+      CoinsService.instance.dailyFreeSaveDayNotifier.value = economyDayKey(DateTime.now());
+      addTearDown(CoinsService.instance.resetSession);
       await mount(
         tester,
         (context) => () async {

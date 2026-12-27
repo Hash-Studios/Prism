@@ -1296,6 +1296,21 @@ test("spendCoins v2: maxCoins charges nothing when the price is higher and still
   await assert.rejects(() => v2Spend({action: "wallpaperDownload", maxCoins: -1}), {code: "invalid-argument"});
 });
 
+test("spendCoins v2: a replay returns the first charge whatever maxCoins the retry sends, and never charges twice", async (t) => {
+  const store = installFakeDb(t, {
+    [USER]: {coins: 100},
+    [PRIVATE]: {graceDownloadsUsed: 3, dailyFreeSaveDay: "9999-12-31"},
+  });
+  const spend = {action: "wallpaperDownload", requestId: "capped_replay_1"};
+  assert.equal((await v2Spend({...spend, maxCoins: 10})).delta, -10);
+  for (const maxCoins of [0, 10, undefined]) {
+    const replay = await v2Spend({...spend, ...(maxCoins === undefined ? {} : {maxCoins})});
+    assert.equal(replay.success, true);
+    assert.equal(replay.delta, -10, "the app sees the real charge and refunds one over its limit");
+  }
+  assert.equal(store.get(USER)?.coins, 90);
+});
+
 test("spendCoins v2: grace covers wallpaperDownload only and premium walls cost 25", async (t) => {
   const store = installFakeDb(t, {[USER]: {coins: 100}});
   const result = await v2Spend({action: "premiumWallpaperDownload"});

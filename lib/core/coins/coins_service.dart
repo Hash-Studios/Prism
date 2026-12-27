@@ -400,6 +400,7 @@ class CoinsService with WidgetsBindingObserver {
   Timer? _pendingRetryTimer;
   Timer? _downloadRecoveryTimer;
   Timer? _dayBoundaryTimer;
+  int _dayBoundaryWatchers = 0;
   bool _downloadRecoveryInFlight = false;
 
   /// Ids of paid downloads whose tap still runs in this process. Recovery skips them, because the native save may
@@ -512,9 +513,9 @@ class CoinsService with WidgetsBindingObserver {
       _ownsEconomyState ? max(0, CoinPolicy.graceDownloads - _graceDownloadsUsed) : CoinPolicy.graceDownloads;
 
   /// Standard wallpapers the user can save free right now: the welcome ones, plus today's. The server uses them in that
-  /// order (`nextFreeSave` in functions/src/economy.ts).
+  /// order (`nextFreeSave` in functions/src/economy.ts). A used day after today means the device clock is behind.
   int get freeSavesLeft {
-    final bool usedToday = _ownsEconomyState && dailyFreeSaveDayNotifier.value == _utcDayKey();
+    final bool usedToday = _ownsEconomyState && dailyFreeSaveDayNotifier.value.compareTo(_utcDayKey()) >= 0;
     return graceDownloadsLeft + (EconomyConfig.current.flags.dailyFreeSave && !usedToday ? 1 : 0);
   }
 
@@ -1496,18 +1497,26 @@ class CoinsService with WidgetsBindingObserver {
   }
 
   /// Checks the UTC day again just after each midnight, so an open page shows the new day's free save with no tap.
-  /// The root app widget runs it.
+  /// The root app widget runs it. An app restart starts the new root before it disposes the old one, so the watch runs
+  /// until every start has its stop.
   void startDayBoundaryWatch() {
+    _dayBoundaryWatchers++;
+    _armDayBoundaryTimer();
+  }
+
+  void _armDayBoundaryTimer() {
     _dayBoundaryTimer?.cancel();
     final DateTime now = clock().toUtc();
     final Duration left = DateTime.utc(now.year, now.month, now.day + 1).difference(now);
     _dayBoundaryTimer = Timer(left + const Duration(seconds: 1), () {
       refreshDayBoundary();
-      startDayBoundaryWatch();
+      _armDayBoundaryTimer();
     });
   }
 
   void stopDayBoundaryWatch() {
+    _dayBoundaryWatchers = max(0, _dayBoundaryWatchers - 1);
+    if (_dayBoundaryWatchers > 0) return;
     _dayBoundaryTimer?.cancel();
     _dayBoundaryTimer = null;
   }
@@ -1913,7 +1922,7 @@ class CoinsService with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) return;
     refreshSpinWheelStatus();
     refreshDayBoundary();
-    if (_dayBoundaryTimer != null) startDayBoundaryWatch();
+    if (_dayBoundaryTimer != null) _armDayBoundaryTimer();
     unawaited(retryPendingRefunds());
     unawaited(EconomyConfig.refreshIfStale());
   }

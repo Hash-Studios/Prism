@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/monitoring/sentry_config.dart';
 import 'package:Prism/main.dart';
 import 'package:flutter/material.dart';
@@ -33,7 +34,52 @@ class _CounterState extends State<_Counter> {
   );
 }
 
+/// Runs the UTC midnight watch for its lifetime, as the root app widget does.
+class _DayWatcher extends StatefulWidget {
+  const _DayWatcher();
+
+  @override
+  State<_DayWatcher> createState() => _DayWatcherState();
+}
+
+class _DayWatcherState extends State<_DayWatcher> {
+  @override
+  void initState() {
+    super.initState();
+    CoinsService.instance.startDayBoundaryWatch();
+  }
+
+  @override
+  void dispose() {
+    CoinsService.instance.stopDayBoundaryWatch();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      TextButton(onPressed: () => RestartWidget.restartApp(context), child: const Text('Restart'));
+}
+
 void main() {
+  testWidgets('the UTC midnight watch survives an app restart and stops with the app', (tester) async {
+    final CoinsService coins = CoinsService.instance;
+    DateTime now = DateTime.utc(2026, 12, 28, 23, 59);
+    coins.clock = () => now;
+    addTearDown(() => coins.clock = DateTime.now);
+    coins.refreshDayBoundary();
+    await tester.pumpWidget(const MaterialApp(home: RestartWidget(child: _DayWatcher())));
+    await tester.tap(find.text('Restart'));
+    await tester.pump();
+
+    final int before = coins.sessionRevisionNotifier.value;
+    now = DateTime.utc(2026, 12, 29, 0, 0, 1);
+    await tester.pump(const Duration(seconds: 61));
+    expect(coins.sessionRevisionNotifier.value, before + 1);
+
+    // A timer still pending after this fails the test.
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('restart discards descendant state and disposes the old subtree on every restart', (tester) async {
     int disposals = 0;
     await tester.pumpWidget(

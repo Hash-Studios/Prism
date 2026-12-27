@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/pending_download.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -239,6 +241,77 @@ void main() {
     expect(storedFiles, isEmpty);
     expect(calls, <String>['spendCoins']);
     expect(getIt<SettingsLocalDataSource>().get<String>('pendingDownloads_v2', defaultValue: ''), isEmpty);
+  });
+
+  for (final FolderSaveItem item in <FolderSaveItem>[_open('dearer'), _original('dearer')]) {
+    test('after a price rise the next plan has the new price for a ${item.wall.source.name} wall', () async {
+      final CoinsTestFirestore firestore = CoinsTestFirestore()
+        ..docs['economyConfig/current'] = <String, dynamic>{
+          'spend': <String, dynamic>{'wallpaperDownload': 12},
+        };
+      getIt.registerSingleton<FirestoreClient>(firestore);
+      addTearDown(() => getIt.unregister<FirestoreClient>());
+      addTearDown(EconomyConfig.resetForTest);
+      backend.originalAssets['dearer'] = (premium: false, coins: 12);
+      backend.onCall = (name, parameters) async => <String, Object>{
+        'success': false,
+        'changed': false,
+        'previousBalance': 100,
+        'currentBalance': 100,
+        'delta': 0,
+        'reason': 'price_changed',
+      };
+      final int oldPrice = gateway.account().price;
+      final FolderWallOutcome result = await gateway.save(item, album: 'Night', maxCoins: oldPrice);
+      await pumpEventQueue(times: 50);
+
+      expect(result.failure, FolderSaveFailure.priceChanged);
+      expect(oldPrice, 10);
+      expect(gateway.account().price, 12);
+    });
+  }
+
+  test('a Pro save the server may charge for still sends its price limit', () async {
+    addTearDown(EconomyConfig.resetForTest);
+    EconomyConfig.current = EconomyConfig.fromMap(<String, dynamic>{'proBypassActions': <String>[]});
+    app_state.prismUser.premium = true;
+    final List<Object?> limits = <Object?>[];
+    final originalCall = backend.onCall;
+    backend.onCall = (name, parameters) {
+      if (name == 'spendCoins') limits.add(parameters['maxCoins']);
+      return originalCall(name, parameters);
+    };
+    await gateway.save(_open('pro'), album: 'Night', maxCoins: 0);
+
+    expect(limits, <Object?>[0]);
+  });
+
+  test('a paid request replayed under a lower limit is refunded, and no wall is saved with it', () async {
+    final List<Object?> requestIds = <Object?>[];
+    final List<Object?> limits = <Object?>[];
+    final originalCall = backend.onCall;
+    bool lost = true;
+    backend.onCall = (name, parameters) {
+      if (name == 'spendCoins') {
+        requestIds.add(parameters['requestId']);
+        limits.add(parameters['maxCoins']);
+        if (lost) throw FirebaseFunctionsException(code: 'unavailable', message: 'lost reply');
+      }
+      return originalCall(name, parameters);
+    };
+    await gateway.save(_open('replayed'), album: 'Night', maxCoins: 10);
+    lost = false;
+    final FolderWallOutcome result = await gateway.save(_open('replayed'), album: 'Night', maxCoins: 0);
+
+    expect(limits, <Object?>[10, 10, 0]);
+    expect(requestIds.toSet(), hasLength(1));
+    expect(result.failure, FolderSaveFailure.priceChanged);
+    expect(calls, <String>['spendCoins', 'awardCoins']);
+    expect(storedFiles, isEmpty);
+    final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+    expect(settings.get<String>('pendingDownloads_v2', defaultValue: ''), isEmpty);
+    expect(settings.get<String>('pendingAiRefunds', defaultValue: ''), isEmpty);
+    expect(settings.get<String>('pendingSpendRequest.wallpaperDownload..${backend.userId}', defaultValue: ''), isEmpty);
   });
 
   test('a queued open spend never charges an account that did not start it', () async {
