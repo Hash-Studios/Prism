@@ -3,7 +3,7 @@
 ## Decisions
 
 - The app spends coins first, then asks the worker for the image. A failed generation refunds through `rollbackAiGenerationReservation`. Worker side: `ai-charge.md`.
-- Pro pays half, rounded up, never 0 for a paid tier, only while `EconomyConfig.proDiscountActions` lists `aiGeneration`. Pro has no free runs. The one free trial is in onboarding (fast tier, one per account).
+- Pro pays half, rounded up, never 0 for a paid tier, only while `EconomyConfig.proDiscountActions` lists `aiGeneration`. Pro has no free runs. The one free trial is in the onboarding AI step (fast tier, one per account), which is not in the default steps.
 - "Try another" replaced "Refine". The worker only adds the user's words to the prompt and uses a new seed. It does not keep the old image, so the sheet says the result can look quite different. A true image-based refine needs a worker change.
 - Follow-up chips send an English prompt. Only the chip label is translated. They show only when Remote Config `ai_variations_enabled` is true.
 - The app never shows worker error text. It maps codes in `ai_error_copy.dart`.

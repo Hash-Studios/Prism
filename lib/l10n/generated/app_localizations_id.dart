@@ -8064,6 +8064,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'Wallpaper dipasang di layar kunci.';
 
   @override
+  String get onboardingFirstWallpaperSwapped => 'Wallpaper itu tidak tersedia. Anda bisa memakai yang ini.';
+
+  @override
   String get onboardingFollow => 'Ikuti';
 
   @override
@@ -8112,12 +8115,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get onboardingLoadCreatorsFailed => 'Kreator tidak dapat dimuat.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '  →  gratis untuk Anda';
 
   @override
   String get onboardingRecoveryCreatorsFailed => 'Kreator tidak dapat dimuat. Periksa koneksi lalu ketuk Muat ulang.';
@@ -8188,6 +8185,15 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get onboardingTryAgainLower => 'Coba lagi';
+
+  @override
+  String get onboardingWaitingFolder => 'Tautan Anda sudah kami simpan. Folder akan terbuka setelah Anda masuk.';
+
+  @override
+  String get onboardingWaitingProfile => 'Tautan Anda sudah kami simpan. Profil akan terbuka setelah Anda masuk.';
+
+  @override
+  String get onboardingWaitingWallpaper => 'Wallpaper yang dibagikan kepada Anda sudah siap. Masuk untuk memasangnya.';
 
   @override
   String onboardingWallpaperForInterest(String category) {

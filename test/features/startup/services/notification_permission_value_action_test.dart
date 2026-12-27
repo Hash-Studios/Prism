@@ -6,14 +6,18 @@ import 'package:Prism/core/constants/app_constants.dart' as constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/router/app_router.dart';
+import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/ads/data/ad_consent.dart';
+import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/notifications/notification_pref_keys.dart';
 import 'package:Prism/notifications/topic_subscription.dart';
+import 'package:auto_route/auto_route.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -23,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/fake_app_analytics.dart';
 import '../../../support/in_memory_local_store.dart';
+import '../../../support/stub_app_router.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -35,6 +40,8 @@ void main() {
   late AuthorizationStatus requested;
   late List<MethodCall> calls;
   bool hangTopics = false;
+  bool hangSettings = false;
+  bool throwOnRequestPermission = false;
 
   setUpAll(() async {
     setupFirebaseCoreMocks();
@@ -55,9 +62,15 @@ void main() {
     requested = AuthorizationStatus.authorized;
     calls = <MethodCall>[];
     hangTopics = false;
+    hangSettings = false;
+    throwOnRequestPermission = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       if (hangTopics && call.method.contains('Topic')) return Completer<Object?>().future;
+      if (hangSettings && call.method == 'Messaging#getNotificationSettings') return Completer<Object?>().future;
+      if (throwOnRequestPermission && call.method == 'Messaging#requestPermission') {
+        throw PlatformException(code: 'failed', message: 'permission error');
+      }
       if (call.method == 'Messaging#getAPNSToken') {
         return <String, String>{'token': 'test-apns-token'};
       }
@@ -281,5 +294,173 @@ void main() {
     expect(event().subscribedToWotd, isFalse);
     expect(event().sourceTag, 'save');
     expect(calls.where((call) => call.method == 'Messaging#requestPermission'), isEmpty);
+  });
+
+  group('on the first Home after onboarding', () {
+    final service = NotificationPermissionPromptService.instance;
+
+    /// One frame for Home to build, then the question.
+    Future<void> arriveHome(WidgetTester tester) async {
+      await settle(tester);
+      await settle(tester);
+    }
+
+    setUp(() {
+      service.homeHeldOn.value = null;
+      DailyMomentPresentationGate.instance.deepLinkActive = false;
+      DailyMomentPresentationGate.instance.purchaseActive = false;
+    });
+    tearDown(() {
+      service.homeHeldOn.value = null;
+      DailyMomentPresentationGate.instance.deepLinkActive = false;
+      DailyMomentPresentationGate.instance.purchaseActive = false;
+    });
+
+    testOnIOS('asks, and keeps Home for that day only', (tester) async {
+      final context = await host(tester);
+      final asked = service.askOnFirstHome(() => context, sourceTag: 'onboarding');
+      expect(service.holdsHome(DateTime.now()), isTrue, reason: 'held before Home builds');
+      await arriveHome(tester);
+      expect(find.text('Get the Wall of the Day'), findsOneWidget);
+      await tester.tap(find.text('Not now'));
+      await settle(tester);
+      await asked;
+
+      expect(event().sourceTag, 'onboarding');
+      expect(service.holdsHome(DateTime.now()), isTrue);
+      expect(service.holdsHome(DateTime.now().add(const Duration(days: 1))), isFalse);
+    });
+
+    testOnIOS('a link that opens goes first', (tester) async {
+      final context = await host(tester);
+      DailyMomentPresentationGate.instance.deepLinkActive = true;
+      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
+      await arriveHome(tester);
+
+      expect(find.text('Get the Wall of the Day'), findsNothing);
+      expect(service.holdsHome(DateTime.now()), isFalse);
+    });
+
+    testOnIOS('someone already asked is not asked again', (tester) async {
+      await settings.set('notificationPermissionPromptedV2', true);
+      final context = await host(tester);
+      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
+      await arriveHome(tester);
+
+      expect(find.text('Get the Wall of the Day'), findsNothing);
+      expect(service.holdsHome(DateTime.now()), isFalse);
+    });
+
+    testOnIOS('another startup sheet that already showed counts as the one sheet of the session', (tester) async {
+      StartupModalSlot.tryClaim();
+      final context = await host(tester);
+      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
+      await arriveHome(tester);
+
+      expect(find.text('Get the Wall of the Day'), findsNothing);
+      expect(service.holdsHome(DateTime.now()), isTrue);
+    });
+
+    testOnIOS('never opens while a paywall is active', (tester) async {
+      final context = await host(tester);
+      DailyMomentPresentationGate.instance.purchaseActive = true;
+      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
+      await arriveHome(tester);
+
+      expect(find.text('Get the Wall of the Day'), findsNothing);
+      expect(StartupModalSlot.shown.value, isFalse);
+      expect(service.holdsHome(DateTime.now()), isFalse);
+    });
+
+    testOnIOS('aborts when a paywall or link opens while tracking is waiting', (tester) async {
+      for (final block in <void Function()>[
+        () => DailyMomentPresentationGate.instance.purchaseActive = true,
+        () => DailyMomentPresentationGate.instance.deepLinkActive = true,
+      ]) {
+        DailyMomentPresentationGate.instance.purchaseActive = false;
+        DailyMomentPresentationGate.instance.deepLinkActive = false;
+        StartupModalSlot.reset();
+        final tracking = Completer<bool>();
+        AdConsent.instance = AdConsent(requestTracking: () => tracking.future);
+        final context = await host(tester);
+        bool done = false;
+        unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding').then((_) => done = true));
+        await arriveHome(tester);
+        block();
+        tracking.complete(true);
+        await settle(tester);
+
+        expect(find.text('Get the Wall of the Day'), findsNothing);
+        expect(done, isTrue);
+        expect(StartupModalSlot.shown.value, isFalse);
+        expect(service.holdsHome(DateTime.now()), isFalse);
+      }
+    });
+
+    testOnIOS('keeps Home held when requestPermission fails after the soft prompt showed', (tester) async {
+      throwOnRequestPermission = true;
+      final context = await host(tester);
+      final asked = service.askOnFirstHome(() => context, sourceTag: 'onboarding');
+      await arriveHome(tester);
+      expect(find.text('Get the Wall of the Day'), findsOneWidget);
+      await tester.tap(find.text('Turn on notifications'));
+      await settle(tester);
+      await asked;
+
+      expect(service.holdsHome(DateTime.now()), isTrue);
+    });
+
+    testOnIOS('releases Home when FCM notification settings never answer', (tester) async {
+      hangSettings = true;
+      final context = await host(tester);
+      bool done = false;
+      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding').then((_) => done = true));
+      await arriveHome(tester);
+      expect(service.holdsHome(DateTime.now()), isTrue);
+
+      await tester.pump(fcmCallTimeout);
+      await settle(tester);
+
+      expect(done, isTrue);
+      expect(find.text('Get the Wall of the Day'), findsNothing);
+      expect(service.holdsHome(DateTime.now()), isFalse);
+    });
+
+    testOnIOS('does not open over onboarding when route leaves Home during tracking', (tester) async {
+      final router = StubAppRouter();
+      final gate = DeepLinkStartupGate(router: router);
+      addTearDown(gate.dispose);
+      final tracking = Completer<bool>();
+      AdConsent.instance = AdConsent(requestTracking: () => tracking.future);
+      await tester.pumpWidget(
+        MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router.config(),
+        ),
+      );
+      await tester.pump();
+      gate.markBootstrapCompleted();
+      bool done = false;
+      unawaited(
+        service
+            .askOnFirstHome(() => router.navigatorKey.currentContext, sourceTag: 'onboarding')
+            .then((_) => done = true),
+      );
+      unawaited(router.replaceAll(<PageRouteInfo>[const DashboardRoute()]));
+      await arriveHome(tester);
+
+      // Session ends and routes back to onboarding while ATT is still open.
+      unawaited(router.replaceAll(<PageRouteInfo>[OnboardingV2ShellRoute()]));
+      await tester.pump();
+      await tester.pump();
+      tracking.complete(true);
+      await settle(tester);
+
+      expect(find.text('Get the Wall of the Day'), findsNothing);
+      expect(done, isTrue);
+      expect(StartupModalSlot.shown.value, isFalse);
+      expect(service.holdsHome(DateTime.now()), isFalse);
+    });
   });
 }

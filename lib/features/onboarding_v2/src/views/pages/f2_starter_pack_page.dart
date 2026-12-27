@@ -39,8 +39,9 @@ class F2StarterPackPage extends StatelessWidget {
                             ? const Center(child: PrismSpinner(size: 18, color: Colors.white))
                             : OnboardingLoadFailure(
                                 message: context.l10n.onboardingLoadCreatorsFailed,
-                                onRetry: () =>
-                                    context.read<OnboardingV2Bloc>().add(const OnboardingV2Event.loadRetried()),
+                                onRetry: () => context.read<OnboardingV2Bloc>().add(
+                                  const OnboardingV2Event.starterPackReloadRequested(),
+                                ),
                               )
                       : OnboardingFadeMask(
                           stops: const [0.0, 0.08, 0.82, 1.0],

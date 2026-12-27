@@ -13,9 +13,11 @@ import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/monitoring/sentry_user_scope.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/taste_signals.dart';
 import 'package:Prism/core/platform/streak_widget_sync.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/purchases/purchases_service.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -432,6 +434,13 @@ class GoogleAuth {
     }
     if (!operation.finishSignOut(firebaseSucceeded: firebaseSignOutSucceeded, guest: createGuestPrismUser())) {
       return false;
+    }
+    if (session == null && getIt.isRegistered<SettingsLocalDataSource>()) {
+      try {
+        await FirstWallpaperPaywall.disarm(getIt<SettingsLocalDataSource>());
+      } catch (e, st) {
+        logger.w('Failed to clear the first-wallpaper paywall flag.', tag: 'GoogleAuth', error: e, stackTrace: st);
+      }
     }
     // The in-memory Firestore read cache holds the old account's docs (balances, unlocks, favourites).
     if (getIt.isRegistered<FirestoreClient>()) getIt<FirestoreClient>().invalidateQueryCache();

@@ -5,10 +5,12 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
+import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/notifications/notification_pref_keys.dart';
@@ -58,7 +60,40 @@ class NotificationPermissionPromptService {
     return requestPermission();
   }
 
-  Future<void> maybePromptAfterValueAction(BuildContext context, {required String sourceTag}) async {
+  /// The day the question after onboarding took Home in this session. The daily sheet stays closed on that day. It is a
+  /// day, not a flag, because the app can stay alive for several days.
+  final ValueNotifier<DateTime?> homeHeldOn = ValueNotifier<DateTime?>(null);
+
+  bool holdsHome(DateTime now) => DateUtils.isSameDay(homeHeldOn.value, now);
+
+  /// Asks once on the first Home after the person set a wallpaper in onboarding. Holds Home before it builds, so the
+  /// daily sheet cannot come first, and lets go when no sheet showed. A link or a paywall goes first.
+  Future<void> askOnFirstHome(BuildContext? Function() navigatorContext, {required String sourceTag}) async {
+    homeHeldOn.value = DateTime.now();
+    try {
+      if (!await DeepLinkStartupGate.whenStartupEnds()) return;
+      await WidgetsBinding.instance.endOfFrame;
+      final BuildContext? context = navigatorContext();
+      if (context == null || !context.mounted) return;
+      await maybePromptAfterValueAction(context, sourceTag: sourceTag, canShow: _homeIsFree);
+    } catch (error, stackTrace) {
+      logger.w('The notification question after onboarding failed.', tag: 'Push', error: error, stackTrace: stackTrace);
+    } finally {
+      if (!StartupModalSlot.shown.value) homeHeldOn.value = null;
+    }
+  }
+
+  static bool _homeIsFree() =>
+      DeepLinkStartupGate.isStartupOver &&
+      !DailyMomentPresentationGate.instance.deepLinkActive &&
+      !DailyMomentPresentationGate.instance.purchaseActive;
+
+  /// [canShow] is read right before the sheet, because the checks before it can take seconds.
+  Future<void> maybePromptAfterValueAction(
+    BuildContext context, {
+    required String sourceTag,
+    bool Function()? canShow,
+  }) async {
     if (!_settings.isOpen || !context.mounted) {
       return;
     }
@@ -71,10 +106,10 @@ class NotificationPermissionPromptService {
     }
 
     final FirebaseMessaging messaging = FirebaseMessaging.instance;
-    final NotificationSettings current = await messaging.getNotificationSettings();
+    final NotificationSettings current = await messaging.getNotificationSettings().timeout(fcmCallTimeout);
     if (current.authorizationStatus == AuthorizationStatus.authorized) {
       await _settings.set(_promptedPrefKey, true);
-      // The caller (onboarding, a download) never waits for FCM; the result event follows the topic calls.
+      // The caller (a download or a set) never waits for FCM; the result event follows the topic calls.
       unawaited(
         _subscribeAfterPermissionGrant(messaging, sourceTag: '$sourceTag.already_granted').then(
           (bool subscribedToWotd) => analytics.track(
@@ -105,7 +140,7 @@ class NotificationPermissionPromptService {
     }
 
     // Tracking goes first: iOS drops a tracking request made while another system prompt is open.
-    if (!await AdConsent.instance.requestTracking() || !context.mounted) {
+    if (!await AdConsent.instance.requestTracking() || !context.mounted || canShow?.call() == false) {
       return;
     }
     bool softPromptDismissed = false;

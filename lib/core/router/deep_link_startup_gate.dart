@@ -1,8 +1,10 @@
 import 'dart:async';
 
+import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/push_tap_startup.dart';
 import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/foundation.dart';
 
 /// Reports when startup permits destination resolution and navigation.
 ///
@@ -12,7 +14,20 @@ import 'package:auto_route/auto_route.dart';
 class DeepLinkStartupGate {
   DeepLinkStartupGate({required StackRouter router}) : _router = router {
     _router.addListener(_onRouterChanged);
+    _current = this;
+    waitingLink.value = null;
   }
+
+  static DeepLinkStartupGate? _current;
+
+  /// The link that waits for startup to end. The welcome page says that it was received.
+  static final ValueNotifier<DeepLinkActionEntity?> waitingLink = ValueNotifier<DeepLinkActionEntity?>(null);
+
+  /// Completes once the splash and onboarding are gone, or at once when no app router runs.
+  static Future<bool> whenStartupEnds() => _current?.whenReady() ?? Future<bool>.value(true);
+
+  /// True once the splash and onboarding are gone, or when no app router runs.
+  static bool get isStartupOver => _current?.isReady ?? true;
 
   final StackRouter _router;
   final List<Completer<bool>> _waiters = <Completer<bool>>[];
@@ -48,6 +63,10 @@ class DeepLinkStartupGate {
   void dispose() {
     _disposed = true;
     _router.removeListener(_onRouterChanged);
+    if (identical(_current, this)) {
+      _current = null;
+      waitingLink.value = null;
+    }
     for (final Completer<bool> waiter in <Completer<bool>>[..._waiters, ..._bootstrapWaiters]) {
       waiter.complete(false);
     }
@@ -58,8 +77,11 @@ class DeepLinkStartupGate {
   void _onRouterChanged() => scheduleMicrotask(_flush);
 
   void _flush() {
-    DailyMomentPresentationGate.instance.bootstrapReady = isReady;
-    if (_disposed || !_bootstrapCompleted) return;
+    if (_disposed) return;
+    if (identical(_current, this)) {
+      DailyMomentPresentationGate.instance.bootstrapReady = isReady;
+    }
+    if (!_bootstrapCompleted) return;
     for (final Completer<bool> waiter in _bootstrapWaiters) {
       waiter.complete(true);
     }

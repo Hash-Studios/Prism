@@ -10,6 +10,7 @@ import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
@@ -569,6 +570,66 @@ void main() {
     expect(find.text('Open Photos'), findsNothing);
     expect(notificationChecks, 1);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('the first save after onboarding opens the paywall, and nothing else', (tester) async {
+    final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+    await settings.delete('notificationPermissionPromptedV2');
+    await FirstWallpaperPaywall.arm(settings);
+    final List<String> shown = <String>[];
+    FirstWallpaperPaywall.presentOverride = (_, source) async {
+      shown.add(source);
+      return PaywallResultValue.cancelled;
+    };
+    int notificationChecks = 0;
+    const MethodChannel messaging = MethodChannel('plugins.flutter.io/firebase_messaging');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(messaging, (call) async {
+      if (call.method == 'Messaging#getNotificationSettings') notificationChecks++;
+      return null;
+    });
+    addTearDown(() {
+      FirstWallpaperPaywall.presentOverride = null;
+      messenger.setMockMethodCallHandler(messaging, null);
+    });
+
+    await pump(tester);
+    await tapSave(tester);
+    expect(shown, <String>['first_wallpaper_save']);
+    expect(notificationChecks, 0);
+
+    await pump(tester, contentId: 'wall-2', link: 'https://example.com/second.jpg');
+    await tapSave(tester);
+    expect(shown, hasLength(1));
+    expect(notificationChecks, 1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('DownloadButton stops loading before the first-wallpaper paywall finishes loading', (tester) async {
+    final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+    await FirstWallpaperPaywall.arm(settings);
+    final Completer<void> paywallStarted = Completer<void>();
+    final Completer<PaywallResultValue> paywall = Completer<PaywallResultValue>();
+    FirstWallpaperPaywall.presentOverride = (_, _) {
+      if (!paywallStarted.isCompleted) paywallStarted.complete();
+      return paywall.future;
+    };
+    addTearDown(() async {
+      FirstWallpaperPaywall.presentOverride = null;
+      if (!paywall.isCompleted) paywall.complete(PaywallResultValue.cancelled);
+      await settings.delete(FirstWallpaperPaywall.dueKey);
+    });
+
+    await pump(tester);
+    await tester.tap(find.byType(PrimaryActionPill));
+    await pumpUntil(tester, () => paywallStarted.isCompleted);
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(tester.widget<PrimaryActionPill>(find.byType(PrimaryActionPill)).isLoading, isFalse);
+
+    paywall.complete(PaywallResultValue.cancelled);
+    await settle(tester);
+    expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   group('a protected Prism wall the server does not give', () {
     late bool online;

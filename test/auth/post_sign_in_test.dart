@@ -13,6 +13,7 @@ import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/persistence/data_sources/session_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo.dart';
@@ -1090,6 +1091,44 @@ void main() {
         'Anime',
         'Minimal',
       ]);
+    });
+
+    test('signing in to an account that finished onboarding clears the guest first-wallpaper paywall flag', () async {
+      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      await FirstWallpaperPaywall.arm(settings);
+      getIt.registerSingleton<OnboardingV2Repository>(OnboardingV2RepositoryImpl(firestore, settings));
+      firestore.docs[FirebaseCollections.usersV2]!['u1']!['onboardingV2'] = <String, dynamic>{'completed': true};
+      firestore.writeGate.complete();
+
+      await completeSignIn(
+        user: _User(),
+        displayName: 'User',
+        email: 'user@example.com',
+        photoUrl: '',
+        sourceTagPrefix: 'test',
+        messaging: _Messaging(),
+      );
+
+      expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isFalse);
+    });
+
+    test('signing in to a brand-new account keeps the guest first-wallpaper paywall flag armed', () async {
+      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      await FirstWallpaperPaywall.arm(settings);
+      getIt.registerSingleton<OnboardingV2Repository>(OnboardingV2RepositoryImpl(firestore, settings));
+      firestore.docs.clear();
+      firestore.writeGate.complete();
+
+      await completeSignIn(
+        user: _User(),
+        displayName: 'User',
+        email: 'user@example.com',
+        photoUrl: '',
+        sourceTagPrefix: 'test',
+        messaging: _Messaging(),
+      );
+
+      expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isTrue);
     });
   });
 }
