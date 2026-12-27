@@ -172,4 +172,17 @@ void main() {
     await tester.tap(find.byType(PrismSpinner));
     expect(google, 0);
   });
+
+  testWidgets('a running sign-in also blocks guest browsing', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await pumpWelcome(tester, accepted: true, loading: true);
+
+      await tester.tap(find.text('Browse without an account'));
+
+      expect(browse, 0);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 }

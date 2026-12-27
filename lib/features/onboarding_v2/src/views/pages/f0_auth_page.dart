@@ -195,7 +195,7 @@ class _F0AuthPageState extends State<F0AuthPage> {
                                       if (guestBrowsingAllowed)
                                         WelcomeTextButton(
                                           label: context.l10n.onboardingBrowseGuest,
-                                          onPressed: () => _gated(context, widget.onBrowse),
+                                          onPressed: busy ? null : () => _gated(context, widget.onBrowse),
                                         ),
                                     ],
                                   );
