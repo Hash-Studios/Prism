@@ -951,7 +951,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
             ),
           );
         },
-        onFailure: (failure) => _emitSaveFailure(emit, failure, completionFailed: true),
+        onFailure: (failure) => _completionNotSaved(emit, failure, totalMs: totalMs),
       );
     } catch (error, stackTrace) {
       logger.w(
@@ -961,10 +961,29 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         stackTrace: stackTrace,
       );
       if (attemptId != _completionAttemptId || isClosed) return;
-      _emitSaveFailure(emit, ServerFailure(error.toString()), completionFailed: true);
+      _completionNotSaved(
+        emit,
+        ServerFailure(error.toString()),
+        totalMs: _onboardingStopwatch?.elapsedMilliseconds ?? 0,
+      );
     } finally {
       if (attemptId == _completionAttemptId) _completionInFlight = false;
     }
+  }
+
+  /// A waiting link does not depend on the server: this phone already knows that onboarding ended. Without a link, or
+  /// when the person has to sign in again, the step offers a retry.
+  void _completionNotSaved(Emitter<OnboardingV2State> emit, Failure failure, {required int totalMs}) {
+    _emitSaveFailure(emit, failure, completionFailed: true);
+    if (!state.linkWaiting || state.sessionInvalid) return;
+    _trackCompleted(totalMs: totalMs);
+    emit(
+      state.copyWith(
+        actionStatus: ActionStatus.success,
+        completionFailed: false,
+        navRequest: OnboardingV2NavRequest.completeOnboarding,
+      ),
+    );
   }
 
   // Firestore codes for a write to the user's own doc that a retry cannot fix.

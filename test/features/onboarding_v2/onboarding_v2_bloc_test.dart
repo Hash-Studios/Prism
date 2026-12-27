@@ -2323,6 +2323,27 @@ void main() {
         verify: (bloc) => expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding),
       );
 
+      for (final (String code, bool opens) in <(String, bool)>[('unavailable', true), ('permission-denied', false)]) {
+        blocTest<OnboardingV2Bloc, OnboardingV2State>(
+          'with no server the link ${opens ? 'opens' : 'waits for sign-in'} ($code)',
+          setUp: () => when(
+            () => completeOnboardingUseCase(any()),
+          ).thenAnswer((_) async => Result.error(ServerFailure('no server', code: code))),
+          build: defaultBloc,
+          act: (bloc) async {
+            await openInterests(bloc);
+            bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+            await pumpEventQueue();
+          },
+          verify: (bloc) {
+            expect(bloc.state.navRequest, opens ? OnboardingV2NavRequest.completeOnboarding : isNull);
+            expect(bloc.state.sessionInvalid, !opens);
+            expect(bloc.state.completionFailed, !opens);
+            verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
+          },
+        );
+      }
+
       blocTest<OnboardingV2Bloc, OnboardingV2State>(
         'a save that fails because the session ended asks for sign-in first, not the link',
         build: defaultBloc,
