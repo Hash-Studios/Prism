@@ -15,23 +15,34 @@ abstract final class FirstWallpaperPaywall {
   static const String placement = 'onboarding_completion';
   static const String dueKey = 'first_wallpaper_paywall_due';
 
+  /// The ids of the accounts that saw it on this phone, one per line. An account made inside the app is not marked as
+  /// onboarded on the server, so it can go through onboarding again, which makes the paywall due again.
+  static const String seenKey = 'first_wallpaper_paywall_seen_by';
+
   static bool _inFlight = false;
 
   /// The account that saw the paywall while the phone could not store that. It keeps the paywall closed in this session.
   static String? _shownButNotStoredFor;
+
+  /// The account that did not see the paywall after all, while the phone could not store that it is due again.
+  static String? _dueButNotStoredFor;
 
   @visibleForTesting
   static Future<PaywallResultValue> Function(BuildContext context, String source)? presentOverride;
 
   /// Forgets what this session showed, as a new start of the app does.
   @visibleForTesting
-  static void resetSession() => _shownButNotStoredFor = null;
+  static void resetSession() {
+    _shownButNotStoredFor = null;
+    _dueButNotStoredFor = null;
+  }
 
   /// Onboarding ended, or is about to end. The next wallpaper opens the paywall.
   static Future<void> arm(SettingsLocalDataSource settings) => settings.set(dueKey, true);
 
   /// Clears any waiting paywall, such as when a returning account signs in or an account signs out.
   static Future<void> disarm(SettingsLocalDataSource settings) async {
+    _dueButNotStoredFor = null;
     if (!settings.isOpen || !settings.get<bool>(dueKey, defaultValue: false)) return;
     await settings.set(dueKey, false);
   }
@@ -44,11 +55,14 @@ abstract final class FirstWallpaperPaywall {
     try {
       if (!getIt.isRegistered<SettingsLocalDataSource>()) return false;
       final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
-      if (!settings.isOpen || !settings.get<bool>(dueKey, defaultValue: false)) return false;
-      if (!app_state.prismUser.loggedIn) return false;
+      if (!settings.isOpen || !app_state.prismUser.loggedIn) return false;
       final String ownerId = app_state.prismUser.id;
-      if (app_state.prismUser.premium || _shownButNotStoredFor == ownerId) {
-        await _clearDue(settings, ownerId);
+      final bool owed = _dueButNotStoredFor == ownerId;
+      if (!settings.get<bool>(dueKey, defaultValue: false) && !owed) return false;
+      if (app_state.prismUser.premium ||
+          _shownButNotStoredFor == ownerId ||
+          (!owed && _seenBy(settings).contains(ownerId))) {
+        await _clearDue(settings, ownerId, seen: _shownButNotStoredFor == ownerId);
         return false;
       }
       if (PaywallOrchestrator.instance.presenting.value || StartupModalSlot.isHeld) return false;
@@ -65,7 +79,7 @@ abstract final class FirstWallpaperPaywall {
       Future<void>? stored;
       bool isOwner() => app_state.prismUser.loggedIn && app_state.prismUser.id == ownerId;
       void store() {
-        if (isOwner()) stored ??= _clearDue(settings, ownerId);
+        if (isOwner()) stored ??= _clearDue(settings, ownerId, seen: true);
       }
 
       void onPresented() {
@@ -94,11 +108,14 @@ abstract final class FirstWallpaperPaywall {
       await stored;
       if (!shown && isOwner()) {
         if (app_state.prismUser.premium) {
-          await _clearDue(settings, ownerId);
+          await _clearDue(settings, ownerId, seen: false);
         } else if (stored != null) {
           // The native page did not open after all.
           _shownButNotStoredFor = null;
+          _dueButNotStoredFor = ownerId;
+          await settings.set(seenKey, _seenBy(settings).difference(<String>{ownerId}).join('\n'));
           await arm(settings);
+          _dueButNotStoredFor = null;
         }
       }
       return shown;
@@ -110,11 +127,17 @@ abstract final class FirstWallpaperPaywall {
     }
   }
 
-  static Future<void> _clearDue(SettingsLocalDataSource settings, String ownerId) async {
+  static Set<String> _seenBy(SettingsLocalDataSource settings) =>
+      settings.get<String>(seenKey, defaultValue: '').split('\n').where((String id) => id.isNotEmpty).toSet();
+
+  static Future<void> _clearDue(SettingsLocalDataSource settings, String ownerId, {required bool seen}) async {
     _shownButNotStoredFor = ownerId;
+    _dueButNotStoredFor = null;
     try {
       if (!settings.isOpen) return;
+      // This goes first, because the paywall opens without waiting for it.
       await settings.set(dueKey, false);
+      if (seen) await settings.set(seenKey, <String>{..._seenBy(settings), ownerId}.join('\n'));
       _shownButNotStoredFor = null;
     } catch (error, stackTrace) {
       logger.w('Could not clear the first-wallpaper paywall flag.', error: error, stackTrace: stackTrace);

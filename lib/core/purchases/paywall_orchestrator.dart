@@ -570,9 +570,15 @@ class PaywallOrchestrator {
     required bool Function() stillEligible,
     VoidCallback? onPresented,
   }) async {
-    await TrialReminder.instance.setOptIn(true);
     if (!context.mounted || !isCurrentAccount()) return (result: null, offering: null, durationMs: 0);
     if (!stillEligible()) return (result: PaywallResultValue.notPresented, offering: null, durationMs: 0);
+    // The reminder is on by default on the page. No wait between the checks above and the page: a page that does not
+    // open must not turn it on, and starting the trial stores the choice again.
+    unawaited(
+      TrialReminder.instance.setOptIn(true).catchError((Object error, StackTrace stackTrace) {
+        logger.w('Could not store the default trial reminder choice.', error: error, stackTrace: stackTrace);
+      }),
+    );
     analytics.track(
       TrialTimelineShownEvent(source: source, placement: placement, productId: offer.productId, trialDays: offer.days),
     );

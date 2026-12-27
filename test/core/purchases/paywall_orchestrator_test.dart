@@ -27,6 +27,16 @@ import '../../support/profile_user_fixture.dart';
 const StoreProduct _annualProduct = StoreProduct('prism_v3_pro_annual', '', '', 39.99, r'$39.99', 'USD');
 const StoreProduct _monthlyProduct = StoreProduct('prism_v3_pro_monthly', '', '', 4.99, r'$4.99', 'USD');
 
+class _FailingStore extends InMemoryLocalStore {
+  bool fail = false;
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    if (fail) throw StateError('disk full');
+    await super.set(key, value);
+  }
+}
+
 class _FakeStopwatch implements Stopwatch {
   _FakeStopwatch(this._clock);
 
@@ -1204,6 +1214,37 @@ void main() {
       });
     }
 
+    testWidgets('the first-wallpaper paywall stays due when the page did not open and storing that fails', (
+      tester,
+    ) async {
+      FirstWallpaperPaywall.resetSession();
+      StartupModalSlot.reset();
+      final _FailingStore store = _FailingStore();
+      await getIt.unregister<SettingsLocalDataSource>();
+      settings = SettingsLocalDataSource(store);
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      String reply = 'NOT_PRESENTED';
+      int opened = 0;
+      await installPaywall(
+        present: () async {
+          opened++;
+          store.fail = reply == 'NOT_PRESENTED';
+          return reply;
+        },
+      );
+      await FirstWallpaperPaywall.arm(settings);
+      await tester.pumpWidget(const SizedBox());
+      final BuildContext context = tester.element(find.byType(SizedBox));
+      Future<bool?> show() => tester.runAsync(() => FirstWallpaperPaywall.maybeShow(context, source: 'test'));
+
+      expect(await show(), isFalse);
+      store.fail = false;
+      reply = 'CANCELLED';
+      expect(await show(), isTrue);
+      expect(await show(), isFalse);
+      expect(opened, 2);
+    });
+
     test('aborts quietly when canPresent turns false while offerings are loading', () async {
       final Completer<void> loadStarted = Completer<void>();
       final Completer<void> finishLoad = Completer<void>();
@@ -1739,7 +1780,7 @@ void main() {
         await AnalyticsRuntime.instance.flush();
         expect(fakeAnalytics.events.whereType<PaywallResultEvent>().last.entitlementSynced, 1);
 
-        // The person goes back while the trial page is still being prepared: nothing opens.
+        // The person goes back while the trial page is still being prepared: nothing opens, and the reminder stays off.
         paywallCalls = 0;
         await installPaywall(
           annualProduct: annualProductJson(trialDays: 7),
@@ -1748,6 +1789,7 @@ void main() {
         );
         await settings.set(TrialReminder.optInKey, false);
         int presentedCalls = 0;
+        int eligibleReads = 0;
         result = null;
         unawaited(
           orchestrator
@@ -1755,8 +1797,8 @@ void main() {
                 placement: PaywallPlacement.mainUpsell,
                 source: 'test',
                 quietWhenUnavailable: true,
-                // The opt-in write is the last step before the page opens.
-                canPresent: () => !settings.get<bool>(TrialReminder.optInKey, defaultValue: false),
+                // The fifth read is the last one, right before the page opens.
+                canPresent: () => ++eligibleReads < 5,
                 onPresented: () => presentedCalls++,
               )
               .then((v) => result = v),
@@ -1766,6 +1808,8 @@ void main() {
         expect(result, PaywallResultValue.notPresented);
         expect(paywallCalls, 0);
         expect(presentedCalls, 0);
+        expect(eligibleReads, 5);
+        expect(settings.get<bool>(TrialReminder.optInKey, defaultValue: false), isFalse);
 
         // "See all plans" after the person may no longer see the paywall: the native sheet stays closed, but the trial
         // page did show.

@@ -178,11 +178,31 @@ void main() {
       PaywallResultValue.unknown,
     ]) {
       shown.clear();
+      app_state.prismUser = profileUser(id: 'user-${result.name}');
       await FirstWallpaperPaywall.arm(settings);
       expect(await maybeShow(tester), isTrue, reason: result.name);
       expect(await maybeShow(tester), isFalse, reason: result.name);
       expect(shown, hasLength(1), reason: result.name);
     }
+  });
+
+  testWidgets('does not open again for the same account after another onboarding', (tester) async {
+    await FirstWallpaperPaywall.arm(settings);
+    expect(await maybeShow(tester), isTrue);
+
+    // Signs out, starts the app again, signs in and goes through onboarding again.
+    await resetOnboardingLocalState(settings);
+    FirstWallpaperPaywall.resetSession();
+    await FirstWallpaperPaywall.arm(settings);
+    expect(await maybeShow(tester), isFalse);
+    expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: true), isFalse);
+
+    // A new account on the same phone still gets it once.
+    app_state.prismUser = profileUser(id: 'new-account');
+    await FirstWallpaperPaywall.arm(settings);
+    expect(await maybeShow(tester), isTrue);
+    expect(await maybeShow(tester), isFalse);
+    expect(shown, hasLength(2));
   });
 
   testWidgets('does not open twice in a session when the phone cannot store that it showed', (tester) async {
