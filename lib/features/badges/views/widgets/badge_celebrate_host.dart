@@ -62,14 +62,11 @@ class _BadgeCelebrateHostState extends State<BadgeCelebrateHost> with WidgetsBin
     final bool current = ModalRoute.of(context)?.isCurrent ?? true;
     final bool resumed =
         (WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed) == AppLifecycleState.resumed;
-    if (!current || !resumed) {
-      return;
-    }
+    if (!current || !resumed || StartupModalSlot.waitsForFirstWallpaper) return;
     final EarnedBadge badge = _repository.unseen.value.first;
     _repository.markSeen(badge.id);
     _showing = true;
-    StartupModalSlot.markPromptShown();
-    await showBadgeCelebrateSheet(context, badge, onSeeRewards: widget.onSeeRewards);
+    await StartupModalSlot.holdWhile(() => showBadgeCelebrateSheet(context, badge, onSeeRewards: widget.onSeeRewards));
     _showing = false;
     if (mounted) _schedule();
   }

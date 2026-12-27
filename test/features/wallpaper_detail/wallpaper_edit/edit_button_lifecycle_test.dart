@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/coins/coin_policy.dart';
+import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
@@ -108,6 +111,24 @@ void main() {
     messenger.setMockMethodCallHandler(pathChannel, null);
     messenger.setMockMethodCallHandler(toastChannel, null);
     directory.deleteSync(recursive: true);
+  });
+
+  testWidgets('shows its coin price even while free saves remain', (tester) async {
+    CoinsService.instance.setPassesForTest(Passes.empty);
+    addTearDown(CoinsService.instance.resetSession);
+    expect(CoinsService.instance.graceDownloadsLeft, greaterThan(0));
+    await tester.pumpWidget(_host(_MockStackRouter(), '', source: WallpaperSource.prism, wallpaperId: 'w1'));
+    expect(
+      tester.widget<CircularMenuButton>(find.byType(CircularMenuButton)),
+      isA<CircularMenuButton>()
+          .having((button) => button.cost, 'cost', CoinPolicy.wallpaperDownload)
+          .having((button) => button.label, 'label', 'Edit. Costs ${CoinPolicy.wallpaperDownload} coins'),
+    );
+
+    app_state.prismUser.premium = true;
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(_host(_MockStackRouter(), '', source: WallpaperSource.prism, wallpaperId: 'w1'));
+    expect(tester.widget<CircularMenuButton>(find.byType(CircularMenuButton)).cost, isNull);
   });
 
   for (final source in <WallpaperSource?>[null, WallpaperSource.unknown, WallpaperSource.downloaded]) {

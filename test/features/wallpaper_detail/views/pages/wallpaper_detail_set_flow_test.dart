@@ -27,6 +27,7 @@ import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart'
 import 'package:Prism/features/wallpaper_detail/domain/entities/recommendation_state.dart';
 import 'package:Prism/features/wallpaper_detail/domain/usecases/wallpaper_stats_usecases.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_detail_screen.dart';
+import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/make_it_live_button.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/wallpaper_action_bar.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -650,9 +651,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
 
-      expect(find.textContaining('Save to Photos'), findsOneWidget);
+      final Finder save = find.descendant(
+        of: find.byType(ClockOverlay),
+        matching: find.textContaining('Save to Photos'),
+      );
+      expect(save, findsOneWidget);
       expect(opened, isEmpty);
-      Navigator.of(tester.element(find.textContaining('Save to Photos'))).pop();
+      Navigator.of(tester.element(save)).pop();
       await tester.pump(const Duration(seconds: 1));
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });

@@ -10,6 +10,7 @@ import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/monitoring/sentry_user_scope.dart';
 import 'package:Prism/core/personalization/taste_signals.dart';
@@ -35,6 +36,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
 /// Thrown when the user selects a different Google account during re-authentication.
 class WrongAccountException implements Exception {
@@ -55,6 +57,42 @@ class FirebaseUnavailableException implements Exception {
   String toString() => 'FirebaseUnavailableException';
 }
 
+/// The phone has no Google account to offer, and Google's web sign-in did not work either.
+class NoGoogleAccountException implements Exception {
+  const NoGoogleAccountException(this.cause);
+
+  final FirebaseAuthException cause;
+
+  @override
+  String toString() => 'NoGoogleAccountException(${cause.code})';
+}
+
+/// The user closed Google's web sign-in, or refused access on its last page.
+const Set<String> _webCancelCodes = <String>{'web-context-canceled', 'user-cancelled'};
+
+bool _isConnectionError(Object error) {
+  const Set<String> codes = <String>{
+    'network-request-failed',
+    'web-network-request-failed',
+    'unavailable',
+    'deadline-exceeded',
+  };
+  return switch (error) {
+    FirebaseException(:final String code) => codes.contains(code),
+    FirestoreError(:final String? code) => codes.contains(code),
+    _ => false,
+  };
+}
+
+/// The toast text for an Apple sign-in error that is not a cancellation.
+String appleSignInErrorMessage(Object error, AppLocalizations l10n) {
+  // Apple has no code for a lost connection. It reports `unknown`.
+  final bool connection =
+      _isConnectionError(error) ||
+      (error is SignInWithAppleAuthorizationException && error.code == AuthorizationErrorCode.unknown);
+  return connection ? l10n.coreAppleSignInNetworkError : genericSignInErrorMessage(l10n);
+}
+
 /// The toast text for a Google sign-in error that is not a cancellation.
 String googleSignInErrorMessage(Object error, AppLocalizations l10n, {TargetPlatform? platform}) {
   if (error is FirebaseUnavailableException) {
@@ -65,9 +103,8 @@ String googleSignInErrorMessage(Object error, AppLocalizations l10n, {TargetPlat
   if (error is GoogleSignInException && error.code == GoogleSignInExceptionCode.unknownError) {
     return l10n.coreGoogleSignInNetworkError;
   }
-  if (error is FirebaseAuthException && error.code == 'network-request-failed') {
-    return l10n.coreGoogleSignInNetworkError;
-  }
+  if (_isConnectionError(error)) return l10n.coreGoogleSignInNetworkError;
+  if (error is NoGoogleAccountException) return l10n.coreNoGoogleAccountOnPhone;
   return genericSignInErrorMessage(l10n);
 }
 
@@ -226,9 +263,18 @@ class GoogleAuth {
         fields: <String, Object?>{'code': error.code.name, 'description': error.description},
       );
       session.requireCurrent();
-      final UserCredential credential = await _auth.signInWithProvider(
-        GoogleAuthProvider()..setCustomParameters(<String, String>{'prompt': 'select_account'}),
-      );
+      final UserCredential credential;
+      try {
+        credential = await _auth.signInWithProvider(
+          GoogleAuthProvider()..setCustomParameters(<String, String>{'prompt': 'select_account'}),
+        );
+      } on FirebaseAuthException catch (webError) {
+        // Other codes are about the account the user picked in the browser, so "add an account" would be wrong.
+        const Set<String> webDidNotRun = <String>{'internal-error', 'web-internal-error', 'unknown'};
+        final bool noAccount = error.code == GoogleSignInExceptionCode.unknownError;
+        if (noAccount && webDidNotRun.contains(webError.code)) throw NoGoogleAccountException(webError);
+        rethrow;
+      }
       // Read as Objects: a cast that throws here would skip the caller's rollback of this Firebase sign-in.
       final Object? name = credential.additionalUserInfo?.profile?['name'];
       final Object? picture = credential.additionalUserInfo?.profile?['picture'];
@@ -280,13 +326,9 @@ class GoogleAuth {
       return error.code == GoogleSignInExceptionCode.canceled;
     }
     if (error is FirebaseAuthException) {
-      return error.code == 'web-context-canceled';
+      return _webCancelCodes.contains(error.code);
     }
-    final String message = error.toString().toLowerCase();
-    return message.contains('user canceled') ||
-        message.contains('cancelled') ||
-        message.contains('no credential') ||
-        message.contains('no credentials available');
+    return false;
   }
 
   /// The one sign-out path (Google, Apple, account deletion, and a sign-in that
@@ -611,7 +653,7 @@ class GoogleAuth {
           GoogleAuthProvider()..setCustomParameters(<String, String>{'prompt': 'select_account'}),
         );
       } on FirebaseAuthException catch (error) {
-        if (error.code == 'web-context-canceled') {
+        if (_webCancelCodes.contains(error.code)) {
           // Account deletion recognizes the Google SDK's cancellation type.
           throw const GoogleSignInException(code: GoogleSignInExceptionCode.canceled);
         }

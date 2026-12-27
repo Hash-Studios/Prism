@@ -33,6 +33,49 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 String? _wotdFeaturedDate(DateTime? featuredDayUtc) =>
     featuredDayUtc == null ? null : featuredDayUtc.toUtc().toIso8601String().substring(0, 10);
 
+/// Opens the Wall of the Day and counts it for the daily quest.
+void openWallOfTheDay(
+  BuildContext context,
+  WallOfTheDayEntity entity, {
+  required String source,
+  String? scopeRequestId,
+  String? heroTag,
+}) {
+  unawaited(
+    analytics.track(
+      WotdOpenedEvent(
+        wallId: entity.wallId,
+        source: source,
+        featuredDate: _wotdFeaturedDate(entity.featuredDayUtc),
+        requestId: scopeRequestId,
+      ),
+    ),
+  );
+  CoinsService.instance.reportQuestEvent(QuestEvent.viewWotd);
+  final PrismWallpaper? wallpaper = entity.wallpaper;
+  final WallpaperSource provider = entity.source == WallpaperSource.unknown ? WallpaperSource.prism : entity.source;
+  final String routeRequestId = scopeRequestId ?? AnalyticsCorrelation.newId();
+  context.router.push(
+    wallpaper != null
+        ? WallpaperDetailRoute(
+            entity: PrismFeedItem(id: wallpaper.id, wallpaper: wallpaper),
+            heroTag: heroTag,
+            requestId: routeRequestId,
+          )
+        : WallpaperDetailRoute(
+            wallId: entity.wallId,
+            source: provider,
+            thumbnailUrl: WallpaperDisplaySource.forWall(
+              id: entity.wallId,
+              source: provider,
+              thumbnail: entity.thumbnailUrl,
+              fullUrl: entity.url,
+            ).placeholder,
+            requestId: routeRequestId,
+          ),
+  );
+}
+
 class WallOfTheDayCard extends StatelessWidget {
   const WallOfTheDayCard({super.key, this.onItemOpened});
 
@@ -113,40 +156,12 @@ class _WotdCardContent extends StatelessWidget {
 
   void _openWallpaper(BuildContext context, String? heroTag) {
     onItemOpened?.call();
-    final String? scopeRequestId = WallpaperImpressionScope.maybeOf(context)?.requestId;
-    final String routeRequestId = scopeRequestId ?? AnalyticsCorrelation.newId();
-    unawaited(
-      analytics.track(
-        WotdOpenedEvent(
-          wallId: entity.wallId,
-          source: 'card_tap',
-          featuredDate: _wotdFeaturedDate(entity.featuredDayUtc),
-          requestId: scopeRequestId,
-        ),
-      ),
-    );
-    CoinsService.instance.reportQuestEvent(QuestEvent.viewWotd);
-    final PrismWallpaper? wallpaper = entity.wallpaper;
-    final WallpaperSource source = entity.source == WallpaperSource.unknown ? WallpaperSource.prism : entity.source;
-    final WallpaperDisplaySource display = WallpaperDisplaySource.forWall(
-      id: entity.wallId,
-      source: source,
-      thumbnail: entity.thumbnailUrl,
-      fullUrl: entity.url,
-    );
-    context.router.push(
-      wallpaper != null
-          ? WallpaperDetailRoute(
-              entity: PrismFeedItem(id: wallpaper.id, wallpaper: wallpaper),
-              heroTag: heroTag,
-              requestId: routeRequestId,
-            )
-          : WallpaperDetailRoute(
-              wallId: entity.wallId,
-              source: source,
-              thumbnailUrl: display.placeholder,
-              requestId: routeRequestId,
-            ),
+    openWallOfTheDay(
+      context,
+      entity,
+      source: 'card_tap',
+      scopeRequestId: WallpaperImpressionScope.maybeOf(context)?.requestId,
+      heroTag: heroTag,
     );
   }
 

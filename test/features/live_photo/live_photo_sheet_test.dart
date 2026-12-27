@@ -314,7 +314,7 @@ void main() {
           (context) => showLivePhotoSheet(
             context,
             wallId: 'wall-1',
-            resolveSource: () async => _sourceUrl,
+            resolveSource: (_, _) async => _sourceUrl,
             repository: repository,
             ratePrompt: ratePrompt,
           ),
@@ -390,7 +390,7 @@ void main() {
                           onPressed: () => showLivePhotoSheet(
                             detailContext,
                             wallId: 'wall-1',
-                            resolveSource: () async => _sourceUrl,
+                            resolveSource: (_, _) async => _sourceUrl,
                             repository: repository,
                             ratePrompt: ratePrompt,
                           ),
@@ -439,7 +439,7 @@ void main() {
                         onPressed: () => showLivePhotoSheet(
                           callerContext,
                           wallId: 'wall-1',
-                          resolveSource: () async => _sourceUrl,
+                          resolveSource: (_, _) async => _sourceUrl,
                           repository: repository,
                           ratePrompt: ratePrompt,
                         ),

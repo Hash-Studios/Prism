@@ -16,8 +16,23 @@ void main() {
   test('returns only complete server-confirmed awards for this request', () {
     final receipt = WallpaperActionReceipt.fromResponse(response(), 'request_1234');
     expect(receipt.coins, 15);
+    expect(receipt.xp, 7);
     expect(receipt.receiptId, 'request_1234');
     expect(receipt.counted, isTrue);
+  });
+
+  test('an award without XP or with negative/invalid XP still counts coins and never adds bad XP', () {
+    for (final Object? xp in <Object?>[null, -5, '25', 2.5]) {
+      final receipt = WallpaperActionReceipt.fromResponse(
+        response()
+          ..['questAwards'] = <Object?>[
+            <String, Object?>{'id': 'set', 'coins': 15, if (xp != null) 'xp': xp},
+          ],
+        'request_1234',
+      );
+      expect(receipt.coins, 15, reason: 'xp=$xp');
+      expect(receipt.xp, 0, reason: 'xp=$xp');
+    }
   });
 
   test('legacy, zero, partial and mismatched replies contain no earned amount', () {
@@ -35,6 +50,7 @@ void main() {
     ]) {
       final receipt = WallpaperActionReceipt.fromResponse(raw, 'request_1234');
       expect(receipt.coins, 0, reason: '$raw');
+      expect(receipt.xp, 0, reason: '$raw');
       expect(receipt.receiptId, isNull);
     }
   });

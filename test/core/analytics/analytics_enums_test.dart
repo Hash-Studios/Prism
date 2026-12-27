@@ -182,7 +182,7 @@ void main() {
         'wotd',
         'drops',
       ],
-      'DeepLinkSourceValue': <String>['app_links', 'push', 'in_app'],
+      'DeepLinkSourceValue': <String>['app_links', 'push', 'in_app', 'install_referrer'],
       'ShareTypeValue': <String>['wallpaper', 'user', 'refer'],
       'AnalyticsSurfaceValue': <String>[
         'wallpaper_screen',

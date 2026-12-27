@@ -10,10 +10,11 @@ enum WallpaperAction {
 }
 
 class WallpaperActionReceipt {
-  const WallpaperActionReceipt({this.counted = false, this.coins = 0, this.receiptId});
+  const WallpaperActionReceipt({this.counted = false, this.coins = 0, this.xp = 0, this.receiptId});
 
   final bool counted;
   final int coins;
+  final int xp;
   final String? receiptId;
 
   factory WallpaperActionReceipt.fromResponse(Object? response, String requestId) {
@@ -29,6 +30,7 @@ class WallpaperActionReceipt {
       return WallpaperActionReceipt(counted: counted);
     }
     var total = 0;
+    var xp = 0;
     final ids = <String>{};
     for (final award in awards) {
       if (award is! Map ||
@@ -39,9 +41,11 @@ class WallpaperActionReceipt {
         return WallpaperActionReceipt(counted: counted);
       }
       total += award['coins'] as int;
+      final Object? awardXp = award['xp'];
+      if (awardXp is int && awardXp > 0) xp += awardXp;
     }
     if (total != coins) return WallpaperActionReceipt(counted: counted);
-    return WallpaperActionReceipt(counted: counted, coins: coins, receiptId: requestId);
+    return WallpaperActionReceipt(counted: counted, coins: coins, xp: xp, receiptId: requestId);
   }
 }
 

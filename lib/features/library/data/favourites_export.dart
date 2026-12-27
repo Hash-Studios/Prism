@@ -25,10 +25,11 @@ String favouritesExportFileName(DateTime now) {
   return 'prism-favourites-${now.year}-${two(now.month)}-${two(now.day)}.json';
 }
 
-/// Writes the export file to the temp directory and returns it.
+/// Writes the export file to its own new folder in the temp directory, so two exports never share a file.
 Future<File> writeFavouritesExportFile(List<FavouriteWallEntity> walls, {Directory? directory, DateTime? now}) async {
   final DateTime stamp = now ?? DateTime.now();
-  final Directory dir = directory ?? await getTemporaryDirectory();
+  final Directory temp = directory ?? await getTemporaryDirectory();
+  final Directory dir = await temp.createTemp('favourites-export-');
   return File(
     '${dir.path}/${favouritesExportFileName(stamp)}',
   ).writeAsString(buildFavouritesExportJson(walls, now: stamp), flush: true);

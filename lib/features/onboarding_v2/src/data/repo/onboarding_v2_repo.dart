@@ -22,7 +22,8 @@ abstract class OnboardingV2Repository {
 
   /// Joins the interests a guest picked on this device with the account. The account wins when it already has
   /// enough interests, and the device copy follows it. Otherwise the device picks go to the account.
-  Future<Result<void>> syncLocalInterests({required String userId});
+  /// Pass [accountInterests] when the caller already read `usersv2/{userId}` to avoid a second read.
+  Future<Result<void>> syncLocalInterests({required String userId, List<String>? accountInterests});
 
   Future<Result<void>> followCreators({
     required String currentUserId,

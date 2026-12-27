@@ -148,7 +148,7 @@ void main() {
       expect(find.text('Show'), findsOneWidget);
       expect(repository.calls, before);
       expect(repository.calls, isNot(contains('spin:0')));
-      if (step == DailyMomentStep.streak) expect(repository.calls, isEmpty);
+      if (step == DailyMomentStep.streak) expect(repository.calls, <String>['refresh']);
       if (step == DailyMomentStep.chest) expect(repository.calls, <String>['refresh']);
     });
   }

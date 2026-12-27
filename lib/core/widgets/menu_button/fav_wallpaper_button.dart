@@ -79,7 +79,10 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
     final VoidCallback? openFolders = wall == null || wall is LegacyFavouriteWall
         ? null
         : () async {
-            if (await requireSignedInAction(context) && context.mounted) await showFolderSheet(context, wall);
+            if (await requireSignedInAction(context, title: context.l10n.coreSignInToSaveWallpaper) &&
+                context.mounted) {
+              await showFolderSheet(context, wall);
+            }
           };
     return Semantics(
       onLongPressHint: context.l10n.foldersSaveToFolder,
@@ -118,7 +121,9 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
   Future<bool> onFav(FavouriteWallEntity? wall, {required bool desired}) async {
     if (wall == null) return false;
     // Only adding needs an account. A guest can remove a favourite kept on this device.
-    if (desired && !await requireSignedInAction(context)) return false;
+    if (desired && !await requireSignedInAction(context, title: context.l10n.coreSignInToFavouriteWallpaper)) {
+      return false;
+    }
     if (!mounted) return false;
     final AppLocalizations l10n = context.l10n;
     final int tapGeneration = ++_tapGeneration;

@@ -113,10 +113,14 @@ class _PrismToastState extends State<_PrismToast> with SingleTickerProviderState
       PrismToastKind.plain => (null, fg),
     };
     final bool reduce = context.reduceMotion;
+    final double bottom = mq.viewPadding.bottom + mq.viewInsets.bottom + 92;
+    final double availableHeight = mq.size.height - mq.viewPadding.top - bottom - PrismSpace.sm * 3;
+    // The longest message (German steps after an iPhone save) takes 6 lines at 320 points. A short screen shows fewer.
+    final int maxLines = (availableHeight / (mq.textScaler.scale(14) * 1.3)).floor().clamp(3, 6);
     return Positioned(
       left: PrismSpace.page,
       right: PrismSpace.page,
-      bottom: mq.viewPadding.bottom + mq.viewInsets.bottom + 92,
+      bottom: bottom,
       child: Center(
         child: FadeTransition(
           opacity: _curve,
@@ -148,7 +152,7 @@ class _PrismToastState extends State<_PrismToast> with SingleTickerProviderState
                           Flexible(
                             child: Text(
                               widget.message,
-                              maxLines: 3,
+                              maxLines: maxLines,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontFamily: PrismFonts.proximaNova,

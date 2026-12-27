@@ -217,7 +217,7 @@ class AiResultHero extends StatefulWidget {
 }
 
 class _AiResultHeroState extends State<AiResultHero> {
-  final Map<String, Future<ImageProvider>> _providers = <String, Future<ImageProvider>>{};
+  final Map<String, Future<File?>> _files = <String, Future<File?>>{};
   String? _shownUrl;
   ImageProvider? _shown;
   int _swap = 0;
@@ -234,18 +234,22 @@ class _AiResultHeroState extends State<AiResultHero> {
     if (oldWidget.url != widget.url) _show(widget.url, precache: true);
   }
 
-  Future<ImageProvider> _providerFor(String url, int decodeWidth) => _providers[url] ??= () async {
-    File? file;
+  Future<File?> _lookup(String url) async {
     try {
-      file = await OfflineAssetStore.instance.lookup(url);
+      return await OfflineAssetStore.instance.lookup(url);
     } on Object {
-      file = null;
+      return null;
     }
-    final ImageProvider base = file != null
+  }
+
+  Future<ImageProvider> _providerFor(String url, int decodeWidth) async {
+    final File? file = await (_files[url] ??= _lookup(url));
+    // Clear cache or the cache limit can delete the file between two swaps.
+    final ImageProvider base = file != null && file.existsSync()
         ? FileImage(file)
         : CachedNetworkImageProvider(url, cacheManager: PrismFullImageCache.instance);
     return ResizeImage.resizeIfNeeded(decodeWidth, null, base);
-  }();
+  }
 
   Future<void> _show(String url, {required bool precache}) async {
     final int swap = ++_swap;

@@ -9,6 +9,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// Every iPhone save after the guide says how to set the wallpaper.
+const String savedWithNextStep = 'Saved to Photos. To set it, open it in Photos, tap Share, then Use as Wallpaper.';
+
 void main() {
   final AppLocalizationsEn l10n = AppLocalizationsEn();
   Future<BuildContext> pumpHost(WidgetTester tester) async {
@@ -29,7 +32,10 @@ void main() {
     return captured;
   }
 
-  setUp(() => IosWallpaperGuideSession.shown = false);
+  setUp(() {
+    IosWallpaperGuideSession.shown = false;
+    IosWallpaperGuideSession.duoShown = false;
+  });
 
   void platformTest(String name, TargetPlatform platform, Future<void> Function(WidgetTester) body) {
     testWidgets(name, (tester) async {
@@ -94,14 +100,51 @@ void main() {
 
     expect(
       savedWallpaperMessage(l10n: l10n, depthTier: WallDepthTier.menu),
-      l10n.coreWallpaperSavedWithTip(l10n.coreWallpaperSavedPhotos, l10n.coreDepthEffectMenuTip),
+      l10n.coreWallpaperSavedWithTip(savedWithNextStep, l10n.coreDepthEffectMenuTip),
     );
     expect(
       savedWallpaperMessage(l10n: l10n, depthTier: WallDepthTier.auto),
-      l10n.coreWallpaperSavedWithTip(l10n.coreWallpaperSavedPhotos, l10n.coreDepthEffectAutoTip),
+      l10n.coreWallpaperSavedWithTip(savedWithNextStep, l10n.coreDepthEffectAutoTip),
     );
-    expect(savedWallpaperMessage(l10n: l10n, depthTier: WallDepthTier.none), l10n.coreWallpaperSavedPhotos);
+    expect(savedWallpaperMessage(l10n: l10n, depthTier: WallDepthTier.none), savedWithNextStep);
+    expect(savedWallpaperMessage(l10n: l10n), savedWithNextStep);
+  });
+
+  platformTest('each guide turns on the steps for its own kind of wall', TargetPlatform.iOS, (_) async {
+    IosWallpaperGuideSession.duoShown = true;
+
+    expect(savedWallpaperMessage(l10n: l10n, duoReveal: true), savedWithNextStep);
     expect(savedWallpaperMessage(l10n: l10n), l10n.coreWallpaperSavedPhotos);
+  });
+
+  platformTest('a Duo wall omits Depth Effect and Spatial Scene tips in its saved toast', TargetPlatform.iOS, (
+    _,
+  ) async {
+    IosWallpaperGuideSession.duoShown = true;
+
+    expect(
+      savedWallpaperMessage(
+        l10n: l10n,
+        duoReveal: true,
+        depthTier: WallDepthTier.menu,
+        spatialTier: WallSpatialTier.great,
+      ),
+      savedWithNextStep,
+    );
+  });
+
+  platformTest('a Duo wall has no iOS steps on Android', TargetPlatform.android, (_) async {
+    IosWallpaperGuideSession.duoShown = true;
+
+    expect(
+      savedWallpaperMessage(
+        l10n: l10n,
+        duoReveal: true,
+        depthTier: WallDepthTier.menu,
+        spatialTier: WallSpatialTier.great,
+      ),
+      l10n.coreWallpaperDownloadedPictures,
+    );
   });
 
   platformTest('the saved message has no Depth Effect step on Android', TargetPlatform.android, (_) async {
@@ -127,10 +170,10 @@ void main() {
 
     expect(
       savedWallpaperMessage(l10n: l10n, spatialTier: WallSpatialTier.great),
-      l10n.coreWallpaperSavedWithTip(l10n.coreWallpaperSavedPhotos, l10n.coreSpatialSceneTip),
+      l10n.coreWallpaperSavedWithTip(savedWithNextStep, l10n.coreSpatialSceneTip),
     );
-    expect(savedWallpaperMessage(l10n: l10n, spatialTier: WallSpatialTier.none), l10n.coreWallpaperSavedPhotos);
-    expect(savedWallpaperMessage(l10n: l10n), l10n.coreWallpaperSavedPhotos);
+    expect(savedWallpaperMessage(l10n: l10n, spatialTier: WallSpatialTier.none), savedWithNextStep);
+    expect(savedWallpaperMessage(l10n: l10n), savedWithNextStep);
   });
 
   platformTest('the saved message has no Spatial Scene step on Android', TargetPlatform.android, (_) async {
@@ -146,22 +189,24 @@ void main() {
 
     expect(
       savedWallpaperMessage(l10n: l10n, depthTier: WallDepthTier.menu, spatialTier: WallSpatialTier.great),
-      l10n.coreWallpaperSavedWithTip(l10n.coreWallpaperSavedPhotos, l10n.coreDepthEffectMenuTip),
+      l10n.coreWallpaperSavedWithTip(savedWithNextStep, l10n.coreDepthEffectMenuTip),
     );
   });
 
   platformTest('shows once per session', TargetPlatform.iOS, (tester) async {
     final BuildContext context = await pumpHost(tester);
 
-    unawaited(showIosSetWallpaperGuide(context));
+    final Future<bool> first = showIosSetWallpaperGuide(context);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(find.byType(IosWallpaperGuideSheet), findsNothing);
+    expect(await first, isTrue);
 
-    unawaited(showIosSetWallpaperGuide(context));
+    final Future<bool> second = showIosSetWallpaperGuide(context);
     await tester.pumpAndSettle();
     expect(find.byType(IosWallpaperGuideSheet), findsNothing);
+    expect(await second, isFalse);
   });
 
   platformTest('does nothing on Android', TargetPlatform.android, (tester) async {

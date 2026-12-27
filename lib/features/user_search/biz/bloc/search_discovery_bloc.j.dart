@@ -25,6 +25,7 @@ class SearchDiscoveryBloc extends Bloc<SearchDiscoveryEvent, SearchDiscoveryStat
 
   final WallhavenWallpaperRepository _wallhavenRepo;
   final PrismWallSearch _prismSearch;
+  int _latestFetch = 0;
 
   Future<void> _onFetchRequested(_FetchRequested event, Emitter<SearchDiscoveryState> emit) async {
     if (state.status == LoadStatus.success) return;
@@ -36,18 +37,18 @@ class SearchDiscoveryBloc extends Bloc<SearchDiscoveryEvent, SearchDiscoveryStat
   }
 
   Future<void> _fetch(Emitter<SearchDiscoveryState> emit, {required bool forceRefresh}) async {
+    final int fetch = ++_latestFetch;
     emit(state.copyWith(status: LoadStatus.loading, failure: null));
     final Stopwatch stopwatch = Stopwatch()..start();
     final Future<bool> hasLiveWalls = _prismSearch
         .search('', limit: 1, kinds: const <PrismWallKind>{PrismWallKind.live})
         .then((walls) => walls.isNotEmpty);
     final result = await _wallhavenRepo.fetchToplist(forceRefresh: forceRefresh);
-    final bool live = await hasLiveWalls;
     final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     final String sourceContext = forceRefresh ? 'search_discovery_refresh' : 'search_discovery_initial';
     result.fold(
       onSuccess: (walls) {
-        emit(state.copyWith(status: LoadStatus.success, trendingWalls: walls, hasLiveWalls: live));
+        emit(state.copyWith(status: LoadStatus.success, trendingWalls: walls));
         unawaited(
           analytics.track(
             SurfaceContentLoadedEvent(
@@ -62,7 +63,7 @@ class SearchDiscoveryBloc extends Bloc<SearchDiscoveryEvent, SearchDiscoveryStat
         );
       },
       onFailure: (failure) {
-        emit(state.copyWith(status: LoadStatus.failure, failure: failure, hasLiveWalls: live));
+        emit(state.copyWith(status: LoadStatus.failure, failure: failure));
         unawaited(
           analytics.track(
             SurfaceContentLoadedEvent(
@@ -78,5 +79,9 @@ class SearchDiscoveryBloc extends Bloc<SearchDiscoveryEvent, SearchDiscoveryStat
         );
       },
     );
+    // The live wallpapers row is below the trending grid, so the grid does not wait for it.
+    // Read [state] only after the wait, and drop the answer when a newer load started meanwhile.
+    final bool live = await hasLiveWalls;
+    if (fetch == _latestFetch) emit(state.copyWith(hasLiveWalls: live));
   }
 }

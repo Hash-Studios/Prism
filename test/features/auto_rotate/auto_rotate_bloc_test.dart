@@ -39,6 +39,10 @@ class _FakeAutoRotateRepository implements AutoRotateRepository {
   int rotateNows = 0;
   List<String>? applied;
 
+  /// How many sources the platform can use. Null for all.
+  int? usableSources;
+  final Map<String, ({bool found, List<String> urls})> folderResults = <String, ({bool found, List<String> urls})>{};
+
   @override
   Future<AutoRotateConfig> loadConfig({String? ownerId}) async => config;
 
@@ -100,7 +104,8 @@ class _FakeAutoRotateRepository implements AutoRotateRepository {
   }
 
   @override
-  Future<List<String>> resolveSources(List<String> imageUrls) async => imageUrls;
+  Future<List<String>> resolveSources(List<String> imageUrls) async =>
+      usableSources == null ? imageUrls : imageUrls.take(usableSources!).toList();
 
   @override
   Future<List<String>?> loadAppliedSources() async => applied;
@@ -112,7 +117,8 @@ class _FakeAutoRotateRepository implements AutoRotateRepository {
   Future<List<String>?> loadRemoteUrls(AutoRotateSource source, {String? category}) async => const <String>[];
 
   @override
-  Future<({bool found, List<String> urls})?> loadFolderUrls(String folderId, {required String userId}) async => null;
+  Future<({bool found, List<String> urls})?> loadFolderUrls(String folderId, {required String userId}) async =>
+      folderResults[folderId];
 
   @override
   Future<Set<WallpaperTarget>> supportedTargets() async => WallpaperTarget.values.toSet();
@@ -796,6 +802,10 @@ void main() {
       final AutoRotateFrictionEvent friction = recordingAnalytics.events.whereType<AutoRotateFrictionEvent>().single;
       expect(friction.kind, 'worker_error');
       expect(friction.errorCode, 'worker_error');
+      expect(bloc.state.sourceStop, (tooFew: false, source: AutoRotateSource.favourites, categoryName: 'Nature'));
+      bloc.add(const AutoRotateEvent.sourceStopAcknowledged());
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(bloc.state.sourceStop, isNull);
       await bloc.close();
     });
 
@@ -849,6 +859,323 @@ void main() {
       expect(disabled.reason, AutomationDisableReasonValue.unsafeSource);
       final AutoRotateFrictionEvent friction = recordingAnalytics.events.whereType<AutoRotateFrictionEvent>().single;
       expect(friction.errorCode, 'unsafe_source');
+      expect(bloc.state.sourceStop, (tooFew: false, source: AutoRotateSource.favourites, categoryName: 'Nature'));
+      await bloc.close();
+    });
+
+    test('does not set sourceStop for user toggle, Pro lapse, or when already off', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = true
+        ..applied = urls;
+      final AutoRotateBloc toggled = build()
+        ..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true))
+        ..add(const AutoRotateEvent.toggled(false));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(toggled.state.sourceStop, isNull);
+      await toggled.close();
+
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = true
+        ..applied = urls;
+      final AutoRotateBloc lapsed = build()..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: false));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(lapsed.state.sourceStop, isNull);
+      await lapsed.close();
+
+      repo
+        ..config = const AutoRotateConfig(enabled: false)
+        ..running = false
+        ..statusLastError = 'boom';
+      final AutoRotateBloc alreadyOff = build()..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(alreadyOff.state.sourceStop, isNull);
+      await alreadyOff.close();
+    });
+
+    test('account change clears a pending sourceStop and never sets one', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = false
+        ..statusLastError = 'boom';
+      final AutoRotateBloc bloc = build()
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'))
+        ..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(bloc.state.sourceStop, isNotNull);
+
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = false
+        ..statusLastError = 'boom';
+      bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-b'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(bloc.state.sourceStop, isNull);
+      await bloc.close();
+    });
+
+    for (final (String name, void Function(_FakeAutoRotateRepository) fail, bool tooFew)
+        in <(String, void Function(_FakeAutoRotateRepository), bool)>[
+          ('is refused', (_FakeAutoRotateRepository r) => r.startResult = false, false),
+          ('throws', (_FakeAutoRotateRepository r) => r.startError = PlatformException(code: 'start_failed'), false),
+          ('finds too few usable files', (_FakeAutoRotateRepository r) => r.usableSources = 1, true),
+        ]) {
+      test('a restart by the app that $name publishes why, once', () async {
+        repo.config = const AutoRotateConfig(enabled: true);
+        fail(repo);
+        final AutoRotateBloc bloc = build();
+        final List<AutoRotateSourceStop?> stops = <AutoRotateSourceStop?>[];
+        final StreamSubscription<AutoRotateSourceStop?> subscription = bloc.stream
+            .map((AutoRotateState state) => state.sourceStop)
+            .distinct()
+            .listen(stops.add);
+        bloc
+          ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'))
+          ..add(const AutoRotateEvent.favouritesChanged(urls));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(bloc.state.config.enabled, isFalse);
+        expect(bloc.state.startFailed, isTrue);
+        expect(bloc.state.sourceStop, (tooFew: tooFew, source: AutoRotateSource.favourites, categoryName: 'Nature'));
+
+        bloc
+          ..add(const AutoRotateEvent.sourceStopAcknowledged())
+          ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'))
+          ..add(const AutoRotateEvent.favouritesChanged(urls));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(stops.whereType<AutoRotateSourceStop>(), hasLength(1));
+        await subscription.cancel();
+        await bloc.close();
+      });
+
+      test('a start the user taps that $name keeps its error on the screen only', () async {
+        fail(repo);
+        final AutoRotateBloc bloc = build()
+          ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'))
+          ..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true))
+          ..add(const AutoRotateEvent.toggled(true));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(bloc.state.startFailed, isTrue);
+        expect(bloc.state.sourceStop, isNull);
+        await bloc.close();
+      });
+    }
+
+    test('a failed restart after a change on the screen keeps its error there only', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = true
+        ..applied = urls;
+      final AutoRotateBloc bloc = build()
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'))
+        ..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      repo.startResult = false;
+      bloc.add(const AutoRotateEvent.intervalChanged(60));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(bloc.state.startFailed, isTrue);
+      expect(bloc.state.sourceStop, isNull);
+      await bloc.close();
+    });
+
+    test('a restart that fails after switching A to B and back to A never announces', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..startResult = false
+        ..startGate = Completer<void>()
+        ..startEntered = Completer<void>();
+      final AutoRotateBloc bloc = build();
+      final List<AutoRotateState> states = <AutoRotateState>[];
+      final StreamSubscription<AutoRotateState> subscription = bloc.stream.listen(states.add);
+      bloc
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'))
+        ..add(const AutoRotateEvent.favouritesChanged(urls));
+      await repo.startEntered!.future;
+      bloc
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-b'))
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'));
+      repo.startGate!.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(states.where((AutoRotateState state) => state.sourceStop != null), isEmpty);
+      await subscription.cancel();
+      await bloc.close();
+    });
+
+    for (final (String name, void Function(_FakeAutoRotateRepository) fail)
+        in <(String, void Function(_FakeAutoRotateRepository))>[
+          ('is refused', (_FakeAutoRotateRepository r) => r.startResult = false),
+          ('throws', (_FakeAutoRotateRepository r) => r.startError = PlatformException(code: 'start_failed')),
+        ]) {
+      test('a restart that $name after switching accounts does not leak startFailed to the next account', () async {
+        repo
+          ..config = const AutoRotateConfig(enabled: true)
+          ..startGate = Completer<void>()
+          ..startEntered = Completer<void>();
+        fail(repo);
+        final AutoRotateBloc bloc = build()
+          ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'))
+          ..add(const AutoRotateEvent.favouritesChanged(urls));
+        await repo.startEntered!.future;
+        bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-b'));
+        repo.startGate!.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+
+        expect(bloc.state.startFailed, isFalse);
+        expect(bloc.state.sourceStop, isNull);
+        await bloc.close();
+      });
+    }
+
+    test('disabling after switching A to B and back to A does not keep an old notice', () async {
+      repo
+        ..config = const AutoRotateConfig(
+          enabled: true,
+          source: AutoRotateSource.folder,
+          folderId: 'folder-1',
+          folderName: 'Road',
+        )
+        ..running = true
+        ..stopResult = false
+        ..folderResults['folder-1'] = (found: false, urls: const <String>[]);
+      final AutoRotateBloc bloc = build()
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final AutoRotateState oldNotice = bloc.state;
+      expect(oldNotice.folderStop, (reason: AutoRotateStopReason.folderDeleted, folderName: 'Road'));
+
+      repo.stopResult = true;
+      bloc
+        ..add(const AutoRotateEvent.toggled(false))
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-b'))
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(bloc.ownsNotices(oldNotice), isFalse);
+      expect(bloc.state.folderStop, isNull);
+      await bloc.close();
+    });
+
+    test('pro lapse announces once even when the first stop fails and resume retries', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..running = true
+        ..stopResult = false;
+      final AutoRotateBloc bloc = build();
+      int lapses = 0;
+      final StreamSubscription<bool> subscription = bloc.stream
+          .map((AutoRotateState state) => state.proLapsed)
+          .distinct()
+          .listen((bool lapsed) {
+            if (lapsed) lapses++;
+          });
+      bloc.add(const AutoRotateEvent.entitlementChanged(isPro: false, userId: 'account-a'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(bloc.state.proLapsed, isFalse);
+
+      repo.stopResult = true;
+      bloc.add(const AutoRotateEvent.entitlementChanged(isPro: false, userId: 'account-a'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(bloc.state.proLapsed, isTrue);
+
+      bloc
+        ..add(const AutoRotateEvent.proLapseAcknowledged())
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: false, userId: 'account-a'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(lapses, 1);
+      await subscription.cancel();
+      await bloc.close();
+    });
+
+    test('a stop that ends after the account changed never announces the old account', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..statusLastError = 'boom'
+        ..stopGate = Completer<void>();
+      final AutoRotateBloc bloc = build();
+      final List<AutoRotateState> states = <AutoRotateState>[];
+      final StreamSubscription<AutoRotateState> subscription = bloc.stream.listen(states.add);
+      bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(repo.stops, 1);
+
+      bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-b'));
+      repo.stopGate!.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(states, isNotEmpty);
+      expect(states.where((AutoRotateState state) => state.sourceStop != null), isEmpty);
+      await subscription.cancel();
+      await bloc.close();
+    });
+
+    test('a stop that ends after switching A to B and back to A never announces the old session', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..statusLastError = 'boom'
+        ..stopGate = Completer<void>();
+      final AutoRotateBloc bloc = build();
+      final List<AutoRotateState> states = <AutoRotateState>[];
+      final StreamSubscription<AutoRotateState> subscription = bloc.stream.listen(states.add);
+      bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(repo.stops, 1);
+
+      bloc
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-b'))
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'));
+      repo.stopGate!.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(states.where((AutoRotateState state) => state.sourceStop != null), isEmpty);
+      await subscription.cancel();
+      await bloc.close();
+    });
+
+    test('started queued ahead of the first entitlement announces for signed-in and stays silent for guest', () async {
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..statusLastError = 'boom';
+      final AutoRotateBloc signedIn = build()
+        ..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true))
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(signedIn.state.sourceStop, isNotNull);
+      await signedIn.close();
+
+      repo
+        ..config = const AutoRotateConfig(enabled: true)
+        ..statusLastError = 'boom';
+      final AutoRotateBloc signedOut = build()
+        ..add(const AutoRotateEvent.started(favouriteUrls: urls, isPro: true))
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: false, userId: ''));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(signedOut.state.sourceStop, isNull);
+      await signedOut.close();
+    });
+
+    test('sign-out clears pending folderStop and proLapsed notices', () async {
+      repo
+        ..config = const AutoRotateConfig(
+          enabled: true,
+          source: AutoRotateSource.folder,
+          folderId: 'folder-1',
+          folderName: 'Road',
+        )
+        ..folderResults['folder-1'] = (found: false, urls: const <String>[]);
+      final AutoRotateBloc bloc = build()
+        ..add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'account-a'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(bloc.state.folderStop, (reason: AutoRotateStopReason.folderDeleted, folderName: 'Road'));
+
+      bloc.add(const AutoRotateEvent.entitlementChanged(isPro: false, userId: ''));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(bloc.state.folderStop, isNull);
+      expect(bloc.state.proLapsed, isFalse);
       await bloc.close();
     });
 

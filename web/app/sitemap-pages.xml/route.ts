@@ -5,7 +5,7 @@ import { duoIsIndexable, duoRoute, duoWalls } from "@/lib/duo-wallpapers";
 export const dynamic = "force-static";
 
 const routes = ["/", ...seoRouteOrder.map((slug) => `/${slug}`), "/changelog", "/download",
-  "/about", "/contact", "/docs", "/developers", "/mcp", "/privacy", "/terms", "/wallpapers",
+  "/about", "/contact", "/docs", "/developers", "/mcp", "/privacy", "/terms", "/delete-account", "/wallpapers",
   "/desktop-wallpapers", "/matching-sets",
   ...(duoIsIndexable(duoWalls) ? [duoRoute] : [])];
 

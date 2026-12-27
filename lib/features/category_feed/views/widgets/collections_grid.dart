@@ -117,7 +117,10 @@ class _CollectionsGridState extends State<CollectionsGrid> {
       sourceTag: 'coins.preview.low_balance_nudge.collections_grid',
       onGetCoins: () => tappedGetCoins = true,
       message: (missing) => missing > 0
-          ? context.l10n.wallpaperPreviewUnlockCostMissing(CoinPolicy.premiumPreview24h, missing)
+          ? <String>[
+              context.l10n.wallpaperPreviewUnlockCostMissing(CoinPolicy.premiumPreview24h, missing),
+              if (prompt.adUnavailable) context.l10n.economyAdUnavailable,
+            ].join(' ')
           : context.l10n.wallpaperPreviewUnlockCost(CoinPolicy.premiumPreview24h),
       options: [
         CoinGateOption(

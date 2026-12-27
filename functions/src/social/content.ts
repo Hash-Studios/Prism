@@ -253,8 +253,11 @@ export const GRID_DETAIL_BUDGET = 30;
 /** Time to pick grid walls, so socialPrepare (540 s) keeps time to record the grid and build the other slots. */
 export const GRID_DEADLINE_MS = 180_000;
 
+/** A test can replace the wait. */
+export const wallhavenLimiterDeps = {sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))};
+
 export function wallhavenLimiter(now = Date.now,
-  sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))): (deadline?: number) => Promise<void> {
+  sleep = (ms: number) => wallhavenLimiterDeps.sleep(ms)): (deadline?: number) => Promise<void> {
   const starts: number[] = [];
   let queue = Promise.resolve();
   return (deadline = Infinity) => {

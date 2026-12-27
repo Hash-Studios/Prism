@@ -459,14 +459,14 @@ void main() {
     expect(taps, 1);
   });
 
-  testWidgets('a paid quest award shows one toast and is consumed', (tester) async {
+  testWidgets('a paid quest award is consumed, and the toast is left to QuestAwardToasts', (tester) async {
     final FakeQuestsRepository repo = await pumpCard(tester, questState());
     repo.awards.value = const <QuestAward>[QuestAward(id: 'set_wall', coins: 2, xp: 25)];
     await tester.pump();
     await tester.pump();
 
     expect(repo.consumed, 1);
-    expect(toasts, <String>['Quest done: +2 coins · +25 XP']);
+    expect(toasts, isEmpty);
     await tester.pump(const Duration(seconds: 2));
   });
 
@@ -509,24 +509,6 @@ void main() {
     );
     expect(find.text(l10n.economyChestDoFirst), findsOneWidget);
     handle.dispose();
-  });
-
-  testWidgets('completion feedback sums actual server awards, including XP-only rewards', (tester) async {
-    final FakeQuestsRepository repo = await pumpCard(tester, questState());
-    repo.awards.value = const <QuestAward>[
-      QuestAward(id: 'set_wall', coins: 4, xp: 17),
-      QuestAward(id: 'weekly_set_5', coins: 18, xp: 81),
-      QuestAward(id: 'watch_ad', coins: 0, xp: 0),
-    ];
-    await tester.pump();
-    await tester.pump();
-    expect(toasts, <String>[AppLocalizationsEn().economyQuestDoneMessage(22, 98)]);
-
-    repo.awards.value = const <QuestAward>[QuestAward(id: 'set_wall', coins: 0, xp: 43)];
-    await tester.pump();
-    await tester.pump();
-    expect(toasts.last, 'Quest done: +43 XP');
-    await tester.pump(const Duration(seconds: 2));
   });
 
   final Map<String, QuestState> boards = <String, QuestState>{

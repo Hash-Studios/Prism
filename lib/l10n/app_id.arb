@@ -19,6 +19,28 @@
   "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
   "economyAdVerificationPending": "Hadiah iklanmu sedang diverifikasi. Koin akan muncul setelah dikonfirmasi.",
   "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
+  "economyAdConfirming": "Hadiah iklanmu sedang dikonfirmasi. Ini akan berlanjut sendiri saat koin masuk.",
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
+  "economyAdConfirmingSlow": "Hadiah iklanmu belum dikonfirmasi. Saat koin masuk, ketuk lagi untuk menyelesaikan.",
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyFreeSavesLeft": "{count, plural, one{Sisa 1 gratis} other{Sisa {count} gratis}}",
+  "@economyFreeSavesLeft": {
+    "description": "Under the Set label: free saves the user has left. Keep it very short.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyCostsCoins": "Harga {count, plural, one{1 koin} other{{count} koin}}",
+  "@economyCostsCoins": {
+    "description": "Note on the Set screen: what setting this wallpaper costs.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "foldersLibraryEmptyTitle": "Belum ada folder",
   "@foldersLibraryEmptyTitle": {
     "description": "Title of the empty Folders tab in the Library."
@@ -1116,6 +1138,30 @@
   "@accountDeletingYourAccount": {
     "description": "Progress title while deleting an account."
   },
+  "accountDeletingKeepOpen": "Ini bisa memakan waktu beberapa menit. Biarkan Prism terbuka sampai selesai.",
+  "@accountDeletingKeepOpen": {
+    "description": "Text on the sheet shown while an account is deleted. Says how long it can take."
+  },
+  "accountDeletingKeepUsing": "Lanjut memakai Prism",
+  "@accountDeletingKeepUsing": {
+    "description": "Button that closes the sheet while the account deletion keeps running."
+  },
+  "accountDeletionRunning": "Akun Anda masih dihapus. Biarkan Prism terbuka.",
+  "@accountDeletionRunning": {
+    "description": "Message when the user taps Delete account while the deletion is already running."
+  },
+  "accountDeletionFailed": "Tidak dapat menghapus akun Anda. Coba lagi.",
+  "@accountDeletionFailed": {
+    "description": "Error shown when the account could not be deleted."
+  },
+  "accountDeletionUnconfirmed": "Tidak dapat memastikan bahwa akun Anda telah dihapus. Periksa koneksi Anda dan coba lagi.",
+  "@accountDeletionUnconfirmed": {
+    "description": "Error shown when the connection was lost during an account deletion, so the result is not known."
+  },
+  "accountDeletionDone": "Akun Anda telah dihapus.",
+  "@accountDeletionDone": {
+    "description": "Message after the account was deleted while the user was elsewhere in the app."
+  },
   "accountDepthEffect": "Efek Kedalaman",
   "@accountDepthEffect": {
     "description": "Depth Effect feature label."
@@ -1286,7 +1332,7 @@
   "@accountGiftLimitReached": {
     "description": "Message shown when a user reaches the daily gift limit."
   },
-  "accountGiftPassMessage": "{recipientName} akan mendapat koleksi premium dan wallpaper premium selama 24 jam. Biayanya {price} koin.",
+  "accountGiftPassMessage": "{recipientName} akan mendapat semua koleksi premium selama 24 jam. Wall yang dijual kreator tidak termasuk. Biayanya {price} koin.",
   "@accountGiftPassMessage": {
     "description": "Gift pass sheet explanation.",
     "placeholders": {
@@ -1311,6 +1357,8 @@
   "@accountGiftsOpenAfterSevenDays": {
     "description": "Message shown when an account is too new to send gifts."
   },
+  "accountGiftsOpenOn": "Fitur hadiah tersedia setelah akun Anda berusia 7 hari, yaitu {date}.",
+  "@accountGiftsOpenOn": {"description": "Line above the disabled Send gift button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "accountHapticFeedback": "Umpan balik haptik",
   "@accountHapticFeedback": {
     "description": "Settings row for haptic feedback."
@@ -1327,6 +1375,7 @@
   "@accountHomeScreen": {
     "description": "Set action option for applying to the home screen."
   },
+  "accountHaveInvite": "Saya punya undangan",
   "accountInviteFriends": "Undang teman",
   "@accountInviteFriends": {
     "description": "Invite friends page title."
@@ -1335,6 +1384,8 @@
   "@accountInviteLinkCouldNotCreate": {
     "description": "Error shown when invite-link generation fails."
   },
+  "accountInviteLimits": "Berlaku untuk teman yang baru di Prism. Maksimal {perDay} per hari dan {total} secara total.",
+  "accountInvitePasteEmpty": "Salin tautan undangan dulu, lalu ketuk di sini lagi.",
   "accountInviteRewardHeadline": "Berikan {coins}, dapatkan {coins}",
   "@accountInviteRewardHeadline": {
     "description": "Referral reward headline.",
@@ -1593,10 +1644,11 @@
   "@accountNoFollowersYet": {
     "description": "Empty state title for a profile with no followers."
   },
-  "accountNoPurchasesToRestore": "Tidak ada pembelian untuk dipulihkan di akun ini.",
+  "accountNoPurchasesToRestore": "Tidak ada pembelian untuk akun ini. Jika pernah membeli Pro, masuk dengan akun yang Anda pakai saat itu.",
   "@accountNoPurchasesToRestore": {
     "description": "Message when restore finds no purchases."
   },
+  "accountPurchaseOnOtherSignIn": "Pembelian ini milik akun Prism lain. Masuk dengan akun yang Anda pakai untuk membeli.",
   "accountNoResults": "Tidak ada hasil",
   "@accountNoResults": {
     "description": "Empty state title when a follower or following list has no results."
@@ -3053,12 +3105,12 @@
     "description": "Megabyte file size shown in wallpaper details."
   },
   "coreGenericSignInError": "Terjadi kesalahan. Silakan coba lagi!",
-  "coreGoHome": "Ke beranda",
   "coreGooglePlayServicesSignInError": "Layanan Google Play di perangkat ini tidak dapat digunakan untuk masuk.",
   "coreGoogleSignInNetworkError": "Gagal masuk dengan Google. Periksa koneksi Anda, lalu coba lagi.",
   "coreHomeScreen": "layar utama",
   "coreHomeScreenSetupUnavailable": "Pengaturan layar utama sudah tidak tersedia.",
-  "coreInvalidLinkBody": "Tautan yang Anda buka tidak valid atau sudah tidak tersedia.",
+  "coreLinkNotWorking": "Tautan ini tidak berfungsi",
+  "coreInvalidLinkBody": "Mungkin sudah kedaluwarsa atau dihapus.",
   "coreInvitedToPrismTitle": "{name} mengundang Anda ke Prism",
   "@coreInvitedToPrismTitle": {
     "placeholders": {
@@ -3125,6 +3177,13 @@
   "corePreviousWallpaperRestored": "Wallpaper sebelumnya dipulihkan",
   "coreProfileSaveFailed": "Profil Anda tidak dapat disimpan. Silakan coba lagi.",
   "coreProfileUpdated": "Profil diperbarui",
+  "coreReferralAlreadyUsed": "Akun ini sudah pernah memakai undangan.",
+  "coreReferralClaimed": "Undangan Anda menambah {coins} koin.",
+  "coreReferralFriendDailyLimit": "Teman Anda mencapai batas undangan hari ini. Buka Prism besok untuk mencoba lagi.",
+  "coreReferralFriendJoinedLater": "Teman Anda bergabung dengan Prism setelah Anda, jadi undangan ini tidak memberi koin.",
+  "coreReferralFriendLimit": "Teman Anda sudah memakai semua undangannya, jadi undangan ini tidak memberi koin.",
+  "coreReferralNewAccountsOnly": "Koin undangan hanya untuk akun baru.",
+  "coreReferralOwnLink": "Ini tautan undangan Anda sendiri. Kirimkan ke teman.",
   "coreReferralSaved": "Referensi disimpan. Masuk untuk mengklaim +{coins} koin.",
   "@coreReferralSaved": {
     "placeholders": {
@@ -3315,6 +3374,20 @@
   "coreSignInPromptAction": "Masuk",
   "coreSignInToReportContent": "Masuk untuk melaporkan konten",
   "coreSignInToSyncFavourites": "Masuk agar favorit Anda tersedia di setiap perangkat",
+  "coreSignInToSaveWallpaper": "Masuk untuk menyimpan wallpaper ini",
+  "coreSignInToSetWallpaper": "Masuk untuk memasang wallpaper ini",
+  "coreSignInToFavouriteWallpaper": "Masuk untuk menambahkan wallpaper ini ke favorit",
+  "coreSignInToEditWallpaper": "Masuk untuk mengedit wallpaper ini",
+  "coreAppleSignInNetworkError": "Gagal masuk dengan Apple. Periksa koneksi Anda, lalu coba lagi.",
+  "coreNoGoogleAccountOnPhone": "Tambahkan akun Google ke ponsel ini terlebih dahulu, lalu coba lagi.",
+  "coreAppleAccountOnAndroid": "Mendaftar dengan Apple? Akun itu hanya bisa dibuka di iPhone dan iPad. Untuk bantuan, tulis ke {email}.",
+  "@coreAppleAccountOnAndroid": {
+    "placeholders": {
+      "email": {
+        "type": "String"
+      }
+    }
+  },
   "coreSigningIn": "Sedang masuk",
   "coreSomethingWentWrong": "Terjadi kesalahan. Coba lagi.",
   "coreStreakNext": "Berikutnya +{coins}",
@@ -3418,7 +3491,6 @@
   "winterAnnouncementTitle": "Baru: tema Musim Dingin ❄️",
   "winterAnnouncementBody": "Biru sejuk dan salju lembut untuk liburan. Gratis. Ketuk untuk mencoba.",
   "winterNewYearGreeting": "Selamat Tahun Baru",
-  "coreThisPageDoesNotExist": "Halaman ini tidak ada",
   "coreTryAgain": "Coba lagi",
   "coreUndo": "Urungkan",
   "coreUp": "naik {coins}",
@@ -3506,6 +3578,8 @@
   "coreWallpaperPreviewDescription": "Lihat wallpaper menarik ini dari Prism.",
   "coreWallpaperPreviewTitle": "Wallpaper di Prism",
   "coreWallpaperSaveFailed": "Wallpaper tidak dapat dipasang. Coba lagi.",
+  "coreIosWallpaperNextStep": "Untuk memasangnya, buka di Foto, ketuk Bagikan, lalu Gunakan sebagai Wallpaper.",
+  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Disimpan ke Foto.",
   "coreWallpaperSavedToast": "Hadiah iklan Anda telah ditambahkan.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -4046,6 +4120,8 @@
   "economyAiPaymentCheckFailed": "Pembayaran gagal diverifikasi. Koin Anda akan dikembalikan.",
   "economyAiPreparingShare": "Menyiapkan untuk dibagikan",
   "economyAiPromptBlocked": "Prompt itu tidak diizinkan.",
+  "economyAiPromptBlockedNoCoins": "Prompt itu tidak diizinkan. Ubah lalu coba lagi. Tidak ada koin yang terpakai.",
+  "@economyAiPromptBlockedNoCoins": {"description": "Toast when the app refuses an AI prompt before it takes any coins."},
   "economyAiPromptTooLong": "Deskripsi terlalu panjang (maks. {maximum} karakter).",
   "@economyAiPromptTooLong": {
     "placeholders": {
@@ -4853,7 +4929,7 @@
     }
   },
   "economyDownloadAlreadyInDownloads": "Sudah ada di Unduhan",
-  "economyDownloadCoinsNeeded": "Anda membutuhkan {missing} koin lagi untuk menyimpan wallpaper ini.{watch, select, true{ Setiap iklan memberikan {reward}.} other{}}{adState, select, disabled{ Iklan dinonaktifkan. Ubah ini di Pengaturan > Privasi.} limit{ Batas harian tercapai. Kembali lagi besok.} other{}}",
+  "economyDownloadCoinsNeeded": "Anda membutuhkan {missing} koin lagi untuk menyimpan wallpaper ini.{watch, select, true{ Setiap iklan memberikan {reward}.} other{}}{adState, select, disabled{ Iklan dinonaktifkan. Ubah ini di Pengaturan > Privasi.} limit{ Batas harian tercapai. Kembali lagi besok.} noFill{ Belum ada iklan saat ini. Coba lagi beberapa menit lagi.} other{}}",
   "@economyDownloadCoinsNeeded": {
     "placeholders": {
       "missing": {
@@ -6454,6 +6530,49 @@
   },
   "economyXpUnit": "XP",
   "economyYesterday": "Kemarin",
+  "economyGoalNextWallpaper": "{count, plural, other{{count} koin lagi untuk wallpaper standar berikutnya}}",
+  "@economyGoalNextWallpaper": {
+    "description": "Leads the Rewards page. count is the coins still missing for one wallpaper.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyGoalCanAfford": "{count, plural, other{Cukup untuk {count} wallpaper standar}}",
+  "@economyGoalCanAfford": {
+    "description": "Leads the Rewards page. count is how many wallpapers the balance pays for.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyGoalFreeSaves": "{count, plural, other{Sisa {count} wallpaper standar gratis}}. Setelah itu, masing-masing {price} koin.",
+  "@economyGoalFreeSaves": {
+    "description": "Leads the Rewards page while the user has free saves. price is what a wallpaper costs after them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "price": {
+        "type": "int"
+      }
+    }
+  },
+  "economyRefundDebt": "Pengembalian dana menarik koin yang sudah Anda pakai. Dapatkan {count, plural, other{{count} koin lagi}} untuk kembali ke nol.",
+  "@economyRefundDebt": {
+    "description": "Explains a balance below zero. It happens when a coin pack is refunded after its coins were spent. count is how far below zero.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "economyMoreRewards": "Rangkaian, peringkat, lencana, dan riwayat koin",
+  "@economyMoreRewards": {
+    "description": "Under More on the Rewards page: what the closed section holds."
+  },
   "economyYouHaveCoins": "Anda memiliki {count} koin",
   "@economyYouHaveCoins": {
     "placeholders": {
@@ -6857,6 +6976,56 @@
   "@notifPushDesktopVersionApprovedBodyUntitled": {
     "description": "Notification body when the wall has no title."
   },
+  "notifPushWallRejectedTitle": "Wallpaper ditolak",
+  "@notifPushWallRejectedTitle": {
+    "description": "Notification title when an admin rejects a wallpaper."
+  },
+  "notifPushWallRejectedBody": "\"{wallTitle}\" tidak disetujui. Alasan: {reason}",
+  "@notifPushWallRejectedBody": {
+    "description": "Notification body with the reason the admin wrote.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredTitle": "Wallpaper Anda kembali",
+  "@notifPushWallRestoredTitle": {
+    "description": "Notification title when an admin takes back a rejection."
+  },
+  "notifPushWallRestoredBody": "Kami membatalkan keputusan kami tentang \"{wallTitle}\". Anda tidak perlu melakukan apa pun.",
+  "@notifPushWallRestoredBody": {
+    "description": "Notification body after a taken-back rejection.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushWallRestoredBodyUntitled": "Kami membatalkan keputusan kami tentang wallpaper Anda. Anda tidak perlu melakukan apa pun.",
+  "@notifPushWallRestoredBodyUntitled": {
+    "description": "Notification body after a taken-back rejection, when the wall has no title."
+  },
+  "notifPushCommentHiddenTitle": "Komentar Anda disembunyikan",
+  "@notifPushCommentHiddenTitle": {
+    "description": "Notification title when moderation hides the user's comment."
+  },
+  "notifPushCommentHiddenBody": "Orang lain tidak dapat lagi melihat komentar Anda di \"{wallTitle}\".",
+  "@notifPushCommentHiddenBody": {
+    "description": "Notification body. It must not say who reported the comment.",
+    "placeholders": {
+      "wallTitle": {
+        "type": "String"
+      }
+    }
+  },
+  "notifPushCommentHiddenBodyUntitled": "Orang lain tidak dapat lagi melihat komentar Anda.",
+  "@notifPushCommentHiddenBodyUntitled": {
+    "description": "Notification body when the wall has no title."
+  },
   "notifPushDesktopVersionRejectedTitle": "Versi desktop tidak disetujui",
   "@notifPushDesktopVersionRejectedTitle": {
     "description": "Notification title when an admin rejects the creator's desktop version."
@@ -7085,10 +7254,24 @@
   "@premiumPageHeadline": {
     "description": "Large headline at the top of the Prism Premium page."
   },
-  "premiumBenefitWalls": "Semua koleksi dan wallpaper premium",
+  "premiumActiveHeadline": "Anda punya Prism Pro",
+  "premiumPlanWeekly": "Paket mingguan",
+  "premiumPlanMonthly": "Paket bulanan",
+  "premiumPlanYearly": "Paket tahunan",
+  "premiumPlanLifetime": "Paket seumur hidup",
+  "premiumPlanRenews": "Diperpanjang {date}",
+  "premiumPlanEnds": "Berakhir {date}. Tidak diperpanjang.",
+  "premiumBilledByAppStore": "App Store menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka App Store di iPhone atau iPad Anda.",
+  "premiumBilledByGooglePlay": "Google Play menagih paket Pro Anda. Untuk mengubah atau membatalkannya, buka Google Play di ponsel Android Anda.",
+  "premiumGuestPlansTitle": "Paket Prism Pro",
+  "premiumGuestPlansMessage": "Pro terhubung ke akun Prism Anda, jadi masuk sebelum membeli.",
+  "premiumGuestPlansSignIn": "Masuk untuk melanjutkan",
+  "premiumTrialPlayRule": "Google Play hanya memberi uji coba gratis ke akun yang belum pernah berlangganan Prism.",
+  "premiumBenefitWalls": "Semua koleksi premium",
   "@premiumBenefitWalls": {
     "description": "Premium benefit row: premium collections and walls open without coins or a pass."
   },
+  "premiumBenefitWallsNote": "Wall yang dijual kreator tetap memerlukan koin",
   "premiumBenefitFree": "Unduhan gratis tanpa iklan",
   "@premiumBenefitFree": {
     "description": "Premium benefit row: downloads cost no coins and inline and full-screen ads are off."
@@ -9274,6 +9457,8 @@
   "@wallpaperSave": {
     "description": "Wallpaper and feed interface text: wallpaperSave."
   },
+  "wallpaperStreakExclusive": "Khusus streak. Kamu tidak bisa menyimpan atau memasangnya.",
+  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
   "wallpaperSaveToPhotos": "Simpan ke Foto",
   "@wallpaperSaveToPhotos": {
     "description": "Wallpaper interface text: wallpaperSaveToPhotos."
@@ -9607,6 +9792,40 @@
   "@wallpaperUploadContinueDraft": {
     "description": "Subtitle for resuming a saved wallpaper upload."
   },
+  "wallpaperUploadResumeBatch": "Lanjutkan kumpulan foto",
+  "@wallpaperUploadResumeBatch": {
+    "description": "Create sheet row that reopens a batch of photos picked together."
+  },
+  "wallpaperUploadBatchWaiting": "{count, plural, other{{count} foto belum dikirim}}",
+  "@wallpaperUploadBatchWaiting": {
+    "description": "How many photos of a saved batch were not submitted.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallpaperUploadBatchKept": "{count, plural, other{{count} foto berikutnya tetap tersimpan. Lanjutkan dari Buat.}}",
+  "@wallpaperUploadBatchKept": {
+    "description": "Exit message: the waiting photos of the batch are saved. Create is the title of the upload sheet.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallpaperUploadBatchLost": "{count, plural, other{{count} foto yang menunggu tidak tersimpan. Jika keluar, Anda harus memilihnya lagi.}}",
+  "@wallpaperUploadBatchLost": {
+    "description": "Exit warning: the waiting photos of the batch could not be saved.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "wallpaperUploadContrast": "Kontras",
   "@wallpaperUploadContrast": {
     "description": "Label for the contrast adjustment slider."
@@ -9761,6 +9980,19 @@
   "@wallpaperUploadOriginalContentGuideline": {
     "description": "Guideline shown before a user submits a wallpaper upload."
   },
+  "uploadPhotoSizeLimit": "Ukuran setiap foto maksimal {mb} MB.",
+  "@uploadPhotoSizeLimit": {
+    "description": "Largest photo file the upload accepts, shown before the user picks one.",
+    "placeholders": {
+      "mb": {
+        "type": "int"
+      }
+    }
+  },
+  "uploadQuotaResetNote": "Unggahan gratis tersedia lagi pada hari Senin. Prism Pro tidak memiliki batas mingguan.",
+  "@uploadQuotaResetNote": {
+    "description": "Shown when no free uploads are left this week."
+  },
   "wallpaperUploadPrepareCheckActive": "Menyiapkan gambar dan pratinjau berukuran lebih kecil",
   "@wallpaperUploadPrepareCheckActive": {
     "description": "Active upload check while image files are prepared."
@@ -9868,6 +10100,10 @@
   "wallpaperUploadReviewCheckDone": "Dikirim untuk ditinjau",
   "@wallpaperUploadReviewCheckDone": {
     "description": "Completed upload check after a submission is saved for review."
+  },
+  "wallpaperUploadReviewPromise": "Setiap wallpaper diperiksa oleh orang. Anda akan menerima pesan di Prism berisi keputusannya.",
+  "@wallpaperUploadReviewPromise": {
+    "description": "Line under In review in Your uploads. It must not promise a time."
   },
   "wallpaperUploadReviewCheckPending": "Moderator akan meninjau sebelum konten tampil di Prism",
   "@wallpaperUploadReviewCheckPending": {
@@ -10031,6 +10267,14 @@
   "wallpaperWotdSeePast": "Lihat Wallpaper Hari Ini sebelumnya",
   "@wallpaperWotdSeePast": {
     "description": "Accessibility label for opening the Wall of the Day archive."
+  },
+  "wallpaperWotdLoadError": "Wallpaper Hari Ini tidak dapat dimuat",
+  "@wallpaperWotdLoadError": {
+    "description": "Message when the Wall of the Day home screen shortcut fails to load. A Try again button is next to it."
+  },
+  "wallpaperWotdNoneNow": "Saat ini tidak ada Wallpaper Hari Ini untuk ditampilkan",
+  "@wallpaperWotdNoneNow": {
+    "description": "Message when the Wall of the Day home screen shortcut finds no wall to show."
   },
   "wallpaperWotdTitle": "Wallpaper Hari Ini",
   "@wallpaperWotdTitle": {
@@ -11266,6 +11510,10 @@
       }
     }
   },
+  "wallpaperAutoRotateStoppedTooFew": "Putar otomatis nonaktif: kurang dari 2 wallpaper di {source} yang bisa diputar.",
+  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because fewer than 2 wallpapers of its source can be used. The source can hold more, for example Prism wallpapers that are not downloaded. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "wallpaperAutoRotateStoppedError": "Putar otomatis nonaktif karena tidak bisa mengganti wallpapermu. Aktifkan untuk mencoba lagi.",
+  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
   "wallpaperAutoRotateStoppedFolderEmpty": "Putar otomatis nonaktif karena folder {folder} memiliki kurang dari 2 wallpaper.",
   "@wallpaperAutoRotateStoppedFolderEmpty": {
     "description": "Toast when auto-rotate stopped because its folder has too few usable wallpapers. folder is the folder name the user typed.",
@@ -11480,6 +11728,10 @@
   "searchRequestPrompt": "Tidak menemukannya?",
   "@searchRequestPrompt": {
     "description": "Line above the request button in an empty search."
+  },
+  "searchEnglishHint": "Kata bahasa Inggris menampilkan lebih banyak hasil. Coba kata seperti forest.",
+  "@searchEnglishHint": {
+    "description": "Shown in Search when the app language is not English. \"forest\" is an example search word and stays in English."
   },
   "searchRequestAction": "Minta",
   "@searchRequestAction": {
@@ -11753,11 +12005,37 @@
   "wallUploadWithdraw": "Tarik unggahan",
   "wallUploadWithdrawTitle": "Tarik unggahan ini?",
   "wallUploadWithdrawBody": "Tindakan ini menghapus unggahan dari peninjauan dan menghapus file yang diunggah.",
+  "wallUploadWithdrawSlotBack": "Jatah unggahan mingguan ini akan dikembalikan.",
+  "@wallUploadWithdrawSlotBack": {
+    "description": "Added to the withdraw question when the weekly free upload is returned."
+  },
   "wallUploadWithdrawn": "Unggahan ditarik",
   "wallUploadDeleteHistory": "Hapus dari riwayat",
   "wallMetadataInvalid": "Periksa teks dan tag, lalu coba lagi.",
   "wallUploadOwnerChanged": "Akun Anda berubah. Buka unggahan ini lagi.",
-  "wallResubmitLimit": "Wallpaper ini telah mencapai tiga pengiriman ulang yang ditautkan.",
+  "wallResubmitLimit": "Anda sudah mengirim ulang wallpaper ini 3 kali. Unggah wallpaper baru.",
+  "wallResubmitAttempt": "Percobaan {attempt} dari {total}",
+  "@wallResubmitAttempt": {
+    "description": "Which resubmission of a rejected wallpaper this is.",
+    "placeholders": {
+      "attempt": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "wallResubmitNoneLeft": "Tidak ada percobaan tersisa",
+  "@wallResubmitNoneLeft": {
+    "description": "Title when a rejected wallpaper cannot be resubmitted again."
+  },
+  "wallResubmitUploadNew": "Unggah wallpaper baru",
+  "@wallResubmitUploadNew": {
+    "description": "Button that opens the upload sheet after the last resubmission."
+  },
   "wallResubmitUnsupported": "Pilih lagi gambar aslinya. Detail sumber AI tidak dapat digunakan kembali.",
   "wallResubmitUnavailable": "Tidak dapat memuat unggahan yang ditolak ini. Coba lagi.",
   "wallMetadataEditDetails": "Edit detail",
@@ -11841,6 +12119,10 @@
   "@reportTopicOther": {
     "description": "Report topic chip: any other problem."
   },
+  "reportPickTopic": "Pilih apa yang salah untuk mengirim laporan Anda.",
+  "@reportPickTopic": {
+    "description": "Hint under the report topic chips until one is picked. Send stays off until then."
+  },
   "reportNoteHint": "Apa yang terjadi? Apa yang Anda harapkan?",
   "@reportNoteHint": {
     "description": "Hint text of the note field in the report sheet."
@@ -11872,6 +12154,10 @@
   "reportIncludeDiagnostics": "Sertakan info perangkat dan log terbaru",
   "@reportIncludeDiagnostics": {
     "description": "Switch label to include device info and recent logs in the report."
+  },
+  "reportDestination": "Laporan dikirim ke Sentry, layanan yang digunakan Prism untuk melacak kesalahan.",
+  "@reportDestination": {
+    "description": "Text under the diagnostics switch. Names the outside service that receives the report. Sentry is a product name."
   },
   "reportShowDiagnostics": "Tampilkan yang disertakan",
   "@reportShowDiagnostics": {
@@ -11921,6 +12207,10 @@
   "accountShowAiWallpapers": "Tampilkan wallpaper buatan AI",
   "accountShowAiWallpapersSubtitle": "Matikan untuk melihat wallpaper buatan manusia saja",
   "accountShowAiWallpapersFootnote": "Menyembunyikan wallpaper AI tidak pernah menyembunyikan unggahan dan favorit Anda.",
+  "accountContentDeviceOnly": "Pilihan ini hanya disimpan di perangkat ini.",
+  "@accountContentDeviceOnly": {
+    "description": "Footnote under the content switches in Settings. The switches do not follow the account to another device."
+  },
   "wallpaperFeedHideAi": "Sembunyikan AI",
   "wallpaperAiGenerated": "Buatan AI",
   "wallpaperAiMadeWith": "Dibuat dengan {model}",
@@ -11947,7 +12237,7 @@
     }
   },
   "challengeTitle": "Tantangan mingguan",
-  "challengeRules": "Maksimal 3 karya, ditinjau sebelum ditampilkan.",
+  "challengeRules": "Maksimal 3 karya, ditinjau sebelum ditampilkan. Karya yang ditolak atau ditarik tetap dihitung.",
   "challengeVotingRules": "Pilih karya kreator lain hingga {date}.",
   "@challengeVotingRules": {
     "placeholders": {
@@ -12029,6 +12319,34 @@
   "dailyMomentChestLeft": "Peti harian tersedia",
   "dailyMomentSpinLeft": "Putaran gratis tersedia",
   "dailyMomentStreakLeft": "Runtun harian tersedia",
+  "dailyMomentNextChest": "Peti harian berikutnya dalam {time}",
+  "@dailyMomentNextChest": {
+    "description": "Shown when the day's rewards are done. time is a short duration, like 4h 30m.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dailyMomentNextWotd": "Wallpaper Hari Ini berikutnya dalam {time}",
+  "@dailyMomentNextWotd": {
+    "description": "Shown when the day's rewards are done. time is a short duration, like 4h 30m.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "dailyMomentNewWalls": "{count, plural, one{{count} wallpaper baru sejak kunjungan terakhir Anda} other{{count} wallpaper baru sejak kunjungan terakhir Anda}}",
+  "@dailyMomentNewWalls": {
+    "description": "Shown when the day's rewards are done. Wallpapers added since the user last left Prism.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "dailyMomentSeeNewWalls": "Lihat wallpaper baru",
   "challengeShare": "Bagikan tantangan",
   "challengeRemove": "Hapus tantangan",
   "challengeContext": "Tantangan · {theme}",
@@ -12043,6 +12361,20 @@
   "challengeVoteError": "Suara tidak dapat disimpan. Coba lagi.",
   "challengeSignIn": "Masuk untuk ikut atau memilih.",
   "challengeLimit": "Anda telah mengirim 3 wallpaper untuk tantangan ini.",
+  "challengePlacesUsed": "Anda sudah memakai {used} dari {total} karya.",
+  "@challengePlacesUsed": {
+    "description": "How many of the allowed challenge entries this user has used.",
+    "placeholders": {
+      "used": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "challengeRetry": "Coba lagi",
   "challengeOwnEntry": "Anda tidak dapat memilih karya sendiri.",
   "challengeDailyLimit": "Batas suara harian telah tercapai.",
@@ -12614,6 +12946,8 @@
   "@tipSenderTooNew": {
     "description": "Toast for accounts younger than 7 days"
   },
+  "tipOpensOn": "Anda bisa mengirim tip 7 hari setelah bergabung dengan Prism, yaitu {date}.",
+  "@tipOpensOn": {"description": "Line above the disabled Tip button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "tipSenderIneligible": "Masuk dengan akun terverifikasi untuk mengirim tip.",
   "@tipSenderIneligible": {
     "description": "Toast for guest or unverified accounts"
@@ -12925,7 +13259,7 @@
   "promoErrorNewUsersOnly": "Kode ini hanya untuk akun baru.",
   "promoErrorPremiumNotOnIos": "Kode Pro tidak berfungsi di iPhone atau iPad. Gunakan kode App Store sebagai gantinya.",
   "promoErrorAlreadyPremium": "Kamu sudah punya Pro, jadi kode ini tidak diperlukan.",
-  "promoErrorRateLimited": "Terlalu banyak percobaan. Tunggu satu jam, lalu coba lagi.",
+  "promoErrorRateLimited": "Terlalu banyak percobaan dari akun atau jaringan ini. Kodemu mungkin masih berlaku. Tunggu satu jam, lalu coba lagi.",
   "promoErrorBusy": "Banyak orang sedang menukarkan kode. Coba lagi sebentar lagi.",
   "promoErrorSignedOut": "Masuk untuk menukarkan kode.",
   "promoErrorNetwork": "Tidak bisa terhubung ke Prism. Periksa koneksimu dan coba lagi.",
@@ -15160,6 +15494,10 @@
   "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
   "photoWallSaved": "Disimpan ke perangkatmu",
   "@photoWallSaved": {"description": "Toast after Download."},
+  "photoWallWillWatermark": "Tanpa Pro, wallpaper ini akan memiliki tanda air Prism.",
+  "@photoWallWillWatermark": {"description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."},
+  "photoWallWatermarked": "Wallpaper ini memiliki tanda air Prism. Wallpaper foto yang kamu buat dengan Pro tidak memilikinya.",
+  "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
   "photoWallStartOver": "Pakai foto lain",
   "@photoWallStartOver": {"description": "Result button that returns to the picker."},
   "photoWallErrorUnsafeInput": "Foto ini tidak dapat digunakan. Pilih foto lain.",
@@ -15525,6 +15863,8 @@
   "@liveWallSaveVideoDone": {"description": "Message after the video is saved."},
   "liveWallSaveVideoFailed": "Video tidak bisa disimpan. Izinkan akses Foto di Pengaturan, lalu coba lagi.",
   "@liveWallSaveVideoFailed": {"description": "Error after a failed video save."},
+  "liveWallSetStill": "Pasang gambar diam",
+  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
   "liveWallSetPoster": "Atur poster sebagai wallpaper",
   "@liveWallSetPoster": {"description": "Button: set the still poster frame as the wallpaper."},
   "adminLiveChecking": "Memeriksa video",

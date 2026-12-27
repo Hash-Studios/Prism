@@ -299,3 +299,18 @@ class CoinsTestFirestore extends Fake implements FirestoreClient {
     yield (items: <T>[], isFromCache: false);
   }
 }
+
+/// Answers the server read that confirms a debt.
+class ServerBalanceFirestore extends CoinsTestFirestore implements FirestoreUnaryServerReader {
+  ServerBalanceFirestore(int coins) {
+    userData = <String, dynamic>{'coins': coins};
+  }
+
+  @override
+  Future<T?> getByIdUnaryServer<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic> data, String docId) map, {
+    required String sourceTag,
+  }) => getById(collection, id, map, sourceTag: sourceTag);
+}

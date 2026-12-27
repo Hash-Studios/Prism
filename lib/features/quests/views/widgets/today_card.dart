@@ -6,14 +6,15 @@ import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/daily_flow/daily_moment_config.dart';
 import 'package:Prism/features/quests/biz/bloc/quests_bloc.j.dart';
 import 'package:Prism/features/quests/domain/quest_board.dart';
+import 'package:Prism/features/quests/views/quest_destination.dart';
 import 'package:Prism/features/quests/views/widgets/chest_banner.dart';
 import 'package:Prism/features/quests/views/widgets/quest_tile.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
@@ -84,10 +85,6 @@ class _TodayCardState extends State<TodayCard> with WidgetsBindingObserver {
       if (!_visible || state.quests == null || state.quests!.dayKey != economyDayKey(DateTime.now())) return;
       _awardsDayKey = state.quests!.dayKey;
       _visibleAwards = List<QuestAward>.of(state.awards);
-    } else {
-      final int coins = state.awards.fold<int>(0, (int sum, QuestAward a) => sum + a.coins);
-      final int xp = state.awards.fold<int>(0, (int sum, QuestAward a) => sum + a.xp);
-      toasts.success(context.l10n.economyQuestDoneMessage(coins, xp));
     }
     _bloc.add(const QuestsEvent.awardsShown());
   }
@@ -160,6 +157,16 @@ class _TodayView extends StatelessWidget {
   final DateTime now;
   final VoidCallback? onOpenSpin;
 
+  VoidCallback? _opener(BuildContext context, QuestTileModel quest) {
+    final VoidCallback? open = quest.done ? null : questDestination(context, quest.id);
+    if (open == null) return null;
+    return () {
+      PrismHaptics.tap();
+      unawaited(analytics.track(QuestActionEvent(action: 'row_tapped', questId: quest.id)));
+      open();
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final QuestTileModel? weekly = board.weekly;
@@ -182,11 +189,13 @@ class _TodayView extends StatelessWidget {
         const SizedBox(height: PrismSpace.sm),
         PrismGroup(
           children: <Widget>[
-            for (final QuestTileModel tile in board.daily) QuestTile(key: ValueKey<String>(tile.id), quest: tile),
+            for (final QuestTileModel tile in board.daily)
+              QuestTile(key: ValueKey<String>(tile.id), quest: tile, onTap: _opener(context, tile)),
             if (weekly != null)
               QuestTile(
                 key: ValueKey<String>(weekly.id),
                 quest: weekly,
+                onTap: _opener(context, weekly),
                 endsIn: DailyMomentConfig.enabled
                     ? null
                     : formatCountdown(context.l10n, nextWeeklyReset(now).difference(now)),

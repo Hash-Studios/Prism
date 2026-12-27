@@ -93,6 +93,12 @@ export function weekStartUtc(nowMs: number): string {
   return utcDateString(new Date(nowMs - sinceMonday * 86_400_000));
 }
 
+/** Wall uploads that count against this week's free limit. */
+export async function weeklyUploadsUsed(uid: string, nowMs: number): Promise<number> {
+  const stats = (await db.collection(UPLOAD_STATS).doc(uid).get()).data();
+  return stats?.week === weekStartUtc(nowMs) && typeof stats.weekCount === "number" ? stats.weekCount : 0;
+}
+
 export function isWallSubmissionUpload(repo: string, filePath: string, env: GithubEnv = process.env): boolean {
   const name = filePath.split("/").pop() ?? "";
   return repo === env.GH_REPO_WALLS?.trim() && name.startsWith(WALL_THUMB_PREFIX);

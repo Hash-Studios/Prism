@@ -1,5 +1,7 @@
+import type {DocumentData} from "firebase-admin/firestore";
 import {onDocumentCreated} from "firebase-functions/v2/firestore";
 import {db, REGION, str} from "./common";
+import type {RenderedNotificationCopy} from "./notificationCatalog";
 import {emailToTopic, sendNotification, sendToUserByEmail} from "./notificationHelper";
 
 /** Topic the audience of an inbox entry subscribes to, or undefined when none does. */
@@ -12,8 +14,18 @@ export function topicForModifier(modifier: string): string | undefined {
 }
 
 /**
- * Pushes inbox entries that admins write straight to `notifications` (for
- * example wall rejections), so every in-app notification also arrives as a
+ * True when an admin app older than 3.18.0 rejected the wall of this entry. Such an app archives the wall itself, with
+ * no operation id, so its entry is the only news the creator gets.
+ */
+async function rejectedWithoutServer(entry: DocumentData): Promise<boolean> {
+  const archived = await db.collection("rejectedWalls").where("email", "==", str(entry.modifier))
+    .where("wallpaper_thumb", "==", str(entry.data?.imageUrl)).get();
+  return archived.docs.some((wall) => !wall.data().rejectionOperationId);
+}
+
+/**
+ * Pushes inbox entries that admins write straight to `notifications` and entries
+ * from `queuedNotificationDocument`, so every in-app notification also arrives as a
  * push. sendNotification marks its own entries pushHandled, so they are skipped.
  */
 export const onNotificationCreated = onDocumentCreated(
@@ -25,6 +37,11 @@ export const onNotificationCreated = onDocumentCreated(
     const snapshot = event.data;
     const doc = snapshot?.data();
     if (!snapshot || !doc || doc.pushHandled === true) return;
+    // Admin apps from 3.18.0 to 3.41.0 add their own entry after rejectWallForReview, which now writes a better one.
+    if (doc.data?.push_kind === "rejection" && !doc.message && !(await rejectedWithoutServer(doc))) {
+      await snapshot.ref.delete();
+      return;
+    }
     const modifier = str(doc.modifier);
     const personal = modifier.includes("@");
     const topic = topicForModifier(modifier);
@@ -49,6 +66,8 @@ export const onNotificationCreated = onDocumentCreated(
     const payload = {
       title,
       body,
+      ...(doc.message ? {message: {...doc.message, title, body} as RenderedNotificationCopy} : {}),
+      ...(str(doc.collapseKey) ? {collapseKey: str(doc.collapseKey)} : {}),
       data: {...data, route: data.route ?? "announcement"},
       imageUrl: data.imageUrl,
       modifier,

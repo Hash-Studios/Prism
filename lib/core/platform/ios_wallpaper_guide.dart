@@ -27,15 +27,16 @@ bool _suitsSpatialScene(WallSpatialTier? tier) => showSpatialSceneUi && (tier?.s
 
 /// Tells iOS users how to use a saved image as wallpaper. Shows at most once per session. For a wall that works with
 /// the Depth Effect ([depthTier]) or a Spatial Scene ([spatialTier]), it ends with the steps that turn them on.
-Future<void> showIosSetWallpaperGuide(
+/// Returns true when it opened, so the caller opens no second sheet for the same save.
+Future<bool> showIosSetWallpaperGuide(
   BuildContext context, {
   WallDepthTier? depthTier,
   WallSpatialTier? spatialTier,
   bool duoReveal = false,
 }) async {
-  if (!hideSetWallpaperUi) return;
-  if (duoReveal ? IosWallpaperGuideSession.duoShown : IosWallpaperGuideSession.shown) return;
-  if (!context.mounted) return;
+  if (!hideSetWallpaperUi) return false;
+  if (duoReveal ? IosWallpaperGuideSession.duoShown : IosWallpaperGuideSession.shown) return false;
+  if (!context.mounted) return false;
   if (duoReveal) {
     IosWallpaperGuideSession.duoShown = true;
   } else {
@@ -45,6 +46,7 @@ Future<void> showIosSetWallpaperGuide(
     context,
     builder: (_) => IosWallpaperGuideSheet(depthTier: depthTier, spatialTier: spatialTier, duoReveal: duoReveal),
   );
+  return true;
 }
 
 /// Opens the Spatial Scene guide from the detail row. Unlike the save guide, it opens every time.
@@ -57,20 +59,27 @@ Future<void> showSpatialSceneGuide(
   await showPrismSheet<void>(context, builder: (_) => const SpatialSceneGuideSheet());
 }
 
-/// The toast after a save. Once the guide has shown this session, the toast carries the Depth Effect step instead,
-/// or the Spatial Scene step when the wall has no Depth Effect.
-String savedWallpaperMessage({required AppLocalizations l10n, WallDepthTier? depthTier, WallSpatialTier? spatialTier}) {
-  final String? depthTip = IosWallpaperGuideSession.shown && showDepthEffectUi
-      ? switch (depthTier) {
-          WallDepthTier.auto => l10n.coreDepthEffectAutoTip,
-          WallDepthTier.menu => l10n.coreDepthEffectMenuTip,
-          WallDepthTier.none || null => null,
-        }
-      : null;
-  final String? tip =
-      depthTip ?? (IosWallpaperGuideSession.shown && _suitsSpatialScene(spatialTier) ? l10n.coreSpatialSceneTip : null);
+/// The toast after a save. Once the guide for this kind of wall has shown this session ([duoReveal] has its own), the
+/// toast says how to set the wallpaper, then the Depth Effect step, or the Spatial Scene step when the wall has no Depth
+/// Effect. The tip comes last, so very large text cuts the tip and not the steps.
+String savedWallpaperMessage({
+  required AppLocalizations l10n,
+  WallDepthTier? depthTier,
+  WallSpatialTier? spatialTier,
+  bool duoReveal = false,
+}) {
   final String saved = wallpaperSavedMessage(l10n);
-  return tip == null ? saved : l10n.coreWallpaperSavedWithTip(saved, tip);
+  final bool guided = duoReveal ? IosWallpaperGuideSession.duoShown : IosWallpaperGuideSession.shown;
+  if (!hideSetWallpaperUi || !guided) return saved;
+  final String steps = l10n.coreWallpaperSavedWithTip(saved, l10n.coreIosWallpaperNextStep);
+  final String? tip = duoReveal
+      ? null
+      : switch (depthTier) {
+          WallDepthTier.auto when showDepthEffectUi => l10n.coreDepthEffectAutoTip,
+          WallDepthTier.menu when showDepthEffectUi => l10n.coreDepthEffectMenuTip,
+          _ => _suitsSpatialScene(spatialTier) ? l10n.coreSpatialSceneTip : null,
+        };
+  return tip == null ? steps : l10n.coreWallpaperSavedWithTip(steps, tip);
 }
 
 /// Shows a snackbar with an Open settings action after iOS refused access to Photos.

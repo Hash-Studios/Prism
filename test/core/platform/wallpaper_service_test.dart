@@ -48,8 +48,11 @@ class _HistoryFirestore extends Fake implements FirestoreClient {
 }
 
 class _GatedClient extends _FakeClient {
-  _GatedClient() : super(const <aw.WallpaperOperationStatus>[]);
+  _GatedClient({this.status = aw.WallpaperOperationStatus.applied, this.errorCode})
+    : super(const <aw.WallpaperOperationStatus>[]);
 
+  final aw.WallpaperOperationStatus status;
+  final String? errorCode;
   final Completer<void> started = Completer<void>();
   final Completer<void> finish = Completer<void>();
 
@@ -58,7 +61,7 @@ class _GatedClient extends _FakeClient {
     requests.add(request);
     started.complete();
     await finish.future;
-    return aw.WallpaperOperationResult(status: aw.WallpaperOperationStatus.applied, requestedTarget: request.target);
+    return aw.WallpaperOperationResult(status: status, requestedTarget: request.target, errorCode: errorCode);
   }
 }
 
@@ -1017,7 +1020,162 @@ void main() {
 
       expect(resolved.path, retained.path);
     });
+
+    test('load timeout after an account change is silent and marked accountChanged', () async {
+      app_state.prismUser = profileUser(id: 'user-a');
+      OfflineAssetStore.testOverride = _SwitchOnResolveStore(
+        directory: assets.directory,
+        onResolve: () {
+          app_state.prismUser = profileUser(id: 'user-b');
+          throw TimeoutException('load timed out');
+        },
+      );
+      addTearDown(() => OfflineAssetStore.testOverride = null);
+      final _FakeClient client = _FakeClient([aw.WallpaperOperationStatus.applied]);
+      aw.AsyncWallpaper.debugSetClient(client);
+
+      final WallpaperSetResult result = await WallpaperService.setWallpaper(
+        '/tmp/wall.png',
+        WallpaperTarget.home,
+        recordHistory: false,
+      );
+
+      expect(result.isSilent, isTrue);
+      expect(result.accountChanged, isTrue);
+      expect(result.isFailure, isFalse);
+      expect(client.requests, isEmpty);
+    });
+
+    test('sign-out and return to the same account before apply is silent and marked accountChanged', () async {
+      app_state.prismUser = profileUser(id: 'user-a');
+      final File image = await assets.createImage('relogin.png');
+      OfflineAssetStore.testOverride = _SwitchOnResolveStore(
+        directory: assets.directory,
+        onResolve: () {
+          WallpaperService.invalidatePendingHistoryWrites();
+          app_state.prismUser = profileUser(id: 'user-a');
+          return image;
+        },
+      );
+      addTearDown(() => OfflineAssetStore.testOverride = null);
+      final _FakeClient client = _FakeClient([aw.WallpaperOperationStatus.applied]);
+      aw.AsyncWallpaper.debugSetClient(client);
+
+      final WallpaperSetResult result = await WallpaperService.setWallpaper(
+        image.path,
+        WallpaperTarget.home,
+        recordHistory: false,
+      );
+
+      expect(result.isSilent, isTrue);
+      expect(result.accountChanged, isTrue);
+      expect(client.requests, isEmpty);
+    });
+
+    test('a cropper URI exception after an account change is silent and marked accountChanged', () async {
+      app_state.prismUser = profileUser(id: 'user-a');
+      const MethodChannel cropChannel = MethodChannel('prism/wallpaper_crop');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(cropChannel, (
+        _,
+      ) async {
+        app_state.prismUser = profileUser(id: 'user-b');
+        throw PlatformException(code: 'crop_failed');
+      });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          cropChannel,
+          null,
+        ),
+      );
+      final _FakeClient client = _FakeClient([aw.WallpaperOperationStatus.applied]);
+      aw.AsyncWallpaper.debugSetClient(client);
+
+      final WallpaperSetResult result = await WallpaperService.setWallpaper(
+        '/tmp/wall.png',
+        WallpaperTarget.lock,
+        useSystemCropper: true,
+        recordHistory: false,
+      );
+
+      expect(result.isSilent, isTrue);
+      expect(result.accountChanged, isTrue);
+      expect(client.requests, isEmpty);
+    });
+
+    test('a failed native apply after an account change is silent and marked accountChanged', () async {
+      app_state.prismUser = profileUser(id: 'user-a');
+      final _GatedClient client = _GatedClient(status: aw.WallpaperOperationStatus.failed, errorCode: 'apply-failed');
+      aw.AsyncWallpaper.debugSetClient(client);
+
+      final Future<WallpaperSetResult> pending = WallpaperService.setWallpaper(
+        '/tmp/wall.png',
+        WallpaperTarget.home,
+        recordHistory: false,
+      );
+      await client.started.future;
+      app_state.prismUser = profileUser(id: 'user-b');
+      client.finish.complete();
+      final WallpaperSetResult result = await pending;
+
+      expect(result.isSilent, isTrue);
+      expect(result.accountChanged, isTrue);
+      expect(client.requests, hasLength(1));
+    });
+
+    test('a slow apply timeout after an account change is silent without marking accountChanged', () async {
+      app_state.prismUser = profileUser(id: 'user-a');
+      final _GatedClient client = _GatedClient();
+      aw.AsyncWallpaper.debugSetClient(client);
+      WallpaperService.applyTimeout = const Duration(milliseconds: 30);
+      addTearDown(() => WallpaperService.applyTimeout = const Duration(seconds: 30));
+
+      final Future<WallpaperSetResult> pending = WallpaperService.setWallpaper(
+        '/tmp/wall.png',
+        WallpaperTarget.home,
+        recordHistory: false,
+      );
+      await client.started.future;
+      app_state.prismUser = profileUser(id: 'user-b');
+      final WallpaperSetResult result = await pending;
+      client.finish.complete();
+
+      expect(result.isSilent, isTrue);
+      expect(result.accountChanged, isFalse);
+      expect(result.isFailure, isFalse);
+      expect(result.isInfo, isFalse);
+    });
+
+    test('a slow apply still says so after a sign-out and sign-in to the same account', () async {
+      app_state.prismUser = profileUser(id: 'user-a');
+      final _GatedClient client = _GatedClient();
+      aw.AsyncWallpaper.debugSetClient(client);
+      WallpaperService.applyTimeout = const Duration(milliseconds: 30);
+      addTearDown(() => WallpaperService.applyTimeout = const Duration(seconds: 30));
+
+      final Future<WallpaperSetResult> pending = WallpaperService.setWallpaper(
+        '/tmp/wall.png',
+        WallpaperTarget.home,
+        recordHistory: false,
+      );
+      await client.started.future;
+      WallpaperService.invalidatePendingHistoryWrites();
+      app_state.prismUser = profileUser(id: 'user-a');
+      final WallpaperSetResult result = await pending;
+      client.finish.complete();
+
+      expect(result.isInfo, isTrue);
+      expect(result.accountChanged, isFalse);
+    });
   });
+}
+
+class _SwitchOnResolveStore extends OfflineAssetStore {
+  _SwitchOnResolveStore({required super.directory, required this.onResolve});
+
+  final File Function() onResolve;
+
+  @override
+  Future<File> resolve(String source, {bool allowNetwork = true}) => Future<File>.sync(onResolve);
 }
 
 class _ThrowingClient extends _FakeClient {

@@ -1240,7 +1240,7 @@ void main() {
       expect(progressive.display.full, isEmpty);
       expect(progressive.display.bestLink, thumbnail);
 
-      await tester.tap(find.text(_lockSegment()));
+      await tester.tap(find.text('Lock'));
       await tester.pumpAndSettle();
       final Finder clock = find.textContaining(RegExp(r'^\d{1,2}:\d{2}$'));
       final Stopwatch waited = Stopwatch()..start();
@@ -1318,7 +1318,7 @@ void main() {
       );
       expect(initial.display.full, isEmpty);
       expect(initial.display.bestLink, firstThumbnail);
-      await tester.tap(find.text(_lockSegment()));
+      await tester.tap(find.text('Lock'));
       await tester.pumpAndSettle();
       final Finder clock = find.textContaining(RegExp(r'^\d{1,2}:\d{2}$'));
       final Stopwatch firstSample = Stopwatch()..start();

@@ -18,6 +18,7 @@ Future<String?> Function(
   required WallpaperSource? wallpaperSource,
   required OriginalAccessAction action,
   required String label,
+  bool Function()? isActive,
 })
 livePhotoResolveOriginal = resolveOriginalWithConsent;
 
@@ -61,17 +62,18 @@ Future<void> openLivePhoto(
     depthMapUrl: depthMapUrl,
     tint: tint,
     canExport: allowed,
-    resolveSource: () async {
-      if (!allowed() || !context.mounted) return null;
+    resolveSource: (sheetContext, isActive) async {
+      if (!allowed() || !sheetContext.mounted) return null;
       final String? source = await livePhotoResolveOriginal(
-        context,
+        sheetContext,
         url: url,
         wallpaperId: wallId,
         wallpaperSource: wallpaperSource,
         action: OriginalAccessAction.download,
         label: label,
+        isActive: isActive,
       );
-      return allowed() && context.mounted ? source : null;
+      return allowed() && sheetContext.mounted ? source : null;
     },
   );
 }

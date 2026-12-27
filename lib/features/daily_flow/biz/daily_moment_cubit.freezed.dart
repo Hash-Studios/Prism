@@ -14,7 +14,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$DailyMomentState {
 
- DailyMomentStep? get step; bool get busy; bool get done; bool get unavailable; bool get error; StreakClaimResult? get receipt; int? get coins; String? get itemId; int get chestCost; int get balance;
+ DailyMomentStep? get step; bool get busy; bool get done; bool get unavailable; bool get error; StreakClaimResult? get receipt; int? get coins; String? get itemId; int get chestCost; int get questsLeft; int get balance;
 /// Create a copy of DailyMomentState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -25,16 +25,16 @@ $DailyMomentStateCopyWith<DailyMomentState> get copyWith => _$DailyMomentStateCo
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DailyMomentState&&(identical(other.step, step) || other.step == step)&&(identical(other.busy, busy) || other.busy == busy)&&(identical(other.done, done) || other.done == done)&&(identical(other.unavailable, unavailable) || other.unavailable == unavailable)&&(identical(other.error, error) || other.error == error)&&(identical(other.receipt, receipt) || other.receipt == receipt)&&(identical(other.coins, coins) || other.coins == coins)&&(identical(other.itemId, itemId) || other.itemId == itemId)&&(identical(other.chestCost, chestCost) || other.chestCost == chestCost)&&(identical(other.balance, balance) || other.balance == balance));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DailyMomentState&&(identical(other.step, step) || other.step == step)&&(identical(other.busy, busy) || other.busy == busy)&&(identical(other.done, done) || other.done == done)&&(identical(other.unavailable, unavailable) || other.unavailable == unavailable)&&(identical(other.error, error) || other.error == error)&&(identical(other.receipt, receipt) || other.receipt == receipt)&&(identical(other.coins, coins) || other.coins == coins)&&(identical(other.itemId, itemId) || other.itemId == itemId)&&(identical(other.chestCost, chestCost) || other.chestCost == chestCost)&&(identical(other.questsLeft, questsLeft) || other.questsLeft == questsLeft)&&(identical(other.balance, balance) || other.balance == balance));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,step,busy,done,unavailable,error,receipt,coins,itemId,chestCost,balance);
+int get hashCode => Object.hash(runtimeType,step,busy,done,unavailable,error,receipt,coins,itemId,chestCost,questsLeft,balance);
 
 @override
 String toString() {
-  return 'DailyMomentState(step: $step, busy: $busy, done: $done, unavailable: $unavailable, error: $error, receipt: $receipt, coins: $coins, itemId: $itemId, chestCost: $chestCost, balance: $balance)';
+  return 'DailyMomentState(step: $step, busy: $busy, done: $done, unavailable: $unavailable, error: $error, receipt: $receipt, coins: $coins, itemId: $itemId, chestCost: $chestCost, questsLeft: $questsLeft, balance: $balance)';
 }
 
 
@@ -45,7 +45,7 @@ abstract mixin class $DailyMomentStateCopyWith<$Res>  {
   factory $DailyMomentStateCopyWith(DailyMomentState value, $Res Function(DailyMomentState) _then) = _$DailyMomentStateCopyWithImpl;
 @useResult
 $Res call({
- DailyMomentStep? step, bool busy, bool done, bool unavailable, bool error, StreakClaimResult? receipt, int? coins, String? itemId, int chestCost, int balance
+ DailyMomentStep? step, bool busy, bool done, bool unavailable, bool error, StreakClaimResult? receipt, int? coins, String? itemId, int chestCost, int questsLeft, int balance
 });
 
 
@@ -62,7 +62,7 @@ class _$DailyMomentStateCopyWithImpl<$Res>
 
 /// Create a copy of DailyMomentState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? step = freezed,Object? busy = null,Object? done = null,Object? unavailable = null,Object? error = null,Object? receipt = freezed,Object? coins = freezed,Object? itemId = freezed,Object? chestCost = null,Object? balance = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? step = freezed,Object? busy = null,Object? done = null,Object? unavailable = null,Object? error = null,Object? receipt = freezed,Object? coins = freezed,Object? itemId = freezed,Object? chestCost = null,Object? questsLeft = null,Object? balance = null,}) {
   return _then(_self.copyWith(
 step: freezed == step ? _self.step : step // ignore: cast_nullable_to_non_nullable
 as DailyMomentStep?,busy: null == busy ? _self.busy : busy // ignore: cast_nullable_to_non_nullable
@@ -73,6 +73,7 @@ as bool,receipt: freezed == receipt ? _self.receipt : receipt // ignore: cast_nu
 as StreakClaimResult?,coins: freezed == coins ? _self.coins : coins // ignore: cast_nullable_to_non_nullable
 as int?,itemId: freezed == itemId ? _self.itemId : itemId // ignore: cast_nullable_to_non_nullable
 as String?,chestCost: null == chestCost ? _self.chestCost : chestCost // ignore: cast_nullable_to_non_nullable
+as int,questsLeft: null == questsLeft ? _self.questsLeft : questsLeft // ignore: cast_nullable_to_non_nullable
 as int,balance: null == balance ? _self.balance : balance // ignore: cast_nullable_to_non_nullable
 as int,
   ));
@@ -159,10 +160,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( DailyMomentStep? step,  bool busy,  bool done,  bool unavailable,  bool error,  StreakClaimResult? receipt,  int? coins,  String? itemId,  int chestCost,  int balance)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( DailyMomentStep? step,  bool busy,  bool done,  bool unavailable,  bool error,  StreakClaimResult? receipt,  int? coins,  String? itemId,  int chestCost,  int questsLeft,  int balance)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _DailyMomentState() when $default != null:
-return $default(_that.step,_that.busy,_that.done,_that.unavailable,_that.error,_that.receipt,_that.coins,_that.itemId,_that.chestCost,_that.balance);case _:
+return $default(_that.step,_that.busy,_that.done,_that.unavailable,_that.error,_that.receipt,_that.coins,_that.itemId,_that.chestCost,_that.questsLeft,_that.balance);case _:
   return orElse();
 
 }
@@ -180,10 +181,10 @@ return $default(_that.step,_that.busy,_that.done,_that.unavailable,_that.error,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( DailyMomentStep? step,  bool busy,  bool done,  bool unavailable,  bool error,  StreakClaimResult? receipt,  int? coins,  String? itemId,  int chestCost,  int balance)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( DailyMomentStep? step,  bool busy,  bool done,  bool unavailable,  bool error,  StreakClaimResult? receipt,  int? coins,  String? itemId,  int chestCost,  int questsLeft,  int balance)  $default,) {final _that = this;
 switch (_that) {
 case _DailyMomentState():
-return $default(_that.step,_that.busy,_that.done,_that.unavailable,_that.error,_that.receipt,_that.coins,_that.itemId,_that.chestCost,_that.balance);case _:
+return $default(_that.step,_that.busy,_that.done,_that.unavailable,_that.error,_that.receipt,_that.coins,_that.itemId,_that.chestCost,_that.questsLeft,_that.balance);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -200,10 +201,10 @@ return $default(_that.step,_that.busy,_that.done,_that.unavailable,_that.error,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( DailyMomentStep? step,  bool busy,  bool done,  bool unavailable,  bool error,  StreakClaimResult? receipt,  int? coins,  String? itemId,  int chestCost,  int balance)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( DailyMomentStep? step,  bool busy,  bool done,  bool unavailable,  bool error,  StreakClaimResult? receipt,  int? coins,  String? itemId,  int chestCost,  int questsLeft,  int balance)?  $default,) {final _that = this;
 switch (_that) {
 case _DailyMomentState() when $default != null:
-return $default(_that.step,_that.busy,_that.done,_that.unavailable,_that.error,_that.receipt,_that.coins,_that.itemId,_that.chestCost,_that.balance);case _:
+return $default(_that.step,_that.busy,_that.done,_that.unavailable,_that.error,_that.receipt,_that.coins,_that.itemId,_that.chestCost,_that.questsLeft,_that.balance);case _:
   return null;
 
 }
@@ -215,7 +216,7 @@ return $default(_that.step,_that.busy,_that.done,_that.unavailable,_that.error,_
 
 
 class _DailyMomentState extends DailyMomentState {
-  const _DailyMomentState({this.step, this.busy = false, this.done = false, this.unavailable = false, this.error = false, this.receipt, this.coins, this.itemId, this.chestCost = 0, this.balance = 0}): super._();
+  const _DailyMomentState({this.step, this.busy = false, this.done = false, this.unavailable = false, this.error = false, this.receipt, this.coins, this.itemId, this.chestCost = 0, this.questsLeft = 0, this.balance = 0}): super._();
   
 
 @override final  DailyMomentStep? step;
@@ -227,6 +228,7 @@ class _DailyMomentState extends DailyMomentState {
 @override final  int? coins;
 @override final  String? itemId;
 @override@JsonKey() final  int chestCost;
+@override@JsonKey() final  int questsLeft;
 @override@JsonKey() final  int balance;
 
 /// Create a copy of DailyMomentState
@@ -239,16 +241,16 @@ _$DailyMomentStateCopyWith<_DailyMomentState> get copyWith => __$DailyMomentStat
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DailyMomentState&&(identical(other.step, step) || other.step == step)&&(identical(other.busy, busy) || other.busy == busy)&&(identical(other.done, done) || other.done == done)&&(identical(other.unavailable, unavailable) || other.unavailable == unavailable)&&(identical(other.error, error) || other.error == error)&&(identical(other.receipt, receipt) || other.receipt == receipt)&&(identical(other.coins, coins) || other.coins == coins)&&(identical(other.itemId, itemId) || other.itemId == itemId)&&(identical(other.chestCost, chestCost) || other.chestCost == chestCost)&&(identical(other.balance, balance) || other.balance == balance));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DailyMomentState&&(identical(other.step, step) || other.step == step)&&(identical(other.busy, busy) || other.busy == busy)&&(identical(other.done, done) || other.done == done)&&(identical(other.unavailable, unavailable) || other.unavailable == unavailable)&&(identical(other.error, error) || other.error == error)&&(identical(other.receipt, receipt) || other.receipt == receipt)&&(identical(other.coins, coins) || other.coins == coins)&&(identical(other.itemId, itemId) || other.itemId == itemId)&&(identical(other.chestCost, chestCost) || other.chestCost == chestCost)&&(identical(other.questsLeft, questsLeft) || other.questsLeft == questsLeft)&&(identical(other.balance, balance) || other.balance == balance));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,step,busy,done,unavailable,error,receipt,coins,itemId,chestCost,balance);
+int get hashCode => Object.hash(runtimeType,step,busy,done,unavailable,error,receipt,coins,itemId,chestCost,questsLeft,balance);
 
 @override
 String toString() {
-  return 'DailyMomentState(step: $step, busy: $busy, done: $done, unavailable: $unavailable, error: $error, receipt: $receipt, coins: $coins, itemId: $itemId, chestCost: $chestCost, balance: $balance)';
+  return 'DailyMomentState(step: $step, busy: $busy, done: $done, unavailable: $unavailable, error: $error, receipt: $receipt, coins: $coins, itemId: $itemId, chestCost: $chestCost, questsLeft: $questsLeft, balance: $balance)';
 }
 
 
@@ -259,7 +261,7 @@ abstract mixin class _$DailyMomentStateCopyWith<$Res> implements $DailyMomentSta
   factory _$DailyMomentStateCopyWith(_DailyMomentState value, $Res Function(_DailyMomentState) _then) = __$DailyMomentStateCopyWithImpl;
 @override @useResult
 $Res call({
- DailyMomentStep? step, bool busy, bool done, bool unavailable, bool error, StreakClaimResult? receipt, int? coins, String? itemId, int chestCost, int balance
+ DailyMomentStep? step, bool busy, bool done, bool unavailable, bool error, StreakClaimResult? receipt, int? coins, String? itemId, int chestCost, int questsLeft, int balance
 });
 
 
@@ -276,7 +278,7 @@ class __$DailyMomentStateCopyWithImpl<$Res>
 
 /// Create a copy of DailyMomentState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? step = freezed,Object? busy = null,Object? done = null,Object? unavailable = null,Object? error = null,Object? receipt = freezed,Object? coins = freezed,Object? itemId = freezed,Object? chestCost = null,Object? balance = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? step = freezed,Object? busy = null,Object? done = null,Object? unavailable = null,Object? error = null,Object? receipt = freezed,Object? coins = freezed,Object? itemId = freezed,Object? chestCost = null,Object? questsLeft = null,Object? balance = null,}) {
   return _then(_DailyMomentState(
 step: freezed == step ? _self.step : step // ignore: cast_nullable_to_non_nullable
 as DailyMomentStep?,busy: null == busy ? _self.busy : busy // ignore: cast_nullable_to_non_nullable
@@ -287,6 +289,7 @@ as bool,receipt: freezed == receipt ? _self.receipt : receipt // ignore: cast_nu
 as StreakClaimResult?,coins: freezed == coins ? _self.coins : coins // ignore: cast_nullable_to_non_nullable
 as int?,itemId: freezed == itemId ? _self.itemId : itemId // ignore: cast_nullable_to_non_nullable
 as String?,chestCost: null == chestCost ? _self.chestCost : chestCost // ignore: cast_nullable_to_non_nullable
+as int,questsLeft: null == questsLeft ? _self.questsLeft : questsLeft // ignore: cast_nullable_to_non_nullable
 as int,balance: null == balance ? _self.balance : balance // ignore: cast_nullable_to_non_nullable
 as int,
   ));

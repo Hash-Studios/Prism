@@ -17,6 +17,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/features/in_app_notifications/views/widgets/notification_settings_sheet.dart';
 import 'package:Prism/features/premium/views/pages/trial_timeline_page.dart';
+import 'package:Prism/features/premium/views/widgets/guest_plans_sheet.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
@@ -67,10 +68,14 @@ class PaywallOrchestrator {
 
   /// A RevenueCat setup or offerings call that never settles must not leave the caller loading forever.
   static const Duration _loadTimeout = Duration(seconds: 10);
+
+  /// Prices are a courtesy before sign-in, so a slow store sends a guest to sign-in sooner.
+  static const Duration _guestPlansTimeout = Duration(seconds: 3);
   static const Duration _permissionRequestTimeout = Duration(seconds: 2);
   bool get _rcPaywallsEnabled => app_state.useRcPaywalls;
   SettingsLocalDataSource get _settings => getIt<SettingsLocalDataSource>();
   int _activePresentations = 0;
+  bool _guestPlansActive = false;
 
   /// The root navigator context. The trial timeline is a Flutter page, and many callers pass no context.
   BuildContext? Function()? navigatorContext;
@@ -83,6 +88,9 @@ class PaywallOrchestrator {
 
   @visibleForTesting
   Future<TrialOfferLookup> Function(Offering offering)? trialOfferLookupOverride;
+
+  @visibleForTesting
+  Future<Offering?> Function()? guestOfferingOverride;
 
   /// True while a paywall is loading or on screen. Prompts that Prism opens on its own wait until it is false.
   final PaywallPresentationGate _presentationGate = PaywallPresentationGate();
@@ -112,11 +120,42 @@ class PaywallOrchestrator {
   }) async {
     if (!app_state.prismUser.loggedIn) {
       if (context == null) return PaywallResultValue.guestSignInRequired;
+      if (!await _showGuestPlans(context) || !context.mounted) return PaywallResultValue.guestSignInRequired;
       final bool signedIn = await requireSignedInAction(context, triggerSource: 'paywall.$placement');
       if (!signedIn || !context.mounted) return PaywallResultValue.guestSignInRequired;
     }
     final BuildContext? presentationContext = context?.mounted == true ? context : null;
     return _present(placement: placement, source: source, messages: messages, context: presentationContext);
+  }
+
+  /// True when the guest goes on to sign-in. A second tap while the prices load must not open a second sheet.
+  Future<bool> _showGuestPlans(BuildContext context) async {
+    if (_guestPlansActive) return false;
+    _guestPlansActive = true;
+    try {
+      final Offering? offering = await _guestOffering();
+      // The guest can leave the page or open another sheet, such as the sign-in for Restore, while the prices load.
+      if (!context.mounted || ModalRoute.of(context)?.isCurrent == false) return false;
+      return offering == null || await showGuestPlansSheet(context, offering);
+    } finally {
+      _guestPlansActive = false;
+    }
+  }
+
+  /// The plans a guest sees before sign-in. Null sends the guest straight to sign-in.
+  Future<Offering?> _guestOffering() async {
+    if (!_rcPaywallsEnabled) return null;
+    try {
+      final Future<Offering?> Function()? override = guestOfferingOverride;
+      if (override != null) return await override();
+      return await PurchasesService.instance
+          .ensureConfigured('')
+          .then((_) => PurchasesService.instance.proOffering(timeout: _guestPlansTimeout))
+          .timeout(_guestPlansTimeout);
+    } catch (error, stackTrace) {
+      logger.w('Plans for a guest did not load.', error: error, stackTrace: stackTrace);
+      return null;
+    }
   }
 
   Future<PaywallResultValue> _present({

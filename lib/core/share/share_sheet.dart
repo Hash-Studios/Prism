@@ -90,14 +90,6 @@ typedef PendingShareSheetOpen =
       String sourceContext,
     );
 
-/// [showShareSheet] with content that is still loading. See [PendingShareSheetOpen].
-Future<void> showPendingShareSheet(
-  BuildContext context,
-  ShareCardContent draft,
-  Future<ShareCardContent?> ready,
-  String sourceContext,
-) => showShareSheet(context, draft, sourceContext, ready: ready);
-
 ShareCardContent _shareSafe(ShareCardContent content) => ShareCardContent(
   imageUrl: content.imageUrl,
   link: content.link,

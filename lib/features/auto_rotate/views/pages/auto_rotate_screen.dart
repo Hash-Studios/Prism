@@ -53,7 +53,7 @@ String _targetLabel(AppLocalizations l10n, WallpaperTarget target) => switch (ta
   WallpaperTarget.both => l10n.wallpaperAutoRotateBothScreens,
 };
 
-String _sourceLabel(AppLocalizations l10n, AutoRotateSource source) => switch (source) {
+String autoRotateSourceLabel(AppLocalizations l10n, AutoRotateSource source) => switch (source) {
   AutoRotateSource.favourites => l10n.wallpaperAutoRotateSourceFavourites,
   AutoRotateSource.downloads => l10n.wallpaperAutoRotateSourceDownloads,
   AutoRotateSource.category => l10n.wallpaperAutoRotateSourceCategory,
@@ -96,6 +96,22 @@ class AutoRotateScreen extends StatefulWidget {
   final String? folderId;
   final String? folderName;
 
+  static final Set<_AutoRotateScreenState> _open = <_AutoRotateScreenState>{};
+
+  /// True while this screen is on top and rendering the start error for [state], so a failed restart needs no toast.
+  static bool showsStartError(AutoRotateState state) {
+    if (!state.loaded ||
+        !state.isPro ||
+        !state.startFailed ||
+        state.status.lastError != null ||
+        (state.status.isRunning && !state.config.enabled)) {
+      return false;
+    }
+    return _open.any(
+      (_AutoRotateScreenState screen) => !screen._initializationFailed && (screen._route?.isCurrent ?? false),
+    );
+  }
+
   @override
   State<AutoRotateScreen> createState() => _AutoRotateScreenState();
 }
@@ -103,6 +119,7 @@ class AutoRotateScreen extends StatefulWidget {
 class _AutoRotateScreenState extends State<AutoRotateScreen> {
   bool _initializationFailed = false;
   bool _started = false;
+  ModalRoute<Object?>? _route;
   final String _offeredFolderOwnerId = app_state.prismUser.id;
   StreamSubscription<SessionState>? _sessionSubscription;
   late ({String id, String name})? _offeredFolder = widget.folderId == null || widget.folderId!.isEmpty
@@ -114,6 +131,8 @@ class _AutoRotateScreenState extends State<AutoRotateScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    AutoRotateScreen._open.add(this);
     _sessionSubscription ??= context.read<SessionBloc>().stream.listen((SessionState session) {
       if (mounted &&
           session.status == LoadStatus.success &&
@@ -130,6 +149,7 @@ class _AutoRotateScreenState extends State<AutoRotateScreen> {
 
   @override
   void dispose() {
+    AutoRotateScreen._open.remove(this);
     unawaited(_sessionSubscription?.cancel());
     super.dispose();
   }
@@ -650,7 +670,8 @@ class _Controls extends StatelessWidget {
           context.l10n.wallpaperAutoRotateSourceLabel,
           chips(
             <AutoRotateSource, String>{
-              for (final AutoRotateSource source in AutoRotateSource.values) source: _sourceLabel(context.l10n, source),
+              for (final AutoRotateSource source in AutoRotateSource.values)
+                source: autoRotateSourceLabel(context.l10n, source),
               AutoRotateSource.category: config.source == AutoRotateSource.category
                   ? '${context.l10n.wallpaperAutoRotateSourceCategory}: ${categoryDisplayName(config.categoryName, context.l10n)}'
                   : context.l10n.wallpaperAutoRotateSourceCategory,

@@ -20,7 +20,7 @@ test("loading the callable entrypoint does not load image SDKs", () => {
   const script = [
     "const index = require(process.argv[1]);",
     "if (typeof index.awardCoins?.run !== 'function') throw new Error('awardCoins callable is unavailable');",
-    "const cache = Object.keys(require.cache);",
+    "const cache = Object.keys(require.cache).map((filename) => filename.replaceAll('\\\\', '/'));",
     "const loaded = cache.filter((filename) =>",
     "  /(?:^|\\/)node_modules\\/(?:sharp|@google-cloud\\/vision)(?:\\/|$)/.test(filename));",
     "if (loaded.length) throw new Error(`image SDKs loaded: ${loaded.join(', ')}`);",
@@ -40,7 +40,7 @@ test("the Studio image path lazily loads sharp and keeps its image output", () =
     "Promise.all([imageSignature(image), renderWallpaper(image)]).then(([signature, rendered]) => {",
     "  if (signature !== Buffer.alloc(16 * 36).toString('base64')) throw new Error('unexpected image signature');",
     "  if (rendered.width !== 10 || rendered.height !== 20) throw new Error('unexpected rendered dimensions');",
-    "  const cache = Object.keys(require.cache);",
+    "  const cache = Object.keys(require.cache).map((filename) => filename.replaceAll('\\\\', '/'));",
     "  if (!cache.some((filename) => /(?:^|\\/)node_modules\\/sharp(?:\\/|$)/.test(filename))) {",
     "    throw new Error('sharp was not cached after image work');",
     "  }",

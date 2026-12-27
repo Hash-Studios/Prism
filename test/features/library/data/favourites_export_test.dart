@@ -38,6 +38,20 @@ void main() {
     expect(decoded['favourites'], isEmpty);
   });
 
+  test('two exports in the same moment never share a file', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('favourites_export_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+
+    final List<File> files = await Future.wait(<Future<File>>[
+      writeFavouritesExportFile([prismFav('a')], directory: dir, now: now),
+      writeFavouritesExportFile([prismFav('b'), prismFav('c')], directory: dir, now: now),
+    ]);
+
+    expect(files.first.path, isNot(files.last.path));
+    expect((jsonDecode(files.first.readAsStringSync()) as Map<String, Object?>)['count'], 1);
+    expect((jsonDecode(files.last.readAsStringSync()) as Map<String, Object?>)['count'], 2);
+  });
+
   test('the file name carries the date', () {
     expect(favouritesExportFileName(now), 'prism-favourites-2026-03-09.json');
   });
@@ -48,7 +62,8 @@ void main() {
 
     final File file = await writeFavouritesExportFile([prismFav('a')], directory: dir, now: now);
 
-    expect(file.path, '${dir.path}/prism-favourites-2026-03-09.json');
+    expect(file.path, startsWith('${dir.path}/'));
+    expect(file.uri.pathSegments.last, 'prism-favourites-2026-03-09.json');
     expect((jsonDecode(file.readAsStringSync()) as Map<String, Object?>)['count'], 1);
   });
 }

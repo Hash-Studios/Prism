@@ -31,7 +31,7 @@ check_pattern() {
 
   while IFS= read -r line; do
     local file
-    file="$(echo "$line" | cut -d: -f1)"
+    file="${line%%:*}"
     if [[ "$file" =~ $EXCLUDE_REGEX ]]; then
       continue
     fi

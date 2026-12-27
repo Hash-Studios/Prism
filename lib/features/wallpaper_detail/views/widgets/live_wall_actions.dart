@@ -249,8 +249,11 @@ class _LiveSaveVideoButtonState extends State<LiveSaveVideoButton> {
   }
 }
 
-class LiveIosNote extends StatelessWidget {
-  const LiveIosNote({super.key});
+/// What a live wall cannot do on this phone.
+class LiveNote extends StatelessWidget {
+  const LiveNote(this.text, {super.key});
+
+  final String text;
 
   @override
   Widget build(BuildContext context) {
@@ -259,7 +262,7 @@ class LiveIosNote extends StatelessWidget {
       children: <Widget>[
         Icon(Icons.info_outline_rounded, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
         const SizedBox(width: PrismSpace.xs),
-        Expanded(child: Text(context.l10n.liveWallIosBody, style: PrismTextStyles.body(context))),
+        Expanded(child: Text(text, style: PrismTextStyles.body(context))),
       ],
     );
   }

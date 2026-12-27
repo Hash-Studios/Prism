@@ -492,3 +492,43 @@ test("quote is not an entitlement and acquisition rechecks changed price and gra
   assert.equal(store.get("usersv2/user/private/economy")?.graceDownloadsUsed, 0);
   assert.equal([...store.keys()].some((key) => key.startsWith("coinTransactions/")), false);
 });
+
+test("classification, economy and signing start together and classification failure charges nothing", async (t) => {
+  for (const signOutcome of ["slow", "reject"] as const) {
+    await t.test(signOutcome, async (subtest) => {
+      const store = setup(subtest);
+      const events: string[] = [];
+      let releaseClassification!: () => void;
+      let releaseSign!: () => void;
+      const classificationGate = new Promise<void>((resolve) => {
+        releaseClassification = resolve;
+      });
+      const signGate = new Promise<void>((resolve) => {
+        releaseSign = resolve;
+      });
+      subtest.mock.method(admin.remoteConfig(), "getTemplate", async () => {
+        events.push("classification_start");
+        await classificationGate;
+        throw new Error("classification offline");
+      });
+      subtest.mock.method(originalAccessDelivery, "sign", async () => {
+        events.push("sign_start");
+        releaseClassification();
+        await signGate;
+        if (signOutcome === "reject") throw new Error("sign offline");
+        return {url: "https://private.test/signed", objectId: OBJECT_ID, expiresAt: Date.now() + 60_000};
+      });
+      const pending = resolveOriginalAccess.run(request());
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(events.sort(), ["classification_start", "sign_start"]);
+      releaseSign();
+      await assert.rejects(() => pending, {
+        code: "unavailable",
+        message: "Original access classification is unavailable.",
+      });
+      assert.equal(store.get("usersv2/user")?.coins, 100);
+      assert.equal(store.get("usersv2/user/private/economy")?.graceDownloadsUsed, 100);
+      assert.equal([...store.keys()].some((key) => key.startsWith("coinTransactions/")), false);
+    });
+  }
+});

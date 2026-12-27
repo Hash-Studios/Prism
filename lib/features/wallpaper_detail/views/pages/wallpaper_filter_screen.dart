@@ -81,7 +81,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
   final List<File> _sharedFiles = <File>[];
   final Set<String> _ownedExportDirectories = <String>{};
   final List<WallpaperFilter> _stack = <WallpaperFilter>[];
-  WallpaperAdjustments _adjustments = WallpaperAdjustments.none;
+
+  /// The preview and the slider rows listen to this, so a drag step does not rebuild the screen.
+  final ValueNotifier<WallpaperAdjustments> _adjustments = ValueNotifier(WallpaperAdjustments.none);
   final Map<KernelEffect, ui.ImageFilter> _kernelThumbFilters = <KernelEffect, ui.ImageFilter>{};
   final Set<int> _sourceDecodeWidths = <int>{};
   ImageProvider get _thumbProvider => ResizeImage(FileImage(File(widget.filePath)), width: 160);
@@ -114,11 +116,12 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
           filterName: _editLabel.isEmpty ? null : _editLabel,
           cancelled: !_applied,
           cropped: _isCropped,
-          adjusted: !_adjustments.isNone,
+          adjusted: !_adjustments.value.isNone,
           action: _completedAction ?? 'abandon',
         ),
       ),
     );
+    _adjustments.dispose();
     _tabs.dispose();
     if (!_phoneSetInProgress) {
       for (final File file in _sharedFiles) {
@@ -161,7 +164,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       _previewLoaded = false;
       _previewPixelsPerSourcePixel = null;
       _stack.clear();
-      _adjustments = WallpaperAdjustments.none;
+      _adjustments.value = WallpaperAdjustments.none;
       _comparing = false;
     });
     unawaited(_readImageSize());
@@ -198,9 +201,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     }
   }
 
-  String get _editLabel => <String>[..._stack.map((f) => f.name), if (!_adjustments.isNone) 'Adjust'].join('+');
+  String get _editLabel => <String>[..._stack.map((f) => f.name), if (!_adjustments.value.isNone) 'Adjust'].join('+');
 
-  bool get _isFiltered => _stack.isNotEmpty || !_adjustments.isNone;
+  bool get _isFiltered => _stack.isNotEmpty || !_adjustments.value.isNone;
 
   bool get _isCropped => !(_crop?.isIdentity ?? true);
 
@@ -240,8 +243,15 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     _resetCrop();
     setState(() {
       _stack.clear();
-      _adjustments = WallpaperAdjustments.none;
+      _adjustments.value = WallpaperAdjustments.none;
     });
+  }
+
+  void _adjust(WallpaperAdjustments Function(WallpaperAdjustments) update) {
+    final bool wasNone = _adjustments.value.isNone;
+    _adjustments.value = update(_adjustments.value);
+    // The Reset button and the compare hint change only here.
+    if (_adjustments.value.isNone != wasNone) setState(() {});
   }
 
   void _resetCrop() {
@@ -278,7 +288,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     final int sourceGeneration = _sourceLoadGeneration;
     bool sourceIsCurrent() => mounted && sourceGeneration == _sourceLoadGeneration;
     final List<WallpaperFilter> stack = List<WallpaperFilter>.of(_stack);
-    final WallpaperAdjustments adjustments = _adjustments;
+    final WallpaperAdjustments adjustments = _adjustments.value;
     final CropSpec? crop = _crop;
     final double? pixelsPerSourcePixel = _previewPixelsPerSourcePixel;
     final Size screenPixels = MediaQuery.sizeOf(context) * MediaQuery.devicePixelRatioOf(context);
@@ -365,8 +375,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       useSystemCropper: placed == null && choice.useSystemCropper,
       recordHistory: false,
     );
+    final bool sameOwner = app_state.prismUser.loggedIn && owner == app_state.prismUser.id;
     // A cancelled set changed nothing.
-    if (!result.isFailure && !result.isSilent) {
+    if (sameOwner && !result.isFailure && !result.isSilent) {
       _applied = true;
       _completedAction = 'set';
       _trackCropApplied();
@@ -384,7 +395,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         ),
       ),
     );
-    if (mounted) {
+    if (mounted && sameOwner) {
       try {
         reportWallpaperSetResult(
           context,
@@ -464,7 +475,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
 
     final CoinGateResult result = await CoinGate.forContext(context).run(spec(sourceTag));
     // A failed or refunded export must not leave the filter unlocked for the session.
-    if (result == CoinGateResult.performed) {
+    if (result == CoinGateResult.performed && app_state.prismUser.loggedIn && owner == app_state.prismUser.id) {
       _premiumFilterUnlockedForSession = true;
     }
   }
@@ -493,9 +504,12 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
       action: CoinSpendAction.premiumFilter,
       sourceTag: 'coins.filter.insufficient_balance_nudge',
       onGetCoins: () => tappedGetCoins = true,
-      message: (missing) => context.l10n.wallpaperFilterApplyCost(CoinPolicy.premiumFilter, missing),
+      message: (missing) => <String>[
+        context.l10n.wallpaperFilterApplyCost(CoinPolicy.premiumFilter, missing),
+        if (prompt.adUnavailable) context.l10n.economyAdUnavailable,
+      ].join(' '),
       options: [
-        CoinGateOption(label: watchAdOptionLabel(context.l10n), value: CoinGateChoice.watchAd),
+        if (prompt.canWatchAd) CoinGateOption(label: watchAdOptionLabel(context.l10n), value: CoinGateChoice.watchAd),
         CoinGateOption(label: context.l10n.wallpaperSeePrismPro, value: CoinGateChoice.upgrade, outlined: true),
       ],
     );
@@ -547,7 +561,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
               const WallpaperFilterActionOutcomeEvent(action: 'download', result: EventResultValue.success),
             ),
           );
-          toasts.success(wallpaperSavedMessage(l10n));
+          toasts.success(savedWallpaperMessage(l10n: l10n));
           if (mounted) unawaited(showIosSetWallpaperGuide(context));
         } catch (error) {
           logger.w('Wallpaper saved but follow-up failed', error: error);
@@ -639,7 +653,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
           const WallpaperFilterActionOutcomeEvent(action: 'set', result: EventResultValue.failure, reason: 'timed_out'),
         ),
       );
-      toasts.error(l10n.wallpaperExportTimedOut);
+      if (app_state.prismUser.loggedIn && owner == app_state.prismUser.id) {
+        toasts.error(l10n.wallpaperExportTimedOut);
+      }
       return false;
     } catch (e) {
       unawaited(
@@ -648,7 +664,9 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         ),
       );
       logger.e('Unexpected filter render failure', error: e);
-      toasts.error(l10n.wallpaperGenericError);
+      if (app_state.prismUser.loggedIn && owner == app_state.prismUser.id) {
+        toasts.error(l10n.wallpaperGenericError);
+      }
       return false;
     }
     if (!mounted ||
@@ -690,16 +708,18 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         return true;
       }
       final WallpaperSetResult result = await _setWallpaper(path, choice);
+      final bool sameOwner = app_state.prismUser.loggedIn && owner == app_state.prismUser.id;
       // The phone's own wallpaper screen needs the edit after this returns, so it stays until the editor closes.
       if (mounted &&
+          sameOwner &&
           offersPhoneWallpaperScreen(result, choice.target) &&
           _ownedExportDirectories.contains(imageFile.parent.path)) {
         _sharedFiles.add(imageFile);
       }
-      if (result.isSuccess || result.isInfo) {
+      if (sameOwner && (result.isSuccess || result.isInfo)) {
         if (mounted) Navigator.of(context).pop();
       }
-      return !result.isFailure;
+      return !result.isFailure && !result.accountChanged;
     } finally {
       await choice?.placed?.discard();
       if (!_sharedFiles.contains(imageFile)) await _deleteEditedFile(imageFile);
@@ -736,8 +756,8 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
             const SetWallpaperChoice(WallpaperTarget.lock, useSystemCropper: true),
             offerPhoneScreen: false,
           );
-          if ((result.isSuccess || result.isInfo) && mounted) Navigator.of(context).pop();
-          return !result.isFailure;
+          if ((result.isSuccess || result.isInfo) && isCurrent() && mounted) Navigator.of(context).pop();
+          return !result.isFailure && !result.accountChanged;
         },
         sourceTag: 'coins.filter.set',
         filterLabel: filterLabel,
@@ -916,7 +936,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
                       kernelThumbFilters: _kernelThumbFilters,
                       onClear: () => setState(_stack.clear),
                       onToggle: _toggleFilter,
-                      onAdjust: (update) => setState(() => _adjustments = update(_adjustments)),
+                      onAdjust: _adjust,
                       crop: _crop,
                       onCropPreset: _pickCropPreset,
                       onRotate: _rotateCrop,
@@ -1006,16 +1026,28 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
     );
   }
 
+  /// [image] with the filters and adjustments on it, or alone when [shortSide] is 0.
+  Widget _filtered(Widget image, double shortSide) => ValueListenableBuilder<WallpaperAdjustments>(
+    valueListenable: _adjustments,
+    child: image,
+    builder: (_, adjustments, child) {
+      final ui.ImageFilter? filter = shortSide > 0 ? buildEditFilter(_stack, adjustments, shortSide) : null;
+      return filter == null ? child! : ImageFiltered(imageFilter: filter, child: child);
+    },
+  );
+
   Widget _buildCropFrame(CropSpec crop, double dpr) {
     return LayoutBuilder(
       builder: (context, constraints) {
         final double scale = CropFrameView.fitScale(crop, constraints.biggest);
         _notePreviewScale(scale * dpr);
-        Widget image = _sourceImage(crop, crop.sourceWidth * scale * dpr);
+        final Widget image = _sourceImage(crop, crop.sourceWidth * scale * dpr);
         final double shortSide = math.min(crop.viewWidth, crop.viewHeight) * scale;
-        final ui.ImageFilter? filter = shortSide > 0 ? buildEditFilter(_stack, _adjustments, shortSide) : null;
-        if (filter != null) image = ImageFiltered(imageFilter: filter, child: image);
-        return CropFrameView(spec: crop, image: image, onChanged: (next) => setState(() => _crop = next));
+        return CropFrameView(
+          spec: crop,
+          image: _filtered(image, shortSide),
+          onChanged: (next) => setState(() => _crop = next),
+        );
       },
     );
   }
@@ -1031,8 +1063,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
               final double scale = constraints.maxWidth / crop.outputWidth;
               _notePreviewScale(scale * dpr);
               final double shortSide = constraints.biggest.shortestSide;
-              final ui.ImageFilter? filter = _comparing ? null : buildEditFilter(_stack, _adjustments, shortSide);
-              Widget image = ClipRect(
+              final Widget image = ClipRect(
                 child: OverflowBox(
                   alignment: Alignment.topLeft,
                   minWidth: 0,
@@ -1052,9 +1083,6 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
                   ),
                 ),
               );
-              if (filter != null) {
-                image = ImageFiltered(imageFilter: filter, child: image);
-              }
               return GestureDetector(
                 onLongPressStart: (_) => setState(() => _comparing = true),
                 onLongPressEnd: (_) => setState(() => _comparing = false),
@@ -1063,7 +1091,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      image,
+                      _filtered(image, _comparing ? 0 : shortSide),
                       if (_comparing)
                         PositionedDirectional(
                           start: PrismSpace.sm,

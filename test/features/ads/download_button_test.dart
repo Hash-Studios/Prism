@@ -393,7 +393,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 600));
 
-      expect(find.text('Sign in to Prism'), findsOneWidget);
+      expect(find.text('Sign in to save this wallpaper'), findsOneWidget);
       expect(haptics, semanticTap ? isEmpty : <String>['tap']);
       handle.dispose();
     });
@@ -604,7 +604,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
-    expect(find.text('Sign in to Prism'), findsOneWidget);
+    expect(find.text('Sign in to save this wallpaper'), findsOneWidget);
     expect(find.text('Download this wallpaper'), findsNothing);
     expect(find.widgetWithText(FilledButton, 'Watch ad'), findsNothing);
     expect(find.widgetWithText(FilledButton, 'Buy premium'), findsNothing);
@@ -631,7 +631,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 600));
 
-    expect(find.text('Sign in to Prism'), findsOneWidget);
+    expect(find.text('Sign in to save this wallpaper'), findsOneWidget);
     expect(find.textContaining('Ads are off. Change this in Settings > Privacy.'), findsNothing);
     expect(find.widgetWithText(FilledButton, 'Watch ad'), findsNothing);
     expect(find.widgetWithText(FilledButton, 'Buy premium'), findsNothing);
@@ -667,7 +667,7 @@ void main() {
 
     expect(haptics, isEmpty, reason: 'a guest tap must not play the download haptic');
     verifyNever(() => bloc.add(const AdsEvent.started()));
-    expect(find.text('Sign in to Prism'), findsOneWidget);
+    expect(find.text('Sign in to save this wallpaper'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2));
   });
 
@@ -732,7 +732,7 @@ void main() {
 
     expect(find.widgetWithText(FilledButton, 'Buy premium'), findsNothing);
     expect(haptics, isEmpty, reason: 'a guest tap must not play the download haptic');
-    expect(find.text('Sign in to Prism'), findsOneWidget);
+    expect(find.text('Sign in to save this wallpaper'), findsOneWidget);
   });
 
   group('on iOS', () {
@@ -861,14 +861,19 @@ void main() {
       expect(find.text('Open Photos'), findsNothing);
       final AppLocalizationsEn l10n = AppLocalizationsEn();
       expect(toastMessages, <String>[
-        l10n.coreWallpaperSavedWithTip(l10n.coreWallpaperSavedPhotos, l10n.coreDepthEffectMenuTip),
+        l10n.coreWallpaperSavedWithTip(
+          'Saved to Photos. To set it, open it in Photos, tap Share, then Use as Wallpaper.',
+          l10n.coreDepthEffectMenuTip,
+        ),
       ]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-    testWidgets('a wall without the Depth Effect keeps the plain toast after the guide', (tester) async {
+    testWidgets('after the guide, a later save still says how to set the wallpaper', (tester) async {
       await download(tester, OperationResult(success: true), guideShown: true);
 
-      expect(toastMessages, <String>[AppLocalizationsEn().coreWallpaperSavedPhotos]);
+      expect(toastMessages, <String>[
+        'Saved to Photos. To set it, open it in Photos, tap Share, then Use as Wallpaper.',
+      ]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('a denied Photos permission offers Open settings', (tester) async {

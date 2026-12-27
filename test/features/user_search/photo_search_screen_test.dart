@@ -15,7 +15,7 @@ import 'package:Prism/core/wallpaper/ai_content_filter.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
-import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
+import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/user_search/biz/bloc/search_discovery_bloc.j.dart';
 import 'package:Prism/features/user_search/data/photo_search_service.dart';
@@ -682,6 +682,28 @@ void main() {
     expect(find.text(en.searchPhotoChooseAnother), findsOneWidget);
     expect(find.text(en.searchFilterClearAll), findsOneWidget);
     expect(find.byType(PhotoSearchChip), findsOneWidget);
+  });
+
+  testWidgets('clearing a photo search drops filters applied to it before the next search', (tester) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byTooltip(en.searchByPhoto));
+    await settle(tester);
+
+    await tester.tap(find.byTooltip(en.searchFiltersCount(0)));
+    await settleSheet(tester);
+    await tester.ensureVisible(find.text('Latest'));
+    await tester.tap(find.text('Latest'));
+    await tester.tap(find.text('Apply'));
+    await settleSheet(tester);
+    verify(() => service.searchByPhoto(any(), filters: const SearchFilters(sort: SearchSort.latest))).called(1);
+
+    await tester.tap(find.text(en.searchPhotoClear));
+    await settle(tester);
+
+    expect(find.byTooltip(en.searchFiltersCount(0)), findsOneWidget);
+    await tester.tap(find.widgetWithText(PrismChip, 'Nature'));
+    await settle(tester);
+    verify(() => service.search('Nature')).called(1);
   });
 
   testWidgets('a picker failure shows the existing photo error message', (tester) async {

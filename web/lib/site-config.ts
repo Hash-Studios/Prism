@@ -8,6 +8,9 @@ export const TELEGRAM_URL = "https://t.me/PrismWallpapers";
 export const X_URL = "https://x.com/PrismWallpapers";
 // Replace with your canonical production domain.
 export const SITE_URL = "https://prismwalls.com";
+// False while the public APK carries Google Play's licence check, which stops it from opening without Google Play.
+// Steps before setting it to true: docs/features/public-apk.md.
+export const APK_DOWNLOAD_AVAILABLE: boolean = false;
 export const APP_NAME = "Prism Wallpapers";
 // Link preview card for every page. The worker uses the same file when a link card fails to render.
 export const OG_IMAGE = {

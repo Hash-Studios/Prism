@@ -11,6 +11,8 @@
 - The evidence endpoint `GET /api/ai/charges/{txId}` needs no sign-in. The random id is the key.
 - The worker reads the ledger row with the caller's own Firebase token. No secret is needed.
 
+- A blocked prompt is refused twice. The app checks the same rules before it takes coins (`lib/features/ai_wallpaper/domain/ai_prompt_rules.dart`), and the worker checks again. `ai_prompt_rules_test.dart` fails when the two term lists differ, so change both together. Installed apps keep their old list: they still charge, then refund.
+
 ## Limits
 
 - `spendCoins` ignores `status` when it replays a request id, so a refunded id can pass a replay. The worker blocks this because it requires `status` `completed`.

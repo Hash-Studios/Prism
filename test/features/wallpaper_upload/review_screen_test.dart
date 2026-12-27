@@ -90,6 +90,25 @@ void main() {
     await (FontLoader('Proxima Nova')..addFont(rootBundle.load('assets/fonts/ProximaNova-Regular.otf'))).load();
   });
 
+  testWidgets('In review says that a person checks and a message comes, but not for a held or rejected wall', (
+    tester,
+  ) async {
+    final String promise = AppLocalizationsEn().wallpaperUploadReviewPromise;
+    firestore.rejectedRows.add(const FirestoreDocument('r1', <String, dynamic>{'rejectionReason': 'Blurry'}));
+    firestore.pendingRows.add(
+      const FirestoreDocument('held', <String, dynamic>{'review': false, 'heldForReview': true}),
+    );
+    await tester.pumpWidget(_screen());
+    await tester.pump();
+    expect(find.text(promise), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    firestore.pendingRows.add(const FirestoreDocument('p1', <String, dynamic>{'review': false}));
+    await tester.pumpWidget(_screen());
+    await tester.pump();
+    expect(find.text(promise), findsOneWidget);
+  });
+
   for (final double width in <double>[360, 390, 440]) {
     for (final bool rejected in <bool>[false, true]) {
       for (final double textScale in <double>[1, 1.5]) {

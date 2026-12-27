@@ -223,7 +223,8 @@ void main() {
     'new_users_only': 'This code is for new accounts only.',
     'premium_not_on_ios': "Pro codes don't work on iPhone or iPad. Use an App Store code instead.",
     'already_premium': "You already have Pro, so this code isn't needed.",
-    'rate_limited': 'Too many tries. Wait an hour, then try again.',
+    'rate_limited':
+        'Too many tries from this account or network. Your code may still work. Wait an hour, then try again.',
     'busy': 'Lots of people are redeeming right now. Try again in a moment.',
     'disabled': 'This code is turned off.',
   };

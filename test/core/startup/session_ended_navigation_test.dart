@@ -50,7 +50,7 @@ void main() {
         },
         isMounted: () => true,
         // Returning without signing in models Not now, barrier dismissal, or back.
-        showGuestPrompt: () async => prompts++,
+        showSessionEndedPrompt: () async => prompts++,
       );
       await tester.pumpAndSettle();
       await handled;
@@ -81,7 +81,7 @@ void main() {
         router: router,
         signOut: () => signOut.future,
         isMounted: () => true,
-        showGuestPrompt: () async => prompts++,
+        showSessionEndedPrompt: () async => prompts++,
       );
       app_state.prismUser = createGuestPrismUser()..loggedIn = signedInAfterCleanup;
       signOut.complete(false);
@@ -108,7 +108,7 @@ void main() {
       router: router,
       signOut: () async => true,
       isMounted: () => true,
-      showGuestPrompt: () async {},
+      showSessionEndedPrompt: () async {},
     );
     await tester.pumpAndSettle();
     await handled;

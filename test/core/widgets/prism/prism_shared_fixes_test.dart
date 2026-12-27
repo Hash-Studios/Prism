@@ -6,6 +6,8 @@ import 'package:Prism/features/admin_review/views/widgets/reject_reason_sheet.da
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 double _contrast(Color a, Color b) {
@@ -327,6 +329,105 @@ void main() {
     await tester.pump();
     expect(find.text('Saved'), findsOneWidget);
     expect(tester.widget<FadeTransition>(_toastFade('Saved')).opacity.value, greaterThan(0));
+  });
+
+  testWidgets('a toast shows the longest German save steps in full at 320 points and still caps longer text', (
+    tester,
+  ) async {
+    final FontLoader font = FontLoader('Proxima Nova');
+    for (final String file in <String>['ProximaNova-Regular', 'Proxima Nova Bold', 'Proxima Nova Extrabold']) {
+      font.addFont(rootBundle.load('assets/fonts/$file.otf'));
+    }
+    await tester.runAsync(font.load);
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: key,
+        home: const Scaffold(body: SizedBox()),
+      ),
+    );
+
+    Future<RenderParagraph> show(String message) async {
+      showPrismToast(key.currentState!.overlay!, message, kind: PrismToastKind.success);
+      await tester.pump();
+      return tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text(message), matching: find.byType(RichText)),
+      );
+    }
+
+    final AppLocalizations de = lookupAppLocalizations(const Locale('de'));
+    final String steps = de.coreWallpaperSavedWithTip(de.coreWallpaperSavedPhotos, de.coreIosWallpaperNextStep);
+    for (final String tip in <String>[de.coreDepthEffectAutoTip, de.coreDepthEffectMenuTip, de.coreSpatialSceneTip]) {
+      expect((await show(de.coreWallpaperSavedWithTip(steps, tip))).didExceedMaxLines, isFalse, reason: tip);
+    }
+    final RenderParagraph short = await show('Saved');
+    final double line = short.size.height;
+    final RenderParagraph endless = await show(List<String>.filled(80, 'lang').join(' '));
+    expect(endless.didExceedMaxLines, isTrue);
+    expect(endless.size.height, moreOrLessEquals(line * 6, epsilon: 1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a long toast stays below the status bar and above the keyboard on a small screen', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: key,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            viewPadding: const EdgeInsets.only(top: 20, bottom: 34),
+            viewInsets: const EdgeInsets.only(bottom: 300),
+          ),
+          child: child!,
+        ),
+        home: const Scaffold(body: SizedBox()),
+      ),
+    );
+    final String longMessage = List<String>.filled(60, 'word').join(' ');
+    showPrismToast(key.currentState!.overlay!, longMessage, kind: PrismToastKind.error);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final Rect rect = tester.getRect(find.ancestor(of: find.text(longMessage), matching: find.byType(Material)).first);
+    expect(rect.top, greaterThanOrEqualTo(20));
+    expect(rect.bottom, 568 - 300 - 34 - 92, reason: 'the place of a toast over the keyboard does not change');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a long toast with an action button stays within 320 points and runs its action', (tester) async {
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final key = GlobalKey<NavigatorState>();
+    bool tapped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: key,
+        home: const Scaffold(body: SizedBox()),
+      ),
+    );
+    final String longMessage = List<String>.filled(40, 'address').join(' ');
+    showPrismToast(
+      key.currentState!.overlay!,
+      longMessage,
+      kind: PrismToastKind.error,
+      action: (label: 'Copy', onPressed: () => tapped = true),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Copy'));
+    await tester.pumpAndSettle();
+    expect(tapped, isTrue);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('replacing a toast before its first frame leaves only the latest message', (tester) async {

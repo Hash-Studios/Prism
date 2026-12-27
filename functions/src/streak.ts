@@ -10,7 +10,7 @@ import {onSchedule} from "firebase-functions/v2/scheduler";
 import {
   isLoggedOut,
   pickFcmToken,
-  sendNotification,
+  sendNotificationWithOutcome,
   userPushTokens,
 } from "./notificationHelper";
 import {coinTransactionDoc, db, int, REGION, CALLABLE_REGIONS, str} from "./common";
@@ -530,7 +530,7 @@ async function remindUser(
     return {previousSentDate: state.streakReminderLastSentDate};
   });
   if (!claim) return "skipped";
-  const delivered = await sendNotification({
+  const outcome = await sendNotificationWithOutcome({
     ...notificationCopyPayload({kind: "streakReminder"}),
     data: {
       route: "streak_reminder",
@@ -544,7 +544,10 @@ async function remindUser(
     nativeLocalization: pushToken.nativeLocalization,
     docId: `streak_${userDoc.ref.id}_${todayLocalKey}`,
   });
-  if (!delivered) {
+  if (outcome === "unregistered") {
+    return "skipped";
+  }
+  if (outcome === "failed") {
     await db.runTransaction(async (tx) => {
       const current = (await tx.get(userDoc.ref)).data()?.coinState as
         Record<string, unknown> | undefined;

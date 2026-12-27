@@ -49,14 +49,11 @@ function fields(data: unknown, allowed: string[]): Record<string, unknown> {
   }
   return data as Record<string, unknown>;
 }
-async function userInTransaction(tx: admin.firestore.Transaction, uid: string) {
-  const ref = db.doc(`usersv2/${uid}`);
-  const user = await tx.get(ref);
-  const barrier = await tx.get(db.doc(`creatorDeletionState/${uid}`));
+function activeUserData(user: admin.firestore.DocumentSnapshot, barrier: admin.firestore.DocumentSnapshot) {
   if (!user.exists || user.data()?.deleted === true || barrier.exists) {
     throw new HttpsError("not-found", "User profile unavailable.");
   }
-  return {ref, data: user.data() ?? {}};
+  return user.data() ?? {};
 }
 
 export const beginRewardedSession = onCall(options, async (request: CallableRequest<unknown>) => {
@@ -73,10 +70,11 @@ export const beginRewardedSession = onCall(options, async (request: CallableRequ
   const rateRef = db.doc(`coinAdRateDaily/${uid}_${day}`);
   const lockRef = db.doc(`rewardedAdUsers/${uid}`);
   return db.runTransaction(async (tx) => {
-    await userInTransaction(tx, uid);
-    const old = await tx.get(ref);
-    const rate = (await tx.get(rateRef)).data() ?? {};
-    const lock = (await tx.get(lockRef)).data() ?? {};
+    const [user, barrier, old, rateSnap, lockSnap] = await tx.getAll(
+      db.doc(`usersv2/${uid}`), db.doc(`creatorDeletionState/${uid}`), ref, rateRef, lockRef);
+    activeUserData(user, barrier);
+    const rate = rateSnap.data() ?? {};
+    const lock = lockSnap.data() ?? {};
     const pending = liveReservations(rate.reservations, now);
     const adsRemaining = Math.max(0, economy.award.rewardedAdMaxPerDay - int(rate.count) - Object.keys(pending).length);
     if (old.exists) {
@@ -118,17 +116,20 @@ export const getRewardedSession = onCall({...options, maxInstances: 2}, async (r
     db.doc(`rewardedAdSessions/${identifier(data.sessionId)}`);
   const economy = await loadEconomy();
   return db.runTransaction(async (tx) => {
-    const user = await userInTransaction(tx, uid);
-    const saved = (await tx.get(ref)).data();
-    if (!saved || saved.uid !== uid) throw new HttpsError("not-found", "Session unavailable.");
     const now = Date.now();
-    const rate = (await tx.get(db.doc(`coinAdRateDaily/${uid}_${utcDateString(new Date(now))}`))).data() ?? {};
+    const [user, barrier, sessionSnap, rateSnap] = await tx.getAll(
+      db.doc(`usersv2/${uid}`), db.doc(`creatorDeletionState/${uid}`), ref,
+      db.doc(`coinAdRateDaily/${uid}_${utcDateString(new Date(now))}`));
+    const userData = activeUserData(user, barrier);
+    const saved = sessionSnap.data();
+    if (!saved || saved.uid !== uid) throw new HttpsError("not-found", "Session unavailable.");
+    const rate = rateSnap.data() ?? {};
     return {version: 1, sessionId: ref.id, status: saved.status === "settled" ? "settled" :
       now > saved.callbackBeforeMs ? "expired" : "reserved", rewardCoins: saved.rewardCoins,
     ...(saved.transactionId ? {transactionId: saved.transactionId} : {}),
-    ...(saved.coinEvent ? {coinEvent: saved.coinEvent} : {}), currentBalance: int(user.data.coins),
+    ...(saved.coinEvent ? {coinEvent: saved.coinEvent} : {}), currentBalance: int(userData.coins),
     adsRemaining: Math.max(0, economy.award.rewardedAdMaxPerDay - int(rate.count) - Object.keys(liveReservations(rate.reservations, now)).length)};
-  });
+  }, {readOnly: true});
 });
 
 export async function settleVerifiedReward(params: URLSearchParams): Promise<void> {
@@ -145,16 +146,16 @@ export async function settleVerifiedReward(params: URLSearchParams): Promise<voi
   const now = Date.now();
   await db.runTransaction(async (tx) => {
     const ref = db.doc(`rewardedAdSessions/${id}`);
-    const session = (await tx.get(ref)).data();
+    const googleId = params.get("transaction_id")!;
+    const receiptRef = db.doc(`rewardedAdGoogleTransactions/${digest(googleId)}`);
+    const [sessionSnap, receipt] = await tx.getAll(ref, receiptRef);
+    const session = sessionSnap.data();
     if (!session) throw new SsvInvalid("unknown session");
     const timestamp = Number(params.get("timestamp"));
     if (session.customData !== `${id}.${token}` || session.uid !== params.get("user_id") ||
         ![session.adUnitId, String(session.adUnitId).split("/").pop()].includes(params.get("ad_unit")) ||
         session.rewardType !== params.get("reward_item") || session.rewardAmount !== params.get("reward_amount") ||
         timestamp < session.createdAtMs || timestamp > session.showBeforeMs || timestamp > now + 60_000) throw new SsvInvalid("callback mismatch");
-    const googleId = params.get("transaction_id")!;
-    const receiptRef = db.doc(`rewardedAdGoogleTransactions/${digest(googleId)}`);
-    const receipt = await tx.get(receiptRef);
     if (receipt.exists) {
       if (receipt.data()?.sessionId !== id) throw new SsvInvalid("transaction reused");
       return;
@@ -162,15 +163,15 @@ export async function settleVerifiedReward(params: URLSearchParams): Promise<voi
     if (session.status === "settled") throw new SsvInvalid("session already settled");
     if (now > session.callbackBeforeMs) throw new SsvInvalid("callback expired");
     const userRef = db.doc(`usersv2/${session.uid}`);
-    const user = await tx.get(userRef);
-    const barrier = await tx.get(db.doc(`creatorDeletionState/${session.uid}`));
-    if (!user.exists || user.data()?.deleted === true || barrier.exists) return;
     const rateRef = db.doc(`coinAdRateDaily/${session.uid}_${session.day}`);
-    const rate = (await tx.get(rateRef)).data() ?? {};
     const privateRef = db.doc(`usersv2/${session.uid}/private/economy`);
-    const privateData = (await tx.get(privateRef)).data() ?? {};
     const lockRef = db.doc(`rewardedAdUsers/${session.uid}`);
-    const lock = (await tx.get(lockRef)).data() ?? {};
+    const [user, barrier, rateSnap, privateSnap, lockSnap] = await tx.getAll(
+      userRef, db.doc(`creatorDeletionState/${session.uid}`), rateRef, privateRef, lockRef);
+    if (!user.exists || user.data()?.deleted === true || barrier.exists) return;
+    const rate = rateSnap.data() ?? {};
+    const privateData = privateSnap.data() ?? {};
+    const lock = lockSnap.data() ?? {};
     const pending = liveReservations(rate.reservations, now);
     delete pending[id];
     const data = user.data()!;

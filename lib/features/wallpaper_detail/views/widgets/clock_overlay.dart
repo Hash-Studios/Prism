@@ -888,7 +888,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
 
   Widget _choices(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
-    if (hideSetWallpaperUi) {
+    // Nothing can be set from a plain preview, so it offers the two mocks and no Both.
+    if (hideSetWallpaperUi || (widget.request == null && !widget.file)) {
       return PrismSegmented<ClockPreviewMode>(
         values: ClockPreviewMode.values,
         selected: _mode,

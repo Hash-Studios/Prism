@@ -6,7 +6,7 @@
 - A wall that stays in category **General** is filed by the server classifier later. A wall with a chosen category is not changed.
 - Size warnings never block an upload.
 - Live walls: only the `thumb_` file counts against the weekly quota (`isWallSubmissionUpload` in `functions/src/githubContent.ts`), so a live wall uses one weekly upload. Every file counts against the daily cap (`MAX_UPLOADS_PER_DAY`, 30), so a live wall uses 6 calls. A live wall is never drafted or batched.
-- Withdraw: a wall saved before file details were stored has no file paths. The app deletes only the record, and the weekly slot stays used.
+- Withdraw: a wall from this week gives the weekly slot back on the server and in the app. A wall saved before file details were stored has no file paths. The app deletes only the record, and the weekly slot stays used.
 - Resubmission lineage: three lifetime linked admissions per original, enforced by a private root record. It limits only callable-admitted resubmissions. General-create rules still permit an unrelated upload of the same artwork, so it is not a universal duplicate-image limit.
 - A raw `resubmitOf` value is not proof of a resubmission. The review queue trusts only the admin callable that verifies the private admission record.
 - Approved-wall edits: ten changed saves per owner per UTC day. Revert does not change the image, category, approval, credit or rewards.
@@ -41,8 +41,10 @@ Backfill: approved walls from before scheduled release have no `publishedAt`. `f
 ## Limits
 
 - The AI wallpaper submit step does not use the shared metadata form. It sends the title, category and tags that the server suggests.
-- The batch lives in memory. If the app closes, the batch is lost and unsent images are not saved as drafts.
+- The photos of a batch that wait are copied into the draft store, and the Create sheet offers the newest batch. They share the draft limits (10 files and 60 MB per account, 15 MB per file). A photo that does not fit stays unsaved, and the exit question says how many would be lost. A crop or a release time chosen for a photo that waits is not saved.
 - Walls saved with `aiOriginalImageUrl` before it was dropped still hold the field. A one-off script must unset it. The script does not exist yet.
 - The local weekly counter uses durable receipts. They do not replace server quota checks.
+- `getUploadLimits` reads the server counts, so the app can show them before the work starts: weekly uploads used, resubmissions used and whether the account can sell. If it fails, the app shows the written rule and the server decides at the end.
+- The app shows the higher of the two weekly counts. It never lowers its own count to the server's, because only the app counts AI wallpapers. A wall withdrawn on another device therefore frees its slot on this device only on Monday.
 - A closed account-deletion fence blocks admin rejection and undo for identifiable owners. Creator edits and resubmission admission need an active verified owner.
 - Production deployment of these callables is not done by this doc. Live behavior still needs post-deploy checks.

@@ -25,6 +25,8 @@ class CoinPolicy {
   static int get streakChestMax => _award.streakChestMax;
   static int get firstWallpaperUpload => _award.firstWallpaperUpload;
   static int get referral => _award.referral;
+  static int get referralMaxPerDay => _award.referralMaxPerDay;
+  static int get referralMaxLifetime => _award.referralMaxLifetime;
   static int get profileCompletion => _award.profileCompletion;
 
   /// What the legacy flat Pro bonus pays now: the lowest spin segment.

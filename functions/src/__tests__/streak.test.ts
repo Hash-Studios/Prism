@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, {beforeEach, mock} from "node:test";
 import * as admin from "firebase-admin";
+import {logger} from "firebase-functions/v2";
 import {db} from "../common";
 import {DEFAULT_ECONOMY, ECONOMY_CONFIG_DOC, resetEconomyCache, weekKey} from "../economy";
 import {installFakeDb} from "./fakeDb";
@@ -656,6 +657,100 @@ test("the reminder marker is written before the push and the inbox doc uses the 
   assert.equal(inbox[0].id, "streak_u1_2026-01-02");
   assert.equal((inbox[0].data as {modifier: string}).modifier, "u1@Example.com");
 });
+
+test("an unregistered reminder token keeps the claim, token and inbox doc and does not retry", async (t) => {
+  const {coinState, store} = fakeReminder(t);
+  const info = t.mock.method(logger, "info", () => undefined);
+  const error = t.mock.method(logger, "error", () => undefined);
+  let userTransactions = 0;
+  const origTx = db.runTransaction.bind(db);
+  t.mock.method(db, "runTransaction", async (callback: (tx: admin.firestore.Transaction) => Promise<unknown>) => {
+    let touchedUser = false;
+    const res = await origTx(async (tx: admin.firestore.Transaction) => {
+      const origGet = tx.get.bind(tx);
+      const wrapped = Object.create(tx) as admin.firestore.Transaction;
+      (wrapped as {get: (ref: unknown) => Promise<unknown>}).get = (ref: unknown) => {
+        if ((ref as {path?: string})?.path === "usersv2/u1") touchedUser = true;
+        return origGet(ref as admin.firestore.DocumentReference);
+      };
+      return callback(wrapped);
+    });
+    if (touchedUser) userTransactions += 1;
+    return res;
+  });
+  const send = t.mock.method(admin.messaging(), "send", async () => {
+    throw Object.assign(new Error("Requested entity was not found."), {
+      code: "messaging/registration-token-not-registered",
+    });
+  });
+
+  await sendStreakReminders.run({} as Parameters<typeof sendStreakReminders.run>[0]);
+
+  assert.equal(send.mock.callCount(), 1);
+  assert.equal(userTransactions, 1);
+  assert.equal(coinState().streakReminderLastSentDate, "2026-01-02");
+  const nextAt = coinState().streakReminderNextAtUtc as admin.firestore.Timestamp;
+  assert.equal(nextAt.toDate().toISOString(), "2026-01-03T20:00:00.000Z");
+  assert.equal(store.get("usersv2/u1/private/session")?.fcmToken, "token-u1");
+  assert.equal(store.has("notifications/streak_u1_2026-01-02"), true);
+  assert.equal(error.mock.callCount(), 0);
+  assert.ok(info.mock.calls.some((call) => call.arguments[0] === "FCM push skipped: token is not registered."));
+  for (const call of info.mock.calls) {
+    assert.ok(!JSON.stringify(call.arguments).includes("token-u1"));
+  }
+  const completed = info.mock.calls.find((call) => call.arguments[0] === "sendStreakReminders: completed");
+  assert.equal((completed?.arguments[1] as {skipped: number})?.skipped, 1);
+  assert.equal((completed?.arguments[1] as {failed: number})?.failed, 0);
+  assert.equal((completed?.arguments[1] as {sent: number})?.sent, 0);
+
+  t.mock.timers.setTime(Date.parse("2026-01-02T20:15:00Z"));
+  await sendStreakReminders.run({} as Parameters<typeof sendStreakReminders.run>[0]);
+  assert.equal(send.mock.callCount(), 1);
+});
+
+for (const {name, err} of [
+  {name: "generic failure", err: new Error("fcm down")},
+  {name: "messaging/unavailable", err: Object.assign(new Error("unavailable"), {code: "messaging/unavailable"})},
+]) {
+  test(`a streak reminder ${name} still rolls back and retries in 15 minutes`, async (t) => {
+    const {coinState} = statefulReminder(t);
+    t.mock.method(admin.messaging(), "send", async () => {
+      throw err;
+    });
+    await sendStreakReminders.run({} as Parameters<typeof sendStreakReminders.run>[0]);
+    assert.equal(coinState.streakReminderLastSentDate, "");
+    const retryAt = coinState.streakReminderNextAtUtc as admin.firestore.Timestamp;
+    assert.equal(retryAt.toMillis(), Date.parse("2026-01-02T20:15:00Z"));
+    assert.ok(!("streakReminderClaimId" in coinState));
+  });
+}
+
+function fakeReminder(t: test.TestContext) {
+  t.mock.timers.enable({apis: ["Date"], now: new Date("2026-01-02T20:00:00Z")});
+  const store = installFakeDb(t, {
+    "usersv2/u1": {
+      email: "u1@example.com",
+      fcmToken: "token-u1",
+      coinState: {
+        streakDay: 3,
+        streakCount: 3,
+        streakFreezes: 0,
+        streakReminderEnabled: true,
+        lastDailyClaimDate: "2026-01-01",
+        streakTimezoneOffsetMinutes: 0,
+        streakClaimTimezoneOffsetMinutes: 0,
+        streakReminderNextAtUtc: admin.firestore.Timestamp.fromDate(new Date("2026-01-02T19:45:00Z")),
+      },
+    },
+    "usersv2/u1/private/session": {
+      fcmToken: "token-u1",
+      fcmTokenBindingVersion: 1,
+      fcmTokenBindingToken: "token-u1",
+    },
+  });
+  const coinState = () => (store.get("usersv2/u1")?.coinState as Record<string, unknown>);
+  return {store, coinState};
+}
 
 test("a failed reminder push rolls the sent marker back and retries in 15 minutes", async (t) => {
   const {coinState} = statefulReminder(t);

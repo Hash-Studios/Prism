@@ -1,7 +1,3 @@
-import 'dart:async';
-
-import 'package:Prism/analytics/analytics_service.dart';
-import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -10,14 +6,13 @@ import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/glint/glint.dart';
 import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_card.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/features/rewards/views/widgets/streak_cycle_strip.dart';
+import 'package:Prism/features/rewards/views/widgets/streak_rescue_card.dart';
 import 'package:Prism/features/streak/data/streak_rescue_service.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
-import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/material.dart';
 
 const double _kSmallScreenHeight = 700;
@@ -80,19 +75,7 @@ class _DailyClaimSheetState extends State<DailyClaimSheet> with SingleTickerProv
   @override
   void initState() {
     super.initState();
-    final StreakRescueOffer? offer = _offer;
-    if (offer != null) {
-      final int balance = CoinsService.instance.balanceNotifier.value;
-      analytics.track(
-        StreakRescueOfferedEvent(
-          streakCount: offer.count,
-          surface: 'daily_claim_sheet',
-          cost: kStreakRescueCost,
-          balance: balance,
-          canAfford: balance >= kStreakRescueCost,
-        ),
-      );
-    }
+    if (_offer case final offer?) trackStreakRescueOffered(offer, surface: 'daily_claim_sheet');
   }
 
   @override
@@ -116,49 +99,20 @@ class _DailyClaimSheetState extends State<DailyClaimSheet> with SingleTickerProv
   }
 
   Future<void> _restore() async {
-    if (_restoring) return;
-    if (CoinsService.instance.balanceNotifier.value < kStreakRescueCost) {
-      unawaited(
-        analytics.track(
-          StreakRescueUsedEvent(
-            result: 'insufficientBalance',
-            reason: 'client_short_balance',
-            streakCount: _offer?.count,
-          ),
-        ),
-      );
-      Navigator.of(context).pop(_ClaimSheetExit.earnCoins);
-      return;
-    }
+    final StreakRescueOffer? offer = _offer;
+    if (_restoring || offer == null) return;
     setState(() => _restoring = true);
-    final StreakRescueResult result = await _rescue.restore();
+    final StreakRescueResult result = await buyStreakBack(context, _rescue, offer);
     if (!mounted) return;
-    switch (result.outcome) {
-      case StreakRescueOutcome.restored:
-        PrismHaptics.success();
-        setState(() {
-          _restoring = false;
-          _restoredCount = result.streakCount > 0 ? result.streakCount : (_offer?.count ?? 0) + 1;
-        });
-        return;
-      case StreakRescueOutcome.insufficientBalance:
-        PrismHaptics.warning();
-        setState(() => _restoring = false);
-        Navigator.of(context).pop(_ClaimSheetExit.earnCoins);
-        return;
-      case StreakRescueOutcome.unavailable:
-        toasts.error(switch (result.reason) {
-          'streak_rescue_cooldown' => context.l10n.economyStreakRescueCooldown,
-          'streak_rescue_expired' => context.l10n.economyStreakRescueExpired,
-          _ => context.l10n.economyStreakRescueUnavailable,
-        });
-        setState(() {
-          _restoring = false;
-          _offer = null;
-        });
-      case StreakRescueOutcome.failed:
-        toasts.error(context.l10n.economyStreakRescueFailed);
-        setState(() => _restoring = false);
+    setState(() {
+      _restoring = false;
+      if (result.outcome == StreakRescueOutcome.unavailable) _offer = null;
+      if (result.outcome == StreakRescueOutcome.restored) {
+        _restoredCount = result.streakCount > 0 ? result.streakCount : offer.count + 1;
+      }
+    });
+    if (result.outcome == StreakRescueOutcome.insufficientBalance) {
+      Navigator.of(context).pop(_ClaimSheetExit.earnCoins);
     }
   }
 
@@ -306,67 +260,10 @@ class _DailyClaimSheetState extends State<DailyClaimSheet> with SingleTickerProv
           ),
           if (offerOpen) ...<Widget>[
             const SizedBox(height: PrismSpace.md),
-            _RescueCard(offer: _offer!, busy: _restoring, onRestore: _restore),
+            StreakRescueCard(offer: _offer!, busy: _restoring, onRestore: _restore),
           ],
         ],
       ),
-    );
-  }
-}
-
-class _RescueCard extends StatelessWidget {
-  const _RescueCard({required this.offer, required this.busy, required this.onRestore});
-
-  final StreakRescueOffer offer;
-  final bool busy;
-  final VoidCallback onRestore;
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<int>(
-      valueListenable: CoinsService.instance.balanceNotifier,
-      builder: (context, balance, _) {
-        final bool short = balance < kStreakRescueCost;
-        return PrismCard(
-          padding: const EdgeInsets.all(PrismSpace.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      context.l10n.economyRestoreStreak(offer.count, kStreakRescueCost),
-                      style: PrismTextStyles.rowTitle(context),
-                    ),
-                  ),
-                  const SizedBox(width: PrismSpace.xs),
-                  const PrismCoinIcon(size: 18),
-                ],
-              ),
-              if (short) ...<Widget>[
-                const SizedBox(height: PrismSpace.xxs),
-                Text(
-                  context.l10n.economyStreakRestoreShort(balance, kStreakRescueCost),
-                  style: PrismTextStyles.caption(context),
-                ),
-              ],
-              const SizedBox(height: PrismSpace.sm),
-              PrismButton(
-                label: !short
-                    ? context.l10n.economyRestore
-                    : CoinPacksFlag.available
-                    ? context.l10n.coinPacksBuyCoins
-                    : context.l10n.economyEarnCoins,
-                expand: true,
-                loading: busy,
-                size: PrismButtonSize.compact,
-                onPressed: busy ? null : onRestore,
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

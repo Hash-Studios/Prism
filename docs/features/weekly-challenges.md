@@ -9,6 +9,7 @@
 - Three lifetime places per user per challenge. Rejection and withdrawal do not refund places. A fourth entry link is removed asynchronously.
 - Admission needs the exact enabled Auth UID and an email match with the original submission. Only `unknown` and `api_key` event labels reach UID resolution. There is no email-lookup or emulator identity fallback.
 - Settlement freezes the candidate ranking. An unavailable winner falls back through the frozen ranking. Exhausted candidates produce no winner and normal WOTD selection proceeds.
+- `scheduleWeeklyChallenges` does not read archived challenges again unless `winnerNoticePending` is true. Code that sets `winnerEntryId` must set `winnerNoticePending` in the same write. It turns false when the notice is sent, or when the winner's account or wall is gone. Deploy `scheduleWeeklyChallenges` and `wallOfTheDay` together, because both write it.
 - The `challenge_winner` badge carries zero coin and XP rewards.
 - A crash after FCM accepts a push can still cause duplicate delivery. Stable inbox IDs do not give exactly-once FCM. Native winner pushes use English fallback for installed clients without the new resource keys.
 - Global WOTD topic pushes cannot filter each viewer's blocks.

@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/data/categories/category_definition.dart';
 import 'package:Prism/features/auto_rotate/biz/bloc/auto_rotate_bloc.j.dart';
 import 'package:Prism/features/auto_rotate/domain/entities/auto_rotate_config.dart';
 import 'package:Prism/features/auto_rotate/views/auto_rotate_entitlement.dart';
+import 'package:Prism/features/auto_rotate/views/pages/auto_rotate_screen.dart';
 import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
 import 'package:Prism/features/folders/biz/bloc/folders_bloc.j.dart';
 import 'package:Prism/features/folders/domain/entities/folder_entity.dart';
@@ -81,6 +83,7 @@ class _AutoRotateSessionListenerState extends State<AutoRotateSessionListener> w
           listener: (context, state) {
             _announce(
               context,
+              state,
               (AppLocalizations messages) => messages.wallpaperAutoRotateOffEnded,
               const AutoRotateEvent.proLapseAcknowledged(),
             );
@@ -92,11 +95,31 @@ class _AutoRotateSessionListenerState extends State<AutoRotateSessionListener> w
             final AutoRotateFolderStop stop = state.folderStop!;
             _announce(
               context,
+              state,
               (AppLocalizations messages) => switch (stop.reason) {
                 AutoRotateStopReason.folderDeleted => messages.wallpaperAutoRotateStoppedFolderDeleted(stop.folderName),
                 AutoRotateStopReason.folderEmpty => messages.wallpaperAutoRotateStoppedFolderEmpty(stop.folderName),
               },
               const AutoRotateEvent.folderStopAcknowledged(),
+            );
+          },
+        ),
+        BlocListener<AutoRotateBloc, AutoRotateState>(
+          listenWhen: (previous, current) => previous.sourceStop == null && current.sourceStop != null,
+          listener: (context, state) {
+            final AutoRotateSourceStop stop = state.sourceStop!;
+            _announce(
+              context,
+              state,
+              (AppLocalizations messages) => stop.tooFew
+                  ? messages.wallpaperAutoRotateStoppedTooFew(
+                      stop.source == AutoRotateSource.category
+                          ? categoryDisplayName(stop.categoryName, messages)
+                          : autoRotateSourceLabel(messages, stop.source),
+                    )
+                  : messages.wallpaperAutoRotateStoppedError,
+              const AutoRotateEvent.sourceStopAcknowledged(),
+              stillPending: (AutoRotateState current) => current.sourceStop == stop,
             );
           },
         ),
@@ -144,19 +167,30 @@ class _AutoRotateSessionListenerState extends State<AutoRotateSessionListener> w
     );
   }
 
-  void _announce(BuildContext context, String Function(AppLocalizations messages) text, AutoRotateEvent acknowledge) {
-    unawaited(_showAnnouncement(context, text, acknowledge));
+  void _announce(
+    BuildContext context,
+    AutoRotateState notice,
+    String Function(AppLocalizations messages) text,
+    AutoRotateEvent acknowledge, {
+    bool Function(AutoRotateState state)? stillPending,
+  }) {
+    unawaited(_showAnnouncement(context, notice, text, acknowledge, stillPending: stillPending));
   }
 
+  /// Shows the notice that [notice] published, unless its account left or the screen shows the same failure itself.
   Future<void> _showAnnouncement(
     BuildContext context,
+    AutoRotateState notice,
     String Function(AppLocalizations messages) text,
-    AutoRotateEvent acknowledge,
-  ) async {
+    AutoRotateEvent acknowledge, {
+    bool Function(AutoRotateState state)? stillPending,
+  }) async {
     final AppLocalizations messages = await localizationsFor(context);
     if (!context.mounted) return;
-    toasts.info(text(messages));
-    context.read<AutoRotateBloc>().add(acknowledge);
+    final AutoRotateBloc bloc = context.read<AutoRotateBloc>();
+    if (!bloc.ownsNotices(notice) || (stillPending != null && !stillPending(bloc.state))) return;
+    if (!AutoRotateScreen.showsStartError(bloc.state)) toasts.info(text(messages));
+    bloc.add(acknowledge);
   }
 
   String? _rotatingFolderId(BuildContext context) {

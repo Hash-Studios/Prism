@@ -1238,4 +1238,67 @@ void main() {
     expect(next.searchResults!.single.isFollowedByCurrentUser, isTrue);
     expect(list.summaries.first.isFollowedByCurrentUser, isFalse);
   });
+
+  test('started emits cached walls while loading, blocks paging until fresh arrives, then replaces them', () async {
+    final Completer<Result<_Walls>> fresh = Completer<Result<_Walls>>();
+    void Function(_Walls)? cachedCallback;
+    when(() => walls(any())).thenAnswer((invocation) {
+      final params = invocation.positionalArguments.single as FetchPublicProfileWallsParams;
+      cachedCallback = params.onCached;
+      return fresh.future;
+    });
+    final bloc = buildBloc();
+    addTearDown(bloc.close);
+
+    bloc.add(const PublicProfileEvent.started(identifier: 'creator-1'));
+    await pumpEventQueue();
+    expect(cachedCallback, isNotNull);
+    cachedCallback!((items: <PublicProfileWallEntity>[_wall('saved-1'), _wall('removed')], hasMore: true));
+    await pumpEventQueue();
+    expect(bloc.state.status, LoadStatus.loading);
+    expect(bloc.state.walls.map((w) => w.id), <String>['saved-1', 'removed']);
+
+    bloc.add(const PublicProfileEvent.fetchMoreWallsRequested());
+    await pumpEventQueue();
+    verify(() => walls(any())).called(1);
+
+    fresh.complete(Result.success<_Walls>((items: <PublicProfileWallEntity>[_wall('saved-1')], hasMore: false)));
+    await pumpEventQueue();
+    expect(bloc.state.status, LoadStatus.success);
+    expect(bloc.state.walls.map((w) => w.id), <String>['saved-1']);
+    expect(bloc.state.hasMoreWalls, isFalse);
+  });
+
+  test('started ignores cached walls from a superseded profile request', () async {
+    final List<Completer<Result<_Walls>>> requests = <Completer<Result<_Walls>>>[];
+    final List<void Function(_Walls)?> callbacks = <void Function(_Walls)?>[];
+    when(() => walls(any())).thenAnswer((invocation) {
+      final params = invocation.positionalArguments.single as FetchPublicProfileWallsParams;
+      callbacks.add(params.onCached);
+      final Completer<Result<_Walls>> c = Completer<Result<_Walls>>();
+      requests.add(c);
+      return c.future;
+    });
+    final bloc = buildBloc();
+    addTearDown(bloc.close);
+
+    bloc.add(const PublicProfileEvent.started(identifier: 'creator-a'));
+    await pumpEventQueue();
+    bloc.add(const PublicProfileEvent.started(identifier: 'creator-b'));
+    await pumpEventQueue();
+
+    callbacks[0]!((items: <PublicProfileWallEntity>[_wall('stale-a')], hasMore: true));
+    await pumpEventQueue();
+    expect(bloc.state.profileId, 'creator-b');
+    expect(bloc.state.walls, isEmpty);
+
+    callbacks[1]!((items: <PublicProfileWallEntity>[_wall('cached-b')], hasMore: true));
+    await pumpEventQueue();
+    expect(bloc.state.walls.map((w) => w.id), <String>['cached-b']);
+
+    requests[1].complete(Result.success<_Walls>((items: <PublicProfileWallEntity>[_wall('fresh-b')], hasMore: false)));
+    requests[0].complete(Result.success<_Walls>((items: <PublicProfileWallEntity>[_wall('fresh-a')], hasMore: false)));
+    await pumpEventQueue();
+    expect(bloc.state.walls.map((w) => w.id), <String>['fresh-b']);
+  });
 }

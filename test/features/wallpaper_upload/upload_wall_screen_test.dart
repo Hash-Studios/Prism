@@ -43,6 +43,7 @@ class _FailingUploadDraftStore extends UploadDraftStore {
     required SubmissionMetadata metadata,
     UploadSession? session,
     int creatorPrice = 0,
+    String? replacedDraftId,
   }) async => throw StateError('disk full');
 }
 
@@ -66,6 +67,7 @@ class _RecordingDraftStore extends UploadDraftStore {
     required SubmissionMetadata metadata,
     UploadSession? session,
     int creatorPrice = 0,
+    String? replacedDraftId,
   }) async => UploadDraft(
     owner: owner,
     draftId: draftId,
@@ -91,6 +93,7 @@ class _SessionDraftStore extends UploadDraftStore {
     required SubmissionMetadata metadata,
     UploadSession? session,
     int creatorPrice = 0,
+    String? replacedDraftId,
   }) async {
     if (session != null) sessions.add(session);
     return saved = UploadDraft(

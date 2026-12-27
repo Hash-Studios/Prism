@@ -59,6 +59,7 @@ class _DraftStore extends UploadDraftStore {
     required SubmissionMetadata metadata,
     UploadSession? session,
     int creatorPrice = 0,
+    String? replacedDraftId,
   }) async => UploadDraft(
     owner: owner,
     draftId: draftId,

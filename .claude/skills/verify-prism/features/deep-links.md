@@ -8,7 +8,7 @@ xcrun simctl openurl "$PRISM_QA_UDID" 'prism://settings'
 adb -s "$PRISM_VERIFY_ANDROID_SERIAL" shell am start -a android.intent.action.VIEW -d 'prism://settings' com.hash.prism
 ```
 
-`agent-device open com.hash.prism '<url>'` also works. A not-found link shows `This page does not exist` and `Go home`.
+`agent-device open com.hash.prism '<url>'` also works. A not-found link shows `This link does not work` and `Browse wallpapers`.
 
 ## Recipes
 
