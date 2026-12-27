@@ -8169,10 +8169,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingTryAgainLower => 'Try again';
 
   @override
-  String get onboardingWaitingFolder => 'We kept your link. The folder opens after you sign in.';
+  String get onboardingWaitingFolder => 'We kept your link. The folder opens next.';
 
   @override
-  String get onboardingWaitingProfile => 'We kept your link. The profile opens after you sign in.';
+  String get onboardingWaitingFolderInvite => 'We kept your link. The folder opens after you sign in.';
+
+  @override
+  String get onboardingWaitingProfile => 'We kept your link. The profile opens next.';
 
   @override
   String get onboardingWaitingWallpaper => 'Your shared wallpaper is ready. Sign in to set it.';

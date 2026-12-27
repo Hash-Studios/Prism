@@ -1038,6 +1038,41 @@ void main() {
     expect(router.topRoute.name, RewardsTabRoute.name);
   });
 
+  testWidgets('a wallpaper link behind another waiting link is known before onboarding ends', (tester) async {
+    await mount(tester);
+    dispatcher.dispose();
+    final Completer<bool> ready = Completer<bool>();
+    dispatcher = create(whenReady: () => ready.future, whenBootstrapped: () async => true);
+
+    final Future<DeepLinkDispatchResult> about = dispatcher.openUri(
+      Uri.parse('prism://about'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+    expect(DeepLinkStartupGate.waitingLink.value, isA<PageLinkIntent>());
+    final Future<DeepLinkDispatchResult> wall = dispatcher.openUri(
+      Uri.parse('https://prismwalls.com/share?id=second&source=prism'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+    expect(DeepLinkStartupGate.waitingLink.value, isA<ShareLinkIntent>());
+
+    // A later link without content does not hide the wallpaper.
+    final Future<DeepLinkDispatchResult> later = dispatcher.openUri(
+      Uri.parse('prism://downloads'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+    expect(DeepLinkStartupGate.waitingLink.value, isA<ShareLinkIntent>());
+
+    ready.complete(true);
+    await tester.pumpAndSettle();
+    expect(await about, DeepLinkDispatchResult.navigated);
+    expect(await wall, DeepLinkDispatchResult.navigated);
+    expect(await later, DeepLinkDispatchResult.navigated);
+    expect(DeepLinkStartupGate.waitingLink.value, isNull);
+  });
+
   testWidgets('cancel clears waitingLink and cannot wipe out a link queued after sign-out', (tester) async {
     await mount(tester);
     dispatcher.dispose();

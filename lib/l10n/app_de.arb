@@ -6955,8 +6955,9 @@
   "onboardingSkipLower": "Überspringen",
   "onboardingTermsRequired": "Bitte stimme zuerst den Nutzungsbedingungen und der Datenschutzerklärung zu.",
   "onboardingTryAgainLower": "Erneut versuchen",
-  "onboardingWaitingFolder": "Wir haben deinen Link gespeichert. Der Ordner öffnet sich nach der Anmeldung.",
-  "onboardingWaitingProfile": "Wir haben deinen Link gespeichert. Das Profil öffnet sich nach der Anmeldung.",
+  "onboardingWaitingFolder": "Wir haben deinen Link gespeichert. Als Nächstes öffnet sich der Ordner.",
+  "onboardingWaitingFolderInvite": "Wir haben deinen Link gespeichert. Der Ordner öffnet sich nach der Anmeldung.",
+  "onboardingWaitingProfile": "Wir haben deinen Link gespeichert. Als Nächstes öffnet sich das Profil.",
   "onboardingWaitingWallpaper": "Dein geteiltes Hintergrundbild ist bereit. Melde dich an, um es festzulegen.",
   "onboardingWallpaperForInterest": "Wir haben dieses Hintergrundbild passend zu deinem Interesse an {category} ausgewählt.",
   "@onboardingWallpaperForInterest": {

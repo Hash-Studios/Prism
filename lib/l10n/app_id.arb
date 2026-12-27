@@ -7219,8 +7219,9 @@
   "onboardingSkipLower": "Lewati",
   "onboardingTermsRequired": "Setujui Ketentuan dan Kebijakan Privasi terlebih dahulu.",
   "onboardingTryAgainLower": "Coba lagi",
-  "onboardingWaitingFolder": "Tautan Anda sudah kami simpan. Folder akan terbuka setelah Anda masuk.",
-  "onboardingWaitingProfile": "Tautan Anda sudah kami simpan. Profil akan terbuka setelah Anda masuk.",
+  "onboardingWaitingFolder": "Tautan Anda sudah kami simpan. Folder akan terbuka setelah ini.",
+  "onboardingWaitingFolderInvite": "Tautan Anda sudah kami simpan. Folder akan terbuka setelah Anda masuk.",
+  "onboardingWaitingProfile": "Tautan Anda sudah kami simpan. Profil akan terbuka setelah ini.",
   "onboardingWaitingWallpaper": "Wallpaper yang dibagikan kepada Anda sudah siap. Masuk untuk memasangnya.",
   "onboardingWallpaperForInterest": "Wallpaper ini dipilih berdasarkan minat Anda pada {category}",
   "@onboardingWallpaperForInterest": {

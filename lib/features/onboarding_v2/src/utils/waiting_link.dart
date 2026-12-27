@@ -4,7 +4,8 @@ import 'package:Prism/core/router/short_link_resolver.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 
-enum WaitingLinkKind { wallpaper, profile, folder, invite }
+/// [folderInvite] needs an account. Guests can open the public ones.
+enum WaitingLinkKind { wallpaper, profile, folder, folderInvite, invite }
 
 /// What the welcome page says about the link that opened the app.
 class WaitingLink {
@@ -43,7 +44,8 @@ WaitingLink? _named(DeepLinkActionEntity? action) => switch (action) {
   PageLinkIntent(:final path) => switch (_pageTarget(path)) {
     DeepLinkPageTarget.wallpaperDetail => const WaitingLink(WaitingLinkKind.wallpaper),
     DeepLinkPageTarget.profile => const WaitingLink(WaitingLinkKind.profile),
-    DeepLinkPageTarget.folder || DeepLinkPageTarget.folderInvite => const WaitingLink(WaitingLinkKind.folder),
+    DeepLinkPageTarget.folder => const WaitingLink(WaitingLinkKind.folder),
+    DeepLinkPageTarget.folderInvite => const WaitingLink(WaitingLinkKind.folderInvite),
     _ => null,
   },
   _ => null,

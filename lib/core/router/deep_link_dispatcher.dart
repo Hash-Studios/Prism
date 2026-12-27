@@ -7,6 +7,7 @@ import 'package:Prism/core/router/auth_navigation_continuation.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_navigation.dart';
 import 'package:Prism/core/router/deep_link_parser.dart';
+import 'package:Prism/core/router/deep_link_route_catalog.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
@@ -52,6 +53,11 @@ class DeepLinkDispatcher {
   final List<(ShortCodeIntent, DeepLinkSourceValue)> _deferred = <(ShortCodeIntent, DeepLinkSourceValue)>[];
   Future<void> _tail = Future<void>.value();
   int _pendingDispatches = 0;
+
+  /// Links that wait for startup to end, oldest first. They open one after another, but the welcome page must know about
+  /// a wallpaper link behind another link before onboarding ends.
+  final List<DeepLinkActionEntity> _waiting = <DeepLinkActionEntity>[];
+  DeepLinkActionEntity? _published;
   PageRouteInfo? _dailyMomentTarget;
   final Map<String, Future<DeepLinkDispatchResult>> _sharedImages = <String, Future<DeepLinkDispatchResult>>{};
   final Map<String, Future<DeepLinkDispatchResult>> _pendingSharedTexts = <String, Future<DeepLinkDispatchResult>>{};
@@ -200,6 +206,7 @@ class DeepLinkDispatcher {
     final Future<DeepLinkRouteResolution>? preResolved = action is ReferLinkIntent
         ? _saveReferral(action, cancellation)
         : null;
+    if (loadAction == null) _addWaiting(action);
     final Future<DeepLinkDispatchResult> result = _tail
         .then(
           (_) => _dispatch(
@@ -214,10 +221,48 @@ class DeepLinkDispatcher {
         )
         .whenComplete(() {
           _pendingDispatches--;
+          _removeWaiting(action);
           _updateDailyMomentGate();
         });
     _tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;
+  }
+
+  static bool _opensOnboarding(DeepLinkActionEntity action) =>
+      action is PageLinkIntent && Uri.tryParse(action.path)?.path == '/onboarding/v2';
+
+  /// A link that shows someone's content. It goes before an invite or a settings link, whichever came first.
+  static bool _opensContent(DeepLinkActionEntity action) => switch (action) {
+    ShareLinkIntent() || UserLinkIntent() || ShortCodeIntent() => true,
+    PageLinkIntent(:final path) => switch (Uri.tryParse(path)) {
+      final Uri uri => const <DeepLinkPageTarget>{
+        DeepLinkPageTarget.wallpaperDetail,
+        DeepLinkPageTarget.profile,
+        DeepLinkPageTarget.folder,
+        DeepLinkPageTarget.folderInvite,
+      }.contains(DeepLinkRouteCatalog.match(uri)?.target),
+      null => false,
+    },
+    _ => false,
+  };
+
+  void _addWaiting(DeepLinkActionEntity action) {
+    if (_opensOnboarding(action) || _disposed.isCompleted) return;
+    _waiting.add(action);
+    _published = _waiting.firstWhere(_opensContent, orElse: () => _waiting.first);
+    DeepLinkStartupGate.waitingLink.value = _published;
+  }
+
+  void _removeWaiting(DeepLinkActionEntity action) {
+    _waiting.removeWhere((DeepLinkActionEntity waiting) => identical(waiting, action));
+    _publishWaiting();
+  }
+
+  void _publishWaiting() {
+    // A restart may have put a link of the next dispatcher there.
+    if (_published == null || !identical(DeepLinkStartupGate.waitingLink.value, _published)) return;
+    _published = _waiting.where(_opensContent).firstOrNull ?? _waiting.firstOrNull;
+    DeepLinkStartupGate.waitingLink.value = _published;
   }
 
   Future<DeepLinkRouteResolution> _saveReferral(ReferLinkIntent action, Completer<void> cancellation) async {
@@ -244,6 +289,8 @@ class DeepLinkDispatcher {
       );
     }
     _deferred.clear();
+    _waiting.clear();
+    _publishWaiting();
     _dailyMomentTarget = null;
     _cancelled.complete();
     _cancelled = Completer<void>();
@@ -306,14 +353,13 @@ class DeepLinkDispatcher {
         if (loaded != null) action = loaded;
         if (loaded != null) targetType = DeepLinkNavigation.targetType(action);
       }
-      final bool opensOnboarding = action is PageLinkIntent && Uri.parse(action.path).path == '/onboarding/v2';
-      if (!opensOnboarding) DeepLinkStartupGate.waitingLink.value = action;
+      final bool opensOnboarding = _opensOnboarding(action);
+      if (loadAction != null) _addWaiting(action);
       final bool? ready = await _untilDisposed(
         opensOnboarding ? _whenOnboardingOrReady(cancellation) : _whenReady(),
         cancelled: cancellation,
       );
-      // A restart or a sign-out may have put a newer link there.
-      if (identical(DeepLinkStartupGate.waitingLink.value, action)) DeepLinkStartupGate.waitingLink.value = null;
+      _removeWaiting(action);
       if (ready != true) return finish(DeepLinkDispatchResult.cancelled);
       final DeepLinkRouteResolution? resolution = await _untilDisposed(
         resolved ?? navigation.resolveAction(action),

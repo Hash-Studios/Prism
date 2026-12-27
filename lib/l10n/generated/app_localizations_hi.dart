@@ -8309,10 +8309,13 @@ class AppLocalizationsHi extends AppLocalizations {
   String get onboardingTryAgainLower => 'फिर कोशिश करें';
 
   @override
-  String get onboardingWaitingFolder => 'हमने आपका लिंक सेव कर लिया है। साइन इन करने के बाद फ़ोल्डर खुलेगा।';
+  String get onboardingWaitingFolder => 'हमने आपका लिंक सेव कर लिया है। इसके बाद फ़ोल्डर खुलेगा।';
 
   @override
-  String get onboardingWaitingProfile => 'हमने आपका लिंक सेव कर लिया है। साइन इन करने के बाद प्रोफ़ाइल खुलेगी।';
+  String get onboardingWaitingFolderInvite => 'हमने आपका लिंक सेव कर लिया है। साइन इन करने के बाद फ़ोल्डर खुलेगा।';
+
+  @override
+  String get onboardingWaitingProfile => 'हमने आपका लिंक सेव कर लिया है। इसके बाद प्रोफ़ाइल खुलेगी।';
 
   @override
   String get onboardingWaitingWallpaper => 'आपके साथ शेयर किया गया वॉलपेपर तैयार है। इसे लगाने के लिए साइन इन करें।';

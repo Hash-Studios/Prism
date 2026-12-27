@@ -388,15 +388,17 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     };
     if (state.step == OnboardingV2Step.auth ||
         state.actionStatus == ActionStatus.inProgress ||
-        !settled.contains(state.wallpaperData.status)) {
+        // The step before keeps the result of a wallpaper that was set, and nothing runs for it any more.
+        (state.step == OnboardingV2Step.firstWallpaper && !settled.contains(state.wallpaperData.status))) {
       return;
     }
     await _leaveForWaitingLink(emit);
   }
 
-  /// Ends onboarding from the current step when a link waits. False when there is none, or onboarding already ends.
+  /// Ends onboarding from the current step when a link waits. False when there is none, onboarding already ends, or the
+  /// person has to sign in again first.
   Future<bool> _leaveForWaitingLink(Emitter<OnboardingV2State> emit) async {
-    if (!state.linkWaiting || _completionInFlight || _completionTracked) return false;
+    if (!state.linkWaiting || state.sessionInvalid || _completionInFlight || _completionTracked) return false;
     _trackStepExited(_stepId(state.step), stepEnum: state.step, action: OnboardingStepActionValue.skip);
     await (state.isGuest ? _finishGuest(emit) : _finishOnboarding(emit));
     return true;
@@ -483,6 +485,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         ),
       );
       emit(state.copyWith(actionStatus: ActionStatus.failure));
+      await _leaveForWaitingLink(emit);
       return;
     }
     unawaited(analytics.track(OnboardingV2InterestsCompletedEvent(selectedCount: selectedInterests.length)));
@@ -551,6 +554,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
     if (result.isFailure) {
       _emitSaveFailure(emit, result.failure!);
+      await _leaveForWaitingLink(emit);
       return;
     }
 
@@ -699,6 +703,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
     if (result.isFailure) {
       _emitSaveFailure(emit, result.failure!);
+      await _leaveForWaitingLink(emit);
       return;
     }
 
@@ -876,6 +881,8 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         ),
       ),
     );
+    // A link can arrive while the starter wallpaper loads.
+    if (!event.success) await _leaveForWaitingLink(emit);
   }
 
   Future<void> _onFirstWallpaperStepContinued(

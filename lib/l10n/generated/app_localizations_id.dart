@@ -8190,10 +8190,13 @@ class AppLocalizationsId extends AppLocalizations {
   String get onboardingTryAgainLower => 'Coba lagi';
 
   @override
-  String get onboardingWaitingFolder => 'Tautan Anda sudah kami simpan. Folder akan terbuka setelah Anda masuk.';
+  String get onboardingWaitingFolder => 'Tautan Anda sudah kami simpan. Folder akan terbuka setelah ini.';
 
   @override
-  String get onboardingWaitingProfile => 'Tautan Anda sudah kami simpan. Profil akan terbuka setelah Anda masuk.';
+  String get onboardingWaitingFolderInvite => 'Tautan Anda sudah kami simpan. Folder akan terbuka setelah Anda masuk.';
+
+  @override
+  String get onboardingWaitingProfile => 'Tautan Anda sudah kami simpan. Profil akan terbuka setelah ini.';
 
   @override
   String get onboardingWaitingWallpaper => 'Wallpaper yang dibagikan kepada Anda sudah siap. Masuk untuk memasangnya.';

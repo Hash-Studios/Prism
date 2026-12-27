@@ -24,6 +24,7 @@ class WaitingLinkBanner extends StatelessWidget {
     WaitingLinkKind.wallpaper => context.l10n.onboardingWaitingWallpaper,
     WaitingLinkKind.profile => context.l10n.onboardingWaitingProfile,
     WaitingLinkKind.folder => context.l10n.onboardingWaitingFolder,
+    WaitingLinkKind.folderInvite => context.l10n.onboardingWaitingFolderInvite,
     WaitingLinkKind.invite => context.l10n.coreReferralSaved(CoinPolicy.referral),
   };
 
@@ -106,7 +107,7 @@ class WaitingLinkBanner extends StatelessWidget {
                                       switch (link.kind) {
                                         WaitingLinkKind.wallpaper => Icons.wallpaper_rounded,
                                         WaitingLinkKind.profile => Icons.person_rounded,
-                                        WaitingLinkKind.folder => Icons.folder_rounded,
+                                        WaitingLinkKind.folder || WaitingLinkKind.folderInvite => Icons.folder_rounded,
                                         WaitingLinkKind.invite => Icons.card_giftcard_rounded,
                                       },
                                       size: _iconSize,

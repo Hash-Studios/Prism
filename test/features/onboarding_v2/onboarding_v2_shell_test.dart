@@ -623,8 +623,8 @@ void main() {
 
     for (final (action, message, skips) in <(DeepLinkActionEntity, String?, bool)>[
       (wall, 'Your shared wallpaper is ready. Sign in to set it.', true),
-      (profile, 'We kept your link. The profile opens after you sign in.', true),
-      (folder, 'We kept your link. The folder opens after you sign in.', true),
+      (profile, 'We kept your link. The profile opens next.', true),
+      (folder, 'We kept your link. The folder opens next.', true),
       (invite, 'Referral saved. Sign in to claim +100 coins.', false),
       (settingsPage, null, false),
     ]) {

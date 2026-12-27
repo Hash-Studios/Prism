@@ -7156,8 +7156,9 @@
   "onboardingSkipLower": "छोड़ें",
   "onboardingTermsRequired": "कृपया पहले नियमों और गोपनीयता नीति से सहमत हों।",
   "onboardingTryAgainLower": "फिर कोशिश करें",
-  "onboardingWaitingFolder": "हमने आपका लिंक सेव कर लिया है। साइन इन करने के बाद फ़ोल्डर खुलेगा।",
-  "onboardingWaitingProfile": "हमने आपका लिंक सेव कर लिया है। साइन इन करने के बाद प्रोफ़ाइल खुलेगी।",
+  "onboardingWaitingFolder": "हमने आपका लिंक सेव कर लिया है। इसके बाद फ़ोल्डर खुलेगा।",
+  "onboardingWaitingFolderInvite": "हमने आपका लिंक सेव कर लिया है। साइन इन करने के बाद फ़ोल्डर खुलेगा।",
+  "onboardingWaitingProfile": "हमने आपका लिंक सेव कर लिया है। इसके बाद प्रोफ़ाइल खुलेगी।",
   "onboardingWaitingWallpaper": "आपके साथ शेयर किया गया वॉलपेपर तैयार है। इसे लगाने के लिए साइन इन करें।",
   "onboardingWallpaperForInterest": "आपकी {category} में रुचि के आधार पर हमने यह वॉलपेपर चुना है",
   "@onboardingWallpaperForInterest": {
