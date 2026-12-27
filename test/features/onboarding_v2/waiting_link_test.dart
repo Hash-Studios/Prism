@@ -197,9 +197,7 @@ void main() {
         expect(bannerIndex, greaterThanOrEqualTo(0));
         expect(childIndex, greaterThan(bannerIndex));
 
-        final SemanticsNode bannerNode = tester.getSemantics(
-          find.text('We kept your link. The profile opens next.'),
-        );
+        final SemanticsNode bannerNode = tester.getSemantics(find.text('We kept your link. The profile opens next.'));
         expect(bannerNode.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
       } finally {
         handle.dispose();
