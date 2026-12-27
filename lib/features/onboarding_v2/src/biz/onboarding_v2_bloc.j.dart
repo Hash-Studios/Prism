@@ -54,9 +54,11 @@ const Duration _onboardingEnrichmentBudget = Duration(seconds: 3);
 @visibleForTesting
 Duration onboardingWriteWait = const Duration(seconds: 8);
 
-Future<Result<void>> _withinWriteWait(Future<Result<void>> write) => write.timeout(
-  onboardingWriteWait,
-  onTimeout: () => Result.error(const ServerFailure('No answer from the server.', code: 'deadline-exceeded')),
+const String _noAnswerCode = 'deadline-exceeded';
+
+Future<Result<void>> _withinWriteWait(Future<Result<void>> write, {Duration? wait}) => write.timeout(
+  wait ?? onboardingWriteWait,
+  onTimeout: () => Result.error(const ServerFailure('No answer from the server.', code: _noAnswerCode)),
 );
 
 @injectable
@@ -408,11 +410,20 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
   /// Ends onboarding from the current step when a link waits. False when there is none, onboarding already ends, or the
   /// person has to sign in again first.
-  Future<bool> _leaveForWaitingLink(Emitter<OnboardingV2State> emit) async {
+  Future<bool> _leaveForWaitingLink(Emitter<OnboardingV2State> emit, {Duration? writeWait}) async {
     if (!state.linkWaiting || state.sessionInvalid || _completionInFlight || _completionTracked) return false;
     _trackStepExited(_stepId(state.step), stepEnum: state.step, action: OnboardingStepActionValue.skip);
-    await (state.isGuest ? _finishGuest(emit) : _finishOnboarding(emit));
+    await (state.isGuest ? _finishGuest(emit) : _finishOnboarding(emit, writeWait: writeWait));
     return true;
+  }
+
+  /// After a save with no answer, a waiting link opens with no error and no second wait: the last write would get no
+  /// answer either. It is still sent.
+  Future<void> _stepSaveFailed(Emitter<OnboardingV2State> emit, Failure failure) async {
+    final Duration? writeWait = failure.code == _noAnswerCode ? Duration.zero : null;
+    if (writeWait != null && await _leaveForWaitingLink(emit, writeWait: writeWait)) return;
+    _emitSaveFailure(emit, failure);
+    await _leaveForWaitingLink(emit, writeWait: writeWait);
   }
 
   /// The server already has `onboardingV2.completed`: restore the local flag and open Home.
@@ -564,8 +575,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     if (attemptId != _saveAttemptId) return;
 
     if (result.isFailure) {
-      _emitSaveFailure(emit, result.failure!);
-      await _leaveForWaitingLink(emit);
+      await _stepSaveFailed(emit, result.failure!);
       return;
     }
 
@@ -718,8 +728,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     if (attemptId != _saveAttemptId) return;
 
     if (result.isFailure) {
-      _emitSaveFailure(emit, result.failure!);
-      await _leaveForWaitingLink(emit);
+      await _stepSaveFailed(emit, result.failure!);
       return;
     }
 
@@ -922,7 +931,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     await _finishOnboarding(emit);
   }
 
-  Future<void> _finishOnboarding(Emitter<OnboardingV2State> emit) async {
+  Future<void> _finishOnboarding(Emitter<OnboardingV2State> emit, {Duration? writeWait}) async {
     if (_completionInFlight || _completionTracked) return;
     _completionInFlight = true;
     final attemptId = ++_completionAttemptId;
@@ -953,7 +962,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         );
       }
       final totalMs = _onboardingStopwatch?.elapsedMilliseconds ?? 0;
-      final result = await _withinWriteWait(_completeOnboardingUseCase(const NoParams()));
+      final result = await _withinWriteWait(_completeOnboardingUseCase(const NoParams()), wait: writeWait);
       if (attemptId != _completionAttemptId || isClosed) return;
       result.fold(
         onSuccess: (_) {

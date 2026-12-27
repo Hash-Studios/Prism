@@ -2404,6 +2404,50 @@ void main() {
         );
       }
 
+      for (final OnboardingV2Step step in <OnboardingV2Step>[
+        OnboardingV2Step.interests,
+        OnboardingV2Step.starterPack,
+      ]) {
+        testWidgets('offline, a link waits for one limit only and shows no error (${step.name})', (tester) async {
+          final bool follows = step == OnboardingV2Step.starterPack;
+          Future<Result<void>> noAnswer(Invocation _) => Completer<Result<void>>().future;
+          when(() => saveInterestsUseCase(any())).thenAnswer(noAnswer);
+          when(() => followStarterPackUseCase(any())).thenAnswer(noAnswer);
+          when(() => completeOnboardingUseCase(any())).thenAnswer(noAnswer);
+          when(
+            () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
+          ).thenAnswer((_) async => Result.success(OnboardingUserStatus(hasInterests: follows, hasFollows: false)));
+          when(() => fetchStarterPackUseCase(const NoParams())).thenAnswer(
+            (_) async => Result.success(<OnboardingStarterCreatorEntity>[_creator(0), _creator(1), _creator(2)]),
+          );
+          final bloc = buildBloc();
+          final states = <OnboardingV2State>[];
+          final subscription = bloc.stream.listen(states.add);
+          bloc.add(const OnboardingV2Event.started());
+          await tester.pump(const Duration(milliseconds: 1));
+          expect(bloc.state.step, step);
+          for (final interest in <String>['Nature', 'Anime', 'Minimal']) {
+            bloc.add(OnboardingV2Event.interestToggled(interest));
+          }
+          bloc.add(
+            follows ? const OnboardingV2Event.starterPackConfirmed() : const OnboardingV2Event.interestsConfirmed(),
+          );
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await tester.pump(const Duration(seconds: 7));
+          expect(bloc.state.actionStatus, ActionStatus.inProgress);
+          expect(bloc.state.navRequest, isNull);
+
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump(const Duration(milliseconds: 1));
+          expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
+          expect(states.map((s) => s.actionStatus), isNot(contains(ActionStatus.failure)));
+          verify(() => completeOnboardingUseCase(any())).called(1);
+          expect(trackedNames().where((name) => name == 'onboarding_v2_completed'), hasLength(1));
+          unawaited(subscription.cancel());
+          unawaited(bloc.close());
+        });
+      }
+
       for (final bool waiting in <bool>[true, false]) {
         blocTest<OnboardingV2Bloc, OnboardingV2State>(
           'offline, a write that never answers ${waiting ? 'lets the link open' : 'ends in a retry with no link'}',
