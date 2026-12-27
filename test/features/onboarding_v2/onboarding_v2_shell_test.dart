@@ -13,6 +13,7 @@ import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
 import 'package:Prism/features/onboarding_v2/src/views/onboarding_v2_shell.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
+import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/gestures.dart';
@@ -349,6 +350,22 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
+
+  testWidgets('every paywall request waits for the startup settings', (tester) async {
+    final Completer<void> bootstrap = Completer<void>();
+    StartupRepositoryImpl.bootstrapping = bootstrap.future;
+    addTearDown(() => StartupRepositoryImpl.bootstrapping = null);
+    const OnboardingV2Event result = OnboardingV2Event.paywallResultReceived(didPurchase: false);
+    await pumpShell(tester, wallpaperStep());
+
+    await emit(tester, wallpaperStep().copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
+    verifyNever(() => bloc.add(result));
+
+    bootstrap.complete();
+    await tester.pump();
+    // Nobody is signed in here, so the paywall answers at once.
+    verify(() => bloc.add(result)).called(1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   group('first wallpaper success', () {
     testWidgets('Android names the home and lock screens and moves on', (tester) async {
