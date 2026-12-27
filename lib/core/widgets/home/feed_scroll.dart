@@ -1,3 +1,4 @@
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:flutter/widgets.dart';
 
 /// How many screens before the end of a feed the next page starts to load.
@@ -6,6 +7,17 @@ import 'package:flutter/widgets.dart';
 /// at the end.
 const double kFeedLoadMoreScreens = 3;
 
-/// Whether [metrics] are within [kFeedLoadMoreScreens] of the end of the scroll extent.
-bool isNearFeedEnd(ScrollMetrics metrics) =>
-    metrics.pixels >= metrics.maxScrollExtent - metrics.viewportDimension * kFeedLoadMoreScreens;
+/// How close to the end of a feed, in logical pixels, the next page starts to load in Data saver mode.
+const double kFeedLoadMoreExtentLowData = 600;
+
+/// Whether [metrics] are close enough to the end of the scroll extent to start loading the next page.
+bool isNearFeedEnd(ScrollMetrics metrics) {
+  if (!metrics.hasPixels || !metrics.hasContentDimensions || !metrics.hasViewportDimension) return false;
+  final double pixels = metrics.pixels;
+  final double maxExtent = metrics.maxScrollExtent;
+  final double viewport = metrics.viewportDimension;
+  if (!pixels.isFinite || !maxExtent.isFinite || !viewport.isFinite) return false;
+  if (maxExtent <= 0 || pixels <= 0 || viewport <= 0) return false;
+  final double lead = LowDataMode.enabled.value ? kFeedLoadMoreExtentLowData : viewport * kFeedLoadMoreScreens;
+  return pixels >= maxExtent - lead;
+}

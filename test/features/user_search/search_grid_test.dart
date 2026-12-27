@@ -922,6 +922,44 @@ void main() {
     expect(opens, hasLength(2));
     expect(opens.last.timeToClickMs, 120);
   });
+
+  testWidgets('pulling down to refresh a compact search grid does not fetch page 2', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    when(
+      () => search.fetchPage(
+        any(),
+        any(),
+        refresh: any(named: 'refresh'),
+        filters: any(named: 'filters'),
+      ),
+    ).thenAnswer((_) async => <FeedItemEntity>[_wallpaper(99)]);
+
+    await tester.pumpWidget(
+      _compactGrid(
+        MaterialApp(
+          builder: favouriteTestBuilder,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SearchGrid(
+              query: 'landscape',
+              provider: SearchProviderValue.wallhaven,
+              initialResults: List<FeedItemEntity>.generate(24, _wallpaper),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 300));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    verifyNever(() => search.fetchPage(any(), any(), refresh: false, filters: any(named: 'filters')));
+  });
 }
 
 /// These cases were written for three columns, so they pin the Compact density.
