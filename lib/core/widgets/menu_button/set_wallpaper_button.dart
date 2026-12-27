@@ -150,7 +150,8 @@ class SetWallpaperFlow {
   ///
   /// [notes] are short warnings for the Set screen, [entryPoint] names the screen for analytics, and [onMatchAccent]
   /// adds "Match accent" to the success snackbar. [previewTint] is the colour variation [prepareAuthorized] applies
-  /// later, so the Set screen can show it now.
+  /// later, so the Set screen can show it now. [onRetrySuccess] runs when a retry from the snackbar worked, because
+  /// this call has already returned the failure by then.
   static Future<WallpaperSetResult?> run(
     BuildContext context, {
     required String url,
@@ -171,6 +172,7 @@ class SetWallpaperFlow {
     Color? previewTint,
     bool premiumContent = false,
     bool owned = false,
+    VoidCallback? onRetrySuccess,
   }) async {
     if (!await requireSignedInAction(context, title: context.l10n.coreSignInToSetWallpaper) || !context.mounted) {
       return null;
@@ -293,6 +295,7 @@ class SetWallpaperFlow {
         prepareAuthorized: prepareAuthorized,
         authorizedHomeUrl: authorizedOriginalUrl,
         preparedHomeSource: authorizedUrl,
+        onRetrySuccess: onRetrySuccess,
       );
     }
     final String? source = context.mounted ? await authorize(context) : null;
@@ -345,6 +348,7 @@ class SetWallpaperFlow {
               (wallpaperId?.isNotEmpty ?? false)
           ? 'prism:$wallpaperId'
           : historyOriginalIdentity,
+      onRetrySuccess: onRetrySuccess,
     );
   }
 
@@ -383,6 +387,7 @@ class SetWallpaperFlow {
     VoidCallback? onMatchAccent,
     String? wallpaperId,
     WallpaperSource? wallpaperSource,
+    VoidCallback? onRetrySuccess,
   }) async {
     if (!app_state.prismUser.loggedIn) return null;
     final AppLocalizations l10n = localizations ?? context.l10n;
@@ -448,7 +453,7 @@ class SetWallpaperFlow {
             });
       if (retryUrl == null || !_isSignedInOwner(owner)) return;
       if (systemScreen && placed != null) unawaited(placed.discard());
-      await apply(
+      final WallpaperSetResult? retried = await apply(
         // A retry runs after the user leaves; apply then reports through the messenger taken before the first await.
         // ignore: use_build_context_synchronously
         context,
@@ -473,7 +478,9 @@ class SetWallpaperFlow {
         onMatchAccent: onMatchAccent,
         wallpaperId: wallpaperId,
         wallpaperSource: wallpaperSource,
+        onRetrySuccess: onRetrySuccess,
       );
+      if (!result.isSuccess && (retried?.isSuccess ?? false)) onRetrySuccess?.call();
     }
 
     reportWallpaperSetResult(
@@ -527,6 +534,7 @@ class SetWallpaperFlow {
     Future<String> Function(String source)? prepareAuthorized,
     String? authorizedHomeUrl,
     String? preparedHomeSource,
+    VoidCallback? onRetrySuccess,
   }) async {
     String owner = app_state.prismUser.id;
     final PairPick? pick = await pairPicker(context, excludeUrl: url);
@@ -613,6 +621,7 @@ class SetWallpaperFlow {
       prepareAuthorized: prepareAuthorized,
       authorizedHomeUrl: authorizedHomeUrl,
       preparedHomeSource: preparedHomeSource,
+      onRetrySuccess: onRetrySuccess,
     );
   }
 
@@ -637,6 +646,7 @@ class SetWallpaperFlow {
     Future<String> Function(String source)? prepareAuthorized,
     String? authorizedHomeUrl,
     String? preparedHomeSource,
+    VoidCallback? onRetrySuccess,
   }) async {
     final owner = app_state.prismUser.id;
     onBusy?.call(true);
@@ -789,8 +799,8 @@ class SetWallpaperFlow {
       onMatchAccent: onMatchAccent,
       onRetry: (retryTarget) {
         if (!_isSignedInOwner(owner)) return;
-        unawaited(
-          _applyPair(
+        unawaited(() async {
+          final WallpaperSetResult retried = await _applyPair(
             context,
             url: url,
             thumbnailUrl: thumbnailUrl,
@@ -809,8 +819,10 @@ class SetWallpaperFlow {
             prepareAuthorized: prepareAuthorized,
             authorizedHomeUrl: authorizedHomeUrl,
             preparedHomeSource: preparedHomeSource,
-          ),
-        );
+            onRetrySuccess: onRetrySuccess,
+          );
+          if (!combined.isSuccess && retried.isSuccess) onRetrySuccess?.call();
+        }());
       },
     );
     return combined;
@@ -1060,6 +1072,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
         onBusy: (busy) {
           if (mounted) setState(() => isLoading = busy);
         },
+        onRetrySuccess: () => unawaited(_afterSet(tap, owner)),
       );
     } catch (e, st) {
       logger.e('Set wallpaper failed', error: e, stackTrace: st);
@@ -1075,23 +1088,30 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
     if (result?.isSuccess ?? false) {
       if (!mounted) return;
       tap.onSet?.call();
-      if (!mounted || !_isSignedInOwner(owner)) return;
-      if (await FirstWallpaperPaywall.maybeShow(context, source: 'first_wallpaper_set')) {
-        if (mounted && _isSignedInOwner(owner)) {
-          unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.wallpaperSet, ask: false));
-        }
-        return;
-      }
-      if (!mounted || !_isSignedInOwner(owner) || ModalRoute.of(context)?.isCurrent == false) return;
-      await _maybePromptNotificationPermission(tap.promptNotificationPermissionOnSuccess);
-      if (!mounted || !_isSignedInOwner(owner)) return;
-      unawaited(
-        RatePromptService.instance.maybePrompt(
-          RatePromptTrigger.wallpaperSet,
-          ask: ModalRoute.of(context)?.isCurrent != false,
-        ),
-      );
+      await _afterSet(tap, owner);
     }
+  }
+
+  /// What may open after a wallpaper is set, now or by a retry. At most one question opens.
+  Future<void> _afterSet(SetWallpaperButton tap, String owner) async {
+    if (!mounted || !_isSignedInOwner(owner)) return;
+    if (await FirstWallpaperPaywall.maybeShow(context, source: 'first_wallpaper_set')) {
+      if (mounted && _isSignedInOwner(owner)) {
+        unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.wallpaperSet, ask: false));
+      }
+      return;
+    }
+    if (!mounted || !_isSignedInOwner(owner)) return;
+    if (ModalRoute.of(context)?.isCurrent != false) {
+      await _maybePromptNotificationPermission(tap.promptNotificationPermissionOnSuccess);
+    }
+    if (!mounted || !_isSignedInOwner(owner)) return;
+    unawaited(
+      RatePromptService.instance.maybePrompt(
+        RatePromptTrigger.wallpaperSet,
+        ask: ModalRoute.of(context)?.isCurrent != false,
+      ),
+    );
   }
 
   bool _sameWallpaper(SetWallpaperButton current, SetWallpaperButton tap) =>

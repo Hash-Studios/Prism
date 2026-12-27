@@ -30,6 +30,7 @@ void main() {
   late PaywallResultValue result;
 
   setUp(() {
+    FirstWallpaperPaywall.resetSession();
     StartupModalSlot.reset();
     store = _FailingWriteStore();
     settings = SettingsLocalDataSource(store);
@@ -165,6 +166,41 @@ void main() {
 
     expect(await maybeShow(tester), isTrue);
     expect(shown, <String>['test']);
+  });
+
+  testWidgets('never opens again after it was on screen, also when the purchase could not be confirmed', (
+    tester,
+  ) async {
+    for (result in <PaywallResultValue>[
+      PaywallResultValue.error,
+      PaywallResultValue.guestSignInRequired,
+      PaywallResultValue.paymentPending,
+      PaywallResultValue.unknown,
+    ]) {
+      shown.clear();
+      await FirstWallpaperPaywall.arm(settings);
+      expect(await maybeShow(tester), isTrue, reason: result.name);
+      expect(await maybeShow(tester), isFalse, reason: result.name);
+      expect(shown, hasLength(1), reason: result.name);
+    }
+  });
+
+  testWidgets('does not open twice in a session when the phone cannot store that it showed', (tester) async {
+    await FirstWallpaperPaywall.arm(settings);
+    store.failWrite = true;
+    expect(await maybeShow(tester), isTrue);
+    expect(await maybeShow(tester), isFalse);
+    expect(shown, hasLength(1));
+
+    // The next try stores it, without opening the paywall.
+    store.failWrite = false;
+    expect(await maybeShow(tester), isFalse);
+    expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: true), isFalse);
+
+    // Another account that is still owed the paywall gets it.
+    app_state.prismUser = profileUser(id: 'someone-else');
+    await FirstWallpaperPaywall.arm(settings);
+    expect(await maybeShow(tester), isTrue);
   });
 
   testWidgets('clears due if the same user becomes Pro during load, and never clears another account', (tester) async {

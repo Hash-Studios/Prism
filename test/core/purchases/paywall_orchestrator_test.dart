@@ -1157,6 +1157,20 @@ void main() {
       expect(toasts, <String>[messages.premiumPagePlansUnavailable]);
     });
 
+    for (final (String sdkResult, int calls) in <(String, int)>[('CANCELLED', 1), ('ERROR', 1), ('NOT_PRESENTED', 0)]) {
+      test('reports that the paywall was on screen for $sdkResult: $calls', () async {
+        await installPaywall(present: () async => sdkResult);
+        int presented = 0;
+        await orchestrator.present(
+          placement: PaywallPlacement.mainUpsell,
+          source: 'test',
+          quietWhenUnavailable: true,
+          onPresented: () => presented++,
+        );
+        expect(presented, calls);
+      });
+    }
+
     test('aborts quietly when canPresent turns false while offerings are loading', () async {
       final Completer<void> loadStarted = Completer<void>();
       final Completer<void> finishLoad = Completer<void>();
@@ -1691,6 +1705,59 @@ void main() {
         expect(result, PaywallResultValue.purchased);
         await AnalyticsRuntime.instance.flush();
         expect(fakeAnalytics.events.whereType<PaywallResultEvent>().last.entitlementSynced, 1);
+
+        // The person goes back while the trial page is still being prepared: nothing opens.
+        paywallCalls = 0;
+        await installPaywall(
+          annualProduct: annualProductJson(trialDays: 7),
+          onPaywallCall: (_) => paywallCalls++,
+          present: () async => 'CANCELLED',
+        );
+        await settings.set(TrialReminder.optInKey, false);
+        int presentedCalls = 0;
+        result = null;
+        unawaited(
+          orchestrator
+              .present(
+                placement: PaywallPlacement.mainUpsell,
+                source: 'test',
+                quietWhenUnavailable: true,
+                // The opt-in write is the last step before the page opens.
+                canPresent: () => !settings.get<bool>(TrialReminder.optInKey, defaultValue: false),
+                onPresented: () => presentedCalls++,
+              )
+              .then((v) => result = v),
+        );
+        await pumpUntil(tester, () => result != null || find.byType(TrialTimelinePage).evaluate().isNotEmpty);
+        expect(find.byType(TrialTimelinePage), findsNothing);
+        expect(result, PaywallResultValue.notPresented);
+        expect(paywallCalls, 0);
+        expect(presentedCalls, 0);
+
+        // "See all plans" after the person may no longer see the paywall: the native sheet stays closed, but the trial
+        // page did show.
+        bool stillHere = true;
+        result = null;
+        unawaited(
+          orchestrator
+              .present(
+                placement: PaywallPlacement.mainUpsell,
+                source: 'test',
+                quietWhenUnavailable: true,
+                canPresent: () => stillHere,
+                onPresented: () => presentedCalls++,
+              )
+              .then((v) => result = v),
+        );
+        await pumpUntil(tester, () => find.byType(TrialTimelinePage).evaluate().isNotEmpty);
+        expect(presentedCalls, 1);
+        stillHere = false;
+        await tester.scrollUntilVisible(find.text('See all plans'), 200, scrollable: find.byType(Scrollable).last);
+        await tester.tap(find.text('See all plans'));
+        await tester.pumpAndSettle();
+        await pumpUntil(tester, () => result != null);
+        expect(result, PaywallResultValue.notPresented);
+        expect(paywallCalls, 0);
 
         DateTime dwellNow = DateTime.utc(2026);
         orchestrator.dwellClock = () => dwellNow;

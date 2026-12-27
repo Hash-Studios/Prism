@@ -96,6 +96,8 @@ class PaywallOrchestrator {
   final PaywallPresentationGate _presentationGate = PaywallPresentationGate();
   ValueListenable<bool> get presenting => _presentationGate.presenting;
 
+  /// [canPresent] is read again after every wait before a page opens. [onPresented] runs when a page really opened, also
+  /// when the result is an error later. It can run more than once.
   Future<PaywallResultValue> present({
     required String placement,
     required String source,
@@ -103,6 +105,7 @@ class PaywallOrchestrator {
     BuildContext? context,
     bool quietWhenUnavailable = false,
     bool Function()? canPresent,
+    VoidCallback? onPresented,
   }) => _presentationGate.run(() async {
     _activePresentations++;
     DailyMomentPresentationGate.instance.purchaseActive = true;
@@ -114,6 +117,7 @@ class PaywallOrchestrator {
         context: context,
         quietWhenUnavailable: quietWhenUnavailable,
         canPresent: canPresent,
+        onPresented: onPresented,
       );
     } finally {
       _activePresentations--;
@@ -128,6 +132,7 @@ class PaywallOrchestrator {
     AppLocalizations? messages,
     BuildContext? context,
     bool Function()? canPresent,
+    VoidCallback? onPresented,
   }) async {
     if (!app_state.prismUser.loggedIn) {
       if (context == null) return PaywallResultValue.guestSignInRequired;
@@ -143,6 +148,7 @@ class PaywallOrchestrator {
       context: presentationContext,
       quietWhenUnavailable: quietWhenUnavailable,
       canPresent: canPresent,
+      onPresented: onPresented,
     );
   }
 
@@ -183,6 +189,7 @@ class PaywallOrchestrator {
     AppLocalizations? messages,
     BuildContext? context,
     bool Function()? canPresent,
+    VoidCallback? onPresented,
   }) async {
     if (canPresent != null && !canPresent()) return PaywallResultValue.notPresented;
     final String normalizedPlacement = placement.trim().isEmpty ? PaywallPlacement.mainUpsell : placement.trim();
@@ -204,6 +211,7 @@ class PaywallOrchestrator {
             source: source,
             context: context,
             canPresent: canPresent,
+            onPresented: onPresented,
           )
         : PaywallResultValue.notPresented;
     if (_unavailableResults.contains(result)) {
@@ -282,6 +290,7 @@ class PaywallOrchestrator {
     required String source,
     BuildContext? context,
     bool Function()? canPresent,
+    VoidCallback? onPresented,
   }) async {
     final String requestedUserId = app_state.prismUser.id.trim();
     final bool requestedLoggedIn = app_state.prismUser.loggedIn;
@@ -344,6 +353,8 @@ class PaywallOrchestrator {
           placement: placement,
           source: source,
           isCurrentAccount: isCurrentAccount,
+          stillEligible: stillEligible,
+          onPresented: onPresented,
         );
         timelineResult = timeline.result;
         paywallDurationMs += timeline.durationMs;
@@ -371,12 +382,20 @@ class PaywallOrchestrator {
       final PaywallResultValue resultValue;
       if (timelineResult != null) {
         resultValue = timelineResult;
+      } else if (!stillEligible()) {
+        // The trial page can stay open for a long time before "See all plans".
+        resultValue = PaywallResultValue.notPresented;
       } else {
         // RevenueCat presents a separate native PaywallActivity on Android, which pauses Flutter's lifecycle.
         // A plain Stopwatch keeps running across that native handoff so paywall_result.duration_ms is accurate.
         rcStopwatch = rcStopwatchFactory()..start();
         try {
-          resultValue = await _presentRevenueCatSheet(sheetOffering, placement: placement, source: source);
+          resultValue = await _presentRevenueCatSheet(
+            sheetOffering,
+            placement: placement,
+            source: source,
+            onPresented: onPresented,
+          );
         } finally {
           rcStopwatch.stop();
           paywallDurationMs += rcStopwatch.elapsedMilliseconds;
@@ -467,12 +486,17 @@ class PaywallOrchestrator {
     Offering offering, {
     required String placement,
     required String source,
+    VoidCallback? onPresented,
   }) async {
     Package? selectedPackage;
     PurchasesErrorCode? lastPurchaseError;
     final PaywallResult paywallResult = await RevenueCatUI.presentPaywall(
       offering: offering,
-      onPurchaseStarted: (package) => selectedPackage = package,
+      onPurchaseStarted: (package) {
+        selectedPackage = package;
+        // Android can end the app behind the store's own page, so this must not wait for the result.
+        onPresented?.call();
+      },
       onPurchaseError: (PurchasesError error) => lastPurchaseError = error.code,
       onRestoreError: (_) => lastPurchaseError = null,
       onPurchaseCompleted: (customerInfo, transaction) =>
@@ -490,6 +514,7 @@ class PaywallOrchestrator {
       },
     );
     final PaywallResultValue result = paywallResultValueFromSdkName(paywallResult.name);
+    if (result != PaywallResultValue.notPresented) onPresented?.call();
     // The SDK has no pending result. A pending store payment arrives as an error, and Pro unlocks when it clears.
     return result == PaywallResultValue.error && lastPurchaseError == PurchasesErrorCode.paymentPendingError
         ? PaywallResultValue.paymentPending
@@ -531,12 +556,16 @@ class PaywallOrchestrator {
     required String placement,
     required String source,
     required bool Function() isCurrentAccount,
+    required bool Function() stillEligible,
+    VoidCallback? onPresented,
   }) async {
+    await TrialReminder.instance.setOptIn(true);
+    if (!context.mounted || !isCurrentAccount()) return (result: null, offering: null, durationMs: 0);
+    if (!stillEligible()) return (result: PaywallResultValue.notPresented, offering: null, durationMs: 0);
     analytics.track(
       TrialTimelineShownEvent(source: source, placement: placement, productId: offer.productId, trialDays: offer.days),
     );
-    await TrialReminder.instance.setOptIn(true);
-    if (!context.mounted || !isCurrentAccount()) return (result: null, offering: null, durationMs: 0);
+    onPresented?.call();
     final LifecycleDwellSession timelineDwell = LifecycleDwellSession(clock: dwellClock)
       ..attach()
       ..start();

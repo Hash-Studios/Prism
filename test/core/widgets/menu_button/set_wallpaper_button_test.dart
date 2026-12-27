@@ -993,6 +993,45 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(notificationChecks, 0);
+    expect(
+      settings.get<int>(RatePromptService.actionsKey, defaultValue: 0),
+      1,
+      reason: 'the set worked, so it counts although another page covers the button',
+    );
+  });
+
+  testWidgets('a Set that works on the second try opens the first-wallpaper paywall', (tester) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    await FirstWallpaperPaywall.arm(settings);
+    app_state.prismUser
+      ..loggedIn = true
+      ..id = 'retry-user';
+    final List<String> shown = <String>[];
+    FirstWallpaperPaywall.presentOverride = (_, source) async {
+      shown.add(source);
+      return PaywallResultValue.cancelled;
+    };
+    addTearDown(() {
+      FirstWallpaperPaywall.presentOverride = null;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+    });
+    final _Client client = _Client(status: aw.WallpaperOperationStatus.failed);
+    aw.AsyncWallpaper.debugSetClient(client);
+    await pumpButton(tester, label: 'Set');
+
+    await tester.tap(find.text(l10n.coreSet));
+    await tester.pumpAndSettle();
+    expect(shown, isEmpty);
+    // A second failure must not count, and the paywall must open once.
+    await tester.tap(find.text(l10n.coreTryAgain));
+    await tester.pumpAndSettle();
+    expect(shown, isEmpty);
+    client.status = aw.WallpaperOperationStatus.applied;
+    await tester.tap(find.text(l10n.coreTryAgain));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    expect(shown, <String>['first_wallpaper_set']);
+    expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 1);
   });
 
   testWidgets('with a saved default target, tapping Set applies straight away', (tester) async {
