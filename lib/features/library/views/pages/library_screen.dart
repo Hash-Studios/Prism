@@ -1,16 +1,16 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
-import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
-import 'package:Prism/core/widgets/sign_in_prompt.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/fav_grid.dart';
 import 'package:Prism/features/folders/folders.dart';
 import 'package:Prism/features/library/views/widgets/offline_chip.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/download_screen.dart';
 import 'package:Prism/features/wallpaper_history/biz/bloc/wallpaper_history_bloc.j.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
@@ -55,6 +55,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
   (int, int, int)? _historyRevisions;
   Object? _tabRequest;
   int _lastIndex = 0;
+  StreamSubscription<PrismUsersV2>? _session;
   late final LifecycleDwellSession _tabDwell = LifecycleDwellSession(onLifecycle: _onAppLifecycleChanged);
   bool _appForeground = true;
   bool _routeVisible = true;
@@ -67,6 +68,12 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     _controller = TabController(length: _tabs.length, vsync: this, initialIndex: _lastIndex)
       ..addListener(_onTabChanged);
     if (_currentTab == LibraryTab.history) _ensureHistoryStarted();
+    if (getIt.isRegistered<SessionRepository>()) {
+      // Sign-out empties the history stores. This page stays open then, so an open History list has to read them again.
+      _session = getIt<SessionRepository>().watchCurrentUser().listen((_) {
+        if (_historyStarted) _ensureHistoryStarted();
+      });
+    }
     _tabDwell
       ..attach()
       ..start();
@@ -187,6 +194,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     _controller
       ..removeListener(_onTabChanged)
       ..dispose();
+    unawaited(_session?.cancel());
     final WallpaperHistoryBloc? history = _history;
     if (history != null) unawaited(history.close());
     super.dispose();
@@ -195,11 +203,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
   Widget _body(LibraryTab tab) => switch (tab) {
     LibraryTab.favourites => const FavouriteGrid(),
     LibraryTab.folders => const FoldersGrid(),
-    // Sign-out leaves the files on the device, so a guest must not see what the last account downloaded.
-    LibraryTab.downloads =>
-      app_state.prismUser.loggedIn
-          ? const DownloadsBody()
-          : Center(child: SignInPrompt(feature: context.l10n.wallpaperDownloadsTitle)),
+    LibraryTab.downloads => const AccountDownloads(),
     // Defer creating & starting WallpaperHistoryBloc until TabBarView actually mounts the History page.
     LibraryTab.history => Builder(builder: (_) => _buildHistoryTab()),
   };

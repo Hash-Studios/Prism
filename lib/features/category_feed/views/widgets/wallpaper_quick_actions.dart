@@ -153,6 +153,8 @@ Future<void> _dispatch(
   Future<FavouritePinOutcome?> Function()? onTogglePin,
   VariantGroup? variants,
 }) async {
+  // Read before sign-in: the new account may already have this wall, and "Favourite" must not remove it there.
+  final bool addFavourite = action == WallpaperQuickAction.favourite && !_isFavourite(item);
   final String? signInTitle = switch (action) {
     WallpaperQuickAction.favourite || WallpaperQuickAction.pin => context.l10n.coreSignInToFavouriteWallpaper,
     WallpaperQuickAction.saveToFolder => context.l10n.coreSignInToSaveWallpaper,
@@ -181,7 +183,7 @@ Future<void> _dispatch(
   try {
     switch (action) {
       case WallpaperQuickAction.favourite:
-        result = resultOf(await _toggleFavourite(context, item, favourite: !_isFavourite(item)));
+        result = resultOf(await _toggleFavourite(context, item, favourite: addFavourite));
       case WallpaperQuickAction.share:
         result = resultOf(
           await copyWallpaperLink(

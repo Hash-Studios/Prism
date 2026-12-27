@@ -1112,6 +1112,28 @@ void main() {
       expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isFalse);
     });
 
+    test(
+      'signing in to an account that never finished onboarding clears the flag too, for it is a returning one',
+      () async {
+        final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+        await FirstWallpaperPaywall.arm(settings);
+        getIt.registerSingleton<OnboardingV2Repository>(OnboardingV2RepositoryImpl(firestore, settings));
+        expect(firestore.docs[FirebaseCollections.usersV2]!['u1'], isNot(contains('onboardingV2')));
+        firestore.writeGate.complete();
+
+        await completeSignIn(
+          user: _User(),
+          displayName: 'User',
+          email: 'user@example.com',
+          photoUrl: '',
+          sourceTagPrefix: 'test',
+          messaging: _Messaging(),
+        );
+
+        expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isFalse);
+      },
+    );
+
     test('signing in to a brand-new account keeps the guest first-wallpaper paywall flag armed', () async {
       final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
       await FirstWallpaperPaywall.arm(settings);

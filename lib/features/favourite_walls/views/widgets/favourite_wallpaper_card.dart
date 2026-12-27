@@ -87,7 +87,7 @@ class _FavouriteWallpaperFooterState extends State<FavouriteWallpaperFooter> {
   Future<void> _toggle(bool saved) async {
     if (_pending) return;
     // Only adding needs an account. A guest can remove a favourite kept on this device.
-    if (!saved && !await requireSignedInAction(context)) return;
+    if (!saved && !await requireSignedInAction(context, title: context.l10n.coreSignInToFavouriteWallpaper)) return;
     if (!mounted) return;
     final item = widget.item;
     _pending = true;

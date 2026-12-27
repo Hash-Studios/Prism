@@ -237,6 +237,31 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
+  testWidgets('Favourite keeps a wall that the account signed in to already has', (tester) async {
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    current = current.copyWith(userId: '');
+    final original = signedInActionSignIn;
+    signedInActionSignIn = (_) async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'u'
+        ..loggedIn = true;
+      current = current.copyWith(userId: 'u');
+      await favourites.setWallFavourite('u', 'wall-1', true);
+      return true;
+    };
+    addTearDown(() => signedInActionSignIn = original);
+    await pumpTile(tester);
+    final gesture = await hold(tester);
+    await gesture.moveTo(tester.getCenter(find.bySemanticsLabel('Favourite').last));
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 180));
+    await tester.pump();
+
+    expect(events.map((event) => event.mapOrNull(toggleRequested: (e) => e.desired)).nonNulls, <bool>[true]);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
   group('a guest needs no account to', () {
     late int prompts;
 
