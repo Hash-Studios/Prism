@@ -163,6 +163,9 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
         // Remote Config can turn the paywall off, and a new install can get here before it loads.
         await StartupRepositoryImpl.bootstrapping;
         if (!context.mounted) return;
+        // The step stays usable during the wait, so the user can go back or ask again.
+        if (_bloc.state.navRequest != request) return;
+        if (PaywallOrchestrator.instance.presenting.value) return;
         final paywallResult = await PaywallOrchestrator.instance.present(
           placement: OnboardingV2Config.paywallPlacement,
           source: OnboardingV2Config.paywallSource,

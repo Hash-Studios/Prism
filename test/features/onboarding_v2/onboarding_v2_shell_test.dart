@@ -367,6 +367,44 @@ void main() {
     verify(() => bloc.add(result)).called(1);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  group('while a paywall request waits for the startup settings', () {
+    const OnboardingV2Event result = OnboardingV2Event.paywallResultReceived(didPurchase: false);
+
+    // Made in the test body: a completer from setUp completes outside the test's fake clock.
+    Completer<void> startBootstrap() {
+      final Completer<void> bootstrap = Completer<void>();
+      StartupRepositoryImpl.bootstrapping = bootstrap.future;
+      addTearDown(() => StartupRepositoryImpl.bootstrapping = null);
+      return bootstrap;
+    }
+
+    testWidgets('a second request opens no second paywall', (tester) async {
+      final Completer<void> bootstrap = startBootstrap();
+      await pumpShell(tester, wallpaperStep());
+
+      // Skip, then set the wallpaper, which asks for the paywall again when it succeeds.
+      await emit(tester, wallpaperStep().copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
+      await emit(tester, wallpaperStep());
+      await emit(tester, wallpaperStep().copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
+      bootstrap.complete();
+      await tester.pump();
+
+      verify(() => bloc.add(result)).called(1);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('going back cancels the paywall', (tester) async {
+      final Completer<void> bootstrap = startBootstrap();
+      await pumpShell(tester, wallpaperStep());
+
+      await emit(tester, wallpaperStep().copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
+      await emit(tester, OnboardingV2State.initial().copyWith(step: OnboardingV2Step.aiGenerate));
+      bootstrap.complete();
+      await tester.pump();
+
+      verifyNever(() => bloc.add(result));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  });
+
   group('first wallpaper success', () {
     testWidgets('Android names the home and lock screens and moves on', (tester) async {
       await pumpShell(tester, wallpaperStep());
