@@ -415,7 +415,8 @@ class _SearchGridState extends State<SearchGrid> {
               );
             },
           );
-          if (!_loadMoreFailed && isNearFeedEnd(scrollInfo.metrics)) {
+          // Under 24 results there is no "See more" button, so a list too short to scroll loads more on any drag.
+          if (!_loadMoreFailed && (scrollInfo.metrics.maxScrollExtent <= 0 || isNearFeedEnd(scrollInfo.metrics))) {
             unawaited(_requestNextPage());
           }
           return false;
