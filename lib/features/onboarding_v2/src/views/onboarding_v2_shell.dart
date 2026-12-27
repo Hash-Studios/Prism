@@ -13,6 +13,7 @@ import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
@@ -103,6 +104,9 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
   int _waitingLinkToken = 0;
   bool _reportedLinkWaiting = false;
   Timer? _aiHoldTimer;
+  bool _paywallShown = false;
+  int _firstWallpaperFollowUpToken = 0;
+  bool _firstWallpaperFollowUpRunning = false;
 
   /// How long a finished AI wallpaper stays on screen before the next step.
   static const Duration _aiResultHold = Duration(milliseconds: 1200);
@@ -180,7 +184,11 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
       case OnboardingV2NavRequest.completeOnboarding:
         if (!context.mounted) return;
         final navigator = context.router.root.navigatorKey;
-        if (_bloc.state.wallpaperData.status == FirstWallpaperStatus.success) {
+        // One question per session: after the paywall, the daily sheet stays closed and the next set or download asks
+        // about notifications.
+        if (_paywallShown) {
+          NotificationPermissionPromptService.instance.homeHeldOn.value = DateTime.now();
+        } else if (_bloc.state.wallpaperData.status == FirstWallpaperStatus.success) {
           unawaited(
             NotificationPermissionPromptService.instance.askOnFirstHome(
               () => navigator.currentContext,
@@ -200,10 +208,44 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
   }
 
   Future<void> _onFirstWallpaperSaved(BuildContext context, OnboardingWallpaperData wallpaperData) async {
-    toasts.success(_firstWallpaperSuccessMessage(wallpaperData.target, context.l10n));
-    // iOS cannot set the wallpaper from the app, so show how to finish in Photos. The guide skips itself elsewhere.
-    await showIosSetWallpaperGuide(context);
-    if (!mounted) return;
+    final int token = ++_firstWallpaperFollowUpToken;
+    bool isStillCurrent() =>
+        mounted &&
+        context.mounted &&
+        _firstWallpaperFollowUpToken == token &&
+        _bloc.state.step == OnboardingV2Step.firstWallpaper;
+    setState(() => _firstWallpaperFollowUpRunning = true);
+    try {
+      toasts.success(_firstWallpaperSuccessMessage(wallpaperData.target, context.l10n));
+      // iOS cannot set the wallpaper from the app, so show how to finish in Photos. The guide skips itself elsewhere.
+      try {
+        await showIosSetWallpaperGuide(context);
+      } catch (error, stackTrace) {
+        logger.w('iOS wallpaper guide failed during onboarding.', error: error, stackTrace: stackTrace);
+      }
+      if (!isStillCurrent()) return;
+      if (!_paywallShown) {
+        try {
+          await FirstWallpaperPaywall.arm(_settingsLocal);
+        } catch (error, stackTrace) {
+          logger.w('Could not store that the paywall is due.', error: error, stackTrace: stackTrace);
+        }
+        // A waiting link opens first. The next set or save then shows the paywall.
+        if (!_bloc.state.linkWaiting && isStillCurrent() && context.mounted) {
+          _paywallShown = await FirstWallpaperPaywall.maybeShow(
+            context,
+            source: 'onboarding_first_wallpaper',
+            canPresent: () => isStillCurrent() && !_bloc.state.linkWaiting,
+          );
+          if (_paywallShown) _bloc.markFirstWallpaperPaywallShown();
+        }
+      }
+    } finally {
+      if (mounted && _firstWallpaperFollowUpToken == token) {
+        setState(() => _firstWallpaperFollowUpRunning = false);
+      }
+    }
+    if (!isStillCurrent()) return;
     _bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
   }
 
@@ -485,6 +527,14 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
                 prev.step == OnboardingV2Step.aiGenerate && curr.step != OnboardingV2Step.aiGenerate,
             listener: (context, state) => _aiHoldTimer?.cancel(),
           ),
+          BlocListener<OnboardingV2Bloc, OnboardingV2State>(
+            listenWhen: (prev, curr) =>
+                prev.step == OnboardingV2Step.firstWallpaper && curr.step != OnboardingV2Step.firstWallpaper,
+            listener: (context, state) {
+              _firstWallpaperFollowUpToken++;
+              if (_firstWallpaperFollowUpRunning) setState(() => _firstWallpaperFollowUpRunning = false);
+            },
+          ),
         ],
         child: BlocConsumer<OnboardingV2Bloc, OnboardingV2State>(
           listenWhen: (prev, curr) => curr.navRequest != null && prev.navRequest != curr.navRequest,
@@ -578,6 +628,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
                                           state: state,
                                           onCtaTap: () => _handleCtaTap(state.step),
                                           signingOut: _signingOut,
+                                          firstWallpaperAdvancing: _firstWallpaperFollowUpRunning,
                                         ),
                                       ),
                                     ],
@@ -666,11 +717,17 @@ class _StepSwitcher extends StatelessWidget {
 
 /// Shared elements (headline, progress, button, helper text) that persist across steps 1 to 4.
 class _SharedOverlay extends StatefulWidget {
-  const _SharedOverlay({required this.state, required this.onCtaTap, required this.signingOut});
+  const _SharedOverlay({
+    required this.state,
+    required this.onCtaTap,
+    required this.signingOut,
+    required this.firstWallpaperAdvancing,
+  });
 
   final OnboardingV2State state;
   final VoidCallback onCtaTap;
   final bool signingOut;
+  final bool firstWallpaperAdvancing;
 
   @override
   State<_SharedOverlay> createState() => _SharedOverlayState();
@@ -736,6 +793,7 @@ class _SharedOverlayState extends State<_SharedOverlay> {
               state: widget.state,
               onCtaTap: widget.onCtaTap,
               signingOut: widget.signingOut,
+              firstWallpaperAdvancing: widget.firstWallpaperAdvancing,
             ),
             _BottomText(
               step: step,
@@ -857,6 +915,7 @@ class _CtaButton extends StatelessWidget {
     required this.state,
     required this.onCtaTap,
     required this.signingOut,
+    required this.firstWallpaperAdvancing,
   });
 
   final OnboardingV2Step step;
@@ -867,6 +926,9 @@ class _CtaButton extends StatelessWidget {
 
   /// "sign in again" is running the sign-out.
   final bool signingOut;
+
+  /// Waiting on the iOS guide or first-wallpaper paywall before leaving the step.
+  final bool firstWallpaperAdvancing;
 
   @override
   Widget build(BuildContext context) {
@@ -884,6 +946,7 @@ class _CtaButton extends StatelessWidget {
         signingOut ||
             (!saveFailed &&
                 (state.wallpaperData.status == FirstWallpaperStatus.loading ||
+                    firstWallpaperAdvancing ||
                     state.actionStatus == ActionStatus.inProgress)),
     };
 

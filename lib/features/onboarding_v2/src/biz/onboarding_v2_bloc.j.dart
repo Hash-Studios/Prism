@@ -12,6 +12,7 @@ import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/personalized_interests_catalog.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/usecase/usecase.dart';
@@ -138,6 +139,11 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
   /// The quiz runs at most once per onboarding, so going back and forward never records the picks twice.
   bool _tasteQuizOffered = false;
+
+  /// True once the first-wallpaper paywall opened during this onboarding run, so retrying completion never re-arms it.
+  bool _firstWallpaperPaywallShown = false;
+
+  void markFirstWallpaperPaywallShown() => _firstWallpaperPaywallShown = true;
 
   /// Pauses active per-step dwell and logs a background drop-off when the user backgrounds mid-onboarding.
   void onLifecycleStateChanged(AppLifecycleState lifecycleState) {
@@ -402,6 +408,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     _finishStepDwell();
     try {
       await _settingsLocal.set(OnboardingV2Keys.onboardedNew, true);
+      await FirstWallpaperPaywall.disarm(_settingsLocal);
     } catch (error, stackTrace) {
       logger.w(
         'Could not store the onboarding flag for a returning user.',
@@ -495,6 +502,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       _finishStepDwell();
       try {
         await _settingsLocal.set(OnboardingV2Keys.onboardedNew, true);
+        await FirstWallpaperPaywall.arm(_settingsLocal);
       } catch (error, stackTrace) {
         logger.w(
           'Could not store the onboarding flag for a guest.',
@@ -907,6 +915,10 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       // The local flag goes first so a failed server write never traps the user in onboarding.
       try {
         await _settingsLocal.set(OnboardingV2Keys.onboardedNew, true);
+        // With a wallpaper from onboarding, the paywall already had its turn.
+        if (!_firstWallpaperPaywallShown && state.wallpaperData.status != FirstWallpaperStatus.success) {
+          await FirstWallpaperPaywall.arm(_settingsLocal);
+        }
       } catch (error, stackTrace) {
         logger.w(
           'Could not store the onboarding flag locally.',

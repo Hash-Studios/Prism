@@ -4,6 +4,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/ads/views/widgets/coin_gate_sheet.dart';
 import 'package:Prism/features/daily_flow/daily_moment_config.dart';
+import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/features/rewards/views/widgets/daily_claim_host.dart';
 import 'package:Prism/features/rewards/views/widgets/daily_claim_sheet.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
@@ -436,6 +437,39 @@ void main() {
     expect(CoinsService.instance.lastClaimNotifier.value, isNotNull);
 
     hold.value = null;
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text(AppLocalizationsEn().economyNice), findsOneWidget);
+    expect(CoinsService.instance.lastClaimNotifier.value, isNull);
+  });
+
+  testWidgets('host waits while a paywall is active and opens the legacy claim sheet once it closes', (tester) async {
+    _tall(tester);
+    DailyMomentConfig.enabledOverride = false;
+    DailyMomentPresentationGate.instance.purchaseActive = true;
+    addTearDown(() {
+      DailyMomentConfig.enabledOverride = null;
+      DailyMomentPresentationGate.instance.purchaseActive = false;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+    });
+    await backend.install();
+    backend.onCall = (_, _) async => <String, Object>{
+      ...CoinsTestBackend.claimPayload,
+      'todayLocalKey': DateTime.now().toUtc().toIso8601String().substring(0, 10),
+      'timezoneOffsetMinutes': 0,
+    };
+    addTearDown(getIt.reset);
+    await CoinsService.instance.claimDailyLoginAndStreakIfEligible();
+    await tester.pumpWidget(
+      _app(ThemeData.dark(), DailyClaimSheetHost(onSeeRewards: () {}, child: const Text('home'))),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text(AppLocalizationsEn().economyNice), findsNothing);
+    expect(CoinsService.instance.lastClaimNotifier.value, isNotNull);
+
+    DailyMomentPresentationGate.instance.purchaseActive = false;
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(seconds: 2));

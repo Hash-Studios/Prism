@@ -16,6 +16,9 @@ abstract final class StartupModalSlot {
 
   static int _holds = 0;
 
+  /// True while another sheet or paywall is holding the slot open.
+  static bool get isHeld => _holds > 0;
+
   /// Takes the slot. Returns false when another startup sheet already has it.
   static bool tryClaim() {
     if (shown.value || _holds > 0) return false;
@@ -26,9 +29,9 @@ abstract final class StartupModalSlot {
 
   /// Keeps other prompts out while [show] is open, then frees the slot. The daily and badge sheets use it. The daily
   /// one opens most days, so keeping the slot for the whole session would block the rating and notification prompts.
-  static Future<void> holdWhile(Future<void> Function() show) async {
+  static Future<void> holdWhile(Future<void> Function() show, {bool markShown = true}) async {
     _holds++;
-    markPromptShown();
+    if (markShown) markPromptShown();
     try {
       await show();
     } finally {

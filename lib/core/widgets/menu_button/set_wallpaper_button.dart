@@ -12,6 +12,7 @@ import 'package:Prism/core/persistence/data_sources/settings_local_data_source.d
 import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/platform/wallpaper_set_feedback.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -1074,9 +1075,22 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
     if (result?.isSuccess ?? false) {
       if (!mounted) return;
       tap.onSet?.call();
+      if (!mounted || !_isSignedInOwner(owner)) return;
+      if (await FirstWallpaperPaywall.maybeShow(context, source: 'first_wallpaper_set')) {
+        if (mounted && _isSignedInOwner(owner)) {
+          unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.wallpaperSet, ask: false));
+        }
+        return;
+      }
+      if (!mounted || !_isSignedInOwner(owner) || ModalRoute.of(context)?.isCurrent == false) return;
       await _maybePromptNotificationPermission(tap.promptNotificationPermissionOnSuccess);
-      if (!mounted) return;
-      unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.wallpaperSet));
+      if (!mounted || !_isSignedInOwner(owner)) return;
+      unawaited(
+        RatePromptService.instance.maybePrompt(
+          RatePromptTrigger.wallpaperSet,
+          ask: ModalRoute.of(context)?.isCurrent != false,
+        ),
+      );
     }
   }
 

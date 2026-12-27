@@ -1917,6 +1917,7 @@ void main() {
       expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
       final event = analytics.events.singleWhere((e) => e.eventName == 'onboarding_v2_completed');
       expect(event.toWireParameters()['did_purchase'], 0);
+      verify(() => settingsLocalDataSource.set('first_wallpaper_paywall_due', true)).called(1);
     },
   );
 
@@ -1940,11 +1941,46 @@ void main() {
         expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
         expect(bloc.state.step, OnboardingV2Step.auth);
         verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
+        verifyNever(() => settingsLocalDataSource.set('first_wallpaper_paywall_due', any()));
         verifyNever(() => completeOnboardingUseCase(any()));
         expect(trackedNames(), isNot(contains('onboarding_v2_completed')));
       },
     );
+
+    blocTest<OnboardingV2Bloc, OnboardingV2State>(
+      'a returning user clears any stale first-wallpaper paywall flag left on the device',
+      setUp: () {
+        when(() => settingsLocalDataSource.isOpen).thenReturn(true);
+        when(
+          () => settingsLocalDataSource.get<bool>('first_wallpaper_paywall_due', defaultValue: false),
+        ).thenReturn(true);
+      },
+      build: buildBloc,
+      act: (bloc) async {
+        bloc.add(const OnboardingV2Event.started());
+        await bloc.stream.firstWhere((s) => s.navRequest != null);
+      },
+      verify: (_) {
+        verify(() => settingsLocalDataSource.set('first_wallpaper_paywall_due', false)).called(1);
+      },
+    );
   });
+
+  blocTest<OnboardingV2Bloc, OnboardingV2State>(
+    'never re-arms the first-wallpaper paywall once it already showed during this onboarding',
+    setUp: () {
+      when(() => completeOnboardingUseCase(any())).thenAnswer((_) async => Result.success(null));
+    },
+    build: buildBloc,
+    act: (bloc) async {
+      bloc.markFirstWallpaperPaywallShown();
+      bloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
+      await bloc.stream.firstWhere((s) => s.navRequest != null);
+    },
+    verify: (_) {
+      verifyNever(() => settingsLocalDataSource.set('first_wallpaper_paywall_due', true));
+    },
+  );
 
   group('starter pack and interests skipping', () {
     blocTest<OnboardingV2Bloc, OnboardingV2State>(
@@ -2718,6 +2754,7 @@ void main() {
       expect(done.navRequest, OnboardingV2NavRequest.openDashboardAsGuest);
       verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
       verifyNever(() => settingsLocalDataSource.set('onboarding_v2_interests', any()));
+      verify(() => settingsLocalDataSource.set('first_wallpaper_paywall_due', true)).called(1);
     });
 
     test('a failed local write reports the failure and stays on the step', () async {

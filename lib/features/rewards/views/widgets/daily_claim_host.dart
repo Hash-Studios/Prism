@@ -79,6 +79,7 @@ class _DailyClaimSheetHostState extends State<DailyClaimSheetHost> with WidgetsB
 
   void _tryShow() {
     if (NotificationPermissionPromptService.instance.holdsHome(DateTime.now())) return;
+    if (DailyMomentPresentationGate.instance.purchaseActive) return;
     final StreakClaimResult? result = CoinsService.instance.pendingClaimForCurrentUser;
     if (!DailyMomentConfig.enabled && result == null) return;
     final bool current = ModalRoute.of(context)?.isCurrent ?? true;

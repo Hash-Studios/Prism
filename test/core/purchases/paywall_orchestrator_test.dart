@@ -1141,6 +1141,79 @@ void main() {
       expect(toasts, <String>[messages.premiumPagePlansUnavailable]);
     });
 
+    test('a paywall that Prism opened by itself says nothing when no plans load', () async {
+      final result = await orchestrator.present(
+        placement: PaywallPlacement.mainUpsell,
+        source: 'test',
+        quietWhenUnavailable: true,
+      );
+      expect(result.indicatesPurchase, isFalse);
+      expect(toasts, isEmpty);
+
+      // A person-opened paywall right after still reports the error.
+      final manual = await orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'manual');
+      final AppLocalizations messages = await loadAppLocalizations(WidgetsBinding.instance.platformDispatcher.locale);
+      expect(manual.indicatesPurchase, isFalse);
+      expect(toasts, <String>[messages.premiumPagePlansUnavailable]);
+    });
+
+    test('aborts quietly when canPresent turns false while offerings are loading', () async {
+      final Completer<void> loadStarted = Completer<void>();
+      final Completer<void> finishLoad = Completer<void>();
+      var paywallCalls = 0;
+      await installPaywall(
+        beforePlacementReply: () async {
+          loadStarted.complete();
+          await finishLoad.future;
+        },
+        onPaywallCall: (_) => paywallCalls++,
+        present: () async => 'CANCELLED',
+      );
+      bool stillHere = true;
+
+      final Future<PaywallResultValue> pending = orchestrator.present(
+        placement: PaywallPlacement.mainUpsell,
+        source: 'first_wallpaper_set',
+        quietWhenUnavailable: true,
+        canPresent: () => stillHere,
+      );
+      await loadStarted.future;
+      stillHere = false;
+      finishLoad.complete();
+
+      expect(await pending, PaywallResultValue.notPresented);
+      expect(paywallCalls, 0);
+      expect(fakeAnalytics.events.whereType<PaywallImpressionEvent>(), isEmpty);
+      expect(toasts, isEmpty);
+    });
+
+    test('aborts quietly when canPresent turns false while the trial lookup is running', () async {
+      final Completer<void> trialStarted = Completer<void>();
+      final Completer<void> finishTrial = Completer<void>();
+      var paywallCalls = 0;
+      await installPaywall(onPaywallCall: (_) => paywallCalls++, present: () async => 'CANCELLED');
+      orchestrator.trialOfferLookupOverride = (_) async {
+        trialStarted.complete();
+        await finishTrial.future;
+        return (offer: null, reason: TrialUnavailableReason.ineligible);
+      };
+      bool stillHere = true;
+
+      final Future<PaywallResultValue> pending = orchestrator.present(
+        placement: PaywallPlacement.mainUpsell,
+        source: 'first_wallpaper_set',
+        quietWhenUnavailable: true,
+        canPresent: () => stillHere,
+      );
+      await trialStarted.future;
+      stillHere = false;
+      finishTrial.complete();
+
+      expect(await pending, PaywallResultValue.notPresented);
+      expect(paywallCalls, 0);
+      expect(toasts, isEmpty);
+    });
+
     group('annual trial', () {
       final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 

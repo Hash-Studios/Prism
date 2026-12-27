@@ -13,6 +13,8 @@ import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
+import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -189,6 +191,7 @@ void main() {
     String? wallpaperId,
     WallpaperTarget? target,
     String url = '/tmp/wall.png',
+    bool promptNotificationPermissionOnSuccess = false,
   }) async {
     const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (call) async => true);
@@ -211,6 +214,7 @@ void main() {
               wallpaperSource: source,
               wallpaperId: wallpaperId,
               thumbnailUrl: thumbnailUrl,
+              promptNotificationPermissionOnSuccess: promptNotificationPermissionOnSuccess,
               onSet: onSet,
               label: label,
               entryPoint: entryPoint,
@@ -919,6 +923,76 @@ void main() {
 
     expect(client.requests.single.target, aw.WallpaperTarget.home);
     expect(onSetCalls, 1);
+  });
+
+  testWidgets('the first Set after onboarding opens the paywall once', (tester) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    await FirstWallpaperPaywall.arm(settings);
+    app_state.prismUser
+      ..loggedIn = true
+      ..id = 'new-user';
+    final List<String> shown = <String>[];
+    FirstWallpaperPaywall.presentOverride = (_, source) async {
+      shown.add(source);
+      return PaywallResultValue.cancelled;
+    };
+    addTearDown(() {
+      FirstWallpaperPaywall.presentOverride = null;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+    });
+    aw.AsyncWallpaper.debugSetClient(_Client());
+    await pumpButton(tester, label: 'Set');
+
+    for (int i = 0; i < 2; i++) {
+      await tester.tap(find.text(l10n.coreSet));
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+    }
+    expect(shown, <String>['first_wallpaper_set']);
+    expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 2);
+  });
+
+  testWidgets('Set stops loading while the first-wallpaper paywall loads and skips notification on another route', (
+    tester,
+  ) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    await settings.delete('notificationPermissionPromptedV2');
+    await FirstWallpaperPaywall.arm(settings);
+    app_state.prismUser
+      ..loggedIn = true
+      ..id = 'new-user';
+    final Completer<PaywallResultValue> paywall = Completer<PaywallResultValue>();
+    FirstWallpaperPaywall.presentOverride = (_, _) => paywall.future;
+    int notificationChecks = 0;
+    const MethodChannel messaging = MethodChannel('plugins.flutter.io/firebase_messaging');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(messaging, (call) async {
+      if (call.method == 'Messaging#getNotificationSettings') notificationChecks++;
+      return null;
+    });
+    addTearDown(() {
+      FirstWallpaperPaywall.presentOverride = null;
+      messenger.setMockMethodCallHandler(messaging, null);
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      if (!paywall.isCompleted) paywall.complete(PaywallResultValue.notPresented);
+    });
+    aw.AsyncWallpaper.debugSetClient(_Client());
+    await pumpButton(tester, label: 'Set', promptNotificationPermissionOnSuccess: true);
+
+    await tester.tap(find.text(l10n.coreSet));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(tester.widget<PrimaryActionPill>(find.byType(PrimaryActionPill)).isLoading, isFalse);
+
+    // Push another route while plans are loading, then abort the paywall load.
+    Navigator.of(
+      tester.element(find.byType(SetWallpaperButton)),
+    ).push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('other'))));
+    await tester.pumpAndSettle();
+    paywall.complete(PaywallResultValue.notPresented);
+    await tester.pumpAndSettle();
+
+    expect(notificationChecks, 0);
   });
 
   testWidgets('with a saved default target, tapping Set applies straight away', (tester) async {

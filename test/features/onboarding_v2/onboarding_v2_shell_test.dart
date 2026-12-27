@@ -3,14 +3,18 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
@@ -432,6 +436,94 @@ void main() {
       await settleToasts(tester);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+    for (final bool linkWaiting in <bool>[false, true]) {
+      testWidgets('the paywall ${linkWaiting ? 'waits for a link' : 'opens before the next step'}', (tester) async {
+        app_state.prismUser = app_constants.createGuestPrismUser()
+          ..loggedIn = true
+          ..id = 'new-user';
+        final paywall = Completer<PaywallResultValue>();
+        final List<String> sources = <String>[];
+        FirstWallpaperPaywall.presentOverride = (_, source) {
+          sources.add(source);
+          return paywall.future;
+        };
+        addTearDown(() {
+          FirstWallpaperPaywall.presentOverride = null;
+          app_state.prismUser = app_constants.createGuestPrismUser();
+        });
+        await pumpShell(tester, wallpaperStep());
+        final success = wallpaperStep(status: FirstWallpaperStatus.success).copyWith(linkWaiting: linkWaiting);
+        when(() => bloc.state).thenReturn(success);
+        await emit(tester, success);
+
+        expect(sources, linkWaiting ? isEmpty : <String>['onboarding_first_wallpaper']);
+        if (!linkWaiting) {
+          verifyNever(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued()));
+          paywall.complete(PaywallResultValue.cancelled);
+          await tester.pump();
+        }
+        verify(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued())).called(1);
+        expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), linkWaiting);
+        await settleToasts(tester);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+    }
+
+    testWidgets('going back during the paywall load cancels advancing onboarding', (tester) async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..loggedIn = true
+        ..id = 'new-user';
+      final paywall = Completer<PaywallResultValue>();
+      FirstWallpaperPaywall.presentOverride = (_, _) => paywall.future;
+      addTearDown(() {
+        FirstWallpaperPaywall.presentOverride = null;
+        app_state.prismUser = app_constants.createGuestPrismUser();
+        if (!paywall.isCompleted) paywall.complete(PaywallResultValue.notPresented);
+      });
+      await pumpShell(tester, wallpaperStep());
+      final success = wallpaperStep(status: FirstWallpaperStatus.success);
+      when(() => bloc.state).thenReturn(success);
+      await emit(tester, success);
+
+      final backToInterests = success.copyWith(step: OnboardingV2Step.interests);
+      when(() => bloc.state).thenReturn(backToInterests);
+      await emit(tester, backToInterests);
+
+      paywall.complete(PaywallResultValue.notPresented);
+      await tester.pump();
+      verifyNever(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued()));
+      expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isTrue);
+      await settleToasts(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('returning to firstWallpaper after the paywall already showed does not open it twice', (tester) async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..loggedIn = true
+        ..id = 'new-user';
+      final List<String> sources = <String>[];
+      FirstWallpaperPaywall.presentOverride = (_, source) async {
+        sources.add(source);
+        return PaywallResultValue.cancelled;
+      };
+      addTearDown(() {
+        FirstWallpaperPaywall.presentOverride = null;
+        app_state.prismUser = app_constants.createGuestPrismUser();
+      });
+      await pumpShell(tester, wallpaperStep());
+      final success = wallpaperStep(status: FirstWallpaperStatus.success);
+      when(() => bloc.state).thenReturn(success);
+      await emit(tester, success);
+      expect(sources, <String>['onboarding_first_wallpaper']);
+
+      final retryIdle = wallpaperStep(status: FirstWallpaperStatus.idle);
+      when(() => bloc.state).thenReturn(retryIdle);
+      await emit(tester, retryIdle);
+      when(() => bloc.state).thenReturn(success);
+      await emit(tester, success);
+
+      expect(sources, <String>['onboarding_first_wallpaper']);
+      await settleToasts(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
     testWidgets('iOS shows the set-wallpaper guide before it moves on', (tester) async {
       await pumpShell(tester, wallpaperStep());
 
@@ -636,4 +728,47 @@ void main() {
       expect(held, asks);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
+
+  testWidgets('after the onboarding paywall opens, Home holds back the daily sheet without asking for notifications', (
+    tester,
+  ) async {
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..loggedIn = true
+      ..id = 'new-user';
+    FirstWallpaperPaywall.presentOverride = (_, _) async => PaywallResultValue.cancelled;
+    final question = NotificationPermissionPromptService.instance.homeHeldOn;
+    question.value = null;
+    addTearDown(() {
+      FirstWallpaperPaywall.presentOverride = null;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      question.value = null;
+    });
+    final initial = wallpaperStep();
+    when(() => bloc.state).thenReturn(initial);
+    whenListen(bloc, states.stream, initialState: initial);
+    await tester.pumpWidget(
+      MaterialApp.router(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        routerConfig: _ShellRouter().config(),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+
+    final success = wallpaperStep(status: FirstWallpaperStatus.success);
+    when(() => bloc.state).thenReturn(success);
+    states.add(success);
+    await tester.pump();
+    await tester.pump();
+
+    final ended = success.copyWith(navRequest: OnboardingV2NavRequest.completeOnboarding);
+    when(() => bloc.state).thenReturn(ended);
+    states.add(ended);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Home comes next'), findsOneWidget);
+    expect(question.value, isNotNull);
+    await settleToasts(tester);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }
