@@ -1666,6 +1666,40 @@ void main() {
       expect(bloc.state.wallpaperData.wallpaper?.aiStyle, AiStylePreset.anime);
     });
 
+    test('confirming the interests again after Back keeps the finished AI wallpaper for the last step', () async {
+      when(() => saveInterestsUseCase(any())).thenAnswer((_) async => Result.success(null));
+      final bloc = buildBloc();
+      addTearDown(bloc.close);
+      await reachAiGenerate(bloc);
+      bloc.add(const OnboardingV2Event.aiGenerationRequested(targetSize: '1080x1920'));
+      await bloc.stream.firstWhere((state) => state.aiData.status == AiGenerateStatus.success);
+      when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer(
+        (_) => Future<OnboardingWallpaperVm?>.value(
+          const OnboardingWallpaperVm(
+            fullUrl: 'https://example.com/wall.jpg',
+            thumbnailUrl: 'https://example.com/thumb.jpg',
+            sourceCategory: 'Nature',
+          ),
+        ),
+      );
+
+      bloc.add(const OnboardingV2Event.stepBack());
+      await bloc.stream.firstWhere((state) => state.step == OnboardingV2Step.starterPack);
+      bloc.add(const OnboardingV2Event.stepBack());
+      await bloc.stream.firstWhere((state) => state.step == OnboardingV2Step.interests);
+      for (final interest in <String>['Nature', 'Anime', 'Minimal']) {
+        bloc.add(OnboardingV2Event.interestToggled(interest));
+      }
+      bloc.add(const OnboardingV2Event.interestsConfirmed());
+      await bloc.stream.firstWhere((state) => state.step == OnboardingV2Step.starterPack);
+      bloc.add(const OnboardingV2Event.starterPackSkipped());
+      await bloc.stream.firstWhere((state) => state.step == OnboardingV2Step.aiGenerate);
+      bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
+      final last = await bloc.stream.firstWhere((state) => state.step == OnboardingV2Step.firstWallpaper);
+
+      expect(last.wallpaperData.wallpaper?.fullUrl, '/tmp/generated-wallpaper.jpg');
+    });
+
     test('re-entry localization cannot replace a trial completed while the lookup was pending', () async {
       final pendingLocalizations = Completer<AppLocalizationsEn>();
       final localizationLoadStarted = Completer<void>();

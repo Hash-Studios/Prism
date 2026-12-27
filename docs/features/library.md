@@ -23,7 +23,7 @@
 ## Limits
 
 - The Favourites query has no limit and no pagination. It loads every favourite in one read.
-- A guest who saves more than 200 walls loses the oldest. A guest who never signs in loses the list when the app is removed.
+- The guest list keeps at most 200 walls and drops the oldest. A guest who never signs in loses the list when the app is removed.
 - An offline save shows as saved at once. If the user clears the app data before the network returns, the save is lost.
 - The guest merge cannot see server docs missing from the device cache when offline. It then writes the guest doc over a server doc with the same wall id. The wall data is the same.
 - Downloads sort uses the file modified time, not the download time. A file copied back keeps its old time. The sort choice is not saved.

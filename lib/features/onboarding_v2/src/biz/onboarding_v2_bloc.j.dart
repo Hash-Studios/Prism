@@ -579,7 +579,10 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     final plan = await quizPlan;
     if (attemptId != _saveAttemptId || isClosed) return;
     final wallpaperData = OnboardingWallpaperData(
-      wallpaper: refreshedWallpaper ?? state.wallpaperData.wallpaper,
+      // A finished AI picture stays: the AI step still shows it and goes on with it.
+      wallpaper: state.aiData.status == AiGenerateStatus.success
+          ? state.wallpaperData.wallpaper
+          : refreshedWallpaper ?? state.wallpaperData.wallpaper,
       status: FirstWallpaperStatus.idle,
     );
 

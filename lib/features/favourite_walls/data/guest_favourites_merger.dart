@@ -35,12 +35,10 @@ class GuestFavouritesMerger {
     String keyOf(Map<String, Object?> data, String docId) =>
         favouriteKey(WallpaperSourceX.fromWire(data['provider']?.toString() ?? ''), rawIdOf(data, docId));
     final Set<String> starterStoreKeys = <String>{};
-    final Set<String> starterFavouriteKeys = <String>{};
     for (final MapEntry<String, Map<String, Object?>> entry in saved.entries) {
       final WallpaperSource source = WallpaperSourceX.fromWire(entry.value['provider']?.toString() ?? '');
       if (BundledWallpapers.isStarterIdentity(rawIdOf(entry.value, entry.key), source)) {
         starterStoreKeys.add(entry.key);
-        starterFavouriteKeys.add(keyOf(entry.value, entry.key));
       }
     }
     final cloudSaved = Map<String, Map<String, Object?>>.from(saved)
@@ -77,7 +75,11 @@ class GuestFavouritesMerger {
           .timeout(_networkTimeout);
     }
     await _store.remove(cloudSaved.keys);
-    await _favoritesLocal.replaceWallFavourites('', starterFavouriteKeys);
+    // Only what is still on the device keeps its heart. A starter can be removed during the merge too.
+    await _favoritesLocal.replaceWallFavourites('', <String>{
+      for (final MapEntry<String, Map<String, Object?>> entry in (await _store.readAll()).entries)
+        keyOf(entry.value, entry.key),
+    });
     if (missing.isNotEmpty) unawaited(analytics.track(GuestFavouritesMergedEvent(count: missing.length)));
     return missing.length;
   }

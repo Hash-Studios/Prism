@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
@@ -72,6 +74,28 @@ void main() {
 
     expect(merged, 1);
     expect(firestore.batches.single.sets.map((set) => set.id), <String>['pexels_kept']);
+  });
+
+  test('a merge where every favourite was removed meanwhile uploads nothing and leaves no hearts', () async {
+    await saveGuest('removed');
+    await store.put('starter-sunset', <String, dynamic>{'id': 'starter-sunset', 'provider': 'Prism'});
+    await local.setWallFavourite('', 'starter-sunset', true);
+    final firestore = MergeFirestore(
+      onQuery: (_) {
+        unawaited(store.remove(<String>['removed', 'starter-sunset']));
+        unawaited(local.setWallFavourites('', <String, bool>{'removed': false, 'starter-sunset': false}));
+        return <FakeDocRow>[];
+      },
+    );
+
+    final int merged = await GuestFavouritesMerger(firestore, store, local).mergeInto('uid');
+
+    expect(merged, 0);
+    expect(firestore.batches, isEmpty);
+    expect(await store.readAll(), isEmpty);
+    expect(local.isWallFavourite('', 'removed'), isFalse);
+    expect(local.isWallFavourite('', 'starter-sunset'), isFalse);
+    expect(recorded.events.whereType<GuestFavouritesMergedEvent>(), isEmpty);
   });
 
   test('guest pin dates are restored to Firestore timestamps during merge', () async {
