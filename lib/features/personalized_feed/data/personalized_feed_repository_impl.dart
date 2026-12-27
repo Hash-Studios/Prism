@@ -356,7 +356,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       if (shared != null) {
         shared.claimed = true;
         final Result<PersonalizedFeedPage> resolved = await _resolvePageOne(shared);
-        if (resolved.isSuccess) {
+        // A joined load that fell back may have started before the network came back, so ask the sources once more.
+        if (resolved.isSuccess && !resolved.data!.fromCache) {
           // Page 2 reloads the follows and interests, which the starter pack changes after the quiz.
           _bootstrapScope = null;
           return resolved;
