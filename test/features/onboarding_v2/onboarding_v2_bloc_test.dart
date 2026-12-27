@@ -329,6 +329,25 @@ void main() {
     verifyNever(() => remoteConfig.getString(any()));
   });
 
+  test('closing onboarding while sign-in waits for Remote Config does not track the starter pack step', () async {
+    when(
+      () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
+    ).thenAnswer((_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: false)));
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    final Completer<void> settled = Completer<void>();
+    final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+      ..add(const OnboardingV2Event.authCompleted());
+    await pumpEventQueue();
+    expect(bloc.state.isAuthLoading, isTrue);
+
+    await bloc.close();
+    settled.complete();
+    await pumpEventQueue();
+
+    expect(trackedNames(), <String>['onboarding_step_completed']);
+    verifyNever(() => fetchStarterPackUseCase(const NoParams()));
+  });
+
   blocTest<OnboardingV2Bloc, OnboardingV2State>(
     'starts with local interest defaults when Remote Config is unavailable',
     build: () => buildBloc(includeRemoteConfig: false),

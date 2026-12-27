@@ -332,6 +332,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     } else if (skipInterests) {
       // Outside the time limit below, which is only for the creators.
       await _waitForRemoteConfig();
+      if (isClosed) return;
       final starterPackData = await _fetchStarterPack().timeout(
         _onboardingEnrichmentBudget,
         onTimeout: OnboardingStarterPackData.initial,
