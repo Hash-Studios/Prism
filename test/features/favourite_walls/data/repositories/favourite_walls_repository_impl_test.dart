@@ -18,6 +18,7 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
 import 'package:Prism/features/favourite_walls/data/favourites_sync_service.dart';
 import 'package:Prism/features/favourite_walls/data/guest_favourites_merger.dart';
+import 'package:Prism/features/favourite_walls/data/guest_favourites_store.dart';
 import 'package:Prism/features/favourite_walls/data/repositories/favourite_walls_repository_impl.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -887,6 +888,32 @@ void main() {
       expect(local.isWallFavourite('', walls[0].key), isTrue);
       expect(await ids(), unorderedEquals(<String>['g1', 'g2']));
       expect(firestore.writes, isEmpty);
+    });
+
+    test('putting a favourite back into a full guest list clears the heart of the wall that dropped out', () async {
+      final local = _local();
+      final store = tempGuestStore();
+      final repository = FavouriteWallsRepositoryImpl(
+        _MetadataFirestore(),
+        local,
+        store,
+        EmptyCanonicalWallpaperRepository(),
+      );
+      await seedGuestFavouritesSnapshot(<String, Map<String, Object?>>{
+        for (int i = 0; i < GuestFavouritesStore.maxItems; i++)
+          'w$i': <String, Object?>{'id': 'w$i', 'provider': 'Prism'},
+      });
+      expect((await repository.fetchFavourites(userId: '')).data, hasLength(GuestFavouritesStore.maxItems));
+      expect(local.isWallFavourite('', 'w0'), isTrue);
+
+      final restored = await repository.restoreMany(userId: '', walls: <FavouriteWallEntity>[prismFav('back')]);
+
+      expect(restored.isSuccess, isTrue);
+      expect((await store.readAll()).containsKey('w0'), isFalse);
+      expect(local.isWallFavourite('', 'w0'), isFalse);
+      expect(local.isWallFavourite('', 'w1'), isTrue);
+      expect(local.isWallFavourite('', 'back'), isTrue);
+      expect((await local.readWallSnapshot('')).map((wall) => wall.key), isNot(contains('w0')));
     });
 
     test('existing guest favourites remain readable', () async {

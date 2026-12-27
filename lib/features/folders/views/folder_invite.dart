@@ -5,6 +5,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/platform/share_service.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/data/share/create_dynamic_link.dart';
 import 'package:Prism/features/folders/domain/entities/folder_entity.dart';
@@ -24,6 +25,7 @@ Future<void> inviteToFolder(BuildContext context, FolderEntity folder, {required
     toasts.error(l10n.foldersInviteFull);
     return;
   }
+  final String inviter = app_state.prismUser.id;
   final Result<FolderInvite> result = await getIt<SharedFoldersRepository>().createInvite(folder.id);
   final Failure? failure = result.failure;
   if (failure != null) {
@@ -49,7 +51,8 @@ Future<void> inviteToFolder(BuildContext context, FolderEntity folder, {required
   } catch (error, stackTrace) {
     logger.w('Folder invite short link unavailable; sharing the canonical URL.', error: error, stackTrace: stackTrace);
   }
-  if (!context.mounted) return;
+  // The link lets people into the folder, so it must not reach whoever uses the phone after a sign-out.
+  if (!context.mounted || !app_state.prismUser.loggedIn || app_state.prismUser.id != inviter) return;
   unawaited(analytics.track(FolderInviteCreatedEvent(source: source)));
   await ShareService.shareText(text: l10n.foldersInviteShareText(folder.name, link), context: context);
 }

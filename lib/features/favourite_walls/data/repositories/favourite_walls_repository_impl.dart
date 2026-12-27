@@ -456,12 +456,18 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
       for (final FavouriteWallEntity wall in unique.reversed) {
         await _guestStore.put(wall.key, favouriteWallToDoc(wall));
       }
-      await _favoritesLocal.setWallFavourites('', <String, bool>{
-        for (final FavouriteWallEntity wall in unique) wall.key: true,
-      });
+      // A full list dropped its oldest entries, so their hearts must go too.
+      final Set<String> kept = <String>{
+        for (final MapEntry<String, Map<String, Object?>> entry in (await _guestStore.readAll()).entries)
+          _guestWall(entry).key,
+      };
+      await _favoritesLocal.replaceWallFavourites('', kept);
       await _favoritesLocal.updateWallSnapshot(
         '',
-        (current) => <FavouriteWallEntity>[...current.where((item) => !seen.contains(item.key)), ...unique],
+        (current) => <FavouriteWallEntity>[
+          ...current.where((item) => !seen.contains(item.key)),
+          ...unique,
+        ].where((item) => kept.contains(item.key)).toList(growable: false),
       );
       return Result.success(true);
     } catch (error) {

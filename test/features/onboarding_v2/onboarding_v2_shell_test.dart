@@ -725,6 +725,19 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('the button goes on with the picture after Back to a finished AI step', (tester) async {
+    final done = OnboardingV2State.initial().copyWith(
+      step: OnboardingV2Step.aiGenerate,
+      aiData: OnboardingAiData.initial().copyWith(status: AiGenerateStatus.success),
+    );
+    await pumpShell(tester, done);
+    when(() => bloc.state).thenReturn(done);
+
+    await tester.tap(find.text('Generate my wallpaper'));
+    await tester.pump();
+    verify(() => bloc.add(const OnboardingV2Event.aiGenerationStepContinued())).called(1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('leaving and re-entering AI step cancels the previous hold timer', (tester) async {
     final aiStep = OnboardingV2State.initial().copyWith(step: OnboardingV2Step.aiGenerate);
     final succeeded = aiStep.copyWith(aiData: aiStep.aiData.copyWith(status: AiGenerateStatus.success));

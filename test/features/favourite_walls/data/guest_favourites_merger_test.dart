@@ -56,6 +56,24 @@ void main() {
     expect(recorded.events.whereType<GuestFavouritesMergedEvent>().single.count, 1);
   });
 
+  test('a favourite removed while the merge reads the account does not come back', () async {
+    await saveGuest('kept');
+    await saveGuest('removed');
+    late final Future<void> removal;
+    final firestore = MergeFirestore(
+      onQuery: (_) {
+        removal = store.remove(<String>['removed']);
+        return <FakeDocRow>[];
+      },
+    );
+
+    final int merged = await GuestFavouritesMerger(firestore, store, local).mergeInto('uid');
+    await removal;
+
+    expect(merged, 1);
+    expect(firestore.batches.single.sets.map((set) => set.id), <String>['pexels_kept']);
+  });
+
   test('guest pin dates are restored to Firestore timestamps during merge', () async {
     final DateTime pinnedAt = DateTime.utc(2026, 2, 3, 4, 5, 6);
     await store.put('pinned', <String, dynamic>{'id': 'pinned', 'provider': 'pexels', 'pinnedAt': pinnedAt});

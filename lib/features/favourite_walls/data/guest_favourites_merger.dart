@@ -55,6 +55,9 @@ class GuestFavouritesMerger {
                 )
                 .timeout(_networkTimeout))
             .toSet();
+    // A removal that was still running when sign-in started can land during the query. It must not come back.
+    final Set<String> stillSaved = (await _store.readAll()).keys.toSet();
+    cloudSaved.removeWhere((id, _) => !stillSaved.contains(id));
     // Guest favourites may be stored under the raw wall ID or the favourite key; the account doc uses the key.
     final List<MapEntry<String, Map<String, Object?>>> missing = <String, Map<String, Object?>>{
       for (final MapEntry<String, Map<String, Object?>> entry in cloudSaved.entries)

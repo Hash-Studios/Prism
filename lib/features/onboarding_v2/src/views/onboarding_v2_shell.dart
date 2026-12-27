@@ -416,8 +416,12 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
       _bloc.add(const OnboardingV2Event.completionRetried());
       return;
     }
-    if ((step == OnboardingV2Step.aiGenerate &&
-            (state.aiData.status == AiGenerateStatus.loading || state.aiData.status == AiGenerateStatus.success)) ||
+    if (step == OnboardingV2Step.aiGenerate && state.aiData.status == AiGenerateStatus.success) {
+      // Back from the next step: the picture is there already, so go on with it.
+      if (!(_aiHoldTimer?.isActive ?? false)) _bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
+      return;
+    }
+    if ((step == OnboardingV2Step.aiGenerate && state.aiData.status == AiGenerateStatus.loading) ||
         (step == OnboardingV2Step.firstWallpaper && state.wallpaperData.status == FirstWallpaperStatus.loading)) {
       return;
     }
