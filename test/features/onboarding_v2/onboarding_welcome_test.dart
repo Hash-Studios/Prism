@@ -178,7 +178,13 @@ void main() {
     try {
       await pumpWelcome(tester, accepted: true, loading: true);
 
-      await tester.tap(find.text('Browse without an account'));
+      final Finder guest = find.text('Browse without an account');
+      final Rect atRest = tester.getRect(guest);
+      final TestGesture press = await tester.startGesture(tester.getCenter(guest));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.getRect(guest), atRest);
+      await press.up();
 
       expect(browse, 0);
     } finally {

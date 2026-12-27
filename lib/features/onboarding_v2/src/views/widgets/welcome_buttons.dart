@@ -106,6 +106,7 @@ class WelcomeTextButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final Color color = Colors.white.withValues(alpha: onPressed == null ? 0.5 : 0.85);
     return PressScale(
+      enabled: onPressed != null,
       child: TextButton(
         onPressed: onPressed == null
             ? null
