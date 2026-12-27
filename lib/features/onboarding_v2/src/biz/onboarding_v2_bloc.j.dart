@@ -29,6 +29,7 @@ import 'package:Prism/features/onboarding_v2/src/domain/usecases/fetch_starter_p
 import 'package:Prism/features/onboarding_v2/src/domain/usecases/follow_starter_pack_usecase.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/usecases/save_interests_usecase.dart';
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
+import 'package:Prism/features/onboarding_v2/src/services/home_preload.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
 import 'package:Prism/features/taste_quiz/domain/entities/taste_quiz.dart';
@@ -63,10 +64,12 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     @ignoreParam AiGenerationRepositoryImpl? aiRepository,
     @ignoreParam Future<String> Function(String)? acquireGeneratedImage,
     @ignoreParam Future<AppLocalizations> Function()? loadLocalizations,
+    @ignoreParam Future<void> Function() preloadHome = preloadHome,
   }) : _aiRepositoryOverride = aiRepository,
        _acquireGeneratedImage = acquireGeneratedImage ?? _acquireGeneratedFile,
        _remoteConfigOverride = remoteConfig,
        _loadLocalizations = loadLocalizations ?? loadDeviceAppLocalizations,
+       _preloadHome = preloadHome,
        super(OnboardingV2State.initial()) {
     on<_Started>(_onStarted);
     on<_LoadRetried>(_onLoadRetried);
@@ -106,6 +109,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   final Future<AppLocalizations> Function() _loadLocalizations;
   FirebaseRemoteConfig? get _remoteConfig => _remoteConfigOverride ?? FirebaseInit.remoteConfigIfInitialized;
   final AiGenerationRepositoryImpl? _aiRepositoryOverride;
+  final Future<void> Function() _preloadHome;
   final Future<String> Function(String) _acquireGeneratedImage;
   static Future<String> _acquireGeneratedFile(String url) async =>
       (await WallpaperService.resolveToLocalFile(url)).path;
@@ -182,6 +186,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   void _enterStep(OnboardingV2Step step, {bool? isGuest}) {
     if (_trackedStep == step && _stepDwell.isActive) return;
     _trackedStep = step;
+    if (step == OnboardingV2Step.aiGenerate) _prepareHome();
     _backgroundAbandoned = false;
     _stepDwell.start();
     if (!_appActive) _stepDwell.pause();
@@ -198,6 +203,9 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       );
     }
   }
+
+  /// Call once the interests and the follows are saved. A failure only means that Home loads its page itself.
+  void _prepareHome() => Future<void>.sync(_preloadHome).ignore();
 
   int _finishStepDwell() {
     final int durationMs = _stepDwell.isActive ? _stepDwell.finish() : 0;
@@ -309,6 +317,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       if (isPremium) {
         await _finishOnboarding(emit, didPurchase: false);
       } else {
+        _prepareHome();
         emit(state.copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
       }
     } else if (skipInterests) {
@@ -610,6 +619,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       if (app_state.prismUser.premium) {
         await _finishOnboarding(emit, didPurchase: false);
       } else {
+        _prepareHome();
         emit(state.copyWith(navRequest: OnboardingV2NavRequest.openPaywall));
       }
     } else {

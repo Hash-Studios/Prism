@@ -190,6 +190,7 @@ void main() {
     bool includeRemoteConfig = true,
     Future<AppLocalizationsEn> Function()? loadLocalizations,
     Future<String> Function(String)? acquireGeneratedImage,
+    Future<void> Function()? preloadHome,
   }) => OnboardingV2Bloc(
     fetchStarterPackUseCase,
     saveInterestsUseCase,
@@ -204,6 +205,7 @@ void main() {
     aiRepository: aiRepository,
     acquireGeneratedImage: acquireGeneratedImage ?? (_) async => '/tmp/generated-wallpaper.jpg',
     loadLocalizations: loadLocalizations ?? () async => AppLocalizationsEn(),
+    preloadHome: preloadHome ?? () async {},
   );
 
   Iterable<String> trackedNames() => analytics.events.map((event) => event.eventName);
@@ -2406,6 +2408,65 @@ void main() {
 
       expect(back.isGuest, isFalse);
       expect(back.navRequest, isNull);
+    });
+  });
+
+  group('Home loads during the last steps', () {
+    late int loads;
+
+    setUp(() {
+      loads = 0;
+      app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+      when(() => fetchStarterPackUseCase(const NoParams())).thenAnswer(
+        (_) async => Result.success(<OnboardingStarterCreatorEntity>[_creator(0), _creator(1), _creator(2)]),
+      );
+    });
+
+    void resume({required bool hasFollows}) => when(
+      () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
+    ).thenAnswer((_) async => Result.success(OnboardingUserStatus(hasInterests: hasFollows, hasFollows: hasFollows)));
+
+    test('once the follows are saved', () async {
+      resume(hasFollows: false);
+      final Completer<Result<void>> follows = Completer<Result<void>>();
+      when(() => followStarterPackUseCase(any())).thenAnswer((_) => follows.future);
+      final OnboardingV2Bloc bloc = buildBloc(preloadHome: () async => loads++)
+        ..add(const OnboardingV2Event.authCompleted());
+      addTearDown(bloc.close);
+      await pumpEventQueue();
+      bloc.add(const OnboardingV2Event.interestsSkipped());
+      await pumpEventQueue();
+      expect(bloc.state.step, OnboardingV2Step.starterPack);
+
+      bloc.add(const OnboardingV2Event.starterPackConfirmed());
+      await pumpEventQueue();
+      expect(loads, 0);
+
+      follows.complete(Result.success(null));
+      await pumpEventQueue();
+      expect(bloc.state.step, OnboardingV2Step.aiGenerate);
+      expect(loads, 1);
+    });
+
+    test('behind the paywall when sign-in leads straight to it', () async {
+      resume(hasFollows: true);
+      final OnboardingV2Bloc bloc = buildBloc(preloadHome: () async => loads++)
+        ..add(const OnboardingV2Event.authCompleted());
+      addTearDown(bloc.close);
+      await pumpEventQueue();
+
+      expect(bloc.state.navRequest, OnboardingV2NavRequest.openPaywall);
+      expect(loads, 1);
+    });
+
+    test('and a failure there does not stop onboarding', () async {
+      resume(hasFollows: true);
+      final OnboardingV2Bloc bloc = buildBloc(preloadHome: () => throw StateError('no feed'))
+        ..add(const OnboardingV2Event.authCompleted());
+      addTearDown(bloc.close);
+      await pumpEventQueue();
+
+      expect(bloc.state.navRequest, OnboardingV2NavRequest.openPaywall);
     });
   });
 }
