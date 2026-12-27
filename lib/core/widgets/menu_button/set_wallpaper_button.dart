@@ -584,7 +584,7 @@ class SetWallpaperFlow {
           wallpaperSource: WallpaperSource.prism,
           action: OriginalAccessAction.set,
           label: l10n.coreSetWallpaper,
-          isPair: protectedAssets.length > 1,
+          isPair: true,
           quoteProvider: () => OriginalAccessService.instance.quotePair(protectedAssets),
         );
         if (quote == null) return null;

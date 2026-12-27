@@ -476,7 +476,9 @@ export function nextFreeSave(privateData: Record<string, unknown>, config: Econo
   const used = Math.max(0, int(privateData.graceDownloadsUsed));
   if (used < config.award.graceDownloads) return {basis: "grace", patch: {graceDownloadsUsed: used + 1}};
   const today = dayKey(nowMs);
-  return config.flags.dailyFreeSave && privateData.dailyFreeSaveDay !== today ?
+  // A request that started before midnight can run after one that used the new day. The stored day never goes back.
+  const lastDay = typeof privateData.dailyFreeSaveDay === "string" ? privateData.dailyFreeSaveDay : "";
+  return config.flags.dailyFreeSave && lastDay < today ?
     {basis: "daily", patch: {dailyFreeSaveDay: today}} : null;
 }
 

@@ -407,6 +407,9 @@ void main() {
     final AppLocalizationsEn l10n = AppLocalizationsEn();
     addTearDown(EconomyConfig.resetForTest);
     addTearDown(CoinsService.instance.resetSession);
+    final DateTime now = DateTime.utc(2026, 12, 28, 12);
+    CoinsService.instance.clock = () => now;
+    addTearDown(() => CoinsService.instance.clock = DateTime.now);
     app_state.prismUser = app_constants.createGuestPrismUser()
       ..id = 'spend-daily-user'
       ..loggedIn = true;
@@ -424,7 +427,7 @@ void main() {
     await tester.pump();
     expect(find.text(l10n.economyDailySaveLeft), findsOneWidget);
 
-    CoinsService.instance.dailyFreeSaveDayNotifier.value = economyDayKey(DateTime.now());
+    CoinsService.instance.dailyFreeSaveDayNotifier.value = economyDayKey(now);
     await tester.pump();
     expect(find.text(l10n.economyDailySaveLeft), findsNothing);
 

@@ -270,7 +270,8 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
       }
       if (currentBalance < cost) return {status: "insufficient_balance" as const, requiredCoins: cost, currentBalance};
       if (Object.keys(freeSavePatch).length > 0) {
-        tx.set(privateRef, freeSavePatch, {merge: true});
+        // The app ignores a read with an older rev, so a slow refresh cannot bring back a used free save.
+        tx.set(privateRef, {...freeSavePatch, rev: int(privateData.rev) + 1}, {merge: true});
       }
       if (cost > 0) tx.update(userRef, {coins: currentBalance - cost});
       // A signed bearer URL cannot be recalled. Generic refunds must refuse all original receipts.

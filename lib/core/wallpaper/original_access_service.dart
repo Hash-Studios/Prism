@@ -39,10 +39,9 @@ class OriginalAccessCreatorLocked implements Exception {
 }
 
 class OriginalAccessQuote {
-  const OriginalAccessQuote(this.requiredCoins, this.currentBalance, {this.basis});
+  const OriginalAccessQuote(this.requiredCoins, this.currentBalance);
   final int requiredCoins;
   final int currentBalance;
-  final String? basis;
 }
 
 class OriginalAccessService {
@@ -182,7 +181,6 @@ class OriginalAccessService {
     return OriginalAccessQuote(
       (reply['requiredCoins'] as num).toInt(),
       await _confirmedBalance(reply['currentBalance'] as num, owner),
-      basis: reply['basis'] is String ? reply['basis'] as String : null,
     );
   }
 
@@ -263,7 +261,6 @@ class OriginalAccessService {
     return OriginalAccessQuote(
       (reply['requiredCoins'] as num).toInt(),
       await _confirmedBalance(reply['currentBalance'] as num, owner),
-      basis: reply['basis'] is String ? reply['basis'] as String : null,
     );
   }
 

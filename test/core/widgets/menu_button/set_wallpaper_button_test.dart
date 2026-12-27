@@ -362,6 +362,25 @@ void main() {
       expect(find.byType(PrismCoinIcon), findsNothing);
     });
 
+    testWidgets('an open page shows the new free save at UTC midnight with no resume', (tester) async {
+      DateTime fakeNow = DateTime.utc(2026, 12, 28, 23, 59);
+      CoinsService.instance.clock = () => fakeNow;
+      addTearDown(() => CoinsService.instance.clock = DateTime.now);
+      CoinsService.instance.refreshDayBoundary();
+
+      await pumpPriced(tester, freeUsed: CoinPolicy.graceDownloads);
+      CoinsService.instance.dailyFreeSaveDayNotifier.value = economyDayKey(fakeNow);
+      CoinsService.instance.startDayBoundaryWatch();
+      await tester.pump();
+      expect(find.text('${CoinPolicy.wallpaperDownload}'), findsOneWidget);
+
+      fakeNow = DateTime.utc(2026, 12, 29, 0, 0, 1);
+      await tester.pump(const Duration(seconds: 61));
+      await tester.pump();
+      expect(find.text(l10n.economyDailySaveLeft), findsOneWidget);
+      CoinsService.instance.stopDayBoundaryWatch();
+    });
+
     testWidgets('a premium wall costs coins even while free saves remain', (tester) async {
       await pumpPriced(tester, premium: true, dailyLeft: true);
       expect(find.text('${CoinPolicy.premiumWallpaperDownload}'), findsOneWidget);

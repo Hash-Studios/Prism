@@ -89,7 +89,7 @@ test("pair quote shares remaining grace and acquire atomically charges once with
 });
 
 test("one standard set or download a day is free after the welcome saves, and a replay stays free", async (t) => {
-  const store = setup(t, {collections: ["nature"]}, {coins: 25}, {dailyFreeSaveDay: "2020-01-01"});
+  const store = setup(t, {collections: ["nature"]}, {coins: 25}, {dailyFreeSaveDay: "2020-01-01", rev: 7});
   const quote = await resolveOriginalAccess.run(request({mode: "quote"}));
   assert.equal("requiredCoins" in quote && quote.requiredCoins, 0);
   assert.equal(store.get("usersv2/user/private/economy")?.dailyFreeSaveDay, "2020-01-01");
@@ -101,6 +101,7 @@ test("one standard set or download a day is free after the welcome saves, and a 
   }
   assert.equal(store.get("usersv2/user/private/economy")?.dailyFreeSaveDay, dayKey(Date.now()));
   assert.equal(store.get("usersv2/user/private/economy")?.graceDownloadsUsed, 100);
+  assert.equal(store.get("usersv2/user/private/economy")?.rev, 8, "one bump for the grant, none for its replay");
   const paid = await resolveOriginalAccess.run(request({requestId: "request_456", action: "set"}));
   assert(paid.status === "granted");
   assert.equal(paid.chargedCoins, DEFAULT_ECONOMY.spend.wallpaperDownload);
@@ -129,7 +130,7 @@ test("a pair uses the last welcome save and today's save, then the next pair cha
   assert(free.status === "granted");
   assert.equal(free.basis, "mixed");
   assert.deepEqual(store.get("usersv2/user/private/economy"),
-    {graceDownloadsUsed: DEFAULT_ECONOMY.award.graceDownloads, dailyFreeSaveDay: dayKey(Date.now())});
+    {graceDownloadsUsed: DEFAULT_ECONOMY.award.graceDownloads, dailyFreeSaveDay: dayKey(Date.now()), rev: 1});
   const paid = await resolveOriginalAccess.run(pairRequest({requestId: "request_456"}));
   assert(paid.status === "granted");
   assert.equal(paid.chargedCoins, 2 * DEFAULT_ECONOMY.spend.wallpaperDownload);

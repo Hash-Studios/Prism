@@ -240,14 +240,14 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
                     adState,
                   ),
                   l10n,
-                  // A premium wall, Edit, Make it live, or a pair that still has a free save today never waits until
-                  // tomorrow.
+                  // A premium wall, Edit or Make it live never gets a free save. The app does not know if a wall in a
+                  // pair is premium, so a pair never promises one.
                   usesFreeSaves:
                       !premiumContent &&
+                      !isPair &&
                       (action == OriginalAccessAction.download || action == OriginalAccessAction.set) &&
                       CoinSpendAction.wallpaperDownload.cost() > 0 &&
-                      quote.requiredCoins == CoinSpendAction.wallpaperDownload.cost() &&
-                      (!isPair || (CoinsService.instance.freeSavesLeft == 0 && quote.basis != 'mixed')),
+                      quote.requiredCoins == CoinSpendAction.wallpaperDownload.cost(),
                 ),
           options: [
             if (enough) CoinGateOption(label: label, value: CoinGateChoice.spend),

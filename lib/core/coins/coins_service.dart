@@ -399,6 +399,7 @@ class CoinsService with WidgetsBindingObserver {
   bool _pendingRetryInFlight = false;
   Timer? _pendingRetryTimer;
   Timer? _downloadRecoveryTimer;
+  Timer? _dayBoundaryTimer;
   bool _downloadRecoveryInFlight = false;
 
   /// Ids of paid downloads whose tap still runs in this process. Recovery skips them, because the native save may
@@ -1283,10 +1284,12 @@ class CoinsService with WidgetsBindingObserver {
     return result;
   }
 
+  /// With [maxCoins], the server charges nothing and answers `price_changed` when the spend costs more than that.
   Future<CoinMutationResult> spend(
     CoinSpendAction action, {
     String sourceTag = 'coins.spend',
     int? amountOverride,
+    int? maxCoins,
     String? reason,
     String? label,
     String? pendingDownloadLink,
@@ -1308,6 +1311,7 @@ class CoinsService with WidgetsBindingObserver {
       result = await _spendOnce(
         action,
         amount: amount,
+        maxCoins: maxCoins,
         requestKey: replayed ? requestKey : null,
         sourceTag: sourceTag,
         reason: reason,
@@ -1324,6 +1328,7 @@ class CoinsService with WidgetsBindingObserver {
         action,
         sourceTag: sourceTag,
         amountOverride: amountOverride,
+        maxCoins: maxCoins,
         reason: reason,
         label: label,
         pendingDownloadLink: pendingDownloadLink,
@@ -1337,6 +1342,7 @@ class CoinsService with WidgetsBindingObserver {
   Future<CoinMutationResult> _spendOnce(
     CoinSpendAction action, {
     required int amount,
+    required int? maxCoins,
     required String? requestKey,
     required String sourceTag,
     required String? reason,
@@ -1410,7 +1416,7 @@ class CoinsService with WidgetsBindingObserver {
           allowPremiumBypass: true,
           label: label,
           requestId: requestId,
-          extra: <String, Object?>{if (styleId != null) 'styleId': styleId},
+          extra: <String, Object?>{if (styleId != null) 'styleId': styleId, if (maxCoins != null) 'maxCoins': maxCoins},
         );
         // A queued retry may already hold a snapshot of this refund.
         if (requestKey != null && mutation.success && mutation.changed) await _forgetPendingRefund(spendTxId);
@@ -1487,6 +1493,23 @@ class CoinsService with WidgetsBindingObserver {
     if (_observedUtcDay == today) return;
     _observedUtcDay = today;
     sessionRevisionNotifier.value++;
+  }
+
+  /// Checks the UTC day again just after each midnight, so an open page shows the new day's free save with no tap.
+  /// The root app widget runs it.
+  void startDayBoundaryWatch() {
+    _dayBoundaryTimer?.cancel();
+    final DateTime now = clock().toUtc();
+    final Duration left = DateTime.utc(now.year, now.month, now.day + 1).difference(now);
+    _dayBoundaryTimer = Timer(left + const Duration(seconds: 1), () {
+      refreshDayBoundary();
+      startDayBoundaryWatch();
+    });
+  }
+
+  void stopDayBoundaryWatch() {
+    _dayBoundaryTimer?.cancel();
+    _dayBoundaryTimer = null;
   }
 
   /// Refunds a debit, queuing it for the payer when [userId] is supplied and that account cannot confirm the refund.
@@ -1890,6 +1913,7 @@ class CoinsService with WidgetsBindingObserver {
     if (state != AppLifecycleState.resumed) return;
     refreshSpinWheelStatus();
     refreshDayBoundary();
+    if (_dayBoundaryTimer != null) startDayBoundaryWatch();
     unawaited(retryPendingRefunds());
     unawaited(EconomyConfig.refreshIfStale());
   }

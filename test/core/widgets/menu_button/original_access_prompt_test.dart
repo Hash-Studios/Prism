@@ -922,7 +922,7 @@ void main() {
             action: OriginalAccessAction.set,
             label: 'Set wallpaper',
             isPair: true,
-            quoteProvider: () async => OriginalAccessQuote(CoinPolicy.wallpaperDownload, 2, basis: 'mixed'),
+            quoteProvider: () async => OriginalAccessQuote(CoinPolicy.wallpaperDownload, 2),
           );
         },
       );
@@ -953,7 +953,7 @@ void main() {
             action: OriginalAccessAction.set,
             label: 'Set wallpaper',
             premiumContent: true,
-            initialQuote: const OriginalAccessQuote(10, 2, basis: 'coins'),
+            initialQuote: const OriginalAccessQuote(10, 2),
           );
         },
       );

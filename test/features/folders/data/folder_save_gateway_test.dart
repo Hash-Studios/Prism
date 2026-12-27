@@ -218,6 +218,29 @@ void main() {
     expect(CoinsService.instance.balanceNotifier.value, 100);
   });
 
+  test('Save all sends its price limit, and a refused charge saves nothing and asks for no refund', () async {
+    Object? sentLimit;
+    backend.onCall = (name, parameters) async {
+      calls.add(name);
+      sentLimit = parameters['maxCoins'];
+      return <String, Object>{
+        'success': false,
+        'changed': false,
+        'previousBalance': 100,
+        'currentBalance': 100,
+        'delta': 0,
+        'reason': 'price_changed',
+      };
+    };
+    final FolderWallOutcome result = await gateway.save(_open('refused'), album: 'Night', maxCoins: 0);
+
+    expect(sentLimit, 0);
+    expect(result.failure, FolderSaveFailure.priceChanged);
+    expect(storedFiles, isEmpty);
+    expect(calls, <String>['spendCoins']);
+    expect(getIt<SettingsLocalDataSource>().get<String>('pendingDownloads_v2', defaultValue: ''), isEmpty);
+  });
+
   test('a queued open spend never charges an account that did not start it', () async {
     final Completer<void> charged = Completer<void>();
     final Completer<void> resume = Completer<void>();

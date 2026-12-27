@@ -919,7 +919,7 @@ export const spendCoins = onCall(spendCoinsOptions, async (request: CallableRequ
   const sourceTag = requiredText(request.data?.sourceTag, "sourceTag");
   const reason = optionalReason(request.data?.reason, action);
   const label = optionalLabel(request.data?.label);
-  for (const field of ["amount", "pricingVersion"] as const) {
+  for (const field of ["amount", "pricingVersion", "maxCoins"] as const) {
     const value = request.data?.[field];
     if (value !== undefined && (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 ||
       (field === "pricingVersion" && value === 0))) {
@@ -1054,6 +1054,10 @@ export const spendCoins = onCall(spendCoinsOptions, async (request: CallableRequ
       return;
     }
     const cost = config.proDiscountActions.includes(action) ? proPrice(basePrice, data.premium === true) : basePrice;
+    if (typeof request.data?.maxCoins === "number" && cost > request.data.maxCoins) {
+      response = {...response, previousBalance: previous, currentBalance: previous, reason: "price_changed"};
+      return;
+    }
     if (previous < cost) {
       response = {
         ...response,

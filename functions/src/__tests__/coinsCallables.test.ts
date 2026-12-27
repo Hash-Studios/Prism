@@ -1272,6 +1272,30 @@ test("spendCoins v2: 3 welcome downloads, then one free a UTC day, then 10 coins
   assert.equal(store.get(USER)?.coins, 80);
 });
 
+test("spendCoins v2: a request from before midnight never moves a newer daily save day back", async (t) => {
+  clock(t, Date.parse("2026-12-28T23:59:59Z"));
+  const store = installFakeDb(t, {
+    [USER]: {coins: 100},
+    [PRIVATE]: {graceDownloadsUsed: 3, dailyFreeSaveDay: "2026-12-29"},
+  });
+  assert.equal((await v2Spend({action: "wallpaperDownload"})).delta, -10);
+  assert.equal(store.get(PRIVATE)?.dailyFreeSaveDay, "2026-12-29");
+});
+
+test("spendCoins v2: maxCoins charges nothing when the price is higher and still allows a free save", async (t) => {
+  const store = installFakeDb(t, {[USER]: {coins: 100}, [PRIVATE]: {graceDownloadsUsed: 3}});
+  const free = await v2Spend({action: "wallpaperDownload", maxCoins: 0});
+  assert.equal(free.reason, "daily_free_download");
+  const before = structuredClone([...store.entries()]);
+  const refused = await v2Spend({action: "wallpaperDownload", maxCoins: 9, requestId: "capped_request_1"});
+  assert.equal(refused.success, false);
+  assert.equal(refused.insufficientBalance, false);
+  assert.equal(refused.reason, "price_changed");
+  assert.deepEqual([...store.entries()], before);
+  assert.equal((await v2Spend({action: "wallpaperDownload", maxCoins: 10, requestId: "capped_request_1"})).delta, -10);
+  await assert.rejects(() => v2Spend({action: "wallpaperDownload", maxCoins: -1}), {code: "invalid-argument"});
+});
+
 test("spendCoins v2: grace covers wallpaperDownload only and premium walls cost 25", async (t) => {
   const store = installFakeDb(t, {[USER]: {coins: 100}});
   const result = await v2Spend({action: "premiumWallpaperDownload"});

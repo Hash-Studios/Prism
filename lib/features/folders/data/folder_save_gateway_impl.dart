@@ -337,7 +337,18 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
                   reason: 'content_${wall.id}',
                   label: _label(wall),
                   pendingDownloadLink: wall.identity,
+                  maxCoins: maxCoins,
                 );
+                if (spent.reason == 'price_changed') {
+                  failure = FolderSaveFailure.priceChanged;
+                  // The free save was used elsewhere, so the next plan must not count on it.
+                  unawaited(
+                    CoinsService.instance.refreshBalance().catchError((Object error, StackTrace stackTrace) {
+                      logger.w('Could not refresh the free saves', error: error, stackTrace: stackTrace);
+                      return app_state.prismUser.coins;
+                    }),
+                  );
+                }
                 if (spent.insufficientBalance) failure = FolderSaveFailure.notEnoughCoins;
                 if (spent.success && -spent.delta > maxCoins) failure = FolderSaveFailure.priceChanged;
                 return spent;

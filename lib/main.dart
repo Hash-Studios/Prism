@@ -1229,6 +1229,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       getIt<LayoutPrefsStore>().addListener(_onLayoutPrefsChanged);
     }
     LowDataMode.enabled.addListener(_onLowDataModeChanged);
+    CoinsService.instance.startDayBoundaryWatch();
     CoinsService.instance.economyReadyUserId.addListener(_onEconomyNotifierChanged);
     CoinsService.instance.balanceNotifier.addListener(_onEconomyNotifierChanged);
     CoinsService.instance.streakNotifier.addListener(_onEconomyNotifierChanged);
@@ -1350,6 +1351,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       getIt<LayoutPrefsStore>().removeListener(_onLayoutPrefsChanged);
     }
     LowDataMode.enabled.removeListener(_onLowDataModeChanged);
+    CoinsService.instance.stopDayBoundaryWatch();
     CoinsService.instance.economyReadyUserId.removeListener(_onEconomyNotifierChanged);
     CoinsService.instance.balanceNotifier.removeListener(_onEconomyNotifierChanged);
     CoinsService.instance.streakNotifier.removeListener(_onEconomyNotifierChanged);
