@@ -14,10 +14,8 @@ import 'package:Prism/core/personalization/personalized_interests_catalog.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
-import 'package:Prism/core/updates/store_update_policy.dart';
 import 'package:Prism/core/usecase/usecase.dart';
 import 'package:Prism/core/utils/status.dart';
-import 'package:Prism/core/utils/version_compare.dart';
 import 'package:Prism/features/ai_wallpaper/data/repositories/ai_generation_repository_impl.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_charge_mode.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_quality_tier.dart';
@@ -140,15 +138,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   int _completionAttemptId = 0;
   int _aiStyleSelectionAttemptId = 0;
   bool _authCompletedHandled = false;
-  bool _guestBrowsePending = false;
-  bool _closing = false;
   bool _paywallHandled = false;
-
-  @override
-  Future<void> close() {
-    _closing = true;
-    return super.close();
-  }
 
   /// The quiz runs at most once per onboarding, so going back and forward never records the picks twice.
   bool _tasteQuizOffered = false;
@@ -232,22 +222,9 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   /// sign-in step until then: every later step, and the paywall, can read Remote Config.
   Future<void>? get _remoteConfigPending => _remoteConfigSettled ?? StartupRepositoryImpl.bootstrapping;
 
-  bool get _isAppObsolete {
-    final config = app_state.startupConfig;
-    if (config == null) return false;
-    return isVersionOlder(app_state.currentAppVersion, config.obsoleteAppVersion) ||
-        app_state.storeUpdate == StoreUpdate.required;
-  }
-
   Future<void> _waitForRemoteConfig() async {
-    Future<void>? pending = _remoteConfigPending;
-    while (pending != null) {
-      await pending.then<void>((_) {}, onError: (Object _) {});
-      if (_closing || isClosed) return;
-      final Future<void>? next = _remoteConfigPending;
-      if (identical(next, pending)) break;
-      pending = next;
-    }
+    final Future<void>? pending = _remoteConfigPending;
+    if (pending != null) await pending;
   }
 
   Future<void> _loadData(Emitter<OnboardingV2State> emit) async {
@@ -256,7 +233,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     emit(state.copyWith(loadStatus: LoadStatus.loading, navRequest: null));
     // The interests come from Remote Config.
     await _waitForRemoteConfig();
-    if (_closing || isClosed || _isAppObsolete) return;
+    if (emit.isDone) return;
     final catalog = await PersonalizedInterestsCatalog.load(
       remoteConfig: _remoteConfig,
       settingsLocal: _settingsLocal,
@@ -300,11 +277,8 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       ),
     );
     // A signed-in user who left onboarding part way resumes after sign-in.
-    if (!_closing &&
-        !isClosed &&
-        !_isAppObsolete &&
+    if (!emit.isDone &&
         !_authCompletedHandled &&
-        !_guestBrowsePending &&
         !state.isAuthLoading &&
         app_state.prismUser.loggedIn &&
         state.step == OnboardingV2Step.auth) {
@@ -323,7 +297,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   Future<void> _onAuthCompleted(_AuthCompleted event, Emitter<OnboardingV2State> emit) async {
     if (_authCompletedHandled) return;
     _authCompletedHandled = true;
-    emit(state.copyWith(isAuthLoading: true, isGuest: false, navRequest: null));
+    emit(state.copyWith(isAuthLoading: true, navRequest: null));
     _trackStepCompleted(_stepAuth, stepEnum: OnboardingV2Step.auth);
 
     final userId = app_state.prismUser.id;
@@ -346,7 +320,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     }
 
     await _waitForRemoteConfig();
-    if (_closing || isClosed || _isAppObsolete) return;
+    if (emit.isDone) return;
 
     if (alreadyCompleted) {
       await _skipForReturningUser(emit);
@@ -368,7 +342,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         _onboardingEnrichmentBudget,
         onTimeout: OnboardingStarterPackData.initial,
       );
-      if (_closing || isClosed) return;
+      if (emit.isDone) return;
       emit(
         state.copyWith(
           isAuthLoading: false,
@@ -393,9 +367,8 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       _enterStep(OnboardingV2Step.interests);
       if (skipStarterPack) return;
       final starterPackData = await _fetchStarterPack();
-      if (!_closing && !isClosed && state.starterPackData.creators.isEmpty) {
-        emit(state.copyWith(starterPackData: starterPackData));
-      }
+      if (emit.isDone) return;
+      if (state.starterPackData.creators.isEmpty) emit(state.copyWith(starterPackData: starterPackData));
     }
   }
 
@@ -424,7 +397,6 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   }
 
   void _onAuthLoadingChanged(_AuthLoadingChanged event, Emitter<OnboardingV2State> emit) {
-    if (_authCompletedHandled || _guestBrowsePending) return;
     emit(state.copyWith(isAuthLoading: event.isLoading, navRequest: null));
   }
 
@@ -438,27 +410,15 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   }
 
   Future<void> _onGuestBrowseStarted(_GuestBrowseStarted event, Emitter<OnboardingV2State> emit) async {
-    if (!guestBrowsingAllowed ||
-        state.step != OnboardingV2Step.auth ||
-        state.isAuthLoading ||
-        _guestBrowsePending ||
-        _authCompletedHandled) {
-      return;
-    }
-    if (_trackedStep == OnboardingV2Step.auth) {
+    if (!guestBrowsingAllowed || state.isAuthLoading || _authCompletedHandled) return;
+    if (state.step == OnboardingV2Step.auth && _trackedStep == OnboardingV2Step.auth) {
       _trackStepExited(_stepAuth, stepEnum: OnboardingV2Step.auth, action: OnboardingStepActionValue.skip);
     }
-    if (_remoteConfigPending != null) {
-      _guestBrowsePending = true;
+    final Future<void>? remoteConfigPending = _remoteConfigPending;
+    if (remoteConfigPending != null) {
       emit(state.copyWith(isAuthLoading: true, navRequest: null));
-      try {
-        await _waitForRemoteConfig();
-      } finally {
-        _guestBrowsePending = false;
-      }
-      if (_closing || isClosed || _isAppObsolete || _authCompletedHandled || state.step != OnboardingV2Step.auth) {
-        return;
-      }
+      await remoteConfigPending;
+      if (emit.isDone) return;
     }
     emit(
       state.copyWith(
