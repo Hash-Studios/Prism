@@ -58,6 +58,20 @@ class AppLocalizationsHi extends AppLocalizations {
       'आपके विज्ञापन इनाम की पुष्टि अभी बाकी है। कॉइन आने पर पूरा करने के लिए फिर से टैप करें।';
 
   @override
+  String get economyDailySaveLeft => 'आज 1 मुफ़्त';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return 'आज 1 स्टैंडर्ड वॉलपेपर मुफ़्त है, और हर दिन एक नया। उसके बाद हर स्टैंडर्ड वॉलपेपर $price कॉइन का है।';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'आप अगला वॉलपेपर कल मुफ़्त सेव कर सकते हैं।';
+
+  @override
+  String get economyDownloadsDailyInfo => 'साथ ही, आपको हर दिन 1 स्टैंडर्ड वॉलपेपर मुफ़्त मिलता है।';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

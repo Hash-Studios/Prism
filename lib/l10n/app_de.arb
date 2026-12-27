@@ -23,6 +23,10 @@
   "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
   "economyAdConfirmingSlow": "Deine Anzeigenbelohnung ist noch nicht bestätigt. Tippe noch einmal, sobald die Coins da sind.",
   "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyDailySaveLeft": "Heute 1 gratis",
+  "economyGoalDailySave": "Heute 1 Standard-Hintergrundbild gratis und jeden Tag ein neues. Danach kostet jedes {price} Coins.",
+  "economyDailySaveTomorrow": "Morgen kannst du wieder eins gratis speichern.",
+  "economyDownloadsDailyInfo": "Außerdem kannst du jeden Tag 1 Standard-Hintergrundbild gratis speichern.",
   "economyFreeSavesLeft": "{count, plural, one{1 gratis übrig} other{{count} gratis übrig}}",
   "@economyFreeSavesLeft": {
     "description": "Under the Set label: free saves the user has left. Keep it very short.",

@@ -59,6 +59,20 @@ class AppLocalizationsPt extends AppLocalizations {
       'Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.';
 
   @override
+  String get economyDailySaveLeft => '1 grátis hoje';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return 'Hoje você tem 1 papel de parede padrão grátis e um novo a cada dia. Depois, cada um custa $price moedas.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Amanhã você pode salvar outro grátis.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'Além disso, a cada dia você pode salvar 1 papel de parede padrão grátis.';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -17209,6 +17223,20 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get economyAdConfirmingSlow =>
       'Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.';
+
+  @override
+  String get economyDailySaveLeft => '1 grátis hoje';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return 'Hoje você tem 1 papel de parede padrão grátis e um novo a cada dia. Depois, cada um custa $price moedas.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Amanhã você pode salvar outro grátis.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'Além disso, a cada dia você pode salvar 1 papel de parede padrão grátis.';
 
   @override
   String economyFreeSavesLeft(int count) {

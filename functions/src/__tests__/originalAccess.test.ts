@@ -3,7 +3,7 @@ import test from "node:test";
 import * as admin from "firebase-admin";
 import {classification, resetClassificationCache, resolveOriginalAccess, originalAccessDelivery} from "../originalAccess";
 import {refundableDelta} from "../coinsCallables";
-import {resetEconomyCache, DEFAULT_ECONOMY} from "../economy";
+import {dayKey, resetEconomyCache, DEFAULT_ECONOMY} from "../economy";
 import {installFakeDb} from "./fakeDb";
 import {r2ObjectId} from "../r2Storage";
 const OBJECT_ID = r2ObjectId({uid: "owner", repo: "walls", path: "original/path", sha: "c".repeat(40),
@@ -48,7 +48,7 @@ function setup(t: Parameters<typeof installFakeDb>[0], wall = {}, user = {}, pri
     [`r2ObjectRegistry/${originalId}`]: {status: "active", ...original, uploadId: "imported"},
     [`r2ObjectRegistry/${thumbId}`]: {status: "active", ...thumb, uploadId: "imported"},
     "usersv2/user": {coins: 100, ...user},
-    "usersv2/user/private/economy": {graceDownloadsUsed: 100, ...privateData},
+    "usersv2/user/private/economy": {graceDownloadsUsed: 100, dailyFreeSaveDay: dayKey(Date.now()), ...privateData},
   });
 }
 const request = (data = {}, auth: unknown = {uid: "user", token: {}}) => ({
@@ -86,6 +86,127 @@ test("pair quote shares remaining grace and acquire atomically charges once with
   await assert.rejects(() => resolveOriginalAccess.run(pairRequest({assets: [
     {assetId: "second", action: "set"}, {assetId: "asset", action: "set"},
   ]})), {code: "failed-precondition"});
+});
+
+test("one standard set or download a day is free after the welcome saves, and a replay stays free", async (t) => {
+  const store = setup(t, {collections: ["nature"]}, {coins: 25}, {dailyFreeSaveDay: "2020-01-01"});
+  const quote = await resolveOriginalAccess.run(request({mode: "quote"}));
+  assert.equal("requiredCoins" in quote && quote.requiredCoins, 0);
+  assert.equal(store.get("usersv2/user/private/economy")?.dailyFreeSaveDay, "2020-01-01");
+  for (let i = 0; i < 2; i++) {
+    const free = await resolveOriginalAccess.run(request());
+    assert(free.status === "granted");
+    assert.equal(free.basis, "daily");
+    assert.equal(free.chargedCoins, 0);
+  }
+  assert.equal(store.get("usersv2/user/private/economy")?.dailyFreeSaveDay, dayKey(Date.now()));
+  assert.equal(store.get("usersv2/user/private/economy")?.graceDownloadsUsed, 100);
+  const paid = await resolveOriginalAccess.run(request({requestId: "request_456", action: "set"}));
+  assert(paid.status === "granted");
+  assert.equal(paid.chargedCoins, DEFAULT_ECONOMY.spend.wallpaperDownload);
+  assert.equal(store.get("usersv2/user")?.coins, 15);
+});
+
+test("the daily free save never pays for a premium wall, Edit or Make it live, and the flag turns it off", async (t) => {
+  const store = setup(t, {}, {}, {dailyFreeSaveDay: "2020-01-01"});
+  const required = async (data = {}) => {
+    const quote = await resolveOriginalAccess.run(request({mode: "quote", ...data}));
+    return "requiredCoins" in quote ? quote.requiredCoins : -1;
+  };
+  assert.equal(await required(), DEFAULT_ECONOMY.spend.premiumWallpaperDownload);
+  store.set("walls/document-not-asset", {...store.get("walls/document-not-asset"), collections: ["nature"]});
+  assert.equal(await required({action: "edit"}), DEFAULT_ECONOMY.spend.wallpaperDownload);
+  assert.equal(await required({action: "live"}), DEFAULT_ECONOMY.spend.wallpaperDownload);
+  assert.equal(await required(), 0);
+  store.set("economyConfig/current", {flags: {dailyFreeSave: false}});
+  resetEconomyCache();
+  assert.equal(await required(), DEFAULT_ECONOMY.spend.wallpaperDownload);
+});
+
+test("a pair uses the last welcome save and today's save, then the next pair charges for both", async (t) => {
+  const store = setupPair(t, {}, {graceDownloadsUsed: DEFAULT_ECONOMY.award.graceDownloads - 1, dailyFreeSaveDay: ""});
+  const free = await resolveOriginalAccess.run(pairRequest({maxCoins: 0}));
+  assert(free.status === "granted");
+  assert.equal(free.basis, "mixed");
+  assert.deepEqual(store.get("usersv2/user/private/economy"),
+    {graceDownloadsUsed: DEFAULT_ECONOMY.award.graceDownloads, dailyFreeSaveDay: dayKey(Date.now())});
+  const paid = await resolveOriginalAccess.run(pairRequest({requestId: "request_456"}));
+  assert(paid.status === "granted");
+  assert.equal(paid.chargedCoins, 2 * DEFAULT_ECONOMY.spend.wallpaperDownload);
+});
+
+test("a pair straddling UTC midnight uses one transaction clock and consumes only one daily free save", async (t) => {
+  const beforeMidnight = Date.parse("2026-12-28T23:59:59.999Z");
+  const afterMidnight = Date.parse("2026-12-29T00:00:00.001Z");
+  let now = beforeMidnight;
+  const store = setupPair(t, {coins: 50}, {graceDownloadsUsed: 100, dailyFreeSaveDay: "2026-12-27"});
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(originalAccessDelivery, "sign", async () => {
+    const originalId = (store.get("ownedAssets/asset")?.original as Record<string, unknown>).objectId as string;
+    return {url: "https://private.test/signed", objectId: originalId, expiresAt: afterMidnight + 60_000};
+  });
+  // Advance the clock past UTC midnight after the first wall lookup inside the transaction.
+  const dbRef = admin.firestore();
+  const realRunTx = dbRef.runTransaction.bind(dbRef);
+  t.mock.method(dbRef, "runTransaction", async (fn: (tx: admin.firestore.Transaction) => Promise<unknown>) =>
+    realRunTx(async (tx) => {
+      let wallReads = 0;
+      const realGet = tx.get.bind(tx);
+      t.mock.method(tx, "get", async (target: unknown) => {
+        const res = await realGet(target as admin.firestore.DocumentReference);
+        if (++wallReads === 2) now = afterMidnight;
+        return res;
+      });
+      return fn(tx);
+    }),
+  );
+  const result = await resolveOriginalAccess.run(pairRequest());
+  assert(result.status === "granted");
+  assert.equal(result.basis, "mixed");
+  assert.equal(result.chargedCoins, DEFAULT_ECONOMY.spend.wallpaperDownload);
+  assert.equal(store.get("usersv2/user/private/economy")?.dailyFreeSaveDay, "2026-12-28");
+  assert.equal(store.get("usersv2/user")?.coins, 50 - DEFAULT_ECONOMY.spend.wallpaperDownload);
+});
+
+test("pair price_changed and insufficient_balance never consume the daily free save", async (t) => {
+  const store = setupPair(t, {coins: 5}, {graceDownloadsUsed: 100, dailyFreeSaveDay: "2020-01-01"});
+  const before = structuredClone([...store.entries()]);
+  assert.equal((await resolveOriginalAccess.run(pairRequest({maxCoins: 0}))).status, "price_changed");
+  assert.equal((await resolveOriginalAccess.run(pairRequest())).status, "insufficient_balance");
+  assert.deepEqual([...store.entries()], before);
+});
+
+test("replaying a daily grant after UTC midnight returns the receipt without burning the new day's free save", async (t) => {
+  const beforeMidnight = Date.parse("2026-12-28T23:59:00Z");
+  const afterMidnight = Date.parse("2026-12-29T00:01:00Z");
+  let now = beforeMidnight;
+  const store = setup(t, {collections: ["nature"]}, {coins: 25}, {dailyFreeSaveDay: "2026-12-27"});
+  const originalId = (store.get("ownedAssets/asset")?.original as Record<string, unknown>).objectId as string;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(originalAccessDelivery, "sign", async () =>
+    ({url: "https://private.test/signed", objectId: originalId, expiresAt: now + 60_000}));
+  const first = await resolveOriginalAccess.run(request());
+  assert(first.status === "granted");
+  assert.equal(first.basis, "daily");
+  assert.equal(store.get("usersv2/user/private/economy")?.dailyFreeSaveDay, "2026-12-28");
+  now = afterMidnight;
+  const replay = await resolveOriginalAccess.run(request());
+  assert(replay.status === "granted");
+  assert.equal(replay.basis, "daily");
+  assert.equal(replay.chargedCoins, 0);
+  assert.equal(store.get("usersv2/user/private/economy")?.dailyFreeSaveDay, "2026-12-28");
+  const nextDayFree = await resolveOriginalAccess.run(request({requestId: "request_next_day"}));
+  assert(nextDayFree.status === "granted");
+  assert.equal(nextDayFree.basis, "daily");
+  assert.equal(store.get("usersv2/user/private/economy")?.dailyFreeSaveDay, "2026-12-29");
+});
+
+test("a creator-priced wall never uses the daily free save", async (t) => {
+  const store = setup(t, {collections: ["nature"], creatorPrice: 20, creatorUid: "creator-1"}, {coins: 50},
+    {dailyFreeSaveDay: "2020-01-01"});
+  const locked = await resolveOriginalAccess.run(request());
+  assert.equal(locked.status, "creator_locked");
+  assert.equal(store.get("usersv2/user/private/economy")?.dailyFreeSaveDay, "2020-01-01");
 });
 
 test("pair insufficient balance, changed price, missing asset and second signer failure never mutate", async (t) => {

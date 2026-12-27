@@ -23,6 +23,10 @@
   "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
   "economyAdConfirmingSlow": "Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.",
   "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyDailySaveLeft": "1 grátis hoje",
+  "economyGoalDailySave": "Hoje você tem 1 papel de parede padrão grátis e um novo a cada dia. Depois, cada um custa {price} moedas.",
+  "economyDailySaveTomorrow": "Amanhã você pode salvar outro grátis.",
+  "economyDownloadsDailyInfo": "Além disso, a cada dia você pode salvar 1 papel de parede padrão grátis.",
   "economyFreeSavesLeft": "{count, plural, =0{{count} grátis} one{Resta 1 grátis} other{Restam {count} grátis}}",
   "@economyFreeSavesLeft": {
     "description": "Under the Set label: free saves the user has left. Keep it very short.",

@@ -129,7 +129,7 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
     isPro: app_state.prismUser.premium,
     premiumUnlocked: CoinsService.instance.premiumContentUnlocked,
     balance: CoinsService.instance.balanceNotifier.value,
-    graceLeft: CoinsService.instance.graceDownloadsLeft,
+    graceLeft: CoinsService.instance.freeSavesLeft,
     price: CoinSpendAction.wallpaperDownload.cost(),
   );
 
@@ -319,7 +319,7 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
             : (tag) => _chargeLock.run(() async {
                 if (ownerId != owner || _hasPendingPayment(owner, wall.identity)) return _paymentUnavailable();
                 final int balance = CoinsService.instance.balanceNotifier.value;
-                final bool free = CoinsService.instance.graceDownloadsLeft > 0;
+                final bool free = CoinsService.instance.freeSavesLeft > 0;
                 if (!free && CoinSpendAction.wallpaperDownload.cost() > maxCoins) {
                   failure = FolderSaveFailure.priceChanged;
                   return CoinMutationResult(

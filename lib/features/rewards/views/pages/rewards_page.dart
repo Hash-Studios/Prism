@@ -80,7 +80,10 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
     unawaited(EconomyConfig.refreshIfStale());
     _scheduleCreatorProgressRefresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) CoinsService.instance.refreshSpinWheelStatus();
+      if (mounted) {
+        CoinsService.instance.refreshSpinWheelStatus();
+        CoinsService.instance.refreshDayBoundary();
+      }
     });
     if (widget.scrollToEarn) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(_earnKey));

@@ -59,6 +59,20 @@ class AppLocalizationsId extends AppLocalizations {
       'Hadiah iklanmu belum dikonfirmasi. Saat koin masuk, ketuk lagi untuk menyelesaikan.';
 
   @override
+  String get economyDailySaveLeft => '1 gratis hari ini';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return '1 wallpaper standar gratis hari ini, dan satu lagi setiap hari. Setelah itu, masing-masing $price koin.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Anda bisa menyimpan 1 lagi gratis besok.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'Anda juga bisa menyimpan 1 wallpaper standar gratis setiap hari.';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Sisa $count gratis', one: 'Sisa 1 gratis');
     return '$_temp0';

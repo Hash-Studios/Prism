@@ -1043,6 +1043,9 @@ void main() {
 
         await tester.tap(_iconButton('Set as wallpaper'));
         await waitForRealIo(tester, () => spendCalls == 2, reason: 'new account is charged rather than unlocked');
+        // The export has a 30 second limit timer, so the test ends only after the second wallpaper is set.
+        await waitForRealIo(tester, () => setCalls == 2, reason: 'the second set finishes');
+        await _waitForEditorReady(tester);
         await tester.pump(const Duration(seconds: 2));
       },
     );

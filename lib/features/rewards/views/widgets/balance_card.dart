@@ -127,14 +127,16 @@ class _GoalState extends State<_Goal> {
       StreamBuilder<PrismUsersV2>(stream: _session, builder: (BuildContext context, _) => _buildGoal(context));
 
   Widget _buildGoal(BuildContext context) {
-    // Free saves have no notifier. They change with the private economy state, or on another screen, so the line
-    // rebuilds when that state loads and when the page shows again.
+    // Rebuilds when balance, free saves, session/day boundary, private economy or live config change.
     TickerMode.valuesOf(context);
     return ListenableBuilder(
       listenable: Listenable.merge(<Listenable>[
         CoinsService.instance.balanceNotifier,
         CoinsService.instance.economyReadyUserId,
         CoinsService.instance.creatorNotifier,
+        CoinsService.instance.graceDownloadsUsedNotifier,
+        CoinsService.instance.dailyFreeSaveDayNotifier,
+        CoinsService.instance.sessionRevisionNotifier,
         EconomyConfig.notifier,
       ]),
       builder: (context, _) {
@@ -142,12 +144,15 @@ class _GoalState extends State<_Goal> {
         final CoinGoal? goal = CoinGoal.of(
           balance: CoinsService.instance.balanceNotifier.value,
           price: CoinSpendAction.wallpaperDownload.cost(),
-          freeSavesLeft: CoinsService.instance.graceDownloadsLeft,
+          freeSavesLeft: CoinsService.instance.freeSavesLeft,
           isPro: app_state.prismUser.premium,
         );
         if (goal == null) return const SizedBox.shrink();
         final String line = switch (goal) {
           CoinDebt(:final coins) => l10n.economyRefundDebt(coins),
+          FreeSaves(:final price) when CoinsService.instance.graceDownloadsLeft == 0 => l10n.economyGoalDailySave(
+            price,
+          ),
           FreeSaves(:final left, :final price) => l10n.economyGoalFreeSaves(left, price),
           CanAfford(:final wallpapers) => l10n.economyGoalCanAfford(wallpapers),
           NextWallpaper(:final missing) => l10n.economyGoalNextWallpaper(missing),

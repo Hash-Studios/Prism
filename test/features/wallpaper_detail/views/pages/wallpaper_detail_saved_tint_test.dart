@@ -4,6 +4,7 @@ import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/downloaded_link_lookup.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
@@ -148,6 +149,7 @@ void main() {
       'bypassed': true,
       'currentBalance': 100,
       'graceDownloadsLeft': 0,
+      'dailyFreeSaveDay': economyDayKey(DateTime.now()),
       'reason': 'grace_download',
     };
     await CoinsService.instance.spend(CoinSpendAction.wallpaperDownload);

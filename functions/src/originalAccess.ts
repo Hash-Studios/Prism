@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {onCall, HttpsError, type CallableRequest} from "firebase-functions/v2/https";
 import {coinTransactionDoc, db, int, CALLABLE_REGIONS} from "./common";
 import {creatorPriceOf, unlockGrants, unlockRef} from "./creatorWalls";
-import {loadEconomy, type EconomyConfig} from "./economy";
+import {loadEconomy, nextFreeSave, type EconomyConfig} from "./economy";
 import {parseCollectionList} from "./wallEligibility";
 import {ownedThumbnailUrl, signOriginalDelivery, stored, verifyStoredUploadRegistry} from "./ownedAssetDelivery";
 import {R2Storage, r2Secrets} from "./r2Storage";
@@ -15,19 +15,19 @@ type Input = {assetId?: unknown; action?: unknown; assets?: unknown; requestId?:
   variant?: unknown};
 
 function priceOriginal(isPremium: boolean, action: Action, data: admin.firestore.DocumentData,
-  privateData: admin.firestore.DocumentData, economy: EconomyConfig) {
-  const grace = Math.max(0, int(privateData.graceDownloadsUsed));
+  privateData: admin.firestore.DocumentData, economy: EconomyConfig, nowMs: number) {
+  const freeSave = !isPremium && (action === "download" || action === "set") ?
+    nextFreeSave(privateData, economy, nowMs) : null;
   let basis = "coins";
   let cost = isPremium ? economy.spend.premiumWallpaperDownload : economy.spend.wallpaperDownload;
   if (data.premium === true) {
     basis = "pro"; cost = 0;
-  } else if (isPremium && int(privateData.passes?.premiumPassUntil) > Date.now()) {
+  } else if (isPremium && int(privateData.passes?.premiumPassUntil) > nowMs) {
     basis = "pass"; cost = 0;
-  } else if (!isPremium && (action === "download" || action === "set") &&
-      grace < economy.award.graceDownloads) {
-    basis = "grace"; cost = 0;
+  } else if (freeSave) {
+    return {basis: freeSave.basis as string, cost: 0, patch: freeSave.patch};
   } else if (cost === 0) basis = "free";
-  return {basis, cost, grace};
+  return {basis, cost, patch: {}};
 }
 
 export const originalAccessDelivery = {
@@ -116,7 +116,7 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
       throw new HttpsError("invalid-argument", "Invalid original access request.");
     }
     const desktop = variant === "desktop";
-    // Sign before any debit: signing failures leave the balance and grace allowance untouched.
+    // Sign before any debit: signing failures leave the balance and free saves untouched.
     // Signing does not need the classification, so both run together. A classification error still wins.
     const [config, signed] = await Promise.allSettled([
       Promise.all([classification(), loadEconomy()]),
@@ -137,11 +137,12 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
     const userRef = db.collection("usersv2").doc(uid);
     const privateRef = userRef.collection("private").doc("economy");
     return db.runTransaction(async (tx) => {
+      const nowMs = Date.now();
       const [user, privateSnap, receiptSnap] = await tx.getAll(userRef, privateRef, receiptRef);
       const data = user.data() ?? {};
       const privateData = privateSnap.data() ?? {};
       const currentBalance = Math.max(0, int(data.coins));
-      let graceUsed = Math.max(0, int(privateData.graceDownloadsUsed));
+      let freeSavePatch: {graceDownloadsUsed?: number; dailyFreeSaveDay?: string} = {};
       const checked: {assetId: string; originalAction: Action; objectId: string; variant?: "desktop";
         isPremium: boolean; basis: string; cost: number}[] = [];
       for (let index = 0; index < items.length; index++) {
@@ -218,9 +219,9 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
         } else if (creatorUnlocked) {
           creatorBasis = "creator";
         }
-        const {basis, cost} = creatorBasis ? {basis: creatorBasis, cost: 0} : priceOriginal(isPremium, originalAction,
-          data, {...privateData, graceDownloadsUsed: graceUsed}, economy);
-        if (basis === "grace") graceUsed++;
+        const {basis, cost, patch} = creatorBasis ? {basis: creatorBasis, cost: 0, patch: {}} :
+          priceOriginal(isPremium, originalAction, data, {...privateData, ...freeSavePatch}, economy, nowMs);
+        freeSavePatch = {...freeSavePatch, ...patch};
         checked.push({assetId, originalAction, objectId: grantedObjectId, ...(desktop ? {variant: "desktop" as const} : {}),
           isPremium, basis, cost});
       }
@@ -268,8 +269,8 @@ export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: tru
         return {status: "price_changed" as const, requiredCoins: cost, currentBalance};
       }
       if (currentBalance < cost) return {status: "insufficient_balance" as const, requiredCoins: cost, currentBalance};
-      if (graceUsed !== Math.max(0, int(privateData.graceDownloadsUsed))) {
-        tx.set(privateRef, {graceDownloadsUsed: graceUsed}, {merge: true});
+      if (Object.keys(freeSavePatch).length > 0) {
+        tx.set(privateRef, freeSavePatch, {merge: true});
       }
       if (cost > 0) tx.update(userRef, {coins: currentBalance - cost});
       // A signed bearer URL cannot be recalled. Generic refunds must refuse all original receipts.

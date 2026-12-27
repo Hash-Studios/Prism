@@ -60,6 +60,20 @@ class AppLocalizationsDe extends AppLocalizations {
       'Deine Anzeigenbelohnung ist noch nicht bestätigt. Tippe noch einmal, sobald die Coins da sind.';
 
   @override
+  String get economyDailySaveLeft => 'Heute 1 gratis';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return 'Heute 1 Standard-Hintergrundbild gratis und jeden Tag ein neues. Danach kostet jedes $price Coins.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Morgen kannst du wieder eins gratis speichern.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'Außerdem kannst du jeden Tag 1 Standard-Hintergrundbild gratis speichern.';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

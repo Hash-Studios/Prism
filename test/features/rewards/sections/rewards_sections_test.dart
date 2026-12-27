@@ -403,6 +403,42 @@ void main() {
     expect(find.text('from 80'), findsOneWidget);
   });
 
+  testWidgets('spend grid: Downloads tile rebuilds when free saves or the daily save switch change', (tester) async {
+    final AppLocalizationsEn l10n = AppLocalizationsEn();
+    addTearDown(EconomyConfig.resetForTest);
+    addTearDown(CoinsService.instance.resetSession);
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'spend-daily-user'
+      ..loggedIn = true;
+    CoinsService.instance.setPassesForTest(Passes.empty);
+    CoinsService.instance.graceDownloadsUsedNotifier.value = 1;
+    CoinsService.instance.dailyFreeSaveDayNotifier.value = '';
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_host(const RewardsSpendSection(), Brightness.light));
+
+    // 2 welcome saves + 1 daily save = 3 free saves left.
+    expect(find.text(l10n.economyFreeDownloadsLeft(CoinPolicy.graceDownloads)), findsOneWidget);
+
+    CoinsService.instance.graceDownloadsUsedNotifier.value = CoinPolicy.graceDownloads;
+    await tester.pump();
+    expect(find.text(l10n.economyDailySaveLeft), findsOneWidget);
+
+    CoinsService.instance.dailyFreeSaveDayNotifier.value = economyDayKey(DateTime.now());
+    await tester.pump();
+    expect(find.text(l10n.economyDailySaveLeft), findsNothing);
+
+    CoinsService.instance.dailyFreeSaveDayNotifier.value = '';
+    await tester.pump();
+    expect(find.text(l10n.economyDailySaveLeft), findsOneWidget);
+
+    EconomyConfig.current = EconomyConfig.fromMap(<String, dynamic>{
+      'flags': <String, dynamic>{'dailyFreeSave': false},
+    });
+    await tester.pump();
+    expect(find.text(l10n.economyDailySaveLeft), findsNothing);
+  });
+
   for (final Brightness brightness in Brightness.values) {
     group('${brightness.name} theme', () {
       testWidgets('protected streak originals never advertise a local acquisition offer', (tester) async {
