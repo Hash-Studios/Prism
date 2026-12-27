@@ -5,6 +5,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/purchases/annual_trial.dart';
 import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
@@ -30,10 +31,14 @@ const StoreProduct _monthlyProduct = StoreProduct('prism_v3_pro_monthly', '', ''
 class _FailingStore extends InMemoryLocalStore {
   bool fail = false;
 
+  /// Runs after each write. The value can be read before the write is done, as on the phone.
+  Future<void> Function(String key, Object? value)? afterSet;
+
   @override
   Future<void> set(String key, Object? value) async {
     if (fail) throw StateError('disk full');
     await super.set(key, value);
+    await afterSet?.call(key, value);
   }
 }
 
@@ -1243,6 +1248,86 @@ void main() {
       expect(await show(), isTrue);
       expect(await show(), isFalse);
       expect(opened, 2);
+    });
+
+    testWidgets('who saw the first-wallpaper paywall is stored while the page is open, also behind a slow write', (
+      tester,
+    ) async {
+      FirstWallpaperPaywall.resetSession();
+      StartupModalSlot.reset();
+      final _FailingStore store = _FailingStore();
+      await getIt.unregister<SettingsLocalDataSource>();
+      settings = SettingsLocalDataSource(store);
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      late Completer<void> slowWrite;
+      String? seenWhileOpen;
+      await installPaywall(
+        present: () async {
+          seenWhileOpen = settings.get<String>(FirstWallpaperPaywall.seenKey, defaultValue: '');
+          slowWrite.complete();
+          return 'CANCELLED';
+        },
+      );
+      await FirstWallpaperPaywall.arm(settings);
+      store.afterSet = (key, value) async {
+        if (key == PersistenceKeys.settings(FirstWallpaperPaywall.dueKey)) await slowWrite.future;
+      };
+      await tester.pumpWidget(const SizedBox());
+      final BuildContext context = tester.element(find.byType(SizedBox));
+
+      final bool? result = await tester.runAsync(() {
+        slowWrite = Completer<void>();
+        return FirstWallpaperPaywall.maybeShow(context, source: 'test');
+      });
+      expect(result, isTrue);
+      expect(seenWhileOpen, app_state.prismUser.id);
+    });
+
+    testWidgets('a sign-out while the paywall is made due again still takes it back', (tester) async {
+      FirstWallpaperPaywall.resetSession();
+      StartupModalSlot.reset();
+      final _FailingStore store = _FailingStore();
+      await getIt.unregister<SettingsLocalDataSource>();
+      settings = SettingsLocalDataSource(store);
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      await installPaywall(present: () async => 'NOT_PRESENTED');
+      await FirstWallpaperPaywall.arm(settings);
+      bool signedOut = false;
+      store.afterSet = (key, value) async {
+        if (key != PersistenceKeys.settings(FirstWallpaperPaywall.seenKey) || value != '') return;
+        signedOut = true;
+        app_state.prismUser = profileUser(id: '', loggedIn: false);
+        await FirstWallpaperPaywall.disarm(settings);
+      };
+      await tester.pumpWidget(const SizedBox());
+      final BuildContext context = tester.element(find.byType(SizedBox));
+
+      expect(await tester.runAsync(() => FirstWallpaperPaywall.maybeShow(context, source: 'test')), isFalse);
+      expect(signedOut, isTrue);
+      expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: true), isFalse);
+    });
+
+    testWidgets('an account that signed out before the page failed to open is not remembered as having seen it', (
+      tester,
+    ) async {
+      FirstWallpaperPaywall.resetSession();
+      StartupModalSlot.reset();
+      late final String ownerId;
+      await installPaywall(
+        present: () async {
+          ownerId = app_state.prismUser.id;
+          app_state.prismUser = profileUser(id: '', loggedIn: false);
+          await FirstWallpaperPaywall.disarm(settings);
+          return 'NOT_PRESENTED';
+        },
+      );
+      await FirstWallpaperPaywall.arm(settings);
+      await tester.pumpWidget(const SizedBox());
+      final BuildContext context = tester.element(find.byType(SizedBox));
+
+      expect(await tester.runAsync(() => FirstWallpaperPaywall.maybeShow(context, source: 'test')), isFalse);
+      expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: true), isFalse);
+      expect(settings.get<String>(FirstWallpaperPaywall.seenKey, defaultValue: ''), isNot(contains(ownerId)));
     });
 
     test('aborts quietly when canPresent turns false while offerings are loading', () async {

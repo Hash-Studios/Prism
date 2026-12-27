@@ -21,8 +21,9 @@ abstract final class FirstWallpaperPaywall {
 
   static bool _inFlight = false;
 
-  /// The account that saw the paywall while the phone could not store that. It keeps the paywall closed in this session.
-  static String? _shownButNotStoredFor;
+  /// The accounts that saw the paywall while the phone could not store that. It keeps the paywall closed for them in
+  /// this session.
+  static final Set<String> _shownButNotStoredFor = <String>{};
 
   /// The account that did not see the paywall after all, while the phone could not store that it is due again.
   static String? _dueButNotStoredFor;
@@ -33,7 +34,7 @@ abstract final class FirstWallpaperPaywall {
   /// Forgets what this session showed, as a new start of the app does.
   @visibleForTesting
   static void resetSession() {
-    _shownButNotStoredFor = null;
+    _shownButNotStoredFor.clear();
     _dueButNotStoredFor = null;
   }
 
@@ -58,11 +59,10 @@ abstract final class FirstWallpaperPaywall {
       if (!settings.isOpen || !app_state.prismUser.loggedIn) return false;
       final String ownerId = app_state.prismUser.id;
       final bool owed = _dueButNotStoredFor == ownerId;
-      if (!settings.get<bool>(dueKey, defaultValue: false) && !owed) return false;
-      if (app_state.prismUser.premium ||
-          _shownButNotStoredFor == ownerId ||
-          (!owed && _seenBy(settings).contains(ownerId))) {
-        await _clearDue(settings, ownerId, seen: _shownButNotStoredFor == ownerId);
+      final bool unstored = _shownButNotStoredFor.contains(ownerId);
+      if (!settings.get<bool>(dueKey, defaultValue: false) && !owed && !unstored) return false;
+      if (app_state.prismUser.premium || unstored || (!owed && _seenBy(settings).contains(ownerId))) {
+        await _clearDue(settings, ownerId, seen: unstored);
         return false;
       }
       if (PaywallOrchestrator.instance.presenting.value || StartupModalSlot.isHeld) return false;
@@ -106,15 +106,19 @@ abstract final class FirstWallpaperPaywall {
           !isOwner() && (result == PaywallResultValue.error || result == PaywallResultValue.guestSignInRequired);
       if (!_neverShown.contains(result) && !stoppedByAccountChange) onPresented();
       await stored;
-      if (!shown && isOwner()) {
-        if (app_state.prismUser.premium) {
+      if (!shown) {
+        final bool owner = isOwner();
+        if (owner && app_state.prismUser.premium) {
           await _clearDue(settings, ownerId, seen: false);
         } else if (stored != null) {
-          // The native page did not open after all.
-          _shownButNotStoredFor = null;
-          _dueButNotStoredFor = ownerId;
-          await settings.set(seenKey, _seenBy(settings).difference(<String>{ownerId}).join('\n'));
-          await arm(settings);
+          // The native page did not open after all. After a sign-out it is not due again, but it was not seen either.
+          _shownButNotStoredFor.remove(ownerId);
+          if (owner) _dueButNotStoredFor = ownerId;
+          // No wait between the owner check and these writes, or a sign-out in between would not take it back.
+          await Future.wait(<Future<void>>[
+            if (owner) arm(settings),
+            settings.set(seenKey, _seenBy(settings).difference(<String>{ownerId}).join('\n')),
+          ]);
           _dueButNotStoredFor = null;
         }
       }
@@ -131,14 +135,17 @@ abstract final class FirstWallpaperPaywall {
       settings.get<String>(seenKey, defaultValue: '').split('\n').where((String id) => id.isNotEmpty).toSet();
 
   static Future<void> _clearDue(SettingsLocalDataSource settings, String ownerId, {required bool seen}) async {
-    _shownButNotStoredFor = ownerId;
+    if (seen) _shownButNotStoredFor.add(ownerId);
     _dueButNotStoredFor = null;
     try {
       if (!settings.isOpen) return;
-      // This goes first, because the paywall opens without waiting for it.
-      await settings.set(dueKey, false);
-      if (seen) await settings.set(seenKey, <String>{..._seenBy(settings), ownerId}.join('\n'));
-      _shownButNotStoredFor = null;
+      // The paywall opens without waiting for these. Each one alone keeps it closed, so one that is slow or fails must
+      // not stop the other.
+      await Future.wait(<Future<void>>[
+        settings.set(dueKey, false),
+        if (seen) settings.set(seenKey, <String>{..._seenBy(settings), ownerId}.join('\n')),
+      ]);
+      _shownButNotStoredFor.remove(ownerId);
     } catch (error, stackTrace) {
       logger.w('Could not clear the first-wallpaper paywall flag.', error: error, stackTrace: stackTrace);
     }
