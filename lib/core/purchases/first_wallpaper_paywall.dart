@@ -17,8 +17,15 @@ abstract final class FirstWallpaperPaywall {
 
   static bool _inFlight = false;
 
+  /// The account that saw the paywall while the phone could not store that. It keeps the paywall closed in this session.
+  static String? _shownButNotStoredFor;
+
   @visibleForTesting
   static Future<PaywallResultValue> Function(BuildContext context, String source)? presentOverride;
+
+  /// Forgets what this session showed, as a new start of the app does.
+  @visibleForTesting
+  static void resetSession() => _shownButNotStoredFor = null;
 
   /// Onboarding ended, or is about to end. The next wallpaper opens the paywall.
   static Future<void> arm(SettingsLocalDataSource settings) => settings.set(dueKey, true);
@@ -29,7 +36,8 @@ abstract final class FirstWallpaperPaywall {
     await settings.set(dueKey, false);
   }
 
-  /// True when the paywall showed, so the caller opens nothing else. It stays due when the plans did not load.
+  /// True when the paywall showed, so the caller opens nothing else. Once it was on screen it never opens by itself
+  /// again, also when a purchase could not be confirmed. It stays due only when it never showed.
   static Future<bool> maybeShow(BuildContext context, {required String source, bool Function()? canPresent}) async {
     if (_inFlight) return false;
     _inFlight = true;
@@ -39,8 +47,8 @@ abstract final class FirstWallpaperPaywall {
       if (!settings.isOpen || !settings.get<bool>(dueKey, defaultValue: false)) return false;
       if (!app_state.prismUser.loggedIn) return false;
       final String ownerId = app_state.prismUser.id;
-      if (app_state.prismUser.premium) {
-        await _clearDue(settings);
+      if (app_state.prismUser.premium || _shownButNotStoredFor == ownerId) {
+        await _clearDue(settings, ownerId);
         return false;
       }
       if (PaywallOrchestrator.instance.presenting.value || StartupModalSlot.isHeld) return false;
@@ -53,6 +61,18 @@ abstract final class FirstWallpaperPaywall {
           (canPresent?.call() ?? true);
       if (!canShow()) return false;
       late final PaywallResultValue result;
+      bool shown = false;
+      Future<void>? stored;
+      bool isOwner() => app_state.prismUser.loggedIn && app_state.prismUser.id == ownerId;
+      void store() {
+        if (isOwner()) stored ??= _clearDue(settings, ownerId);
+      }
+
+      void onPresented() {
+        shown = true;
+        store();
+      }
+
       await StartupModalSlot.holdWhile(() async {
         result =
             await (presentOverride?.call(context, source) ??
@@ -62,18 +82,26 @@ abstract final class FirstWallpaperPaywall {
                   context: context,
                   quietWhenUnavailable: true,
                   canPresent: canShow,
+                  // The phone can end the app while the native page is open, so this must not wait for its result.
+                  onOpening: store,
+                  onPresented: onPresented,
                 ));
       }, markShown: false);
-      if (!_shown.contains(result)) {
-        if (app_state.prismUser.loggedIn && app_state.prismUser.id == ownerId && app_state.prismUser.premium) {
-          await _clearDue(settings);
+      // An account change ends the load with one of these before a page opens.
+      final bool stoppedByAccountChange =
+          !isOwner() && (result == PaywallResultValue.error || result == PaywallResultValue.guestSignInRequired);
+      if (!_neverShown.contains(result) && !stoppedByAccountChange) onPresented();
+      await stored;
+      if (!shown && isOwner()) {
+        if (app_state.prismUser.premium) {
+          await _clearDue(settings, ownerId);
+        } else if (stored != null) {
+          // The native page did not open after all.
+          _shownButNotStoredFor = null;
+          await arm(settings);
         }
-        return false;
       }
-      if (app_state.prismUser.loggedIn && app_state.prismUser.id == ownerId) {
-        await _clearDue(settings);
-      }
-      return true;
+      return shown;
     } catch (error, stackTrace) {
       logger.w('The paywall after the first wallpaper failed.', error: error, stackTrace: stackTrace);
       return false;
@@ -82,18 +110,20 @@ abstract final class FirstWallpaperPaywall {
     }
   }
 
-  static Future<void> _clearDue(SettingsLocalDataSource settings) async {
+  static Future<void> _clearDue(SettingsLocalDataSource settings, String ownerId) async {
+    _shownButNotStoredFor = ownerId;
     try {
-      if (settings.isOpen) await settings.set(dueKey, false);
+      if (!settings.isOpen) return;
+      await settings.set(dueKey, false);
+      _shownButNotStoredFor = null;
     } catch (error, stackTrace) {
       logger.w('Could not clear the first-wallpaper paywall flag.', error: error, stackTrace: stackTrace);
     }
   }
 
-  static const Set<PaywallResultValue> _shown = <PaywallResultValue>{
-    PaywallResultValue.purchased,
-    PaywallResultValue.restored,
-    PaywallResultValue.cancelled,
-    PaywallResultValue.paymentPending,
+  static const Set<PaywallResultValue> _neverShown = <PaywallResultValue>{
+    PaywallResultValue.noOffering,
+    PaywallResultValue.rcError,
+    PaywallResultValue.notPresented,
   };
 }

@@ -12658,13 +12658,19 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingWaitingFolder.
   ///
   /// In en, this message translates to:
-  /// **'We kept your link. The folder opens after you sign in.'**
+  /// **'We kept your link. The folder opens next.'**
   String get onboardingWaitingFolder;
+
+  /// No description provided for @onboardingWaitingFolderInvite.
+  ///
+  /// In en, this message translates to:
+  /// **'We kept your link. The folder opens after you sign in.'**
+  String get onboardingWaitingFolderInvite;
 
   /// No description provided for @onboardingWaitingProfile.
   ///
   /// In en, this message translates to:
-  /// **'We kept your link. The profile opens after you sign in.'**
+  /// **'We kept your link. The profile opens next.'**
   String get onboardingWaitingProfile;
 
   /// No description provided for @onboardingWaitingWallpaper.

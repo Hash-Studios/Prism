@@ -86,6 +86,28 @@ void main() {
     });
   });
 
+  test('a folder invite is not named like a public folder, because it needs an account', () async {
+    final invite = await resolveWaitingLink(
+      const PageLinkIntent(
+        path: '/folder/invite/ABCDEFGHJK',
+        rawUri: 'https://prismwalls.com/folder/invite/ABCDEFGHJK',
+      ),
+    );
+    expect(invite?.kind, WaitingLinkKind.folderInvite);
+    expect(invite?.endsOnboarding, isTrue);
+  });
+
+  test('only the folder invite tells people to sign in for a folder or profile', () async {
+    for (final Locale locale in AppLocalizations.supportedLocales) {
+      final AppLocalizations l10n = await AppLocalizations.delegate.load(locale);
+      expect(l10n.onboardingWaitingFolder, isNot(l10n.onboardingWaitingFolderInvite), reason: '$locale');
+    }
+    final AppLocalizations en = await AppLocalizations.delegate.load(const Locale('en'));
+    expect(en.onboardingWaitingFolder.toLowerCase(), isNot(contains('sign in')));
+    expect(en.onboardingWaitingProfile.toLowerCase(), isNot(contains('sign in')));
+    expect(en.onboardingWaitingFolderInvite.toLowerCase(), contains('sign in'));
+  });
+
   group('WaitingLinkBanner', () {
     Future<void> pumpBanner(
       WidgetTester tester, {
@@ -152,7 +174,7 @@ void main() {
 
       expect(tester.takeException(), isNull);
       final Rect iconRect = tester.getRect(find.byIcon(Icons.folder_rounded));
-      final Rect textRect = tester.getRect(find.text('We kept your link. The folder opens after you sign in.'));
+      final Rect textRect = tester.getRect(find.text('We kept your link. The folder opens next.'));
       expect(iconRect.left, greaterThanOrEqualTo(textRect.right));
     });
 
@@ -170,13 +192,13 @@ void main() {
         }
 
         collect(tester.getSemantics(find.byType(WaitingLinkBanner)));
-        final int bannerIndex = labels.indexWhere((label) => label.contains('The profile opens after you sign in.'));
+        final int bannerIndex = labels.indexWhere((label) => label.contains('The profile opens next.'));
         final int childIndex = labels.indexWhere((label) => label.contains('Welcome headline'));
         expect(bannerIndex, greaterThanOrEqualTo(0));
         expect(childIndex, greaterThan(bannerIndex));
 
         final SemanticsNode bannerNode = tester.getSemantics(
-          find.text('We kept your link. The profile opens after you sign in.'),
+          find.text('We kept your link. The profile opens next.'),
         );
         expect(bannerNode.getSemanticsData().flagsCollection.isLiveRegion, isTrue);
       } finally {

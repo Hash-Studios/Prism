@@ -8457,10 +8457,13 @@ class AppLocalizationsPt extends AppLocalizations {
   String get onboardingTryAgainLower => 'Tente novamente';
 
   @override
-  String get onboardingWaitingFolder => 'Guardamos seu link. A pasta abre depois que você entrar.';
+  String get onboardingWaitingFolder => 'Guardamos seu link. A pasta abre em seguida.';
 
   @override
-  String get onboardingWaitingProfile => 'Guardamos seu link. O perfil abre depois que você entrar.';
+  String get onboardingWaitingFolderInvite => 'Guardamos seu link. A pasta abre depois que você entrar.';
+
+  @override
+  String get onboardingWaitingProfile => 'Guardamos seu link. O perfil abre em seguida.';
 
   @override
   String get onboardingWaitingWallpaper => 'O papel de parede compartilhado está pronto. Entre para defini-lo.';
@@ -25613,10 +25616,13 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get onboardingTryAgainLower => 'Tente novamente';
 
   @override
-  String get onboardingWaitingFolder => 'Guardamos seu link. A pasta abre depois que você entrar.';
+  String get onboardingWaitingFolder => 'Guardamos seu link. A pasta abre em seguida.';
 
   @override
-  String get onboardingWaitingProfile => 'Guardamos seu link. O perfil abre depois que você entrar.';
+  String get onboardingWaitingFolderInvite => 'Guardamos seu link. A pasta abre depois que você entrar.';
+
+  @override
+  String get onboardingWaitingProfile => 'Guardamos seu link. O perfil abre em seguida.';
 
   @override
   String get onboardingWaitingWallpaper => 'O papel de parede compartilhado está pronto. Entre para defini-lo.';

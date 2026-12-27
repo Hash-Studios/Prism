@@ -8266,10 +8266,13 @@ class AppLocalizationsEs extends AppLocalizations {
   String get onboardingTryAgainLower => 'Intentar de nuevo';
 
   @override
-  String get onboardingWaitingFolder => 'Guardamos tu enlace. La carpeta se abrirá cuando inicies sesión.';
+  String get onboardingWaitingFolder => 'Guardamos tu enlace. La carpeta se abrirá a continuación.';
 
   @override
-  String get onboardingWaitingProfile => 'Guardamos tu enlace. El perfil se abrirá cuando inicies sesión.';
+  String get onboardingWaitingFolderInvite => 'Guardamos tu enlace. La carpeta se abrirá cuando inicies sesión.';
+
+  @override
+  String get onboardingWaitingProfile => 'Guardamos tu enlace. El perfil se abrirá a continuación.';
 
   @override
   String get onboardingWaitingWallpaper => 'El fondo que te compartieron está listo. Inicia sesión para ponerlo.';

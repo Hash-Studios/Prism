@@ -2274,6 +2274,96 @@ void main() {
       );
 
       blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'a link tapped while the interests save ends onboarding when the save fails',
+        build: defaultBloc,
+        act: (bloc) async {
+          final save = Completer<Result<void>>();
+          when(() => saveInterestsUseCase(any())).thenAnswer((_) => save.future);
+          await confirmInterests(bloc);
+          await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.inProgress);
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await pumpEventQueue();
+          save.complete(Result.error(const ServerFailure('offline', code: 'unavailable')));
+          await pumpEventQueue();
+        },
+        verify: (bloc) => expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding),
+      );
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'a save that fails because the session ended asks for sign-in first, not the link',
+        build: defaultBloc,
+        act: (bloc) async {
+          final save = Completer<Result<void>>();
+          when(() => saveInterestsUseCase(any())).thenAnswer((_) => save.future);
+          await confirmInterests(bloc);
+          await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.inProgress);
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await pumpEventQueue();
+          save.complete(Result.error(const ServerFailure('refused', code: 'permission-denied')));
+          await pumpEventQueue();
+        },
+        verify: (bloc) {
+          expect(bloc.state.sessionInvalid, isTrue);
+          expect(bloc.state.navRequest, isNull);
+          verifyNever(() => completeOnboardingUseCase(any()));
+        },
+      );
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'a link arriving while the replacement wallpaper loads ends onboarding',
+        setUp: () => when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => suggested),
+        build: defaultBloc,
+        act: (bloc) async {
+          when(
+            () => firstWallpaperService.performAction(
+              any(),
+              wallpaperId: any(named: 'wallpaperId'),
+              wallpaperSource: any(named: 'wallpaperSource'),
+            ),
+          ).thenAnswer(
+            (_) async =>
+                const FirstWallpaperResult(success: false, errorCode: FirstWallpaperService.originalUnavailable),
+          );
+          await confirmInterests(bloc);
+          await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+          final starterLoad = Completer<OnboardingWallpaperVm?>();
+          when(() => firstWallpaperService.starterWallpaper()).thenAnswer((_) => starterLoad.future);
+          bloc.add(const OnboardingV2Event.firstWallpaperActionRequested());
+          await pumpEventQueue();
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await pumpEventQueue();
+          expect(bloc.state.navRequest, isNull);
+          starterLoad.complete(starter);
+          await pumpEventQueue();
+        },
+        verify: (bloc) => expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding),
+      );
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'a link tapped after going back from a wallpaper that was set ends onboarding',
+        setUp: () => when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => suggested),
+        build: defaultBloc,
+        act: (bloc) async {
+          when(
+            () => firstWallpaperService.performAction(
+              any(),
+              wallpaperId: any(named: 'wallpaperId'),
+              wallpaperSource: any(named: 'wallpaperSource'),
+            ),
+          ).thenAnswer((_) async => const FirstWallpaperResult(success: true));
+          await confirmInterests(bloc);
+          await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.firstWallpaper);
+          bloc.add(const OnboardingV2Event.firstWallpaperActionRequested());
+          await bloc.stream.firstWhere((s) => s.wallpaperData.status == FirstWallpaperStatus.success);
+          bloc.add(const OnboardingV2Event.stepBack());
+          await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.interests);
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await pumpEventQueue();
+        },
+        verify: (bloc) => expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding),
+      );
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
         'a link arriving while the starter wallpaper loads ends onboarding instead of opening F4',
         build: defaultBloc,
         act: (bloc) async {
