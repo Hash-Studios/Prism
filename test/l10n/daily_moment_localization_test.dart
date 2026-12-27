@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -59,5 +62,17 @@ void main() {
   test('German cosmetic receipt covers every cosmetic type', () async {
     final l10n = await loadAppLocalizations(const Locale('de'));
     expect(l10n.dailyMomentCosmetic, 'Kosmetischer Gegenstand zu deiner Sammlung hinzugefügt');
+  });
+
+  test('Indonesian daily moment strings describe the same placeholders as English', () {
+    Map<String, dynamic> catalog(String name) =>
+        jsonDecode(File('lib/l10n/$name').readAsStringSync()) as Map<String, dynamic>;
+    final english = catalog('app_en.arb');
+    final indonesian = catalog('app_id.arb');
+    Object? placeholders(Map<String, dynamic> arb, String key) =>
+        (arb['@$key'] as Map<String, dynamic>?)?['placeholders'];
+    for (final key in english.keys.where((key) => key.startsWith('dailyMoment'))) {
+      expect(placeholders(indonesian, key), placeholders(english, key), reason: key);
+    }
   });
 }

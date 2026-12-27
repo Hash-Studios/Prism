@@ -11,7 +11,7 @@ import {installFakeDb} from "./fakeDb";
 const UNIT = "ca-app-pub-1234567890123456/1234567890";
 const NOW = Date.UTC(2026, 9, 30, 12);
 type Store = Map<string, Record<string, any>>;
-function harness(t: test.TestContext, observed?: {reads: number; writes: number; outsideReads: number; outsideWrites: number}) {
+function harness(t: test.TestContext, observed?: {reads: number; writes: number; outsideReads: number; outsideWrites: number; readRounds?: number}) {
   resetEconomyCache();
   const store: Store = installFakeDb(t, {"usersv2/u": {coins: 0}}, observed);
   let now = NOW;
@@ -229,11 +229,98 @@ test("ownership, deleted profile, and deletion barrier never resurrect balances"
   await settleVerifiedReward(callback(first));
   assert.equal(h.store.get("usersv2/u")!.coins, 0);
   await assert.rejects(begin("request_002"), {code: "not-found"});
+  await assert.rejects(get({sessionId: first.sessionId}), {code: "not-found"});
   h.store.delete("creatorDeletionState/u"); h.store.set("usersv2/u", {deleted: true, coins: 0});
   await settleVerifiedReward(callback(first));
+  await assert.rejects(begin("request_002"), {code: "not-found"});
+  await assert.rejects(get({sessionId: first.sessionId}), {code: "not-found"});
   h.store.delete("usersv2/u");
   await settleVerifiedReward(callback(first));
   assert.equal(h.store.has("usersv2/u"), false);
+});
+
+test("rewarded calls batch reads in transactions and getRewardedSession is read-only", async (t) => {
+  const observed = {reads: 0, writes: 0, outsideReads: 0, outsideWrites: 0, readRounds: 0};
+  const h = harness(t, observed);
+  const original = db.runTransaction.bind(db);
+  const txCalls: Array<{options: unknown; batches: string[][]}> = [];
+  t.mock.method(db, "runTransaction", (body: (tx: any) => Promise<unknown>, txOptions?: unknown) => {
+    const call = {options: txOptions, batches: [] as string[][]};
+    txCalls.push(call);
+    return original(async (tx) => {
+      const getAll = tx.getAll.bind(tx);
+      tx.getAll = ((...targets: Array<{path: string}>) => {
+        call.batches.push(targets.map((target) => target.path));
+        return getAll(...(targets as Parameters<typeof getAll>));
+      }) as typeof tx.getAll;
+      return body(tx);
+    });
+  });
+  const reset = () => {
+    observed.reads = 0; observed.writes = 0; observed.outsideReads = 0;
+    observed.outsideWrites = 0; observed.readRounds = 0; txCalls.length = 0;
+  };
+  const first = await begin();
+  assert.equal(txCalls.length, 1);
+  assert.equal(txCalls[0].options, undefined);
+  assert.deepEqual(txCalls[0].batches, [[
+    "usersv2/u",
+    "creatorDeletionState/u",
+    `rewardedAdSessions/${first.sessionId}`,
+    "coinAdRateDaily/u_2026-10-30",
+    "rewardedAdUsers/u",
+  ]]);
+  assert.equal(observed.reads, 5);
+  assert.equal(observed.outsideReads, 1);
+  assert.equal(observed.readRounds, 2);
+
+  reset();
+  assert.deepEqual(await begin(), first);
+  assert.equal(observed.reads, 5);
+  assert.equal(observed.outsideReads, 0);
+  assert.equal(observed.readRounds, 1);
+
+  reset();
+  const reserved = await get({sessionId: first.sessionId});
+  assert.equal(reserved.status, "reserved");
+  assert.equal(txCalls.length, 1);
+  assert.deepEqual(txCalls[0].options, {readOnly: true});
+  assert.deepEqual(txCalls[0].batches, [[
+    "usersv2/u",
+    "creatorDeletionState/u",
+    `rewardedAdSessions/${first.sessionId}`,
+    "coinAdRateDaily/u_2026-10-30",
+  ]]);
+  assert.equal(observed.reads, 4);
+  assert.equal(observed.writes, 0);
+  assert.equal(observed.outsideReads, 0);
+  assert.equal(observed.outsideWrites, 0);
+  assert.equal(observed.readRounds, 1);
+
+  reset();
+  await settleVerifiedReward(callback(first));
+  assert.equal(txCalls.length, 1);
+  assert.equal(txCalls[0].options, undefined);
+  assert.equal(txCalls[0].batches.length, 2);
+  assert.deepEqual(txCalls[0].batches[0].slice(0, 1), [`rewardedAdSessions/${first.sessionId}`]);
+  assert.equal(txCalls[0].batches[0].length, 2);
+  assert.deepEqual(txCalls[0].batches[1], [
+    "usersv2/u",
+    "creatorDeletionState/u",
+    "coinAdRateDaily/u_2026-10-30",
+    "usersv2/u/private/economy",
+    "rewardedAdUsers/u",
+  ]);
+  assert.equal(observed.reads, 7);
+  assert.equal(observed.writes, 7);
+  assert.equal(observed.readRounds, 2);
+
+  reset();
+  await settleVerifiedReward(callback(first));
+  assert.equal(h.store.get("usersv2/u")!.coins, 20);
+  assert.equal(observed.reads, 2);
+  assert.equal(observed.writes, 0);
+  assert.equal(observed.readRounds, 1);
 });
 
 test("callback validates metadata, earning window and grace; delayed valid delivery settles", async (t) => {

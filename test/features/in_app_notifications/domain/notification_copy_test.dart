@@ -26,6 +26,24 @@ void main() {
     ));
   });
 
+  test('creator news shows the reason, and falls back to the stored copy without one', () async {
+    ({String title, String body}) copy(String kind, Map<String, Object?> args, AppLocalizations l10n) =>
+        localizedNotificationCopyData(kind, args, fallbackTitle: 'stored', fallbackBody: 'stored body', l10n: l10n);
+    const Map<String, Object?> rejected = {'wallTitle': 'Blue hour', 'reason': 'Low resolution'};
+
+    expect(copy('wallRejected', rejected, l10n), (
+      title: 'Wallpaper rejected',
+      body: '"Blue hour" was not approved. Reason: Low resolution',
+    ));
+    expect(copy('wallRejected', {'wallTitle': '', 'reason': 'Low resolution'}, l10n).body, 'Reason: Low resolution');
+    expect(copy('wallRejected', {'wallTitle': 'Blue hour', 'reason': ''}, l10n).body, 'stored body');
+    expect(copy('wallRestored', {'wallTitle': 'Blue hour'}, l10n).title, 'Your wallpaper is back');
+    expect(copy('commentHidden', {'wallTitle': ''}, l10n).body, 'Other people can no longer see your comment.');
+
+    final AppLocalizations de = await AppLocalizations.delegate.load(const Locale('de'));
+    expect(copy('wallRejected', rejected, de).title, 'Hintergrundbild abgelehnt');
+  });
+
   test('challenge winner uses the matched backend kind and theme argument', () {
     expect(
       localizedNotificationCopyData(

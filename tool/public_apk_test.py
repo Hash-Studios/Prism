@@ -16,6 +16,7 @@ import traceback
 from unittest import mock
 import unittest
 import urllib.error
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -228,6 +229,57 @@ class SignatureCheckTest(unittest.TestCase):
                                "package: name='com.other.app' versionCode='359' versionName='3.18.2'"]):
             with self.assertRaisesRegex(public_apk.ReleaseError, 'package'):
                 public_apk.check_apk(Path('test.apk'), tag, FIXTURES['right_digest'], TOOLS)
+
+
+class LicenceCheckTest(unittest.TestCase):
+    """Needs no Android tools: apksigner and aapt2 answers are stubbed, the APK is a real zip."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix='public-apk-licence-')
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+
+    def run_main(self, files):
+        apk = self.work / 'play.apk'
+        with zipfile.ZipFile(apk, 'w') as archive:
+            for name, content in files.items():
+                archive.writestr(name, content)
+        calls = []
+
+        def fake_run(cmd, *, what):
+            calls.append(cmd)
+            if what == 'apksigner verify':
+                return f'Number of signers: 1\nV3.0 Signer: certificate SHA-256 digest: {"a" * 64}'
+            if what == 'aapt2 dump badging':
+                return "package: name='com.hash.prism' versionCode='359' versionName='3.18.2'"
+            return '{"assets": []}'
+
+        err = io.StringIO()
+        with mock.patch.object(public_apk, 'PLAY_APP_SIGNING_CERT_SHA256', 'a' * 64), \
+                mock.patch.object(public_apk, 'find_tools',
+                                  return_value=public_apk.Tools(Path('apksigner'), Path('aapt2'))), \
+                mock.patch.object(public_apk, 'run', side_effect=fake_run), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = public_apk.main(['--tag', TAG, '--apk', str(apk), '--out-dir', str(self.work / 'out')])
+        return code, err.getvalue(), [call for call in calls if call[:3] == ['gh', 'release', 'upload']]
+
+    def test_real_run_refuses_apk_with_play_licence_check_without_upload(self):
+        name = 'com.pairip.licensecheck.LicenseActivity'
+        for files in ({'classes2.dex': b'dex\n035\0L' + name.replace('.', '/').encode() + b';\0'},
+                      {'AndroidManifest.xml': b'\3\0\x08\0' + name.encode('utf-16-le')},
+                      {'AndroidManifest.xml': b'\3\0\x08\0' + name.encode()}):
+            with self.subTest(files=files):
+                code, err, uploads = self.run_main({'classes.dex': b'dex\n035\0', **files})
+                self.assertEqual(code, 1)
+                self.assertIn('licence check', err)
+                self.assertIn('docs/features/public-apk.md', err)
+                self.assertEqual(uploads, [], 'an APK that does not open must not upload')
+
+    def test_real_run_uploads_apk_without_licence_check(self):
+        code, err, uploads = self.run_main({'classes.dex': b'dex\n035\0Lcom/hash/prism/MainActivity;\0',
+                                            'AndroidManifest.xml': 'com.hash.prism'.encode('utf-16-le')})
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(uploads), 1)
 
 
 class GhCliTest(unittest.TestCase):

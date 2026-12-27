@@ -336,7 +336,7 @@ void main() {
     int requests = 0;
     final client = MockClient((_) async {
       requests++;
-      if (requests == 1) return http.Response('error', 503);
+      if (requests <= 2) return http.Response('error', 503);
       return http.Response('{"short_url":"https://prismwalls.com/s/ok"}', 200);
     });
 
@@ -347,6 +347,28 @@ void main() {
       expect(recovered, 'https://prismwalls.com/s/ok');
     }, client);
 
-    expect(requests, 2);
+    expect(requests, 3);
+  });
+
+  test('a busy link service gets one more try, a rate limit does not', () async {
+    int requests = 0;
+    int firstStatus = 503;
+    final client = MockClient((_) async {
+      requests++;
+      if (requests == 1) return http.Response('error', firstStatus);
+      return http.Response('{"short_url":"https://prismwalls.com/s/ok"}', 200);
+    });
+
+    await withApi(() async {
+      expect(await createDynamicLink('wall-busy', WallpaperSource.prism, null, 't'), 'https://prismwalls.com/s/ok');
+      requests = 0;
+      firstStatus = 429;
+      expect(
+        await createDynamicLink('wall-limited', WallpaperSource.prism, null, 't'),
+        startsWith('https://prismwalls.com/share?'),
+      );
+    }, client);
+
+    expect(requests, 1);
   });
 }

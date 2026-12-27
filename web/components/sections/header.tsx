@@ -1,12 +1,21 @@
 import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/site-config";
 
-export function Header({ surface = "dark" }: { surface?: "dark" | "light" }) {
-  const navigationColor = surface === "light"
-    ? "text-neutral-700 hover:text-black hover:bg-black/5 dark:text-white/80 dark:hover:text-white dark:hover:bg-white/10"
-    : "text-white/80 hover:text-white hover:bg-white/10";
+const surfaces = {
+  light: { bar: "bg-neutral-100/95", link: "text-neutral-700 hover:text-black hover:bg-black/5" },
+  dark: { bar: "bg-base-900/95", link: "text-white/80 hover:text-white hover:bg-white/10" },
+  black: { bar: "bg-black/95", link: "text-white/80 hover:text-white hover:bg-white/10" },
+  adaptive: {
+    bar: "bg-neutral-100/95 dark:bg-base-900/95",
+    link: "text-neutral-700 hover:text-black hover:bg-black/5 dark:text-white/80 dark:hover:text-white dark:hover:bg-white/10",
+  },
+};
+
+/** `surface` matches the page behind the bar. `adaptive` is for pages that follow the dark colour scheme. */
+export function Header({ surface = "light" }: { surface?: keyof typeof surfaces }) {
+  const { bar, link } = surfaces[surface];
   return (
-    <nav className={`fixed w-full top-0 z-40 flex items-center justify-between animate-down transition-all duration-200 p-6 ${surface === "light" ? "bg-neutral-100/95 dark:bg-base-900/95" : "bg-transparent"}`}>
-      <div className="w-[140px] flex items-start">
+    <nav className={`fixed w-full top-0 z-40 flex flex-wrap items-center justify-between animate-down transition-all duration-200 px-4 py-3 md:p-6 ${bar}`}>
+      <div className="flex items-start">
         <a
           className="relative w-12 h-12 squircle overflow-hidden group cursor-pointer block shrink-0"
           href="/"
@@ -42,20 +51,23 @@ export function Header({ surface = "dark" }: { surface?: "dark" | "light" }) {
         </a>
       </div>
 
-      <div className="flex items-center gap-1">
+      <div className="order-last flex w-full items-center gap-1 md:order-none md:ml-auto md:w-auto">
         {/* Served by the links Worker: deploy it before this site. */}
         <a
-          className={`hidden md:flex items-center text-base font-semibold py-2.5 px-4 rounded-3xl transition-colors ${navigationColor}`}
+          className={`flex items-center text-base font-semibold py-2.5 px-4 rounded-3xl transition-colors ${link}`}
           href="/wallpapers"
         >
           Wallpapers
         </a>
         <a
-          className={`hidden md:flex items-center text-base font-semibold py-2.5 px-4 rounded-3xl transition-colors ${navigationColor}`}
+          className={`flex items-center text-base font-semibold py-2.5 px-4 rounded-3xl transition-colors ${link}`}
           href="/desktop-wallpapers"
         >
           Desktop
         </a>
+      </div>
+
+      <div className="flex items-center gap-1 md:ml-1">
         <a
           className="flex items-center text-base justify-center font-semibold gap-2 py-2.5 px-4 rounded-xl sm:rounded-3xl transition-all shrink-0 cursor-pointer bg-accent/10 hover:bg-accent/20 text-accent"
           target="_blank"

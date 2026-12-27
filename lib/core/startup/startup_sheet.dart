@@ -1,3 +1,4 @@
+import 'package:Prism/core/analytics/analytics_session_manager.dart';
 import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/theme/app_tokens.dart';
@@ -13,20 +14,41 @@ abstract final class StartupModalSlot {
   /// When Prism last showed a prompt on its own. Feature hints wait 10 minutes after it.
   static final ValueNotifier<DateTime?> lastPromptAt = ValueNotifier<DateTime?>(null);
 
+  static int _holds = 0;
+
   /// Takes the slot. Returns false when another startup sheet already has it.
   static bool tryClaim() {
-    if (shown.value) return false;
+    if (shown.value || _holds > 0) return false;
     shown.value = true;
     markPromptShown();
     return true;
   }
 
-  /// Records a prompt that does not take the slot, such as What's new or the daily moment.
+  /// Keeps other prompts out while [show] is open, then frees the slot. The daily and badge sheets use it. The daily
+  /// one opens most days, so keeping the slot for the whole session would block the rating and notification prompts.
+  static Future<void> holdWhile(Future<void> Function() show) async {
+    _holds++;
+    markPromptShown();
+    try {
+      await show();
+    } finally {
+      if (_holds > 0) _holds--;
+    }
+  }
+
+  /// True in the first session until the user opens a wallpaper. The reward and badge sheets wait for it.
+  static bool get waitsForFirstWallpaper {
+    final AnalyticsSessionManager session = AnalyticsSessionManager.instance;
+    return session.sessionNumber == 1 && session.wallpapersViewed == 0;
+  }
+
+  /// Records a prompt that does not take the slot, such as What's new.
   static void markPromptShown() => lastPromptAt.value = DateTime.now();
 
   @visibleForTesting
   static void reset() {
     shown.value = false;
+    _holds = 0;
     lastPromptAt.value = null;
   }
 }

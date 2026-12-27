@@ -8,6 +8,7 @@
 - `tipCreator` never calls `grantXp`. A received tip counts for no quest, badge, leaderboard, rank or creator milestone.
 - `tipSent` is not refundable.
 - "Tipped by N" shows only at 3 or more, with no names or amounts. Senders must be verified, not anonymous, and 7 days old. 3 alts can still fake it for 30 coins. Accepted.
+- The app turns off the Send button for an account under 7 days old and shows when it opens (`lib/core/coins/coin_send_age.dart`, also used by Pro gifts). It reads the Auth creation time, the same source as the server. An unknown age leaves the button on, and the server decides.
 - Caps reset at 00:00 UTC. A burst across midnight can reach 2 times a cap. Accepted.
 - Prism Studio has no Auth user, so it cannot get tips.
 - UID parts in tip, ledger and rate doc IDs are escaped with `encodeURIComponent`, and `_` as `%5F`, so UIDs with underscores stay apart from the key delimiters.

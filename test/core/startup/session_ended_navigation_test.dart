@@ -50,14 +50,14 @@ void main() {
         },
         isMounted: () => true,
         // Returning without signing in models Not now, barrier dismissal, or back.
-        showGuestPrompt: () async => prompts++,
+        showSessionEndedPrompt: () async => prompts++,
       );
       await tester.pumpAndSettle();
       await handled;
 
       if (platform == TargetPlatform.android) {
         expect(router.stackData.map((route) => route.name), [OnboardingV2ShellRoute.name]);
-        expect(prompts, 0);
+        expect(prompts, 1);
         expect(await router.maybePop(), isFalse);
         await tester.pumpAndSettle();
         expect(find.text(DashboardRoute.name), findsNothing);
@@ -91,7 +91,7 @@ void main() {
         router: router,
         signOut: () => signOut.future,
         isMounted: () => true,
-        showGuestPrompt: () async => prompts++,
+        showSessionEndedPrompt: () async => prompts++,
       );
       app_state.prismUser = createGuestPrismUser()..loggedIn = signedInAfterCleanup;
       signOut.complete(false);
@@ -100,7 +100,7 @@ void main() {
 
       final expectedRoute = signedInAfterCleanup ? DashboardRoute.name : OnboardingV2ShellRoute.name;
       expect(router.stackData.map((route) => route.name), [expectedRoute]);
-      expect(prompts, 0);
+      expect(prompts, signedInAfterCleanup ? 0 : 1);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 
@@ -119,7 +119,7 @@ void main() {
       router: router,
       signOut: () async => true,
       isMounted: () => true,
-      showGuestPrompt: () async {},
+      showSessionEndedPrompt: () async {},
     );
     await tester.pumpAndSettle();
     await handled;

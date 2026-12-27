@@ -11,6 +11,9 @@ class TestFirebaseAuth extends FirebaseAuthPlatform {
   final StreamController<UserPlatform?> _changes = StreamController<UserPlatform?>.broadcast(sync: true);
   String? uid;
   bool anonymous = false;
+
+  /// When the account was made. Null, as after every [install], is an unknown age.
+  DateTime? createdAt;
   Completer<void>? restoration;
 
   Future<void> install(String? userId) async {
@@ -21,6 +24,7 @@ class TestFirebaseAuth extends FirebaseAuthPlatform {
     }
     uid = userId;
     anonymous = false;
+    createdAt = null;
     restoration = null;
   }
 
@@ -42,7 +46,12 @@ class TestFirebaseAuth extends FirebaseAuthPlatform {
           this,
           _TestMultiFactor(this),
           InternalUserDetails(
-            userInfo: InternalUserInfo(uid: uid!, isAnonymous: anonymous, isEmailVerified: true),
+            userInfo: InternalUserInfo(
+              uid: uid!,
+              isAnonymous: anonymous,
+              isEmailVerified: true,
+              creationTimestamp: createdAt?.millisecondsSinceEpoch,
+            ),
             providerData: const <Map<Object?, Object?>?>[],
           ),
         );

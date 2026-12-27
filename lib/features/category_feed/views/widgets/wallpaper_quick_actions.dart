@@ -143,7 +143,13 @@ Future<void> _dispatch(
   Future<FavouritePinOutcome?> Function()? onTogglePin,
   VariantGroup? variants,
 }) async {
-  if (!await requireSignedInAction(context)) {
+  final String? signInTitle = switch (action) {
+    WallpaperQuickAction.favourite || WallpaperQuickAction.pin => context.l10n.coreSignInToFavouriteWallpaper,
+    WallpaperQuickAction.share => context.l10n.coreSignInToShareWallpaper,
+    WallpaperQuickAction.saveToFolder => context.l10n.coreSignInToSaveWallpaper,
+    _ => null,
+  };
+  if (!await requireSignedInAction(context, title: signInTitle)) {
     if (!app_state.prismUser.loggedIn) {
       unawaited(
         analytics.track(

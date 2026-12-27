@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/features/wallpaper_upload/biz/submission_metadata.dart';
 import 'package:Prism/features/wallpaper_upload/biz/upload_session.dart';
+import 'package:Prism/logger/logger.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
@@ -26,8 +27,15 @@ class UploadDraftStore {
   static final Map<String, int> _ownerGenerations = <String, int>{};
   int _fileSequence = 0;
 
+  /// Photos of a batch that wait for their turn. The part after the prefix is the batch, then the place in it.
+  static const String _batchPrefix = 'batch_';
+
+  static String idForBatch(int batchKey, int index) => '$_batchPrefix${batchKey}_${index.toString().padLeft(3, '0')}';
+
   static String idForBytes(List<int> bytes) => sha256.convert(bytes).toString();
 
+  /// [replacedDraftId] is a draft that goes when this one is saved, and stays when the save fails. Its space does not count
+  /// against the limits.
   Future<UploadDraft> save({
     required String owner,
     required String draftId,
@@ -35,8 +43,9 @@ class UploadDraftStore {
     required SubmissionMetadata metadata,
     UploadSession? session,
     int creatorPrice = 0,
+    String? replacedDraftId,
   }) {
-    final int generation = _ownerGenerations[owner] ?? 0;
+    final int generation = ownerGeneration(owner);
     return _serialize(
       () => _save(
         owner: owner,
@@ -45,6 +54,7 @@ class UploadDraftStore {
         metadata: metadata,
         session: session,
         creatorPrice: creatorPrice,
+        replacedDraftId: replacedDraftId,
         generation: generation,
       ),
     );
@@ -80,7 +90,10 @@ class UploadDraftStore {
       final List<MapEntry<String, Map<String, Object?>>> owned = records.entries
           .where(
             (entry) =>
-                entry.key.startsWith(prefix) && entry.value['owner'] == owner && entry.value['draftId'] is String,
+                entry.key.startsWith(prefix) &&
+                entry.value['owner'] == owner &&
+                entry.value['draftId'] is String &&
+                !(entry.value['draftId']! as String).startsWith(_batchPrefix),
           )
           .toList(growable: false);
       owned.sort((a, b) => (b.value['savedAtUtc'] as String? ?? '').compareTo(a.value['savedAtUtc'] as String? ?? ''));
@@ -103,15 +116,51 @@ class UploadDraftStore {
     });
   }
 
+  /// The waiting photos of the newest saved batch, in the order they were picked.
+  Future<List<UploadDraft>> latestBatchForOwner(String owner) async {
+    if (owner.isEmpty) return const <UploadDraft>[];
+    final List<String> ids = await _serialize(() async {
+      await _repairFiles(owner: owner);
+      final Map<String, Map<String, Object?>> records = await _store.readAll();
+      return <String>[
+        for (final Map<String, Object?> record in records.values)
+          if (record case {
+            'owner': final String recordOwner,
+            'draftId': final String id,
+            'file': final String file,
+          } when recordOwner == owner && id.startsWith(_batchPrefix) && await _isUsable(await _fileFor(file)))
+            id,
+      ]..sort();
+    });
+    if (ids.isEmpty) return const <UploadDraft>[];
+    final String newest = ids.last.substring(0, ids.last.lastIndexOf('_') + 1);
+    return <UploadDraft>[
+      for (final String id in ids.where((String id) => id.startsWith(newest)))
+        if (await read(owner: owner, draftId: id) case final UploadDraft draft) draft,
+    ];
+  }
+
   Future<void> discard({required String owner, required String draftId}) => _serialize(() async {
+    final Map<String, Object?>? value = await _store.read(_key(owner, draftId));
+    // First, because only this record still says that the replaced draft must go.
+    if (value?['replaces'] case final String replaced when replaced != draftId) await _delete(owner, replaced);
+    await _delete(owner, draftId);
+  });
+
+  /// Deletes a record, then its file. The draft is gone either way: a file left here goes with the next repair.
+  Future<void> _delete(String owner, String draftId) async {
     final String key = _key(owner, draftId);
     final Map<String, Object?>? value = await _store.read(key);
     if (value == null || value['owner'] != owner) return;
     final Object? relative = value['file'];
     final File? file = relative is String ? await _fileFor(relative) : null;
     await _store.delete(key);
-    if (file != null && await file.exists()) await file.delete();
-  });
+    try {
+      if (file != null && await file.exists()) await file.delete();
+    } on FileSystemException catch (error) {
+      logger.w('A discarded draft file waits for the next repair', tag: 'Upload', error: error);
+    }
+  }
 
   Future<void> clearForUser(String userId) {
     if (userId.isEmpty) return Future<void>.value();
@@ -129,6 +178,9 @@ class UploadDraftStore {
     });
   }
 
+  /// Changes when the drafts of [owner] are cleared. A save that was planned before that must not run after it.
+  static int ownerGeneration(String owner) => _ownerGenerations[owner] ?? 0;
+
   void cancelPendingWritesForUser(String userId) {
     if (userId.isEmpty) return;
     _ownerGenerations[userId] = (_ownerGenerations[userId] ?? 0) + 1;
@@ -141,6 +193,7 @@ class UploadDraftStore {
     required SubmissionMetadata metadata,
     required UploadSession? session,
     required int creatorPrice,
+    required String? replacedDraftId,
     required int generation,
   }) async {
     if (owner.isEmpty || draftId.isEmpty) throw ArgumentError('An upload draft needs an owner and id.');
@@ -162,8 +215,9 @@ class UploadDraftStore {
         path.normalize(previousFile.absolute.path) == path.normalize(selectedFile.absolute.path)) {
       await _store.write(
         key,
-        _recordValue(owner, draftId, previousRelative! as String, metadata, session, creatorPrice),
+        _recordValue(owner, draftId, previousRelative! as String, metadata, session, creatorPrice, replacedDraftId),
       );
+      await _dropReplaced(owner, draftId, replacedDraftId);
       return UploadDraft(
         owner: owner,
         draftId: draftId,
@@ -174,9 +228,14 @@ class UploadDraftStore {
       );
     }
     final int previousLength = previousFile != null && await previousFile.exists() ? await previousFile.length() : 0;
-    final bool addingNew = previous == null;
-    final int nextTotal = usage.bytes - previousLength + selectedLength;
-    final int nextOwnerTotal = usage.ownerBytes - previousLength + selectedLength;
+    final Object? replacedRelative = replacedDraftId == null || replacedDraftId == draftId
+        ? null
+        : (await _store.read(_key(owner, replacedDraftId)))?['file'];
+    final File? replacedFile = replacedRelative is String ? await _fileFor(replacedRelative) : null;
+    final int freedLength = previousLength + (await replacedFile?.length() ?? 0);
+    final bool addingNew = previous == null && replacedFile == null;
+    final int nextTotal = usage.bytes - freedLength + selectedLength;
+    final int nextOwnerTotal = usage.ownerBytes - freedLength + selectedLength;
     if ((addingNew && (usage.count >= maxDraftCount || usage.ownerCount >= maxDraftsPerOwner)) ||
         nextTotal > maxDraftBytes ||
         nextOwnerTotal > maxDraftBytesPerOwner) {
@@ -212,7 +271,10 @@ class UploadDraftStore {
       await temporary.rename(destination.path);
       _checkGeneration(owner, generation);
       final String relativeFile = path.relative(destination.path, from: root.path);
-      await _store.write(key, _recordValue(owner, draftId, relativeFile, metadata, session, creatorPrice));
+      await _store.write(
+        key,
+        _recordValue(owner, draftId, relativeFile, metadata, session, creatorPrice, replacedDraftId),
+      );
     } catch (_) {
       if (await temporary.exists()) await temporary.delete();
       if (await destination.exists()) await destination.delete();
@@ -221,6 +283,7 @@ class UploadDraftStore {
     if (previousFile != null && previousFile.path != destination.path && await previousFile.exists()) {
       await previousFile.delete();
     }
+    await _dropReplaced(owner, draftId, replacedDraftId);
     return UploadDraft(
       owner: owner,
       draftId: draftId,
@@ -231,11 +294,31 @@ class UploadDraftStore {
     );
   }
 
+  /// The new record already names the draft it replaces, so [_repairFiles] finishes this after a crash or a failure.
+  Future<void> _dropReplaced(String owner, String draftId, String? replacedDraftId) async {
+    if (replacedDraftId == null || replacedDraftId == draftId) return;
+    try {
+      await _delete(owner, replacedDraftId);
+    } catch (error) {
+      logger.w('A replaced draft waits for the next repair', tag: 'Upload', error: error);
+    }
+  }
+
   Future<({int count, int bytes, int ownerCount, int ownerBytes})> _repairFiles({String? owner}) async {
     final Directory root = await _directory();
     final Directory files = Directory(path.join(root.path, 'files'));
     await files.create(recursive: true);
     final Map<String, Map<String, Object?>> records = await _store.readAll();
+    final Set<String> replacedKeys = <String>{
+      for (final Map<String, Object?> record in records.values)
+        if (record case {
+          'owner': final String owner,
+          'draftId': final String id,
+          'file': final String file,
+          'replaces': final String replaced,
+        } when replaced != id && await _isUsable(await _fileFor(file)))
+          _key(owner, replaced),
+    };
     final Set<String> referencedPaths = <String>{};
     var count = 0;
     var bytes = 0;
@@ -246,14 +329,18 @@ class UploadDraftStore {
       final Object? rawFile = record['file'];
       final File? file = rawFile is String ? await _fileFor(rawFile) : null;
       final bool valid =
+          !replacedKeys.contains(entry.key) &&
           record['owner'] is String &&
           record['draftId'] is String &&
           file != null &&
-          await file.exists() &&
-          await file.length() > 0 &&
-          await file.length() <= maxDraftFileBytes;
+          await _isUsable(file);
       if (!valid) {
-        await _store.delete(entry.key);
+        // A record that cannot be deleted now must not block the good drafts. Without its file no lookup returns it.
+        try {
+          await _store.delete(entry.key);
+        } catch (error) {
+          logger.w('A broken or replaced draft waits for the next repair', tag: 'Upload', error: error);
+        }
         if (file != null && await file.exists()) await file.delete();
         continue;
       }
@@ -276,6 +363,12 @@ class UploadDraftStore {
     return (count: count, bytes: bytes, ownerCount: ownerCount, ownerBytes: ownerBytes);
   }
 
+  static Future<bool> _isUsable(File? file) async {
+    if (file == null || !await file.exists()) return false;
+    final int bytes = await file.length();
+    return bytes > 0 && bytes <= maxDraftFileBytes;
+  }
+
   Map<String, Object?> _recordValue(
     String owner,
     String draftId,
@@ -283,12 +376,14 @@ class UploadDraftStore {
     SubmissionMetadata metadata,
     UploadSession? session, [
     int creatorPrice = 0,
+    String? replacedDraftId,
   ]) => <String, Object?>{
     'owner': owner,
     'draftId': draftId,
     'file': file,
     if (creatorPrice > 0) 'creatorPrice': creatorPrice,
     if (session != null) 'session': session.toJson(),
+    if (replacedDraftId != null) 'replaces': replacedDraftId,
     'metadata': <String, Object?>{
       'title': metadata.title,
       'description': metadata.description,
@@ -361,7 +456,7 @@ class UploadDraftStore {
   }
 
   static void _checkGeneration(String owner, int generation) {
-    if ((_ownerGenerations[owner] ?? 0) != generation) {
+    if (ownerGeneration(owner) != generation) {
       throw const UploadDraftSupersededException('The upload draft owner changed before this save completed.');
     }
   }

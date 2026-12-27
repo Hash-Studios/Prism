@@ -5,6 +5,7 @@ import 'package:Prism/core/wallpaper/ai_content_filter.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/public_profile/domain/public_profile_snapshot_codec.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, Object?> _record(Object? documentIdsJson) => <String, Object?>{
@@ -113,5 +114,76 @@ void main() {
 
   test('a plain wall is not AI', () {
     expect(aiAfterRoundTrip(<String, dynamic>{}), isFalse);
+  });
+
+  test('saves walls that have dates, also inside their maps', () {
+    final DateTime created = DateTime.utc(2026, 12, 1, 10, 30);
+    final DateTime localCreated = DateTime(2026, 12, 2, 14, 15);
+    final DateTime nestedAt = DateTime.utc(2026, 12, 1, 10, 28);
+    final WallDocDto fromTimestamp = WallDocDto.fromJson(<String, dynamic>{
+      'id': 'prod-1',
+      'wallpaper_url': 'https://example.test/prod.jpg',
+      'wallpaper_thumb': 'https://example.test/prod_thumb.webp',
+      'createdAt': Timestamp.fromDate(created),
+      'isAiGenerated': true,
+      'aiModel': 'Seedream 5 Lite',
+      'aiMetadata': <String, Object?>{
+        'prompt': 'twilight ridge',
+        'generatedAt': Timestamp.fromDate(nestedAt),
+        'editedAt': localCreated,
+        'nested': <Object?>[Timestamp.fromDate(nestedAt), Uri.parse('https://example.test/ref')],
+      },
+      'depth': <String, Object?>{'tier': 'menu', 'top': 0.12},
+      'spatial': <String, Object?>{'tier': 'great', 'map': 'https://example.test/map.png'},
+      'kind': 'live',
+      'live': <String, Object?>{
+        'video': 'https://example.test/loop.mp4',
+        'durationMs': 4800,
+        'verified': true,
+        'checkedAt': Timestamp.fromDate(nestedAt),
+      },
+    });
+    final WallDocDto fromLocalDate = WallDocDto.fromJson(<String, dynamic>{
+      'id': 'prod-2',
+      'wallpaper_url': 'https://example.test/prod2.jpg',
+      'createdAt': localCreated,
+    });
+
+    final Map<String, Object?> record = PublicProfileSnapshotCodec.encodeWalls(<PublicProfileSnapshotWall>[
+      (doc: fromTimestamp, documentId: 'doc-prod-1'),
+      (doc: fromLocalDate, documentId: 'doc-prod-2'),
+    ], hasMore: true);
+
+    final List<Object?> rawItems = jsonDecode(record['itemsJson']! as String) as List<Object?>;
+    final Map<String, dynamic> firstRaw = Map<String, dynamic>.from(rawItems[0]! as Map);
+    final Map<String, dynamic> secondRaw = Map<String, dynamic>.from(rawItems[1]! as Map);
+    expect(firstRaw['createdAt'], created.toIso8601String());
+    expect(secondRaw['createdAt'], localCreated.toUtc().toIso8601String());
+    final Map<String, dynamic> aiRaw = Map<String, dynamic>.from(firstRaw['aiMetadata'] as Map);
+    expect(aiRaw['generatedAt'], nestedAt.toIso8601String());
+    expect(aiRaw['editedAt'], localCreated.toUtc().toIso8601String());
+    expect(aiRaw['nested'], <Object?>[nestedAt.toIso8601String(), 'https://example.test/ref']);
+    expect((firstRaw['live'] as Map)['checkedAt'], nestedAt.toIso8601String());
+
+    final List<PublicProfileSnapshotWall> restored = PublicProfileSnapshotCodec.decodeWalls(record);
+    expect(restored[0].documentId, 'doc-prod-1');
+    expect(restored[0].doc.createdAt?.toUtc(), created);
+    expect(restored[1].doc.createdAt?.toUtc(), localCreated.toUtc());
+    final entity = PublicProfileSnapshotCodec.wallFromDto(restored[0].doc, 'prod-1', firestoreDocumentId: 'doc-prod-1');
+    expect(entity.createdAt?.toUtc(), created);
+    expect(entity.live?.videoUrl, 'https://example.test/loop.mp4');
+    expect(entity.spatial?.mapUrl, 'https://example.test/map.png');
+  });
+
+  test('older snapshot without createdAt or documentIdsJson still decodes cleanly', () {
+    final List<PublicProfileSnapshotWall> restored = PublicProfileSnapshotCodec.decodeWalls(<String, Object?>{
+      'itemsJson': jsonEncode(<Map<String, Object?>>[
+        <String, Object?>{'id': 'legacy-1', 'wallpaper_url': 'https://example.test/legacy.jpg'},
+      ]),
+      'hasMore': false,
+    });
+    expect(restored.single.doc.id, 'legacy-1');
+    expect(restored.single.doc.createdAt, isNull);
+    expect(restored.single.documentId, isNull);
   });
 }

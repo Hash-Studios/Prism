@@ -46,39 +46,21 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
   final PexelsWallpaperRepository _pexelsRepository;
   final Map<String, int> _generations = <String, int>{};
   final Map<String, Future<Result<CategoryFeedPage>>> _inFlightFeeds = <String, Future<Result<CategoryFeedPage>>>{};
-  Future<Result<List<CategoryEntity>>>? _inFlightCategories;
 
   static const int _feedTtlHours = 6;
   static const int _maxCachedItems = 240;
   static const Duration freshCacheWindow = Duration(minutes: 20);
   static const Duration _prismFirstTimeout = Duration(seconds: 10);
   static const int _desktopPageSize = 24;
-  static const Duration _desktopCheckTimeout = Duration(seconds: 3);
-  static const Duration _desktopCheckCacheTtl = Duration(minutes: 5);
 
   String? _desktopCursor;
   bool _desktopHasMore = true;
-  ({bool showAi, bool showAnime, bool hasDesktop, DateTime cachedAt})? _desktopWallsCache;
-  ({bool showAi, bool showAnime, Future<bool> future})? _desktopWallsInFlight;
+  final Set<String> _checkedDesktopKeys = <String>{};
 
   @override
-  Future<Result<List<CategoryEntity>>> getCategories() {
-    final Future<Result<List<CategoryEntity>>>? existing = _inFlightCategories;
-    if (existing != null) return existing;
-    late final Future<Result<List<CategoryEntity>>> request;
-    request = _loadCategories().whenComplete(() {
-      if (identical(_inFlightCategories, request)) {
-        _inFlightCategories = null;
-      }
-    });
-    _inFlightCategories = request;
-    return request;
-  }
-
-  Future<Result<List<CategoryEntity>>> _loadCategories() async {
+  Future<Result<List<CategoryEntity>>> getCategories() async {
     final List<CategoryDefinition> definitions = CategoryCatalog.current;
-    final bool showDesktop =
-        definitions.any((def) => def.searchType == CategorySearchType.desktop) && await _hasDesktopWalls();
+    final bool showDesktop = definitions.any((def) => def.searchType == CategorySearchType.desktop) && _showsDesktop();
     final categories = definitions
         .where((def) => def.searchType != CategorySearchType.desktop || showDesktop)
         .map(
@@ -257,39 +239,24 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     return unique.values.toList(growable: false);
   }
 
-  /// The Desktop category is listed only when it has enough visible walls. A failure hides it.
-  /// Cached in memory per (showAi, showAnime) tuple for [_desktopCheckCacheTtl] so repeated calls
-  /// never stall on the 3s Firestore check timeout.
-  Future<bool> _hasDesktopWalls() {
+  /// The Desktop category is listed only when it has enough visible walls. The answer is the last known one, so no
+  /// screen waits for this check. It runs in the background once per app run and content filter setting, and the next
+  /// category list uses its result. Before the first check Desktop follows the AI filter, because its walls are AI made.
+  bool _showsDesktop() {
     final bool showAi = AiContentFilter.showsAi(_settingsLocal);
     final bool showAnime = AnimeContentFilter.showsAnime(_settingsLocal);
-    final DateTime now = DateTime.now();
-    final cached = _desktopWallsCache;
-    if (cached != null &&
-        cached.showAi == showAi &&
-        cached.showAnime == showAnime &&
-        now.difference(cached.cachedAt) < _desktopCheckCacheTtl) {
-      return Future<bool>.value(cached.hasDesktop);
-    }
-    final inFlight = _desktopWallsInFlight;
-    if (inFlight != null && inFlight.showAi == showAi && inFlight.showAnime == showAnime) {
-      return inFlight.future;
-    }
-    late final Future<bool> pending;
-    pending = _queryHasDesktopWalls(showAi: showAi, showAnime: showAnime).whenComplete(() {
-      if (identical(_desktopWallsInFlight?.future, pending)) {
-        _desktopWallsInFlight = null;
-      }
-    });
-    _desktopWallsInFlight = (showAi: showAi, showAnime: showAnime, future: pending);
-    return pending;
+    final String key = 'desktop_category_shown_${showAi}_$showAnime';
+    if (_checkedDesktopKeys.add(key)) unawaited(_checkDesktopWalls(key, showAi: showAi, showAnime: showAnime));
+    return _settingsLocal.get<bool>(key, defaultValue: showAi);
   }
 
-  Future<bool> _queryHasDesktopWalls({required bool showAi, required bool showAnime}) async {
+  Future<void> _checkDesktopWalls(String key, {required bool showAi, required bool showAnime}) async {
     try {
-      final result = await _prismRepository.fetchDesktopCompanions().timeout(_desktopCheckTimeout);
-      final List<PrismWallpaper>? walls = result.data;
-      if (walls == null) return false;
+      final List<PrismWallpaper>? walls = (await _prismRepository.fetchDesktopCompanions()).data;
+      if (walls == null) {
+        _checkedDesktopKeys.remove(key);
+        return;
+      }
       final List<FeedItemEntity> items = walls
           .map((wall) => PrismFeedItem(id: wall.id, wallpaper: wall))
           .toList(growable: false);
@@ -297,12 +264,10 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
         AiContentFilter.filterFeedItems(items, showAi: showAi),
         showAnime: showAnime,
       );
-      final bool hasDesktop = visible.length >= minimumCategoryWalls;
-      _desktopWallsCache = (showAi: showAi, showAnime: showAnime, hasDesktop: hasDesktop, cachedAt: DateTime.now());
-      return hasDesktop;
+      await _settingsLocal.set(key, visible.length >= minimumCategoryWalls);
     } catch (error) {
-      logger.w('[CategoryFeedRepository] Desktop walls check failed; hiding the Desktop category', error: error);
-      return false;
+      _checkedDesktopKeys.remove(key);
+      logger.w('[CategoryFeedRepository] Desktop walls check failed; keeping the last answer', error: error);
     }
   }
 

@@ -10,6 +10,9 @@ import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
+import 'package:Prism/core/rating/rate_prompt_service.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -35,6 +38,7 @@ import 'package:Prism/features/category_feed/views/widgets/wallpaper_quick_actio
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_bloc.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_event.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_state.dart';
+import 'package:Prism/features/session/data/app_session_tracker.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/recommendation_state.dart';
 import 'package:Prism/features/wallpaper_detail/domain/usecases/wallpaper_stats_usecases.dart';
@@ -46,6 +50,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
+import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -152,6 +157,30 @@ class _SwitchingAccountAssetStore extends OfflineAssetStore {
     onLookup();
     return null;
   }
+}
+
+class _Connectivity extends Fake implements ConnectivityService {
+  _Connectivity(this.online);
+
+  final bool Function() online;
+
+  @override
+  Future<bool> hasConnection() async => online();
+
+  @override
+  Stream<bool> get onConnectionChange => const Stream<bool>.empty();
+}
+
+class _AsyncConnectivity extends Fake implements ConnectivityService {
+  _AsyncConnectivity(this.probe);
+
+  final Future<bool> Function() probe;
+
+  @override
+  Future<bool> hasConnection() => probe();
+
+  @override
+  Stream<bool> get onConnectionChange => const Stream<bool>.empty();
 }
 
 void main() {
@@ -404,6 +433,268 @@ void main() {
     return result;
   }
 
+  group('price under the round icon', () {
+    Future<void> pumpIcon(
+      WidgetTester tester, {
+      bool premiumContent = false,
+      String link = _link,
+      String contentId = 'wall-1',
+      WallpaperSource source = WallpaperSource.wallhaven,
+      DownloadVariant? variant,
+    }) => tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Center(
+            child: FlatMenuButtons(
+              child: DownloadButton(
+                link: link,
+                isPremiumContent: premiumContent,
+                contentId: contentId,
+                wallpaperSource: source,
+                variant: variant,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('shows the coins the download costs', (tester) async {
+      await pumpIcon(tester);
+      expect(find.text('${CoinPolicy.wallpaperDownload}'), findsOneWidget);
+      expect(find.bySemanticsLabel('Download. Costs ${CoinPolicy.wallpaperDownload} coins'), findsOneWidget);
+      expect(tester.getSize(find.byType(CircularMenuButton)), const Size.square(54));
+    });
+
+    testWidgets('counts the free downloads for screen readers and shows no coins', (tester) async {
+      await tester.runAsync(() => useGraceDownloads(2));
+      await pumpIcon(tester);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+      expect(find.bySemanticsLabel('Download. Free, 2 free downloads left'), findsOneWidget);
+    });
+
+    testWidgets('a premium wall costs coins even with free downloads left', (tester) async {
+      await tester.runAsync(() => useGraceDownloads(2));
+      await pumpIcon(tester, premiumContent: true);
+      expect(find.text('${CoinPolicy.premiumWallpaperDownload}'), findsOneWidget);
+    });
+
+    testWidgets('Pro shows no price', (tester) async {
+      app_state.prismUser.premium = true;
+      await pumpIcon(tester);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+      expect(find.bySemanticsLabel('Download'), findsOneWidget);
+    });
+
+    testWidgets('a bundled starter wall shows no price on icon or pill', (tester) async {
+      await pumpIcon(tester, link: '/starter-sunset.jpg', contentId: 'starter-sunset', source: WallpaperSource.prism);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+      expect(find.bySemanticsLabel('Download'), findsOneWidget);
+
+      await pump(tester, link: '/starter-sunset.jpg', contentId: 'starter-sunset', source: WallpaperSource.prism);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+      expect(find.text('Save · Free'), findsOneWidget);
+    });
+
+    testWidgets('a colour variation of an already-saved Prism wall shows no price', (tester) async {
+      final DownloadedWallIndex index = DownloadedWallIndex(getIt<SettingsLocalDataSource>());
+      getIt.registerSingleton<DownloadedWallIndex>(index);
+      addTearDown(() async {
+        if (getIt.isRegistered<DownloadedWallIndex>()) await getIt.unregister<DownloadedWallIndex>();
+      });
+      await index.remember(link: 'wall-1.jpg', id: 'wall-1', source: WallpaperSource.prism);
+      final DownloadVariant tint = DownloadVariant(key: 'tint-ff0000', prepare: () async => '/tmp/tinted.jpg');
+      await pumpIcon(tester, link: '', source: WallpaperSource.prism, variant: tint);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+      expect(find.bySemanticsLabel('Download'), findsOneWidget);
+    });
+
+    testWidgets('switching accounts after a save shows the coin price for the new account on the icon', (tester) async {
+      final DownloadedWallIndex index = DownloadedWallIndex(getIt<SettingsLocalDataSource>());
+      getIt.registerSingleton<DownloadedWallIndex>(index);
+      addTearDown(() async {
+        if (getIt.isRegistered<DownloadedWallIndex>()) await getIt.unregister<DownloadedWallIndex>();
+      });
+      await index.remember(
+        link: _link,
+        id: 'wall-1',
+        source: WallpaperSource.wallhaven,
+        ownerId: app_state.prismUser.id,
+      );
+      await pumpIcon(tester);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..loggedIn = true
+        ..id = 'other-user'
+        ..coins = 0;
+      CoinsService.instance.resetSession();
+      await tester.runAsync(() => useGraceDownloads(0));
+      await tester.pump();
+      expect(find.text('${CoinPolicy.wallpaperDownload}'), findsOneWidget);
+    });
+  });
+
+  testWidgets('a save that opens the iOS guide asks for no notifications and no rating', (tester) async {
+    final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+    await settings.delete('notificationPermissionPromptedV2');
+    await settings.set(RatePromptService.actionsKey, 5);
+    await settings.set(AppSessionTracker.firstLaunchKey, '2026-01-01T00:00:00Z');
+    int notificationChecks = 0;
+    const MethodChannel messaging = MethodChannel('plugins.flutter.io/firebase_messaging');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(messaging, (call) async {
+      if (call.method == 'Messaging#getNotificationSettings') notificationChecks++;
+      return null;
+    });
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(messaging, null);
+      IosWallpaperGuideSession.shown = false;
+      await settings.delete(RatePromptService.actionsKey);
+    });
+
+    IosWallpaperGuideSession.shown = false;
+    await pump(tester);
+    await tapSave(tester);
+    expect(find.text('Open Photos'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await settle(tester);
+    expect(notificationChecks, 0);
+    expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 6);
+
+    await pump(tester, contentId: 'wall-2', link: 'https://example.com/second.jpg');
+    await tapSave(tester);
+    expect(find.text('Open Photos'), findsNothing);
+    expect(notificationChecks, 1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  group('a protected Prism wall the server does not give', () {
+    late bool online;
+    Future<void> failWith(WidgetTester tester, String code, {String mode = 'quote'}) async {
+      getIt.registerSingleton<ConnectivityService>(_Connectivity(() => online));
+      addTearDown(() => getIt.unregister<ConnectivityService>());
+      backend.onCall = (name, parameters) async {
+        if (parameters['mode'] == 'quote' && mode != 'quote') {
+          return <String, dynamic>{'status': 'quoted', 'requiredCoins': 0, 'currentBalance': 100};
+        }
+        throw FirebaseFunctionsException(code: code, message: 'raw');
+      };
+      await pump(tester, source: WallpaperSource.prism, contentId: 'qa-wall', link: '');
+      await tapSave(tester);
+    }
+
+    // iOS reports a lost connection as `unknown`, Android as `unavailable`.
+    for (final (String code, String mode) in <(String, String)>[
+      ('unknown', 'quote'),
+      ('unavailable', 'quote'),
+      ('unknown', 'acquire'),
+    ]) {
+      testWidgets('offline ($code, $mode) says there is no connection', (tester) async {
+        online = false;
+        await failWith(tester, code, mode: mode);
+
+        expect(toastMessages, <String>['You are offline. Check your connection and try again.']);
+        expect(results().single.reason, 'offline');
+        expect(enqueued, isEmpty);
+      });
+    }
+
+    testWidgets('offline, a Wallhaven save says there is no connection and charges nothing', (tester) async {
+      getIt.registerSingleton<ConnectivityService>(_Connectivity(() => false));
+      addTearDown(() => getIt.unregister<ConnectivityService>());
+      backend.onCall = (name, parameters) async => throw FirebaseFunctionsException(code: 'unknown', message: 'raw');
+      await pump(tester);
+      await tapSave(tester);
+
+      expect(toastMessages, <String>['You are offline. Check your connection and try again.']);
+      expect(results().single.reason, 'offline');
+      expect(enqueued, isEmpty);
+      expect(CoinsService.instance.balanceNotifier.value, 100);
+    });
+
+    testWidgets('a server fault with a connection keeps the retry message', (tester) async {
+      online = true;
+      await failWith(tester, 'unavailable');
+
+      expect(toastMessages, <String>[AppLocalizationsEn().economyAiDownloadFailed]);
+      expect(results().single.reason, 'preparation_failed');
+    });
+
+    testWidgets('a refusal does not ask for a retry', (tester) async {
+      online = true;
+      await failWith(tester, 'permission-denied');
+
+      expect(toastMessages, <String>['This wallpaper is not available yet.']);
+      expect(results().single.reason, 'not_available');
+    });
+
+    testWidgets('switching accounts during an offline probe suppresses the stale error toast', (tester) async {
+      final Completer<bool> probe = Completer<bool>();
+      getIt.registerSingleton<ConnectivityService>(_AsyncConnectivity(() => probe.future));
+      addTearDown(() => getIt.unregister<ConnectivityService>());
+      backend.onCall = (name, parameters) async =>
+          throw FirebaseFunctionsException(code: 'unavailable', message: 'raw');
+      await pump(tester, source: WallpaperSource.prism, contentId: 'qa-wall', link: '');
+      await tester.tap(find.byType(PrimaryActionPill));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..loggedIn = true
+        ..id = 'other-user';
+      probe.complete(false);
+      await settle(tester);
+
+      expect(toastMessages, isEmpty);
+    });
+
+    testWidgets('a restricted Photos permission error while offline does not report offline', (tester) async {
+      getIt.registerSingleton<ConnectivityService>(_Connectivity(() => false));
+      addTearDown(() => getIt.unregister<ConnectivityService>());
+      final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockDecodedMessageHandler<Object?>(enqueueChannel, (message) async {
+        enqueued.add((message! as List<Object?>).single);
+        return <Object?>[OperationResult(success: false, errorCode: 'PHOTO_PERMISSION_RESTRICTED')];
+      });
+      await pump(tester);
+      await tapSave(tester);
+
+      expect(toastMessages, isNot(contains(AppLocalizationsEn().economyAdOffline)));
+      expect(results().single.reason, isNot('offline'));
+    });
+
+    testWidgets('a paid save that fails native enqueue offline still refunds coins', (tester) async {
+      getIt.registerSingleton<ConnectivityService>(_Connectivity(() => false));
+      addTearDown(() => getIt.unregister<ConnectivityService>());
+      bool refunded = false;
+      backend.onCall = (name, parameters) async {
+        if (name == 'spendCoins') {
+          spendCalls.add(parameters);
+          return _spent;
+        }
+        if (parameters['action'] == 'refund') {
+          refunded = true;
+          return <String, Object>{
+            'success': true,
+            'changed': true,
+            'previousBalance': 95,
+            'currentBalance': 100,
+            'delta': 5,
+          };
+        }
+        return _spent;
+      };
+      enqueueSucceeds = false;
+      await pump(tester);
+      await tapSave(tester);
+
+      expect(refunded, isTrue);
+      expect(toastMessages, contains(AppLocalizationsEn().economyAdOffline));
+    });
+  });
+
   group('price on the pill', () {
     testWidgets('an owned creator wall reads Free with no free downloads left', (tester) async {
       await pump(tester, owned: true);
@@ -441,7 +732,8 @@ void main() {
       await tester.runAsync(() => useGraceDownloads(2));
       await pump(tester);
 
-      expect(find.text('Save · Free · 2 left'), findsOneWidget);
+      expect(find.text('Save'), findsOneWidget);
+      expect(find.text('2 free left'), findsOneWidget);
       expect(semanticsLabel(tester), 'Save. Free, 2 free downloads left');
     });
 
@@ -479,6 +771,7 @@ void main() {
       app_state.prismUser.premium = true;
       await pump(tester);
 
+      expect(find.text('Save'), findsOneWidget);
       expect(find.text('Free with Pro'), findsOneWidget);
       expect(semanticsLabel(tester), 'Save. Free with Pro');
     });
@@ -2488,10 +2781,10 @@ void main() {
       backend.originalAuthenticated = false;
       await pump(tester, source: WallpaperSource.prism, link: '');
       await tapSave(tester);
-      expect(find.text('Sign in to Prism'), findsOneWidget);
+      expect(find.text('Sign in to save this wallpaper'), findsOneWidget);
       expect(backend.originalCalls, isEmpty);
       expect(enqueued, isEmpty);
-      Navigator.of(tester.element(find.text('Sign in to Prism'))).pop();
+      Navigator.of(tester.element(find.text('Sign in to save this wallpaper'))).pop();
       await settle(tester);
       expect(fakeAnalytics.events.whereType<DownloadAttemptEvent>(), isEmpty);
     });
@@ -2521,7 +2814,7 @@ void main() {
       await pump(tester, premiumContent: true);
       await tapSave(tester);
 
-      expect(find.text('Sign in to Prism'), findsOneWidget);
+      expect(find.text('Sign in to save this wallpaper'), findsOneWidget);
       expect(find.text('Pro wallpaper'), findsNothing);
       expect(find.text('Get Pro'), findsNothing);
       expect(find.textContaining('Watch a video'), findsNothing);
@@ -2743,6 +3036,25 @@ void main() {
       expect(backend.originalBalance, 30);
       expect(enqueued, isEmpty);
       expect(results().single.reason, 'insufficient_balance');
+    });
+
+    testWidgets('a free set still saves while a refund debt is open', (tester) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 0);
+      backend.originalBalance = 0;
+      getIt.registerSingleton<FirestoreClient>(ServerBalanceFirestore(-20));
+      CoinsService.instance.applyServerBalance(-20, ownerId: app_state.prismUser.id);
+      await pump(
+        tester,
+        source: WallpaperSource.prism,
+        set: watchSet(desktop: desktop),
+      );
+      await tapSave(tester);
+      await pumpUntil(tester, () => enqueued.isNotEmpty);
+
+      expect(find.text(AppLocalizationsEn().economyNotEnoughCoins), findsNothing);
+      expect(CoinsService.instance.balanceNotifier.value, -20);
+      await settle(tester);
+      await settleCleanup(tester);
     });
 
     testWidgets('a set keeps the sheet busy through preparation, save and cleanup', (tester) async {
@@ -3079,6 +3391,235 @@ void main() {
       final DownloadResultEvent result = fakeAnalytics.events.whereType<DownloadResultEvent>().single;
       expect((result.result, result.reason, result.stage), ('failed', 'set_save_failed', 'download'));
       expect(File(watchFile).existsSync(), isFalse);
+    });
+  });
+
+  group('one-call free wall download', () {
+    const WallDesktopVariant desktop = WallDesktopVariant(
+      version: 'a1b2c3d4e5f60718',
+      thumbnailUrl: 'https://img.prismwalls.com/previews/desktop-x.jpg',
+      width: 2560,
+      height: 1600,
+    );
+
+    tearDown(() {
+      CoinsService.instance.passesNotifier.value = Passes.empty;
+    });
+
+    for (final ({String name, bool pro, bool pass, bool premiumWall, bool owned, int grace}) scenario in const [
+      (name: 'Pro', pro: true, pass: false, premiumWall: false, owned: false, grace: 0),
+      (name: 'active pass on a premium wall', pro: false, pass: true, premiumWall: true, owned: false, grace: 0),
+      (name: 'owned creator wall', pro: false, pass: false, premiumWall: false, owned: true, grace: 0),
+      (name: 'free save left', pro: false, pass: false, premiumWall: false, owned: false, grace: 2),
+    ]) {
+      testWidgets('${scenario.name} downloads with one resolve call using maxCoins 0 and no quote', (tester) async {
+        backend.originalAssets['wall-1'] = (premium: scenario.premiumWall, coins: scenario.owned ? 0 : 20);
+        backend.originalPro = scenario.pro;
+        backend.originalPass = scenario.pass;
+        backend.originalGrace = scenario.grace;
+        app_state.prismUser.premium = scenario.pro;
+        if (scenario.pass) {
+          CoinsService.instance.setPassesForTest(
+            Passes(premiumPassUntil: DateTime.now().add(const Duration(hours: 2))),
+          );
+        }
+        if (scenario.grace > 0) await tester.runAsync(() => useGraceDownloads(scenario.grace));
+
+        await pump(tester, source: WallpaperSource.prism, premiumContent: scenario.premiumWall, owned: scenario.owned);
+        await tapSave(tester);
+
+        expect(enqueued, hasLength(1));
+        expect(backend.originalDebits, 0);
+        expect(backend.originalCalls, hasLength(1));
+        expect(backend.originalCalls.single['mode'], isNull);
+        expect(backend.originalCalls.single['maxCoins'], 0);
+        expect(spendCalls, isEmpty);
+      });
+    }
+
+    testWidgets('wrong free guess opens consent once with the right numbers, analytics, and charges only after tap', (
+      tester,
+    ) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 20);
+      backend.originalGrace = 0;
+      backend.originalBalance = 80;
+      await tester.runAsync(() => useGraceDownloads(2));
+
+      await pump(tester, source: WallpaperSource.prism, link: '');
+      await tapSave(tester);
+
+      expect(enqueued, isEmpty);
+      expect(backend.originalDebits, 0);
+      expect(backend.originalCalls, hasLength(1));
+      expect(backend.originalCalls.single['mode'], isNull);
+      expect(backend.originalCalls.single['maxCoins'], 0);
+      expect(find.text('Download · 20'), findsOneWidget);
+      final shown = fakeAnalytics.events.whereType<CoinGateShownEvent>().single;
+      expect(shown.phase, 'nudge');
+      expect(shown.cost, 20);
+      expect(shown.balance, 80);
+
+      await tester.tap(find.text('Download').last);
+      await settle(tester);
+
+      expect(enqueued, hasLength(1));
+      expect(backend.originalDebits, 1);
+      expect(backend.originalBalance, 60);
+      expect(backend.originalCalls.where((c) => c['mode'] == 'quote'), isEmpty);
+      expect(backend.originalCalls.map((c) => c['maxCoins']), <Object?>[0, 20]);
+      final choice = fakeAnalytics.events.whereType<CoinGateChoiceEvent>().single;
+      expect(choice.phase, 'nudge');
+      expect(choice.choice, CoinGateChoiceValue.spend);
+      expect(choice.cost, 20);
+      expect(choice.balance, 80);
+    });
+
+    testWidgets('wrong free guess with insufficient balance shows low-balance sheet with same phase and no debit', (
+      tester,
+    ) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 20);
+      backend.originalGrace = 0;
+      backend.originalBalance = 5;
+      await tester.runAsync(() => useGraceDownloads(2));
+
+      await pump(tester, source: WallpaperSource.prism, link: '');
+      await tapSave(tester);
+
+      expect(find.text('Not enough coins'), findsOneWidget);
+      expect(enqueued, isEmpty);
+      expect(backend.originalDebits, 0);
+      expect(backend.originalCalls.where((c) => c['mode'] == 'quote'), isEmpty);
+      final shown = fakeAnalytics.events.whereType<CoinGateShownEvent>().single;
+      expect(shown.phase, 'nudge');
+      expect(shown.cost, 20);
+      expect(shown.balance, 5);
+    });
+
+    testWidgets('phone plus desktop set with free saves left still quotes both first', (tester) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 20);
+      backend.originalGrace = 1;
+      await tester.runAsync(() => useGraceDownloads(1));
+      final DownloadSet set = DownloadSet(
+        key: 'watch-apple_46',
+        prepare: (_) async => <String, String>{},
+        desktop: desktop,
+      );
+
+      await pump(tester, source: WallpaperSource.prism, set: set);
+      await tapSave(tester);
+
+      final List<Map<String, dynamic>> firstTwo = backend.originalCalls.take(2).toList();
+      expect(firstTwo, hasLength(2));
+      expect(firstTwo.every((c) => c['mode'] == 'quote'), isTrue);
+      expect(firstTwo.map((c) => c['variant']), unorderedEquals(<Object?>[null, 'desktop']));
+    });
+
+    testWidgets('leaving the page before a fast-path refusal arrives opens no sheet and leaves balance unchanged', (
+      tester,
+    ) async {
+      final Completer<void> gate = Completer<void>();
+      backend.onCall = (name, parameters) async {
+        if (name == 'resolveOriginalAccess') {
+          backend.originalCalls.add(parameters);
+          await gate.future;
+          return <String, dynamic>{'status': 'price_changed', 'requiredCoins': 20, 'currentBalance': 50};
+        }
+        return <String, Object>{
+          'success': true,
+          'changed': false,
+          'bypassed': true,
+          'currentBalance': 100,
+          'graceDownloadsLeft': 2,
+          'reason': 'grace_download',
+        };
+      };
+      await tester.runAsync(() => useGraceDownloads(2));
+      CoinsService.instance.balanceNotifier.value = 99;
+      await pump(tester, source: WallpaperSource.prism, link: '');
+      await tester.tap(find.byType(PrimaryActionPill));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      gate.complete();
+      await settle(tester);
+
+      expect(backend.originalCalls, hasLength(1));
+      expect(backend.originalCalls.single['maxCoins'], 0);
+      expect(CoinsService.instance.balanceNotifier.value, 99);
+      expect(find.text('Download · 20'), findsNothing);
+    });
+
+    testWidgets('an attempt left over from more than five minutes ago does not fail an expected-free download', (
+      tester,
+    ) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 20);
+      backend.originalPro = true;
+      app_state.prismUser.premium = true;
+      final String key = 'originalAccess.${app_state.prismUser.id}.wall-1.download';
+      await tester.runAsync(() async {
+        await getIt<SettingsLocalDataSource>().set(key, 'stale-request-1');
+        await getIt<SettingsLocalDataSource>().set('$key.until', 1);
+      });
+
+      await pump(tester, source: WallpaperSource.prism);
+      await tapSave(tester);
+
+      expect(enqueued, hasLength(1));
+      expect(backend.originalDebits, 0);
+      expect(backend.originalCalls.map((c) => c['requestId']), isNot(contains('stale-request-1')));
+      expect(backend.originalCalls.last['maxCoins'], 0);
+    });
+
+    testWidgets('timeout then retry on a free save reuses requestId and spends one free save', (tester) async {
+      int serverGrace = 2;
+      bool timeoutOnce = true;
+      final Map<String, Map<String, dynamic>> receipts = <String, Map<String, dynamic>>{};
+      backend.onCall = (name, parameters) async {
+        if (name != 'resolveOriginalAccess') {
+          return <String, Object>{
+            'success': true,
+            'changed': false,
+            'bypassed': true,
+            'currentBalance': 100,
+            'graceDownloadsLeft': serverGrace,
+            'reason': 'grace_download',
+          };
+        }
+        backend.originalCalls.add(parameters);
+        final String key = '${parameters['assetId']}:${parameters['requestId']}';
+        final Map<String, dynamic>? previous = receipts[key];
+        if (previous != null) return previous;
+        serverGrace--;
+        final grant = <String, dynamic>{
+          'status': 'granted',
+          'url': 'https://signed.test/wall-1',
+          'expiresAt': DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+          'transactionId': 'tx:$key',
+          'currentBalance': 100,
+          'chargedCoins': 0,
+          'basis': 'grace',
+        };
+        receipts[key] = grant;
+        if (timeoutOnce) {
+          timeoutOnce = false;
+          throw FirebaseFunctionsException(code: 'deadline-exceeded', message: 'timeout');
+        }
+        return grant;
+      };
+      await tester.runAsync(() => useGraceDownloads(2));
+
+      await pump(tester, source: WallpaperSource.prism, link: '');
+      await tapSave(tester);
+      expect(enqueued, isEmpty);
+      expect(serverGrace, 1);
+
+      await tapSave(tester);
+      expect(enqueued, hasLength(1));
+      expect(serverGrace, 1);
+      expect(backend.originalCalls, hasLength(2));
+      expect(backend.originalCalls.where((c) => c['mode'] == 'quote'), isEmpty);
+      expect(backend.originalCalls[0]['requestId'], backend.originalCalls[1]['requestId']);
     });
   });
 }

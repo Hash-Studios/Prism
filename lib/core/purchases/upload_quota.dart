@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -50,8 +51,10 @@ class UploadQuota {
     return currentUploadsThisWeek(now: now) < freeUploadsPerWeek;
   }
 
-  static int remainingFreeUploadsThisWeek({DateTime? now}) {
-    final int used = currentUploadsThisWeek(now: now);
+  /// [serverUsed] is the server's count. It wins when it is higher, for example after an upload on another device.
+  /// This device can be higher too: only the app counts AI wallpapers.
+  static int remainingFreeUploadsThisWeek({DateTime? now, int serverUsed = 0}) {
+    final int used = math.max(currentUploadsThisWeek(now: now), serverUsed);
     return (freeUploadsPerWeek - used).clamp(0, freeUploadsPerWeek);
   }
 
@@ -85,6 +88,24 @@ class UploadQuota {
         await settings.set(receiptKey, receipts);
       }
       return used;
+    });
+    _writeTail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return result;
+  }
+
+  /// True when withdrawing a wall sent at [uploadedAt] gives a free upload back this week.
+  static bool countsThisWeek(DateTime uploadedAt, {DateTime? now}) =>
+      _weekKey(uploadedAt) == _weekKey(now ?? DateTime.now());
+
+  /// Gives back the slot of a wall that was sent at [uploadedAt] and withdrawn. An older week changes nothing.
+  static Future<void> releaseWeeklyUpload(DateTime uploadedAt, {DateTime? now}) {
+    final settings = _settings;
+    final target = now ?? DateTime.now();
+    final result = _writeTail.then((_) async {
+      final storedWeek = settings.get<String>(_weekStartPrefKey, defaultValue: '').trim();
+      if (!countsThisWeek(uploadedAt, now: target) || storedWeek != _weekKey(target)) return;
+      final int used = settings.get<int>(_weeklyCountPrefKey, defaultValue: 0);
+      if (used > 0) await settings.set(_weeklyCountPrefKey, used - 1);
     });
     _writeTail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return result;

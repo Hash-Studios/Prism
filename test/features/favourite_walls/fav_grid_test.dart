@@ -21,6 +21,7 @@ import 'package:Prism/core/widgets/prism/prism_chip.dart';
 import 'package:Prism/core/widgets/prism/prism_field.dart';
 import 'package:Prism/core/widgets/pulse_placeholder.dart';
 import 'package:Prism/core/widgets/sign_in_prompt.dart';
+import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/favourite_walls/domain/usecases/favourite_walls_usecases.dart';
@@ -630,6 +631,33 @@ void main() {
       expect(opened.single.onAdjust, isNotNull);
     });
 
+    testWidgets('hides Set for a locked priced creator wall and marks an unlocked one owned', (tester) async {
+      CreatorWallUnlocks.instance.resetSession();
+      addTearDown(CreatorWallUnlocks.instance.resetSession);
+      const PrismWallpaper lockedCreatorWall = PrismWallpaper(
+        core: WallpaperCore(
+          id: 'creator-1',
+          source: WallpaperSource.prism,
+          fullUrl: '',
+          thumbnailUrl: 'https://example.com/creator-thumb.jpg',
+          authorUid: 'creator-uid',
+        ),
+        firestoreDocumentId: 'doc-creator-1',
+        creatorPrice: 50,
+      );
+      final FavouriteWallEntity lockedFav = PrismFavouriteWall(id: 'creator-1', wallpaper: lockedCreatorWall);
+      createToolsBloc(<FavouriteWallEntity>[lockedFav]);
+      await pumpLoaded(tester);
+      await selectWithHold(tester, find.byType(FavouriteTileImage));
+      await tester.pump();
+      expect(find.byType(SetWallpaperButton), findsNothing);
+
+      CreatorWallUnlocks.instance.markUnlocked('doc-creator-1', wallId: 'creator-1');
+      await tester.pump();
+      expect(find.byType(SetWallpaperButton), findsOneWidget);
+      expect(tester.widget<SetWallpaperButton>(find.byType(SetWallpaperButton)).owned, isTrue);
+    });
+
     for (final wall in <FavouriteWallEntity>[
       prismFav('prism'),
       prismFav('starter-sunset'),
@@ -900,7 +928,12 @@ void main() {
         return shareRequested.future;
       });
 
-      final List<File> written = tempDir.listSync().whereType<File>().toList();
+      // The app keeps its own files in the documents folder next to the export folder.
+      final List<File> written = tempDir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((File file) => file.path.contains('/favourites-export-'))
+          .toList();
       expect(written, hasLength(1));
       expect(written.single.path, endsWith('.json'));
       final Map<String, Object?> decoded = jsonDecode(written.single.readAsStringSync()) as Map<String, Object?>;

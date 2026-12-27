@@ -22,6 +22,9 @@ import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
 import '../../support/profile_user_fixture.dart';
 
+const StoreProduct _annualProduct = StoreProduct('prism_v3_pro_annual', '', '', 39.99, r'$39.99', 'USD');
+const StoreProduct _monthlyProduct = StoreProduct('prism_v3_pro_monthly', '', '', 4.99, r'$4.99', 'USD');
+
 class _FakeStopwatch implements Stopwatch {
   _FakeStopwatch(this._clock);
 
@@ -90,6 +93,7 @@ void main() {
     app_state.prismUser = profileUser();
     originalSignIn = signedInActionSignIn;
     toasts = <String>[];
+    orchestrator.guestOfferingOverride = () async => null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (
       call,
     ) async {
@@ -115,6 +119,7 @@ void main() {
     orchestrator.rcStopwatchFactory = Stopwatch.new;
     orchestrator.dwellClock = null;
     orchestrator.trialOfferLookupOverride = null;
+    orchestrator.guestOfferingOverride = null;
     app_state.prismUser = profileUser(id: '', loggedIn: false);
   });
 
@@ -549,6 +554,156 @@ void main() {
       );
     }
 
+    group('guest plans', () {
+      const Offering plans = Offering(
+        'v3_default',
+        '',
+        <String, Object>{},
+        <Package>[],
+        annual: Package(
+          r'$rc_annual',
+          PackageType.annual,
+          _annualProduct,
+          PresentedOfferingContext('v3_default', null, null),
+        ),
+        monthly: Package(
+          r'$rc_monthly',
+          PackageType.monthly,
+          _monthlyProduct,
+          PresentedOfferingContext('v3_default', null, null),
+        ),
+      );
+      late BuildContext context;
+      late int signIns;
+
+      Future<void> pumpGuest(WidgetTester tester) async {
+        app_state.prismUser = profileUser(id: '', loggedIn: false);
+        signIns = 0;
+        signedInActionSignIn = (_) async {
+          signIns++;
+          return false;
+        };
+        await tester.pumpWidget(
+          MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (value) {
+                context = value;
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+      }
+
+      Future<PaywallResultValue?> open() =>
+          orchestrator.presentOrRequireSignIn(context, placement: PaywallPlacement.mainUpsell, source: 'test');
+
+      testWidgets('a guest sees the store prices first and signs in only to go on', (tester) async {
+        orchestrator.guestOfferingOverride = () async => plans;
+        await pumpGuest(tester);
+        final result = open();
+        await tester.pumpAndSettle();
+
+        expect(find.text('Yearly plan'), findsOneWidget);
+        expect(find.text(r'$39.99'), findsOneWidget);
+        expect(find.text('Monthly plan'), findsOneWidget);
+        expect(find.text(r'$4.99'), findsOneWidget);
+        expect(signIns, 0);
+
+        await tester.tap(find.text('Sign in to continue'));
+        await tester.pumpAndSettle();
+        expect(signIns, 1);
+        expect(await result, isNull);
+      });
+
+      testWidgets('closing the prices does not ask for sign-in', (tester) async {
+        orchestrator.guestOfferingOverride = () async => plans;
+        await pumpGuest(tester);
+        final result = open();
+        await tester.pumpAndSettle();
+        Navigator.of(tester.element(find.text('Yearly plan'))).pop();
+        await tester.pumpAndSettle();
+
+        expect(await result, isNull);
+        expect(signIns, 0);
+        expect(orchestrator.presenting.value, isFalse);
+      });
+
+      testWidgets('without prices the guest goes straight to sign-in', (tester) async {
+        orchestrator.guestOfferingOverride = () async => throw StateError('store offline');
+        await pumpGuest(tester);
+        expect(await open(), isNull);
+        expect(signIns, 1);
+      });
+
+      testWidgets('a second tap while prices load opens one sheet', (tester) async {
+        final prices = Completer<Offering?>();
+        orchestrator.guestOfferingOverride = () => prices.future;
+        await pumpGuest(tester);
+        final first = open();
+        expect(await open(), isNull);
+        prices.complete(plans);
+        await tester.pumpAndSettle();
+        expect(find.text('Yearly plan'), findsOneWidget);
+        Navigator.of(tester.element(find.text('Yearly plan'))).pop();
+        await tester.pumpAndSettle();
+        expect(await first, isNull);
+      });
+
+      for (final Offering? loaded in <Offering?>[plans, null]) {
+        testWidgets('${loaded == null ? 'no prices' : 'prices'} after another sheet opened add no second sheet', (
+          tester,
+        ) async {
+          final prices = Completer<Offering?>();
+          orchestrator.guestOfferingOverride = () => prices.future;
+          await pumpGuest(tester);
+          final result = open();
+          // Restore purchases stays active while the prices load, and it opens the sign-in sheet.
+          unawaited(showModalBottomSheet<void>(context: context, builder: (_) => const Text('Restore sign-in')));
+          await tester.pumpAndSettle();
+          prices.complete(loaded);
+          await tester.pumpAndSettle();
+
+          expect(find.text('Restore sign-in'), findsOneWidget);
+          expect(find.text('Yearly plan'), findsNothing);
+          expect(signIns, 0);
+          expect(await result, isNull);
+          expect(orchestrator.presenting.value, isFalse);
+        });
+      }
+
+      testWidgets('long prices fit at the largest text size on a small phone', (tester) async {
+        tester.view.physicalSize = const Size(320, 700);
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        orchestrator.guestOfferingOverride = () async => const Offering(
+          'v3_default',
+          '',
+          <String, Object>{},
+          <Package>[],
+          annual: Package(
+            r'$rc_annual',
+            PackageType.annual,
+            StoreProduct('prism_v3_pro_annual', '', '', 699000, 'Rp 699.000', 'IDR'),
+            PresentedOfferingContext('v3_default', null, null),
+          ),
+        );
+        await pumpGuest(tester);
+        final result = open();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(tester.getSize(find.text('Yearly plan')).width, greaterThan(120));
+        Navigator.of(tester.element(find.text('Yearly plan'))).pop();
+        await tester.pumpAndSettle();
+        expect(await result, isNull);
+      });
+    });
+
     testWidgets('overlapping sign-in refusals and errors release both presentation gates', (tester) async {
       app_state.prismUser = profileUser(id: '', loggedIn: false);
       late BuildContext context;
@@ -569,11 +724,13 @@ void main() {
       var attempts = 0;
       signedInActionSignIn = (_) => ++attempts == 1 ? firstSignIn.future : secondSignIn.future;
       final first = orchestrator.present(context: context, placement: PaywallPlacement.mainUpsell, source: 'test');
+      await tester.pump();
       final second = orchestrator.presentOrRequireSignIn(
         context,
         placement: PaywallPlacement.mainUpsell,
         source: 'test',
       );
+      await tester.pump();
       expect(orchestrator.presenting.value, isTrue);
       expect(DailyMomentPresentationGate.instance.purchaseActive, isTrue);
       firstSignIn.complete(false);

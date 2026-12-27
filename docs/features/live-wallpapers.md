@@ -57,6 +57,7 @@
 - Uploads that never become a wall stay in R2 while the account is active. The owner must decide a retention rule. Deleting the account removes them (`tombstoneUnreferencedLiveUploads` in `functions/src/wallLive.ts`).
 - iOS users with an HEVC clip must export H.264 first. The app does not transcode.
 - Live Photo export, **Make it live** and its chip are hidden for live walls, because Live Photo animates one still image and cannot use the creator's video.
+- An Android phone that cannot play video wallpapers gets **Set still image** and a line under the button that says why. The Set screen repeats it.
 - iOS cannot use a video as a wallpaper. The detail screen offers **Set poster as wallpaper** and **Save video**.
 
 ### Deploy order

@@ -5,6 +5,8 @@ import {logger} from "firebase-functions/v2";
 import type {ScheduledEvent} from "firebase-functions/v2/scheduler";
 import {offsetsAtEveningLocal, sendWinBackPushes, WIN_BACK_STEPS, winBackStepFor} from "../winBack";
 
+process.env.R2_PREVIEW_BASE_URL = "https://img.prismwalls.com";
+
 const NOW = 1_700_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
 const MIN = 60 * 1000;
@@ -19,13 +21,13 @@ test("each step fires at exactly N days and just under N+2 days", () => {
   }
 });
 
-test("day 3 is not a step", () => {
-  assert.equal(idle(3 * DAY), null);
-  assert.equal(idle(3.5 * DAY), null);
+test("days 4 to 7 are not a step", () => {
   assert.equal(idle(4 * DAY), null);
+  assert.equal(idle(5.5 * DAY), null);
 });
 
 test("N days minus 1 minute is outside the window", () => {
+  assert.equal(idle(2 * DAY - MIN), null);
   assert.equal(idle(7 * DAY - MIN), null);
   assert.equal(idle(14 * DAY - MIN), null);
   assert.equal(idle(30 * DAY - MIN), null);
@@ -45,9 +47,9 @@ test("a day the job missed still gets the push on the next run, once", () => {
   assert.equal(winBackStepFor(NOW, last, {step: 7, openAtMs: last}), null);
 });
 
-test("0 to 2 days and over 62 days return null", () => {
+test("under 2 days and over 62 days return null", () => {
   assert.equal(idle(0), null);
-  assert.equal(idle(2 * DAY + 23 * 60 * MIN), null);
+  assert.equal(idle(DAY), null);
   assert.equal(idle(62 * DAY), null);
   assert.equal(idle(90 * DAY), null);
 });
@@ -57,6 +59,15 @@ test("same last open already sent is deduped", () => {
   assert.equal(winBackStepFor(NOW, last, {step: 7, openAtMs: last}), null);
   assert.equal(winBackStepFor(NOW, last, {step: 14, openAtMs: last}), null);
   assert.equal(winBackStepFor(NOW, last, {step: 3, openAtMs: last}), 7);
+});
+
+test("the early step waits 7 days after any win-back push, and the later steps do not", () => {
+  const last = NOW - 2.5 * DAY;
+  const state = (sentDaysAgo: number) => ({step: 2, openAtMs: NOW - 9 * DAY, sentAtMs: NOW - sentDaysAgo * DAY});
+  assert.equal(winBackStepFor(NOW, last, state(6.9)), null);
+  assert.equal(winBackStepFor(NOW, last, state(7)), 2);
+  const weekAgo = NOW - 7 * DAY;
+  assert.equal(winBackStepFor(NOW, weekAgo, {step: 2, openAtMs: weekAgo, sentAtMs: NOW - 5 * DAY}), 7);
 });
 
 test("newer activity after an earlier send resets dedupe", () => {
@@ -89,6 +100,7 @@ type User = Record<string, unknown> & {
   coinState: Record<string, unknown>;
   winBack?: Record<string, unknown>;
 };
+type Wall = {id: string; publishedDaysAgo: number} & Record<string, unknown>;
 type MockDoc = {
   id: string;
   data: () => User;
@@ -136,6 +148,13 @@ function makeUser(id: string, idleDays: number, extra: Partial<User> & Record<st
   return {...base, ...extra, id, coinState: extra.coinState ?? base.coinState};
 }
 
+function makeWall(id: string, publishedDaysAgo: number, extra: Record<string, unknown> = {}): Wall {
+  return {id, publishedDaysAgo, review: true, originalProtected: true, collections: ["community"], category: "Nature",
+    creatorUid: "creator", wallpaper_thumb: thumbOf(id), ...extra};
+}
+
+const thumbOf = (id: string) => `https://img.prismwalls.com/previews/${id}.img`;
+
 function messageToken(message: admin.messaging.Message): string | undefined {
   return "token" in message ? message.token : undefined;
 }
@@ -147,6 +166,10 @@ function expectedTokens(tokens: string[]): string[] {
 async function runJob(users: User[], options: {
   failSend?: boolean;
   wall?: boolean;
+  walls?: Wall[];
+  blocked?: Record<string, string[]>;
+  failWallReads?: number;
+  failBlockedReads?: string[];
   token?: string;
   clock?: number;
   sessions?: Record<string, Record<string, unknown>>;
@@ -156,6 +179,8 @@ async function runJob(users: User[], options: {
 } = {}) {
   const firestore = admin.firestore();
   const messaging = admin.messaging();
+  const remoteConfig = admin.remoteConfig();
+  const getTemplate = remoteConfig.getTemplate.bind(remoteConfig);
   const loggerDescriptors = ["info", "warn", "error"].map((name) => [name,
     Object.getOwnPropertyDescriptor(logger, name)] as const);
   const firestoreCollection = firestore.collection.bind(firestore);
@@ -165,6 +190,7 @@ async function runJob(users: User[], options: {
   const state = new Map(users.map((u) => [u.id, u]));
   const sent: admin.messaging.Message[] = [];
   const collections: string[] = [];
+  let wallReads = 0;
 
   const refFor = (id: string): MockDoc["ref"] => ({
     id,
@@ -187,8 +213,39 @@ async function runJob(users: User[], options: {
         unknown as ReturnType<typeof firestore.collection>;
     }
     if (name === "walls") {
-      return {doc: () => ({get: async () => ({data: () => options.wall ? {title: "Wall title", wallpaper_thumb: "https://image"} : undefined})})} as
-        unknown as ReturnType<typeof firestore.collection>;
+      const filters: Array<[string, number]> = [];
+      const query = {
+        doc: () => ({get: async () => ({data: () => options.wall ? {title: "Wall title", wallpaper_thumb: "https://image"} : undefined})}),
+        where(field: string, op: string, value: admin.firestore.Timestamp) {
+          assert.equal(field, "publishedAt");
+          filters.push([op, value.toMillis()]);
+          return query;
+        },
+        orderBy(field: string, direction: string) {
+          assert.deepEqual([field, direction], ["publishedAt", "desc"]);
+          return query;
+        },
+        async get() {
+          wallReads += 1;
+          if (wallReads <= (options.failWallReads ?? 0)) throw new Error("walls unavailable");
+          const docs = (options.walls ?? [makeWall("fresh", 0)])
+            .map(({publishedDaysAgo, ...data}) => ({...data, id: data.id, publishedMs: NOW - publishedDaysAgo * DAY}))
+            .filter(({publishedMs}) => filters.every(([op, bound]) => op === ">" ? publishedMs > bound : publishedMs <= bound))
+            .sort((a, b) => b.publishedMs - a.publishedMs)
+            .map(({publishedMs, ...data}) => ({id: data.id,
+              data: () => ({...data, publishedAt: admin.firestore.Timestamp.fromMillis(publishedMs)})}));
+          return {docs};
+        },
+      };
+      return query as unknown as ReturnType<typeof firestore.collection>;
+    }
+    if (name.endsWith("/blockedUsers")) {
+      const uid = name.split("/")[1];
+      const ids = options.blocked?.[uid] ?? [];
+      return {get: async () => {
+        if (options.failBlockedReads?.includes(uid)) throw new Error("blocked list unavailable");
+        return {docs: ids.map((id) => ({id}))};
+      }} as unknown as ReturnType<typeof firestore.collection>;
     }
     assert.equal(name, "usersv2");
     const usersCollection = {
@@ -256,6 +313,7 @@ async function runJob(users: User[], options: {
       })};
     }}),
   });
+  Object.defineProperty(remoteConfig, "getTemplate", {configurable: true, value: async () => ({parameters: {}})});
   Object.defineProperty(messaging, "send", {
     configurable: true,
     value: async (message: admin.messaging.Message) => {
@@ -271,12 +329,13 @@ async function runJob(users: User[], options: {
   try {
     const run = sendWinBackPushes.run;
     await run({jobName: "win-back-test", scheduleTime: new Date(NOW).toISOString()} satisfies ScheduledEvent);
-    return {sent, users: state, collections};
+    return {sent, users: state, collections, wallReads};
   } finally {
     Date.now = dateNow;
     Object.defineProperty(firestore, "collection", {configurable: true, value: firestoreCollection});
     Object.defineProperty(firestore, "doc", {configurable: true, value: firestoreDoc});
     Object.defineProperty(messaging, "send", {configurable: true, value: messagingSend});
+    Object.defineProperty(remoteConfig, "getTemplate", {configurable: true, value: getTemplate});
     for (const [name, descriptor] of loggerDescriptors) {
       if (descriptor) Object.defineProperty(logger, name, descriptor);
     }
@@ -378,10 +437,11 @@ test("job also pushes to the stored token with the same collapse key", async () 
   assert.equal(sent[0].android?.notification?.tag, "win_back_7");
 });
 
-test("fresh activity, day 3, deleted users and logged-out users are skipped", async () => {
+test("fresh activity, day 5, deleted users and logged-out users are skipped", async () => {
   const {sent} = await runJob([
-    makeUser("fresh", 2),
-    makeUser("day3", 3.5),
+    makeUser("today", 0.2),
+    makeUser("yesterday", 1.9),
+    makeUser("day5", 5),
     makeUser("deleted", 7.5, {deleted: true}),
     makeUser("logged-out", 7.5, {loggedIn: false}),
   ]);
@@ -516,4 +576,144 @@ test("new-walls steps carry feed latest; AI and wall-of-the-day steps carry no f
   assert.equal(byToken.get("session-feed-two-months")?.data?.feed, undefined);
   assert.ok(!("feed" in (byToken.get("session-feed-month")?.data ?? {})));
   assert.ok(!("feed" in (byToken.get("session-feed-two-months")?.data ?? {})));
+});
+
+const NATURE_AND_CARS = ["Nature", "Vehicles", "Fashion"];
+
+test("day 2 names the picked interests with new walls and opens the busiest one", async () => {
+  const {sent, users} = await runJob([makeUser("new", 2.5, {interestCategories: NATURE_AND_CARS})], {walls: [
+    makeWall("anime", 0.1, {category: "Anime"}),
+    makeWall("nature", 0.5),
+    makeWall("car-new", 1, {category: "Cars"}),
+    makeWall("car-old", 2, {category: "Cars"}),
+  ]});
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].notification, {title: "New walls are waiting", body: "Cars · Nature"});
+  assert.equal(sent[0].data?.url, "https://prismwalls.com/category/Cars");
+  assert.equal(sent[0].data?.route, "home");
+  assert.equal(sent[0].data?.feed, "latest");
+  assert.equal(sent[0].data?.imageUrl, thumbOf("car-new"));
+  assert.equal(sent[0].data?.step, "2");
+  assert.equal(sent[0].data?.push_kind, "win_back");
+  assert.equal(sent[0].data?.channel_id, "recommendations");
+  assert.equal(users.get("new")?.winBack?.step, 2);
+});
+
+test("every built-in onboarding interest with a wall category reaches that category", async () => {
+  const expected: Record<string, string> = {
+    "Space": "Space", "Scenery": "Landscape", "Vehicles": "Cars", "Anime": "Anime", "Nature": "Nature",
+    "Abstract": "Abstract", "Gradients": "Gradient", "Clouds": "Nature", "Flowers": "Flowers", "City": "Architecture",
+    "Architecture": "Architecture", "Under the Sea": "Ocean", "Robots": "Cyberpunk", "3D Renders": "3D Render",
+    "Tech": "Cyberpunk", "Gaming": "Gaming",
+  };
+  for (const [interest, category] of Object.entries(expected)) {
+    const {sent} = await runJob([makeUser("picker", 2.5, {interestCategories: [interest]})],
+      {walls: [makeWall("match", 1, {category}), makeWall("other", 0.5, {category: "General"})]});
+    assert.equal(sent[0]?.notification?.body, category, interest);
+    // Builds before 3.20.0 have no Gaming page and would show another category, so that push opens Latest.
+    assert.equal(sent[0]?.data?.url,
+      category === "Gaming" ? undefined : `https://prismwalls.com/category/${encodeURIComponent(category)}`, interest);
+    assert.equal(sent[0]?.data?.feed, "latest", interest);
+  }
+});
+
+test("day 2 names at most 3 interests", async () => {
+  const picks = ["Nature", "Space", "Anime", "Flowers"];
+  const {sent} = await runJob([makeUser("many", 2.5, {interestCategories: picks})],
+    {walls: picks.map((category) => makeWall(category.toLowerCase(), 1, {category}))});
+  assert.equal(sent[0]?.notification?.body, "Nature · Space · Anime");
+});
+
+test("a failed wall read is tried again for the next users, and a good one serves the whole run", async () => {
+  const users = Array.from({length: 30}, (_, i) => makeUser(`u${String(i).padStart(2, "0")}`, 2.5));
+  const failedOnce = await runJob(users, {failWallReads: 1});
+  assert.equal(failedOnce.sent.length, 5);
+  assert.equal(failedOnce.wallReads, 2);
+  const healthy = await runJob(users);
+  assert.equal(healthy.sent.length, 30);
+  assert.equal(healthy.wallReads, 1);
+});
+
+test("a failed day 2 read stops neither the other users nor the later steps", async () => {
+  const early = [makeUser("broken", 2.5), makeUser("fine", 2.5)];
+  const one = await runJob(early, {failBlockedReads: ["broken"]});
+  assert.deepEqual(one.sent.map(messageToken), ["session-fine"]);
+  assert.equal(one.users.get("broken")?.winBack, undefined);
+  const all = await runJob([...early, makeUser("week", 7.5)], {failWallReads: 99});
+  assert.deepEqual(all.sent.map(messageToken), ["session-week"]);
+});
+
+test("day 2 without a matching interest says there are new walls and opens Latest", async () => {
+  for (const interestCategories of [undefined, [], ["Fashion"], ["General"], "Nature", [7]]) {
+    const {sent} = await runJob([makeUser("open", 2.5, {interestCategories})],
+      {walls: [makeWall("general", 1, {category: "General"})]});
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].notification,
+      {title: "New walls are waiting", body: "Fresh wallpapers landed while you were away."});
+    assert.equal(sent[0].data?.feed, "latest");
+    assert.equal(sent[0].data?.url, undefined);
+    assert.equal(sent[0].data?.imageUrl, thumbOf("general"));
+  }
+});
+
+test("day 2 sends nothing and leaves no stamp when no new wall can be shown", async () => {
+  const hidden: Record<string, Wall[]> = {
+    "none": [],
+    "published before the last open": [makeWall("old", 2.6)],
+    "not public": [makeWall("held", 1, {review: false})],
+    "premium collection": [makeWall("premium", 1, {collections: ["space"]})],
+    "sold for coins": [makeWall("priced", 1, {creatorPrice: 50})],
+    "reserved for a Drop": [makeWall("drop", 1, {dropReserved: true})],
+    "hidden in the app until anime is turned on": [makeWall("anime", 1, {tags: ["Sky", " Anime "]})],
+    "blocked creator": [makeWall("blocked", 1, {creatorUid: "blocked-creator"})],
+  };
+  for (const [reason, walls] of Object.entries(hidden)) {
+    const {sent, users} = await runJob([makeUser("quiet", 2.5, {interestCategories: ["Nature"]})],
+      {walls, blocked: {quiet: ["blocked-creator"]}});
+    assert.equal(sent.length, 0, reason);
+    assert.equal(users.get("quiet")?.winBack, undefined, reason);
+  }
+});
+
+test("day 2 respects the Recommendations switch, a missing token and an open during the run", async () => {
+  const {sent} = await runJob([makeUser("muted", 2.5), makeUser("no-token", 2.5), makeUser("returned", 2.5)], {
+    sessions: {"muted": {marketingPushes: false}, "no-token": {fcmToken: ""}},
+    activityChanges: {returned: 0},
+  });
+  assert.equal(sent.length, 0);
+});
+
+test("one absence gets day 2 once and then day 7", async () => {
+  const first = await runJob([makeUser("away", 2.5)]);
+  assert.equal(first.sent.length, 1);
+  const again = await runJob([...first.users.values()]);
+  assert.equal(again.sent.length, 0);
+  const openAt = admin.firestore.Timestamp.fromMillis(NOW - 7.5 * DAY);
+  const later = await runJob([makeUser("away", 7.5, {lastAppOpenAt: openAt,
+    winBack: {step: 2, openAt, sentAt: admin.firestore.Timestamp.fromMillis(NOW - 5 * DAY)}})]);
+  assert.deepEqual(later.sent.map((message) => message.data?.step), ["7"]);
+});
+
+test("a person who opens every few days gets the early push at most once in 7 days", async () => {
+  const winBack = (sentDaysAgo: number) => ({step: 2, openAt: admin.firestore.Timestamp.fromMillis(NOW - 9 * DAY),
+    sentAt: admin.firestore.Timestamp.fromMillis(NOW - sentDaysAgo * DAY)});
+  const {sent} = await runJob([
+    makeUser("recent", 2.5, {winBack: winBack(4)}),
+    makeUser("due", 2.5, {winBack: winBack(8)}),
+  ]);
+  assert.deepEqual(sent.map(messageToken), ["session-due"]);
+});
+
+test("day 2 uses only copy keys that shipped builds have", async () => {
+  const localized = {sessions: {picks: {notificationLocalizationVersion: 1, notificationLocalizationToken: "session-picks"},
+    none: {notificationLocalizationVersion: 1, notificationLocalizationToken: "session-none"}}};
+  const {sent} = await runJob([
+    makeUser("picks", 2.5, {interestCategories: ["Nature"]}),
+    makeUser("none", 2.5),
+  ], localized);
+  const alertOf = (token: string) => sent.find((message) => messageToken(message) === token)?.apns?.payload?.aps.alert;
+  assert.deepEqual(alertOf("session-picks"), {titleLocKey: "notif_push_win_back14_title",
+    locKey: "notif_push_wotd_for_audience_body", locArgs: ["Nature"]});
+  assert.deepEqual(alertOf("session-none"), {titleLocKey: "notif_push_win_back14_title",
+    locKey: "notif_push_win_back7_body"});
 });

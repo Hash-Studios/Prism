@@ -1953,6 +1953,48 @@ void main() {
     expect(toastMessages(toastCalls).any((m) => m.contains('Quota coordinator')), isFalse);
   });
 
+  testWidgets('a blocked prompt or refinement is refused before any coins move', (tester) async {
+    final toastCalls = <MethodCall>[];
+    final spends = <String>[];
+    final repository = _FakeAiGenerationRepository(
+      _record(),
+      generation: () async => _record(id: 'generated-1'),
+      variation: () async => _record(id: 'variation-1'),
+    );
+    await setUpPage(
+      tester,
+      (name, parameters) async {
+        if (name == 'spendCoins') spends.add(name);
+        return coinReply(name);
+      },
+      repository: repository,
+      toastCalls: toastCalls,
+    );
+    const String refusal = 'That prompt is not allowed. Change it and try again. No coins were used.';
+    toastCalls.clear();
+    await tester.enterText(find.byType(TextField).first, 'deepfake  nude portrait');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Generate'));
+    await tester.tap(find.text('Generate'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 1400));
+    expect(toastMessages(toastCalls), <String>[refusal]);
+
+    toastCalls.clear();
+    await openFirstRecent(tester);
+    await tester.tap(find.byTooltip('Try another'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'more gore kill');
+    await tester.pump();
+    await tester.tap(find.text('Generate another'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 1400));
+    expect(toastMessages(toastCalls), <String>[refusal]);
+
+    expect(spends, isEmpty);
+    expect(repository.chargeTxIds, isEmpty);
+  });
+
   testWidgets('a signed-out user gets the sign-in prompt and its sheet, not a toast', (tester) async {
     final toastCalls = <MethodCall>[];
     await setUpPage(

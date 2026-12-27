@@ -93,6 +93,26 @@ String _topicDigestTitle(Map<String, Object?> args, AppLocalizations l10n) {
         ? fallbackBody
         : l10n.notifPushDesktopVersionRejectedBody(_stringArg(args, 'reason')),
   ),
+  'wallRejected' => (
+    title: l10n.notifPushWallRejectedTitle,
+    body: _stringArg(args, 'reason').trim().isEmpty
+        ? fallbackBody
+        : _stringArg(args, 'wallTitle').trim().isEmpty
+        ? l10n.notifPushDesktopVersionRejectedBody(_stringArg(args, 'reason'))
+        : l10n.notifPushWallRejectedBody(_stringArg(args, 'wallTitle'), _stringArg(args, 'reason')),
+  ),
+  'wallRestored' => (
+    title: l10n.notifPushWallRestoredTitle,
+    body: _stringArg(args, 'wallTitle').trim().isEmpty
+        ? l10n.notifPushWallRestoredBodyUntitled
+        : l10n.notifPushWallRestoredBody(_stringArg(args, 'wallTitle')),
+  ),
+  'commentHidden' => (
+    title: l10n.notifPushCommentHiddenTitle,
+    body: _stringArg(args, 'wallTitle').trim().isEmpty
+        ? l10n.notifPushCommentHiddenBodyUntitled
+        : l10n.notifPushCommentHiddenBody(_stringArg(args, 'wallTitle')),
+  ),
   'wallsReleasedForArtist' => _wallsReleasedForArtist(args, l10n),
   'wallLiveForFollowers' => (
     title: l10n.notifPushWallLiveFollowersTitle(_stringArg(args, 'artistName')),

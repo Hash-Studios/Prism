@@ -69,6 +69,8 @@ export const wallOfTheDay = onSchedule(
     schedule: "30 3 * * *", // 03:30 UTC = 09:00 AM IST
     timeZone: "UTC",
     region: REGION,
+    memory: "512MiB",
+    timeoutSeconds: 180,
     retryCount: 2,
     secrets: r2Secrets,
   },
@@ -569,6 +571,9 @@ export const sendWallOfTheDayBuckets = onSchedule(
     schedule: "*/15 * * * *",
     timeZone: "UTC",
     region: REGION,
+    memory: "512MiB",
+    cpu: "gcf_gen1",
+    timeoutSeconds: 540,
     retryCount: 1,
     secrets: r2Secrets,
   },

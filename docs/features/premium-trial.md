@@ -9,6 +9,9 @@ The annual Prism Pro plan has a 7-day free trial. Monthly and lifetime have no t
 - App Store guideline 3.1.2: the timeline screen must show the subscription name ("Prism Pro yearly"), length, store price, trial length and what happens after, auto-renewal and how to cancel, a link to manage the subscription, Terms of use and Privacy policy. Restore purchases is in Settings and on the RevenueCat paywall.
 - Apple gives an introductory offer one time per subscription group. A user who already redeemed one in `prism_v3` is not eligible. A lapsed subscriber who never redeemed one can still be.
 - Google Play eligibility is "Never had any subscription in this app". This is stricter than Apple: a past monthly or annual subscriber cannot get the free week on Android.
+- The Pro page states the Google Play rule under Restore purchases, on Android only. The app cannot tell a past subscriber from an offer that is off, so the line states the rule and never says "you are not eligible".
+- A guest sees the store prices in a sheet, then signs in, then gets the timeline or the paywall. The sheet sells nothing and names no trial, so guideline 3.1.2 terms stay on the screens that can buy.
+- A Pro member sees the plan and Manage subscription. If the other platform's store bills the plan, the app names that store and does not open this phone's store. If both stores bill the person, Manage opens this phone's store. A subscription that still bills comes before a free month from Prism, because the entitlement names only the source that ends last.
 - Sandbox and Play license testing make a 1-week trial last about 3 minutes. The reminder time (end minus 2 days) is then already past, so no notification is scheduled. Check the reminder with unit tests, not sandbox.
 - Android needs `ScheduledNotificationReceiver`, `ScheduledNotificationBootReceiver` and `RECEIVE_BOOT_COMPLETED` in `AndroidManifest.xml`. The app uses inexact alarms, so it needs no exact alarm permission.
 

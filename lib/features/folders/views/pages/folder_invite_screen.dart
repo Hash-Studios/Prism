@@ -224,6 +224,12 @@ class _FolderInviteScreenState extends State<FolderInviteScreen> {
       FolderJoinRefusal.blocked ||
       FolderJoinRefusal.account => (l10n.foldersJoinUnavailableTitle, l10n.foldersJoinUnavailableBody),
     };
-    return GlintState(kind: GlintStateKind.empty, title: title, body: body);
+    return GlintState(
+      kind: GlintStateKind.empty,
+      title: title,
+      body: body,
+      actionLabel: l10n.wallpaperBrowseWallpapers,
+      onAction: () => context.router.navigate(const DashboardRoute(children: <PageRouteInfo>[HomeTabRoute()])),
+    );
   }
 }

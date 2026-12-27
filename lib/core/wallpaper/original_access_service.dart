@@ -1,16 +1,30 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/firestore/firestore_runtime.dart';
+import 'package:Prism/core/firestore/firestore_server_read.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
+import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:http/http.dart' as http;
 
 enum OriginalAccessAction { download, set, edit, live }
+
+/// The user left or cancelled before the request was sent. Nothing was charged.
+class OriginalAccessCancelled implements Exception {
+  const OriginalAccessCancelled();
+}
 
 class OriginalAccessInsufficientBalance implements Exception {
   const OriginalAccessInsufficientBalance(this.requiredCoins, this.currentBalance);
@@ -36,19 +50,28 @@ class OriginalAccessService {
     String Function()? owner,
     DateTime Function()? now,
     CreatorWallUnlocks? creatorWallUnlocks,
+    Future<int?> Function(String userId)? readCoins,
+    String? Function()? projectId,
   }) : _call = call ?? _resolve,
        _owner = owner ?? (() => app_state.prismUser.id),
        _now = now ?? DateTime.now,
-       _creatorWallUnlocks = creatorWallUnlocks ?? CreatorWallUnlocks.instance;
+       _creatorWallUnlocks = creatorWallUnlocks ?? CreatorWallUnlocks.instance,
+       _readCoins = readCoins ?? _fetchCoins,
+       _projectId = projectId ?? (() => Firebase.apps.isEmpty ? null : Firebase.app().options.projectId);
 
   static final OriginalAccessService instance = OriginalAccessService();
+  static const Duration _warmUpInterval = Duration(minutes: 10);
+  static const Duration _warmUpTimeout = Duration(seconds: 10);
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) _call;
   final String Function() _owner;
   final DateTime Function() _now;
   final CreatorWallUnlocks _creatorWallUnlocks;
+  final Future<int?> Function(String userId) _readCoins;
+  final String? Function() _projectId;
   String get ownerId => _owner();
   final Map<String, String> _pending = {};
   final Map<String, int> _pendingUntil = {};
+  DateTime? _warmedAt;
 
   SettingsLocalDataSource? get _settings =>
       getIt.isRegistered<SettingsLocalDataSource>() ? getIt<SettingsLocalDataSource>() : null;
@@ -91,6 +114,7 @@ class OriginalAccessService {
     OriginalAccessAction action,
     String? preferred, {
     bool acquire = true,
+    bool renewExpired = false,
   }) async {
     final key = _key(owner, id, action);
     final settings = _settings;
@@ -98,8 +122,9 @@ class OriginalAccessService {
     final until = _pendingUntil[key] ?? settings?.get<int?>('$key.until', hasDefault: true);
     if (until != null && until <= _now().millisecondsSinceEpoch) {
       await complete(owner: owner, wallpaperId: id, action: action);
-      if (acquire) throw StateError('Previous original access attempt expired. Please try again.');
-      return _requestId(owner, id, action, null, acquire: false);
+      // A request capped at 0 coins cannot charge, so it takes a new id, as a quote before it did.
+      if (acquire && !renewExpired) throw StateError('Previous original access attempt expired. Please try again.');
+      return _requestId(owner, id, action, null, acquire: acquire);
     }
     final value = _pending[key] ?? stored ?? preferred ?? AnalyticsCorrelation.newId();
     final deadline = until ?? (acquire ? _now().add(const Duration(minutes: 5)).millisecondsSinceEpoch : null);
@@ -147,16 +172,42 @@ class OriginalAccessService {
       key,
       action,
     );
+    if (_owner() != owner) throw StateError('Original access unavailable');
     _clearStaleCreatorUnlock(reply, owner: owner, requestedIds: <String>[wallpaperId]);
     _throwIfCreatorLocked(reply);
-    if (_owner() != owner ||
-        reply['status'] != 'quoted' ||
-        reply['requiredCoins'] is! num ||
-        reply['currentBalance'] is! num) {
+    if (reply['status'] != 'quoted' || reply['requiredCoins'] is! num || reply['currentBalance'] is! num) {
       throw StateError('Original access unavailable');
     }
-    return OriginalAccessQuote((reply['requiredCoins'] as num).toInt(), (reply['currentBalance'] as num).toInt());
+    return OriginalAccessQuote(
+      (reply['requiredCoins'] as num).toInt(),
+      await _confirmedBalance(reply['currentBalance'] as num, owner),
+    );
   }
+
+  /// The server reports a balance below zero as 0. When the app remembers a debt, this reads the account's real
+  /// balance, so the price sheet asks for enough coins and a paid debt does not stay.
+  Future<int> _confirmedBalance(num reported, String owner) async {
+    if (_owner() != owner) throw StateError('Original access unavailable');
+    final int debt = CoinsService.instance.balanceNotifier.value;
+    if (reported != 0 || debt >= 0) return reported.toInt();
+    int? coins;
+    try {
+      coins = await _readCoins(owner);
+    } catch (error, stackTrace) {
+      logger.w('Could not confirm the coin balance', error: error, stackTrace: stackTrace);
+    }
+    if (_owner() != owner) throw StateError('Original access unavailable');
+    // An award or refund that finished during the read is newer than the read.
+    final int latest = CoinsService.instance.balanceNotifier.value;
+    return latest != debt ? latest : coins ?? 0;
+  }
+
+  static Future<int?> _fetchCoins(String userId) => firestoreClient.getFromServer<int?>(
+    FirebaseCollections.usersV2,
+    userId,
+    (data, _) => (data['coins'] as num?)?.toInt(),
+    sourceTag: 'original_access.debt',
+  );
 
   static void _throwIfCreatorLocked(Map<String, dynamic> reply) {
     final Object? price = reply['requiredCoins'];
@@ -201,15 +252,16 @@ class OriginalAccessService {
       _pairId(assetIds),
       OriginalAccessAction.set,
     );
+    if (owner != _owner()) throw StateError('Original access unavailable');
     _clearStaleCreatorUnlock(reply, owner: owner, requestedIds: assetIds);
     _throwIfCreatorLocked(reply);
-    if (owner != _owner() ||
-        reply['status'] != 'quoted' ||
-        reply['requiredCoins'] is! num ||
-        reply['currentBalance'] is! num) {
+    if (reply['status'] != 'quoted' || reply['requiredCoins'] is! num || reply['currentBalance'] is! num) {
       throw StateError('Original access unavailable');
     }
-    return OriginalAccessQuote((reply['requiredCoins'] as num).toInt(), (reply['currentBalance'] as num).toInt());
+    return OriginalAccessQuote(
+      (reply['requiredCoins'] as num).toInt(),
+      await _confirmedBalance(reply['currentBalance'] as num, owner),
+    );
   }
 
   Future<Map<String, String>> resolvePair(List<String> assetIds, {required int maxCoins}) async {
@@ -257,17 +309,18 @@ class OriginalAccessService {
     if (reply['status'] == 'creator_locked') {
       _clearStaleCreatorUnlock(reply, owner: owner, requestedIds: assetIds);
       await completePair(assetIds, owner: owner);
+      if (owner != _owner()) throw StateError('Original access unavailable');
     }
     _throwIfCreatorLocked(reply);
     if (reply['status'] == 'insufficient_balance' || reply['status'] == 'price_changed') {
       await completePair(assetIds, owner: owner);
       throw OriginalAccessInsufficientBalance(
         (reply['requiredCoins'] as num).toInt(),
-        (reply['currentBalance'] as num).toInt(),
+        await _confirmedBalance(reply['currentBalance'] as num, owner),
       );
     }
     final grants = reply['grants'];
-    final balance = _grantBalance(reply);
+    final int granted = _grantBalance(reply);
     if (reply['status'] != 'granted' || grants is! List || grants.length != assetIds.length) {
       throw StateError('Original access unavailable');
     }
@@ -285,8 +338,21 @@ class OriginalAccessService {
       result[grant['assetId'] as String] = grant['url'] as String;
     }
     if (result.length != assetIds.length) throw StateError('Original access unavailable');
+    final int balance = reply['chargedCoins'] == 0 ? await _confirmedBalance(granted, owner) : granted;
     CoinsService.instance.applyServerBalance(balance, ownerId: owner);
+    _refreshFreeSaves(reply);
     return {...local, ...result};
+  }
+
+  /// Reads the free-save count again after a grant that used one. The reply can be a replay, so it is never counted here.
+  void _refreshFreeSaves(Map<String, dynamic> reply) {
+    if (reply['basis'] != 'grace' && reply['basis'] != 'mixed') return;
+    unawaited(
+      CoinsService.instance.refreshBalance().catchError((Object error, StackTrace stackTrace) {
+        logger.w('Could not refresh the free saves', error: error, stackTrace: stackTrace);
+        return app_state.prismUser.coins;
+      }),
+    );
   }
 
   int _grantBalance(Map<String, dynamic> reply) {
@@ -306,6 +372,35 @@ class OriginalAccessService {
   static Future<Map<String, dynamic>> _resolve(Map<String, dynamic> input) async {
     final result = await appFunctions.httpsCallable('resolveOriginalAccess').call<Map<String, dynamic>>(input);
     return result.data;
+  }
+
+  /// Wakes `resolveOriginalAccess` before an action tap. OPTIONS starts the server but never runs the handler.
+  /// Sends no account or wall data and never throws. One request at a time; a failed one may run again on the next wall.
+  Future<void> warmUp({
+    required String url,
+    required String? wallpaperId,
+    required WallpaperSource? wallpaperSource,
+  }) async {
+    if (!app_state.prismUser.loggedIn || !requiresGrant(url, wallpaperId, wallpaperSource)) return;
+    final DateTime now = _now();
+    final DateTime? last = _warmedAt;
+    if (last != null && now.difference(last) < _warmUpInterval) return;
+    try {
+      final String? project = _projectId();
+      // Both emulator setups refuse any other project, so a QA run never reaches production.
+      if (project == null || project == 'demo-prism') return;
+      _warmedAt = now;
+      final http.StreamedResponse response = await PrismHttpClient.client.send(
+        http.AbortableRequest(
+          'OPTIONS',
+          Uri.https('$appFunctionsRegion-$project.cloudfunctions.net', '/resolveOriginalAccess'),
+          abortTrigger: Future<void>.delayed(_warmUpTimeout),
+        ),
+      );
+      await response.stream.drain<void>();
+      if (response.statusCode ~/ 100 == 2) return;
+    } catch (_) {}
+    _warmedAt = null;
   }
 
   /// True when [url] is the full url `unlockDrop` gave this account for Prism Drop wall [id]. That wall stays
@@ -330,6 +425,7 @@ class OriginalAccessService {
       source == WallpaperSource.prism &&
       (desktop || (!(id != null && BundledWallpapers.isStarterIdentity(id, source!)) && !isGrantFree(url, id, source)));
 
+  /// [isActive] is read last, right before the request that can charge. False throws and sends nothing.
   Future<String> resolve({
     required String url,
     required String? wallpaperId,
@@ -339,6 +435,7 @@ class OriginalAccessService {
     int? maxCoins,
     bool desktop = false,
     String? desktopVersion,
+    bool Function()? isActive,
   }) async {
     final scheme = Uri.tryParse(url.trim())?.scheme.toLowerCase();
     if ((wallpaperSource == null ||
@@ -357,8 +454,9 @@ class OriginalAccessService {
       final local = await _acquiredLocal(wallpaperId);
       if (local != null) return local;
     }
-    final stableRequestId = await _requestId(owner, key, action, requestId);
+    final stableRequestId = await _requestId(owner, key, action, requestId, renewExpired: maxCoins == 0);
     if (_owner() != owner) throw StateError('Original access unavailable');
+    if (!(isActive?.call() ?? true)) throw const OriginalAccessCancelled();
     final reply = await _callForOperation(
       {
         'assetId': wallpaperId,
@@ -375,17 +473,18 @@ class OriginalAccessService {
     if (reply['status'] == 'creator_locked') {
       _clearStaleCreatorUnlock(reply, owner: owner, requestedIds: <String>[wallpaperId]);
       await complete(owner: owner, wallpaperId: key, action: action);
+      if (_owner() != owner) throw StateError('Original access unavailable');
     }
     _throwIfCreatorLocked(reply);
     if (reply['status'] == 'insufficient_balance' || reply['status'] == 'price_changed') {
       await complete(owner: owner, wallpaperId: key, action: action);
       throw OriginalAccessInsufficientBalance(
         (reply['requiredCoins'] as num).toInt(),
-        (reply['currentBalance'] as num).toInt(),
+        await _confirmedBalance(reply['currentBalance'] as num, owner),
       );
     }
     final grantedUrl = reply['url'];
-    final balance = _grantBalance(reply);
+    final int granted = _grantBalance(reply);
     final expiresAt = reply['expiresAt'];
     final uri = grantedUrl is String ? Uri.tryParse(grantedUrl) : null;
     if (_owner() != owner ||
@@ -397,7 +496,9 @@ class OriginalAccessService {
         expiresAt <= _now().millisecondsSinceEpoch) {
       throw StateError('Original access unavailable');
     }
+    final int balance = reply['chargedCoins'] == 0 ? await _confirmedBalance(granted, owner) : granted;
     CoinsService.instance.applyServerBalance(balance, ownerId: owner);
+    _refreshFreeSaves(reply);
     return grantedUrl as String;
   }
 }

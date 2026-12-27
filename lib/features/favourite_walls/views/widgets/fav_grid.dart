@@ -10,9 +10,11 @@ import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/premium_wall_utils.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/depth_tag.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
@@ -25,6 +27,8 @@ import 'package:Prism/core/widgets/spatial_tag.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/data/share/create_dynamic_link.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_quick_actions.dart';
+import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
+import 'package:Prism/features/creator_walls/views/widgets/creator_wall_gate.dart';
 import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/favourite_walls/views/favourite_walls_bloc_adapter.dart';
@@ -851,7 +855,18 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                   builder: (BuildContext context, Set<String> selection, _) {
                     final List<FavouriteWallEntity> selectedWalls = _selectedWalls(state.items, selection);
                     if (selectedWalls.isEmpty) return const SizedBox.shrink();
-                    return SelectionActionBar(
+                    final PrismWallpaper? pricedCreatorWall = switch (selectedWalls.first) {
+                      PrismFavouriteWall(:final wallpaper) when wallpaper.isCreatorPriced => wallpaper,
+                      _ => null,
+                    };
+                    final bool isPremiumContent = switch (selectedWalls.first) {
+                      PrismFavouriteWall(:final wallpaper) => isPremiumWall(
+                        app_state.premiumCollections,
+                        wallpaper.collections ?? const <String>[],
+                      ),
+                      _ => false,
+                    };
+                    Widget bar({required bool canSet, required bool owned}) => SelectionActionBar(
                       actions: <Widget>[
                         CircularMenuButton(
                           label: context.l10n.wallpaperFavouriteRemoveAction,
@@ -859,7 +874,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                           onTap: () => unawaited(_removeSelected(state.items)),
                           child: const Icon(Icons.delete_outline_rounded),
                         ),
-                        if (!hideSetWallpaperUi)
+                        if (!hideSetWallpaperUi && canSet)
                           SetWallpaperButton(
                             url: selectedWalls.first.fullUrl,
                             thumbnailUrl: selectedWalls.first.thumbnailUrl,
@@ -867,6 +882,8 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                             wallpaperSource: selectedWalls.first.source,
                             onSet: _exitSelection,
                             entryPoint: 'favourites',
+                            isPremiumContent: isPremiumContent,
+                            owned: owned,
                           ),
                         CircularMenuButton(
                           label: context.l10n.wallpaperShare,
@@ -875,6 +892,14 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                           child: const Icon(Icons.ios_share_rounded),
                         ),
                       ],
+                    );
+                    if (pricedCreatorWall == null) return bar(canSet: true, owned: false);
+                    return CreatorWallGate(
+                      wall: pricedCreatorWall,
+                      builder: (_, access) => bar(
+                        canSet: !access.locked,
+                        owned: access == CreatorWallAccess.owner || access == CreatorWallAccess.unlocked,
+                      ),
                     );
                   },
                 ),

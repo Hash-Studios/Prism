@@ -101,6 +101,97 @@ void main() {
     expect(listens, 2);
   });
 
+  testWidgets('stops the sensor under another route or in a hidden tab, and listens again after', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    int active = 0;
+    final Widget view = _view(
+      tiltSource: () => StreamController<Object?>(onListen: () => active++, onCancel: () => active--).stream,
+    );
+    await tester.pumpWidget(_app(home: TickerMode(enabled: true, child: view)));
+    expect(active, 1);
+
+    final NavigatorState navigator = tester.state(find.byType(Navigator));
+    unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold())));
+    await tester.pumpAndSettle();
+    expect(active, 0);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(active, 1);
+
+    await tester.pumpWidget(_app(home: TickerMode(enabled: false, child: view)));
+    expect(active, 0);
+  });
+
+  testWidgets('keeps listening behind a sheet and stays off across resume while hidden', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    int active = 0;
+    final StreamController<Object?> controller = StreamController<Object?>.broadcast(
+      onListen: () => active++,
+      onCancel: () => active--,
+    );
+    addTearDown(controller.close);
+    final List<SpatialTiltMode> modes = <SpatialTiltMode>[];
+    final Widget view = _view(tiltSource: () => controller.stream, onMode: modes.add);
+
+    await tester.pumpWidget(_app(home: TickerMode(enabled: false, child: view)));
+    expect(active, 0);
+    expect(modes, isEmpty);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(active, 0);
+
+    await tester.pumpWidget(_app(home: TickerMode(enabled: true, child: view)));
+    expect(active, 1);
+    controller.add(<double>[0.1, 0.2]);
+    await tester.pump();
+    expect(modes, <SpatialTiltMode>[SpatialTiltMode.sensor]);
+
+    final BuildContext scaffoldContext = tester.element(find.byType(SpatialTiltView));
+    unawaited(showModalBottomSheet<void>(context: scaffoldContext, builder: (_) => const SizedBox(height: 120)));
+    await tester.pumpAndSettle();
+    expect(active, 1);
+    Navigator.of(scaffoldContext).pop();
+    await tester.pumpAndSettle();
+    expect(active, 1);
+  });
+
+  testWidgets('waits until shown to report drag mode under reduce motion', (tester) async {
+    final List<SpatialTiltMode> modes = <SpatialTiltMode>[];
+    final Widget view = _view(tiltSource: () => const Stream<Object?>.empty(), onMode: modes.add);
+
+    await tester.pumpWidget(_app(reduceMotion: true, home: TickerMode(enabled: false, child: view)));
+    expect(modes, isEmpty);
+
+    await tester.pumpWidget(_app(reduceMotion: true, home: TickerMode(enabled: true, child: view)));
+    expect(modes, <SpatialTiltMode>[SpatialTiltMode.drag]);
+  });
+
+  testWidgets('does not restart a failed sensor after hiding and showing again', (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    int listens = 0;
+    final Widget view = _view(
+      tiltSource: () {
+        listens++;
+        return Stream<Object?>.error(PlatformException(code: 'NO_SENSOR'));
+      },
+    );
+
+    await tester.pumpWidget(_app(home: TickerMode(enabled: true, child: view)));
+    await tester.pump();
+    expect(listens, 1);
+
+    await tester.pumpWidget(_app(home: TickerMode(enabled: false, child: view)));
+    await tester.pumpWidget(_app(home: TickerMode(enabled: true, child: view)));
+    await tester.pump();
+    expect(listens, 1);
+  });
+
   testWidgets('does not start the sensor when opened before the app resumes', (tester) async {
     int listens = 0;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);

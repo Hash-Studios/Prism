@@ -120,6 +120,7 @@ void main() {
     router = _MockStackRouter();
     when(() => router.stack).thenReturn(const <AutoRoutePage<dynamic>>[]);
     when(() => router.replace(any())).thenAnswer((_) => Future<void>.value());
+    when(() => router.navigate(any())).thenAnswer((_) => Future<void>.value());
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('PonnamKarthik/fluttertoast'),
@@ -232,6 +233,11 @@ void main() {
       expect(find.text(title), findsOneWidget);
       expect(find.text('Trip'), findsNothing);
       expect(find.text('Join folder'), findsNothing);
+
+      await tester.tap(find.text('Browse wallpapers'));
+      final PageRouteInfo opened = verify(() => router.navigate(captureAny())).captured.single as PageRouteInfo;
+      expect(opened.routeName, DashboardRoute.name);
+      expect(opened.initialChildren?.single.routeName, HomeTabRoute.name);
     });
   }
 

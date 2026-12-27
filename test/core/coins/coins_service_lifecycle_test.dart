@@ -13,11 +13,13 @@ import 'package:Prism/core/persistence/data_sources/settings_local_data_source.d
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_quality_tier.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
 import '../../support/fake_app_analytics.dart';
+import '../../support/in_memory_local_store.dart';
 import '../../support/test_firebase_auth.dart';
 
 class _ReminderFirestore extends CoinsTestFirestore {
@@ -68,6 +70,9 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final backend = CoinsTestBackend();
   final service = CoinsService.instance;
+  const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  final List<String> messages = <String>[];
 
   for (final uid in <String?>[null, 'different-user']) {
     test('bootstrap does not read private data with Firebase uid $uid', () async {
@@ -122,6 +127,11 @@ void main() {
   };
 
   setUp(() async {
+    messages.clear();
+    messenger.setMockMethodCallHandler(toastChannel, (call) async {
+      if (call.method == 'showToast') messages.add((call.arguments as Map<Object?, Object?>)['msg']! as String);
+      return true;
+    });
     await backend.install();
     backend.onCall = (_, _) async => CoinsTestBackend.claimPayload;
     service.consumeLastClaim();
@@ -130,6 +140,7 @@ void main() {
     service.earnFlagsNotifier.value = CoinEarnFlags.empty;
   });
   tearDown(() async {
+    messenger.setMockMethodCallHandler(toastChannel, null);
     service.consumeLastClaim();
     service.earnFlagsNotifier.value = CoinEarnFlags.empty;
     app_state.prismUser = app_constants.createGuestPrismUser();
@@ -275,6 +286,237 @@ void main() {
 
     expect(result.reason, 'referral_caller_not_new');
     expect(service.pendingReferralInviterId, isNull);
+  });
+
+  group('the invited person is told what the invite did', () {
+    void answer(String reason) =>
+        backend.onCall = (_, _) async => <String, Object>{'success': false, 'changed': false, 'reason': reason};
+
+    for (final (String reason, String message) in <(String, String)>[
+      ('referral_caller_not_new', 'Invite coins are for new accounts only.'),
+      ('referral_inviter_not_older', 'Your friend joined Prism after you, so this invite adds no coins.'),
+      ('referral_already_processed', 'This account has already used an invite.'),
+      ('referral_inviter_lifetime_limit', 'Your friend has used all their invites, so this one adds no coins.'),
+    ]) {
+      test('$reason says "$message"', () async {
+        answer(reason);
+        await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+        expect(messages, <String>[message]);
+      });
+    }
+
+    test('a daily limit is said once, not on every sync', () async {
+      answer('referral_inviter_daily_limit');
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      await service.processPendingReferralIfEligible();
+      expect(messages, <String>["Your friend reached today's invite limit. Open Prism tomorrow to try again."]);
+    });
+
+    test('your own link says so and asks no server', () async {
+      int calls = 0;
+      backend.onCall = (_, _) async => calls++;
+      await service.processPendingReferralIfEligible(inviterUserId: backend.userId);
+      expect(messages, <String>['This is your own invite link. Send it to a friend.']);
+      expect(calls, 0);
+    });
+
+    test('a failure that Prism retries stays silent', () async {
+      answer('unavailable');
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      expect(messages, isEmpty);
+    });
+
+    test('a link tap and a sync at the same time claim once and say it once', () async {
+      int calls = 0;
+      backend.onCall = (_, _) async {
+        calls++;
+        return calls == 1
+            ? <String, Object>{
+                'success': true,
+                'changed': true,
+                'previousBalance': 0,
+                'currentBalance': 100,
+                'delta': 100,
+              }
+            : <String, Object>{'success': false, 'changed': false, 'reason': 'referral_already_processed'};
+      };
+      await Future.wait<void>(<Future<void>>[
+        service.processPendingReferralIfEligible(inviterUserId: 'inviter'),
+        service.processPendingReferralIfEligible(inviterUserId: 'inviter'),
+      ]);
+      expect(calls, 1);
+      expect(messages, <String>['Your invite added 100 coins.']);
+    });
+
+    test('switching accounts during an in-flight claim lets the new account claim its own invite', () async {
+      final firstStarted = Completer<void>();
+      final firstReply = Completer<Object?>();
+      final List<String> claimedInviters = <String>[];
+      backend.onCall = (_, payload) {
+        final String inviter = (payload as Map<Object?, Object?>)['inviterUserId']! as String;
+        claimedInviters.add(inviter);
+        if (inviter == 'inviterA') {
+          firstStarted.complete();
+          return firstReply.future;
+        }
+        return Future<Object?>.value(<String, Object>{
+          'success': true,
+          'changed': true,
+          'previousBalance': 0,
+          'currentBalance': 100,
+          'delta': 100,
+        });
+      };
+
+      final firstClaim = service.processPendingReferralIfEligible(inviterUserId: 'inviterA');
+      await firstStarted.future;
+
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'userB'
+        ..loggedIn = true;
+      TestFirebaseAuth.instance.uid = 'userB';
+      service.resetSession();
+
+      final secondResult = await service.processPendingReferralIfEligible(inviterUserId: 'inviterB');
+      firstReply.complete(<String, Object>{
+        'success': true,
+        'changed': true,
+        'previousBalance': 0,
+        'currentBalance': 100,
+        'delta': 100,
+      });
+      final firstResult = await firstClaim;
+
+      expect(claimedInviters, <String>['inviterA', 'inviterB']);
+      expect(secondResult.changed, isTrue);
+      expect(firstResult.reason, 'not_logged_in');
+      expect(messages, <String>['Your invite added 100 coins.']);
+    });
+
+    test('a second inviter tapped during a retryable in-flight claim runs next', () async {
+      final firstStarted = Completer<void>();
+      final firstReply = Completer<Object?>();
+      final List<String> claimedInviters = <String>[];
+      backend.onCall = (_, payload) {
+        final String inviter = (payload as Map<Object?, Object?>)['inviterUserId']! as String;
+        claimedInviters.add(inviter);
+        if (inviter == 'inviterA') {
+          firstStarted.complete();
+          return firstReply.future;
+        }
+        return Future<Object?>.value(<String, Object>{
+          'success': true,
+          'changed': true,
+          'previousBalance': 0,
+          'currentBalance': 100,
+          'delta': 100,
+        });
+      };
+
+      final firstClaim = service.processPendingReferralIfEligible(inviterUserId: 'inviterA');
+      await firstStarted.future;
+      final secondClaim = service.processPendingReferralIfEligible(inviterUserId: 'inviterB');
+      firstReply.complete(<String, Object>{
+        'success': false,
+        'changed': false,
+        'reason': 'referral_inviter_daily_limit',
+      });
+
+      final firstResult = await firstClaim;
+      final secondResult = await secondClaim;
+
+      expect(firstResult.reason, 'referral_inviter_daily_limit');
+      expect(secondResult.changed, isTrue);
+      expect(claimedInviters, <String>['inviterA', 'inviterB']);
+      expect(service.pendingReferralInviterId, isNull);
+      expect(messages, <String>[
+        "Your friend reached today's invite limit. Open Prism tomorrow to try again.",
+        'Your invite added 100 coins.',
+      ]);
+    });
+
+    _HookStore useHookStore() {
+      final SettingsLocalDataSource original = getIt<SettingsLocalDataSource>();
+      final store = _HookStore();
+      getIt.unregister<SettingsLocalDataSource>();
+      getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(store));
+      addTearDown(() {
+        getIt.unregister<SettingsLocalDataSource>();
+        getIt.registerSingleton<SettingsLocalDataSource>(original);
+      });
+      return store;
+    }
+
+    test('a daily limit notice that the device cannot record keeps the claim result', () async {
+      useHookStore().onWrite = (key) {
+        if (key.contains('referralWaitShownFor')) throw StateError('The device did not save the local data.');
+      };
+      answer('referral_inviter_daily_limit');
+      final result = await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      expect(result.reason, 'referral_inviter_daily_limit');
+      expect(messages, hasLength(1));
+    });
+
+    for (final (String inviter, String message) in <(String, String)>[
+      ('inviter', 'Your invite added 100 coins.'),
+      ('', 'This is your own invite link. Send it to a friend.'),
+    ]) {
+      test('a finished invite that the device cannot clear still says "$message"', () async {
+        useHookStore().onDelete = (key) {
+          if (key.contains('pendingReferralInviterId')) throw StateError('The device did not save the local data.');
+        };
+        backend.onCall = (_, _) async => <String, Object>{
+          'success': true,
+          'changed': true,
+          'previousBalance': 0,
+          'currentBalance': 100,
+          'delta': 100,
+        };
+        await service.processPendingReferralIfEligible(inviterUserId: inviter.isEmpty ? backend.userId : inviter);
+        expect(messages, <String>[message]);
+      });
+    }
+
+    test('a daily limit notice that an account switch hid is shown when the person comes back', () async {
+      final store = useHookStore();
+      void signIn(String uid) {
+        app_state.prismUser = app_constants.createGuestPrismUser()
+          ..id = uid
+          ..loggedIn = true;
+        TestFirebaseAuth.instance.uid = uid;
+      }
+
+      answer('referral_inviter_daily_limit');
+      store.onRead = (key) {
+        if (key.contains('referralWaitShownFor')) signIn('userB');
+      };
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      expect(app_state.prismUser.id, 'userB');
+      expect(messages, isEmpty);
+
+      store.onRead = null;
+      signIn(backend.userId);
+      service.resetSession();
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      expect(messages, <String>["Your friend reached today's invite limit. Open Prism tomorrow to try again."]);
+    });
+
+    test('daily limit notice is scoped per account so a new account on the same device still sees it', () async {
+      answer('referral_inviter_daily_limit');
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'userB'
+        ..loggedIn = true;
+      TestFirebaseAuth.instance.uid = 'userB';
+      service.resetSession();
+
+      await service.processPendingReferralIfEligible(inviterUserId: 'inviter');
+      expect(messages, <String>[
+        "Your friend reached today's invite limit. Open Prism tomorrow to try again.",
+        "Your friend reached today's invite limit. Open Prism tomorrow to try again.",
+      ]);
+    });
   });
 
   test('daily referral cap keeps the queued inviter for a later retry', () async {
@@ -990,4 +1232,28 @@ void main() {
       expect(stored(), isEmpty);
     });
   });
+}
+
+class _HookStore extends InMemoryLocalStore {
+  void Function(String key)? onRead;
+  void Function(String key)? onWrite;
+  void Function(String key)? onDelete;
+
+  @override
+  Object? get(String key) {
+    onRead?.call(key);
+    return super.get(key);
+  }
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    onWrite?.call(key);
+    await super.set(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    onDelete?.call(key);
+    await super.delete(key);
+  }
 }

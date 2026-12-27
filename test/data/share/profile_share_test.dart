@@ -114,6 +114,11 @@ void main() {
     expect((request['preview'] as Map)['title'], 'Ana (@ana_w)');
     expect(shareCalls.single.arguments.toString(), contains('https://prismwalls.com/s/abc'));
     expect(shareCalls.single.arguments.toString(), isNot(contains('ana@example.com')));
+    expect(
+      platformCalls.where((call) => call.method == 'Clipboard.setData'),
+      isEmpty,
+      reason: 'sharing keeps what the person copied before',
+    );
   });
 
   test('switching accounts while the link loads prevents copying and sharing', () async {

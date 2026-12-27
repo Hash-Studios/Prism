@@ -826,3 +826,202 @@ test("theme opening failure still advances existing challenges and attempts publ
   assert.equal(store.get(`weeklyChallenges/${CH}`)?.state, "open");
   assert.equal(recoveries, 1);
 });
+
+test("fallback winner archived by commitChallengeReservation still gets a notice next run", async (t) => {
+  const store = setup(t, {
+    "usersv2/fallback": {email: "fallback@example.com"},
+    "walls/w1": wall(),
+    "walls/w2": wall({email: "fallback@example.com", by: "Fallback"}),
+  });
+  const first = await approved("w1", NOW);
+  const w2 = await db.doc("walls/w2").get();
+  assert.ok(w2.createTime);
+  assert.equal(await admitChallengeWall(w2, "fallback", "unknown"), true);
+  await w2.ref.update({review: true});
+  await reconcileChallengeWall("w2", CH, at(NOW + 1), w2.createTime);
+  const second = admissionIdentity(CH, "w2", w2.createTime);
+  store.set(`weeklyChallenges/${CH}`, challenge({state: "voting_closed"}));
+  assert.equal(await finalizeChallenge(CH, NOW), true);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerEntryId, first);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, true);
+
+  const sentTo: string[] = [];
+  t.mock.method(challengeIo, "send", async (_payload: unknown, target: {uid: string}) => {
+    sentTo.push(target.uid);
+    return true;
+  });
+  await notifyChallengeWinner(CH);
+  assert.deepEqual(sentTo, ["maker"]);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+
+  await db.doc("walls/w1").delete();
+  const day = Date.parse("2026-11-03T12:00:00Z");
+  assert.equal(await db.runTransaction((tx) => commitChallengeReservation(tx, "2026-11-03", "w2", [])), true);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.state, "archived");
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerEntryId, second);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, true);
+
+  await runChallengeSchedule(day, day);
+  assert.deepEqual(sentTo, ["maker", "fallback"]);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+
+  await runChallengeSchedule(day + 900_000, day + 900_000);
+  assert.deepEqual(sentTo, ["maker", "fallback"]);
+});
+
+test("failed notice on an archived challenge retries until sent, then stops", async (t) => {
+  const store = setup(t, {"walls/w1": wall()});
+  await approved();
+  store.set(`weeklyChallenges/${CH}`, challenge({state: "voting_closed"}));
+  assert.equal(await finalizeChallenge(CH, NOW), true);
+  const day = Date.parse("2026-11-03T12:00:00Z");
+  assert.equal(await db.runTransaction((tx) => commitChallengeReservation(tx, "2026-11-03", "w1", [])), true);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.state, "archived");
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, true);
+
+  let attempts = 0;
+  let succeed = false;
+  t.mock.method(challengeIo, "send", async () => {
+    attempts++;
+    return succeed;
+  });
+  await assert.rejects(runChallengeSchedule(day, day), /failed/);
+  assert.equal(attempts, 1);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, true);
+
+  succeed = true;
+  await runChallengeSchedule(day + 900_000, day + 900_000);
+  assert.equal(attempts, 2);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+
+  await runChallengeSchedule(day + 1_800_000, day + 1_800_000);
+  assert.equal(attempts, 2);
+});
+
+test("finished challenges are not read and open challenge before closesAt opens no transaction", async (t) => {
+  const observed = {reads: 0, writes: 0, outsideReads: 0, outsideWrites: 0, readRounds: 0};
+  const seed: Record<string, Doc> = {};
+  for (let i = 0; i < 7; i++) {
+    const openMs = OPEN - (7 - i) * WEEK;
+    const key = dateKey(openMs);
+    seed[`weeklyChallenges/${key}`] = challenge({
+      state: "archived", opensAt: at(openMs), closesAt: at(openMs + WEEK), sealed: true, noWinner: true, winnerEntryId: null,
+    });
+    seed[`challengeWotdReservations/${dateKey(openMs + WEEK + 86_400_000)}`] = {
+      challengeId: key, entryId: `e${i}`, state: "consumed",
+    };
+  }
+  seed[`weeklyChallenges/${CH}`] = challenge({opensAt: at(OPEN), closesAt: at(OPEN + WEEK)});
+  installFakeDb(t, seed, observed);
+  const origTx = db.runTransaction.bind(db);
+  let txCount = 0;
+  t.mock.method(db, "runTransaction", async (...args: Parameters<typeof db.runTransaction>) => {
+    txCount++;
+    return origTx(...args);
+  });
+  const slot = OPEN + 2 * 86_400_000 + 900_000;
+  await runChallengeSchedule(slot, slot);
+  assert.equal(txCount, 0);
+  assert.equal(observed.reads, 0);
+  assert.equal(observed.outsideReads, 4);
+});
+
+test("late and repeated runs do not notify twice, including legacy winner_picked without winnerNoticePending", async (t) => {
+  const store = setup(t, {"walls/w1": wall()});
+  const key = await approved();
+  store.set(`weeklyChallenges/${CH}`, challenge({state: "winner_picked", sealed: true, winnerEntryId: key}));
+  const day = OPEN + WEEK + 86_400_000;
+  let sends = 0;
+  t.mock.method(challengeIo, "send", async () => {
+    sends++;
+    return true;
+  });
+  await runChallengeSchedule(day, day);
+  await runChallengeSchedule(day + 900_000, day + 900_000);
+  await runChallengeSchedule(day + 7 * 86_400_000, day + 7 * 86_400_000);
+  assert.equal(sends, 1);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+});
+
+test("past reserved reservations are marked missed while future ones remain reserved", async (t) => {
+  const store = setup(t, {
+    "challengeWotdReservations/2026-11-01": {challengeId: CH, entryId: "e1", state: "reserved"},
+    "challengeWotdReservations/2026-11-04": {challengeId: "2026-11-09", entryId: "e2", state: "reserved"},
+    "challengeWotdReservations/2026-10-30": {challengeId: "2026-10-26", entryId: "e0", state: "consumed"},
+    "weeklyChallenges/2026-11-09": challenge({opensAt: at(OPEN + WEEK), closesAt: at(OPEN + 2 * WEEK)}),
+  });
+  const now = Date.parse("2026-11-03T12:00:00Z");
+  await runChallengeSchedule(now, now);
+  assert.equal(store.get("challengeWotdReservations/2026-11-01")?.state, "missed");
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.state, "archived");
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.awardOutcome, "missed");
+  assert.equal(store.get("challengeWotdReservations/2026-11-04")?.state, "reserved");
+  assert.equal(store.get("challengeWotdReservations/2026-10-30")?.state, "consumed");
+});
+
+for (const [name, remove] of [
+  ["deleted wall", async () => {
+    await db.doc("walls/w1").delete();
+  }],
+  ["recreated wall", async () => {
+    await db.doc("walls/w1").delete();
+    await db.doc("walls/w1").set(wall({review: true}));
+  }],
+  ["closed account", async () => {
+    await db.doc("creatorDeletionState/maker").set({closed: true});
+  }],
+] as const) {
+  test(`a winner with a ${name} stops the notice checks`, async (t) => {
+    const store = setup(t, {"walls/w1": wall()});
+    const key = await approved();
+    store.set(`weeklyChallenges/${CH}`, challenge({state: "archived", sealed: true, winnerEntryId: key, winnerNoticePending: true}));
+    await remove();
+    let sends = 0;
+    t.mock.method(challengeIo, "send", async () => {
+      sends++;
+      return true;
+    });
+    const day = OPEN + WEEK + 86_400_000;
+    await runChallengeSchedule(day, day);
+    assert.equal(sends, 0);
+    assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+  });
+}
+
+test("a winner whose wall is held for review gets the notice after a new approval", async (t) => {
+  const store = setup(t, {"walls/w1": wall()});
+  const key = await approved();
+  store.set(`weeklyChallenges/${CH}`, challenge({state: "archived", sealed: true, winnerEntryId: key, winnerNoticePending: true}));
+  let sends = 0;
+  t.mock.method(challengeIo, "send", async () => {
+    sends++;
+    return true;
+  });
+  const day = OPEN + WEEK + 86_400_000;
+  await db.doc("walls/w1").update({review: false});
+  await runChallengeSchedule(day, day);
+  assert.equal(sends, 0);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, true);
+  await db.doc("walls/w1").update({review: true});
+  await runChallengeSchedule(day + 900_000, day + 900_000);
+  assert.equal(sends, 1);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+});
+
+test("a missed reservation keeps the notice of a winner picked before winnerNoticePending existed", async (t) => {
+  const store = setup(t, {"walls/w1": wall()});
+  const key = await approved();
+  store.set(`weeklyChallenges/${CH}`, challenge({state: "winner_picked", sealed: true, winnerEntryId: key}));
+  store.set("challengeWotdReservations/2026-11-10", {challengeId: CH, entryId: key, state: "reserved"});
+  let sends = 0;
+  t.mock.method(challengeIo, "send", async () => {
+    sends++;
+    return true;
+  });
+  const day = Date.parse("2026-11-11T12:00:00Z");
+  await runChallengeSchedule(day, day);
+  await runChallengeSchedule(day + 900_000, day + 900_000);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.awardOutcome, "missed");
+  assert.equal(sends, 1);
+  assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+});

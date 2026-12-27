@@ -12,6 +12,7 @@ import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart'
 import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notifications_bloc.j.dart';
 import 'package:Prism/features/navigation/views/widgets/bottom_nav_bar.dart';
 import 'package:Prism/features/profile_completeness/services/profile_completeness_nudge_service.dart';
+import 'package:Prism/features/quests/views/widgets/quest_award_toasts.dart';
 import 'package:Prism/features/rewards/views/widgets/daily_claim_host.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
@@ -152,7 +153,7 @@ class _DashboardPageState extends State<DashboardPage> {
                   child: AppUpdateHost(
                     controller: getIt<OtaUpdateController>(),
                     storeUpdate: () => app_state.storeUpdate,
-                    child: BottomBar(child: child),
+                    child: QuestAwardToasts(child: BottomBar(child: child)),
                   ),
                 ),
               ),

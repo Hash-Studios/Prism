@@ -33,17 +33,14 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('Today updates the actual balance and available chest', (tester) async {
+  testWidgets('Today shows the available chest and leaves the balance to the card above it', (tester) async {
     CoinsService.instance.balanceNotifier.value = 137;
     CoinsService.instance.questsNotifier.value = questState();
     await pumpCard(tester);
     expect(find.text('Today'), findsOneWidget);
-    expect(find.text('Balance: 137 coins'), findsOneWidget);
+    expect(find.textContaining('137'), findsNothing);
     expect(find.text('Daily chest available'), findsOneWidget);
     expect(find.text('Continue daily moment'), findsOneWidget);
-    CoinsService.instance.balanceNotifier.value = 91;
-    await tester.pump();
-    expect(find.text('Balance: 91 coins'), findsOneWidget);
   });
 
   testWidgets('Today keeps a claim entry when the streak has not been claimed', (tester) async {
@@ -100,5 +97,35 @@ void main() {
     CoinsService.instance.questsNotifier.value = questState();
     await pumpCard(tester, scale: 2.4);
     expect(tester.takeException(), isNull);
+  });
+
+  StreakStatus claimedOn(DateTime day) => StreakStatus(
+    streakDay: 5,
+    count: 5,
+    best: 5,
+    active: true,
+    claimedToday: true,
+    reminderEnabled: false,
+    timezoneOffsetMinutes: (day.difference(DateTime.now().toUtc()).inSeconds / 60).round(),
+    lastClaimDate: day.toIso8601String().substring(0, 10),
+  );
+
+  testWidgets('a finished day shows what comes next', (tester) async {
+    CoinsService.instance.streakNotifier.value = claimedOn(DateTime.now().toUtc());
+    CoinsService.instance.questsNotifier.value = questState(chestOpened: true);
+    await pumpCard(tester);
+    expect(find.text('Today is complete'), findsOneWidget);
+    expect(find.textContaining('Next daily chest in'), findsOneWidget);
+    expect(find.textContaining('Next Wall of the Day in'), findsOneWidget);
+  });
+
+  testWidgets('a streak day ahead of UTC never says the day is complete', (tester) async {
+    // A phone ahead of UTC claims its new local day while the opened chest still belongs to the last UTC day.
+    CoinsService.instance.streakNotifier.value = claimedOn(DateTime.now().toUtc().add(const Duration(days: 1)));
+    CoinsService.instance.questsNotifier.value = questState(chestOpened: true);
+    await pumpCard(tester);
+    expect(find.text('Today is complete'), findsNothing);
+    expect(find.text('Continue daily moment'), findsNothing);
+    expect(find.textContaining('Next daily chest in'), findsOneWidget);
   });
 }

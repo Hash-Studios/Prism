@@ -137,7 +137,7 @@ class _ShortLinkService {
   }) async {
     final Uri endpoint = Uri.parse(shortLinkApiUrl);
     try {
-      final http.Response response = await client
+      Future<http.Response> post() => client
           .post(
             endpoint,
             headers: const <String, String>{'Content-Type': 'application/json', 'Accept': 'application/json'},
@@ -149,6 +149,9 @@ class _ShortLinkService {
             }),
           )
           .timeout(const Duration(seconds: 6));
+      http.Response response = await post();
+      // The fallback link has a plain preview without the sender's name, so give a busy server one more try.
+      if (response.statusCode >= 500) response = await post();
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
         logger.w(
@@ -392,10 +395,6 @@ Future<bool> createUserDynamicLink(
     );
 
     if (!app_state.prismUser.loggedIn || app_state.prismUser.id != userId || (context != null && !context.mounted)) {
-      return false;
-    }
-    await Clipboard.setData(ClipboardData(text: link));
-    if (context != null && !context.mounted) {
       return false;
     }
     await ShareService.shareText(text: l10n.coreShareProfileClipboard(link), context: context);

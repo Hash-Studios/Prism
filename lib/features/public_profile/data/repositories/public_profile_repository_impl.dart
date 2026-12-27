@@ -22,6 +22,7 @@ import 'package:Prism/features/public_profile/domain/entities/user_summary_entit
 import 'package:Prism/features/public_profile/domain/public_profile_snapshot_codec.dart';
 import 'package:Prism/features/public_profile/domain/repositories/public_profile_repository.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
+import 'package:Prism/logger/logger.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
@@ -50,6 +51,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
   final Map<String, _CachedWalls> _wallsCache = <String, _CachedWalls>{};
   final Map<String, _CachedRelationScope> _relationSearchCache = <String, _CachedRelationScope>{};
   int? _wallSession;
+  bool _loggedWallSnapshotWriteError = false;
   static const int _profileReadDedupeMs = 30000;
   static const Duration _profileMemoryCacheTtl = Duration(minutes: 5);
   static const int _maxProfileCacheEntries = 200;
@@ -61,6 +63,10 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
   static const int _uidCacheSize = 128;
   static const Duration _wallsMemoryTtl = Duration(minutes: 2);
   static const int _wallsMemoryCacheSize = 32;
+  static const int _wallPageSize = 12;
+
+  /// Each next page rewrites the saved list, so the list stops growing here.
+  static const int _maxSavedWalls = 120;
   static const Duration _relationSearchTtl = Duration(seconds: 60);
   static const int _relationSearchCacheSize = 16;
 
@@ -565,6 +571,22 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     return _profileSnapshots.read(key);
   }
 
+  /// The saved walls of a creator, or null when there are none or they cannot be read.
+  Future<({List<PublicProfileWallEntity> items, bool hasMore})?> _readSavedWalls(String owner, String key) async {
+    try {
+      final Map<String, Object?>? saved = await _readSnapshot(owner, key);
+      if (saved == null) return null;
+      return (
+        items: PublicProfileSnapshotCodec.decodeWalls(saved)
+            .map((w) => PublicProfileSnapshotCodec.wallFromDto(w.doc, w.doc.id, firestoreDocumentId: w.documentId))
+            .toList(growable: false),
+        hasMore: saved['hasMore'] as bool? ?? false,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _writeSnapshot(String owner, String key, Map<String, Object?> value) =>
       _serializeSnapshotWrite(owner, () => _profileSnapshots.write(key, value));
 
@@ -578,7 +600,15 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     final Future<void> previous = _sharedSnapshotWriteTails[owner] ?? Future<void>.value();
     final Future<void> next = previous.catchError((Object _) {}).then((_) async {
       if (!allowClearing && _clearingSnapshotOwners.contains(owner)) return;
-      await action();
+      try {
+        await action();
+      } on DurableJsonRecordTooLargeException {
+        // The store has room, so the other saved profiles stay.
+        rethrow;
+      } on DurableJsonStoreLimitException {
+        // A full store refuses every new profile. These are copies of server data, so start again.
+        await _profileSnapshots.clear();
+      }
     });
     final Future<void> tail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     _sharedSnapshotWriteTails[owner] = tail;
@@ -591,6 +621,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
   Future<Result<({List<PublicProfileWallEntity> items, bool hasMore})>> fetchWalls({
     required String userId,
     required bool refresh,
+    void Function(({List<PublicProfileWallEntity> items, bool hasMore}))? onCached,
   }) async {
     final String owner = _snapshotOwner;
     final int session = CoinsService.instance.economySession;
@@ -609,6 +640,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     final int generation = (_wallGenerationByUid[cursorKey] ?? 0) + (refresh ? 1 : 0);
     _wallGenerationByUid[cursorKey] = generation;
     if (refresh) _wallCursorByUid.remove(cursorKey);
+    final String? startAfterDocId = _wallCursorByUid[cursorKey];
     bool isCurrent() =>
         _snapshotOwner == owner &&
         CoinsService.instance.economySession == session &&
@@ -631,6 +663,21 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
 
     // Overlap blocked-creators load with the Firestore walls query.
     final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
+    bool queryFinished = false;
+    if (onCached != null) {
+      () async {
+        final saved = await _readSavedWalls(owner, snapshotKey);
+        await blockedFuture;
+        final BlockedCreators blocked = _userBlockRepository.blockedCreators;
+        if (queryFinished || !isCurrent() || saved == null || saved.items.isEmpty) return;
+        if (blocked is! KnownBlockedCreators || blocked.blocks(uid)) return;
+        // Only the first page: the fresh page replaces it, so a longer list would shrink under the user's finger.
+        onCached((
+          items: saved.items.take(_wallPageSize).toList(growable: false),
+          hasMore: saved.hasMore || saved.items.length > _wallPageSize,
+        ));
+      }().ignore();
+    }
     String? queryError;
     List<_WallRow>? fetchedRows;
     final Future<void> queryFuture = _firestoreClient
@@ -643,17 +690,18 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
               FirestoreFilter(field: 'creatorUid', op: FirestoreFilterOp.isEqualTo, value: uid),
             ],
             orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
-            limit: 12,
-            startAfterDocId: refresh ? null : _wallCursorByUid[cursorKey],
+            limit: _wallPageSize,
+            startAfterDocId: startAfterDocId,
             cachePolicy: refresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
             dedupeWindowMs: refresh ? 0 : _profileReadDedupeMs,
           ),
           (data, docId) => _WallRow(docId: docId, doc: WallDocDto.fromJson(data)),
         )
-        .then<void>((rows) => fetchedRows = rows, onError: (Object error) => queryError = '$error');
+        .then<void>((rows) => fetchedRows = rows, onError: (Object error) => queryError = '$error')
+        .whenComplete(() => queryFinished = true);
 
     await Future.wait<void>(<Future<void>>[blockedFuture, queryFuture]);
-    final BlockedCreators blocked = await blockedFuture;
+    final BlockedCreators blocked = _userBlockRepository.blockedCreators;
     if (blocked is UnknownBlockedCreators) {
       return Result.error(const ServerFailure('Unable to load blocked creators.'));
     }
@@ -670,59 +718,73 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
           .map((row) => PublicProfileSnapshotCodec.wallFromDto(row.doc, row.docId, firestoreDocumentId: row.docId))
           .toList(growable: false);
       if (rows.isNotEmpty) _wallCursorByUid[cursorKey] = rows.last.docId;
-      if (refresh) _putWallsCache(wallsCacheKey, items, hasMore: rows.length == 12);
+      if (refresh) _putWallsCache(wallsCacheKey, items, hasMore: rows.length == _wallPageSize);
 
       // Persist durable snapshot off the critical response path.
       unawaited(
         _serializeSnapshotWrite(owner, () async {
           if (!isCurrent()) return;
-          Map<String, Object?>? previous;
+          List<PublicProfileSnapshotWall> previous = const <PublicProfileSnapshotWall>[];
           if (!refresh) {
             try {
-              previous = await _profileSnapshots.read(snapshotKey);
+              final Map<String, Object?>? saved = await _profileSnapshots.read(snapshotKey);
+              if (saved != null) previous = PublicProfileSnapshotCodec.decodeWalls(saved);
             } catch (_) {}
+            // Without the pages before it, a later page must not become the start of the saved list.
+            if (previous.isEmpty || previous.length >= _maxSavedWalls) return;
+            // When the page before this one was not saved, this page would leave a gap. Without a cursor this is the
+            // first page, which must not go after the saved walls. Old copies can lack the ids.
+            if (startAfterDocId == null ||
+                (previous.last.documentId != null && !previous.any((wall) => wall.documentId == startAfterDocId))) {
+              return;
+            }
           }
           if (!isCurrent()) return;
           final Map<String, PublicProfileSnapshotWall> uniqueRows = <String, PublicProfileSnapshotWall>{
-            if (previous != null)
-              for (final wall in PublicProfileSnapshotCodec.decodeWalls(previous)) wall.doc.id: wall,
+            for (final wall in previous) wall.doc.id: wall,
             for (final row in rows)
               (row.doc.id.isNotEmpty ? row.doc.id : row.docId): (doc: row.doc, documentId: row.docId),
           };
           await _profileSnapshots.write(
             snapshotKey,
             PublicProfileSnapshotCodec.encodeWalls(
-              uniqueRows.entries.map(
-                (entry) => entry.value.doc.id.isEmpty
-                    ? (doc: entry.value.doc.copyWith(id: entry.key), documentId: entry.value.documentId)
-                    : entry.value,
-              ),
-              hasMore: rows.length == 12,
+              uniqueRows.entries
+                  .take(_maxSavedWalls)
+                  .map(
+                    (entry) => entry.value.doc.id.isEmpty
+                        ? (doc: entry.value.doc.copyWith(id: entry.key), documentId: entry.value.documentId)
+                        : entry.value,
+                  ),
+              hasMore: rows.length == _wallPageSize || uniqueRows.length > _maxSavedWalls,
             ),
           );
-        }).catchError((Object _) {}),
+        }).catchError((Object error, StackTrace stackTrace) {
+          if (_loggedWallSnapshotWriteError) return;
+          _loggedWallSnapshotWriteError = true;
+          logger.w('Could not save profile walls snapshot.', error: error, stackTrace: stackTrace);
+        }),
       );
 
-      return Result.success((items: items, hasMore: rows.length == 12));
+      return Result.success((items: items, hasMore: rows.length == _wallPageSize));
     }
 
     if (isCurrent()) {
+      // A refresh dropped the cursor. The next page must follow these walls, not load the first page again.
+      void continueAfter(List<PublicProfileWallEntity> walls) {
+        final String? lastDocId = walls.lastOrNull?.firestoreDocumentId;
+        if (refresh && lastDocId != null) _wallCursorByUid[cursorKey] = lastDocId;
+      }
+
       final _CachedWalls? memoryWalls = _getWallsCache(wallsCacheKey);
       if (memoryWalls != null) {
+        continueAfter(memoryWalls.items);
         return Result.success((items: memoryWalls.items, hasMore: memoryWalls.hasMore));
       }
-      try {
-        final cached = await _readSnapshot(owner, snapshotKey);
-        if (cached != null && isCurrent()) {
-          final items = PublicProfileSnapshotCodec.decodeWalls(cached)
-              .map(
-                (wall) =>
-                    PublicProfileSnapshotCodec.wallFromDto(wall.doc, wall.doc.id, firestoreDocumentId: wall.documentId),
-              )
-              .toList(growable: false);
-          return Result.success((items: items, hasMore: cached['hasMore'] as bool? ?? false));
-        }
-      } catch (_) {}
+      final saved = await _readSavedWalls(owner, snapshotKey);
+      if (saved != null && isCurrent()) {
+        continueAfter(saved.items);
+        return Result.success(saved);
+      }
     }
     return Result.error(ServerFailure('Unable to fetch profile walls: $queryError'));
   }

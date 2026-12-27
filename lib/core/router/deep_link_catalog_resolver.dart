@@ -23,6 +23,7 @@ import 'package:Prism/features/pexels_feed/domain/repositories/pexels_wallpaper_
 import 'package:Prism/features/prism_feed/domain/repositories/prism_wallpaper_repository.dart';
 import 'package:Prism/features/public_profile/domain/entities/public_profile_entity.dart';
 import 'package:Prism/features/public_profile/domain/repositories/public_profile_repository.dart';
+import 'package:Prism/features/quests/views/quest_destination.dart';
 import 'package:Prism/features/user_search/data/search_filters.dart';
 import 'package:Prism/features/wallhaven_feed/domain/repositories/wallhaven_wallpaper_repository.dart';
 import 'package:Prism/features/wallpaper_detail/biz/tag_search_launcher.dart';
@@ -422,6 +423,9 @@ PageRouteInfo _searchRoute(Map<String, String> query) {
 /// Home, on the feed tab the link names. Writing the tab to the store makes the link win over the remembered tab,
 /// whether the feed is on screen already or opens after this.
 PageRouteInfo _homeRoute(HomeFeedChip? feed) {
-  if (feed != null && getIt.isRegistered<LayoutPrefsStore>()) unawaited(getIt<LayoutPrefsStore>().setFeedTab(feed));
+  if (feed != null && getIt.isRegistered<LayoutPrefsStore>()) {
+    cancelTrendingRequest();
+    unawaited(getIt<LayoutPrefsStore>().setFeedTab(feed));
+  }
   return const DashboardRoute(children: <PageRouteInfo>[HomeTabRoute()]);
 }

@@ -10,12 +10,19 @@ import {
   notificationCopyPayload,
   type NotificationCopy,
 } from "./notificationCatalog";
+import {galleryWall, tagsLine} from "./pushGallery";
+import {topicUrl, TOPICS} from "./topicDigest";
+import {CATEGORY_NAMES} from "./wallCategory";
+import {premiumCollections} from "./wallEligibility";
 
-export const WIN_BACK_STEPS = [7, 14, 30, 60];
+const EARLY_STEP = 2;
+export const WIN_BACK_STEPS = [EARLY_STEP, 7, 14, 30, 60];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Days a step stays open. A missed evening still sends the next day; the dedupe stamp blocks repeats. */
 const WINDOW_DAYS = 2;
+const EARLY_STEP_MIN_DAYS_SINCE_LAST_PUSH = 7;
+const MAX_NAMED_INTERESTS = 3;
 const PAGE_SIZE = 300;
 const CHUNK_SIZE = 25;
 const OPEN_FIELD = "lastAppOpenAt";
@@ -23,8 +30,25 @@ const OFFSET_FIELD = "appOpenTimezoneOffsetMinutes";
 const EVENING_MINUTE = 18 * 60;
 const OFFSET_STEP = 15;
 
-function winBackCopy(step: number): NotificationCopy {
+const CLOSEST_CATEGORY_BY_INTEREST: Record<string, string> = {
+  "scenery": "Landscape",
+  "vehicles": "Cars",
+  "gradients": "Gradient",
+  "clouds": "Nature",
+  "city": "Architecture",
+  "under the sea": "Ocean",
+  "robots": "Cyberpunk",
+  "tech": "Cyberpunk",
+  "3d renders": "3D Render",
+};
+/** Builds before 3.20.0 do not list these, and their category page then shows the walls of another category. */
+const CATEGORIES_WITHOUT_PAGE_IN_OLD_BUILDS = new Set(["Gaming", "Pastel"]);
+const CATEGORY_BY_NAME = new Map(CATEGORY_NAMES.map((name) => [name.toLowerCase(), name]));
+
+function winBackCopy(step: number, interests: string): NotificationCopy {
   switch (step) {
+  case EARLY_STEP:
+    return {kind: "winBack2", interests};
   case 7:
     return {kind: "winBack7"};
   case 14:
@@ -42,6 +66,7 @@ interface WinBackState {
   step?: number;
   /** Milliseconds of the last app open this sequence was sent for. */
   openAtMs?: number;
+  sentAtMs?: number;
 }
 
 /**
@@ -57,6 +82,7 @@ export function winBackStepFor(
   for (const n of WIN_BACK_STEPS) {
     if (idle >= n * DAY_MS && idle < (n + WINDOW_DAYS) * DAY_MS) {
       if (state?.openAtMs === lastOpenMs && (state.step ?? 0) >= n) return null;
+      if (n === EARLY_STEP && nowMs - (state?.sentAtMs ?? 0) < EARLY_STEP_MIN_DAYS_SINCE_LAST_PUSH * DAY_MS) return null;
       return n;
     }
   }
@@ -81,7 +107,7 @@ function destination(step: number): string {
 
 /** The "new walls" steps open the Latest tab. Builds before the `feed` field open Home as before. */
 function feedFor(step: number): {feed: string} | Record<string, never> {
-  return step === 7 || step === 14 ? {feed: "latest"} : {};
+  return step === EARLY_STEP || step === 7 || step === 14 ? {feed: "latest"} : {};
 }
 
 /** The slot the scheduler meant to run. A late run still sends to that slot. */
@@ -98,6 +124,10 @@ function completedState(data: admin.firestore.DocumentData): WinBackState {
     openAtMs:
       openAt instanceof admin.firestore.Timestamp ?
         openAt.toMillis() :
+        undefined,
+    sentAtMs:
+      winBack?.sentAt instanceof admin.firestore.Timestamp ?
+        winBack.sentAt.toMillis() :
         undefined,
   };
 }
@@ -141,6 +171,75 @@ async function todaysWall(): Promise<{
   }
 }
 
+interface NewWall {
+  creatorUid: string;
+  publishedMs: number;
+  category: string;
+  thumb: string;
+}
+
+/** The app hides these walls until the user turns on "Show anime wallpapers", and that setting stays on the device. */
+function hiddenByDefault(wall: admin.firestore.DocumentData): boolean {
+  return Array.isArray(wall.tags) && wall.tags.some((tag) => str(tag).trim().toLowerCase() === "anime");
+}
+
+async function newFreeWalls(nowMs: number): Promise<NewWall[]> {
+  const since = nowMs - (EARLY_STEP + WINDOW_DAYS) * DAY_MS;
+  const [premium, snap] = await Promise.all([
+    premiumCollections(),
+    db.collection("walls")
+      .where("publishedAt", ">", admin.firestore.Timestamp.fromMillis(since))
+      .where("publishedAt", "<=", admin.firestore.Timestamp.fromMillis(nowMs))
+      .orderBy("publishedAt", "desc")
+      .get(),
+  ]);
+  return snap.docs.flatMap((doc) => {
+    const data = doc.data();
+    const wall = galleryWall({id: doc.id, data}, premium);
+    if (!wall || hiddenByDefault(data)) return [];
+    return [{
+      creatorUid: str(data.creatorUid),
+      publishedMs: (data.publishedAt as admin.firestore.Timestamp).toMillis(),
+      category: str(data.category),
+      thumb: wall.thumb,
+    }];
+  });
+}
+
+interface EarlyNews {
+  categoriesByNewWallCount: string[];
+  imageUrl: string;
+}
+
+function planEarlyNews(
+  interests: unknown,
+  wallsNewestFirst: NewWall[],
+  lastOpenMs: number,
+  blocked: ReadonlySet<string>,
+): EarlyNews | null {
+  const fresh = wallsNewestFirst.filter((wall) => wall.publishedMs > lastOpenMs && !blocked.has(wall.creatorUid));
+  if (fresh.length === 0) return null;
+  const picked = new Set((Array.isArray(interests) ? interests : []).flatMap((interest) => {
+    const name = str(interest).trim().toLowerCase();
+    return CATEGORY_BY_NAME.get(name) ?? CLOSEST_CATEGORY_BY_INTEREST[name] ?? [];
+  }));
+  const matches = [...picked]
+    .map((category) => ({category, walls: fresh.filter((wall) => wall.category === category)}))
+    .filter((match) => match.walls.length > 0)
+    .sort((a, b) => b.walls.length - a.walls.length)
+    .slice(0, MAX_NAMED_INTERESTS);
+  return {
+    categoriesByNewWallCount: matches.map((match) => match.category),
+    imageUrl: (matches[0]?.walls ?? fresh)[0].thumb,
+  };
+}
+
+function topCategoryLink(news: EarlyNews | undefined): {url: string} | Record<string, never> {
+  const category = news?.categoriesByNewWallCount[0] ?? "";
+  const topic = TOPICS.get(`category:${category}`);
+  return topic && !CATEGORIES_WITHOUT_PAGE_IN_OLD_BUILDS.has(category) ? {url: topicUrl(topic)} : {};
+}
+
 export const sendWinBackPushes = onSchedule(
   {
     schedule: "*/15 * * * *",
@@ -155,12 +254,16 @@ export const sendWinBackPushes = onSchedule(
     const offsets = offsetsAtEveningLocal(nowMs);
     let wallPromise: ReturnType<typeof todaysWall> | undefined;
     const wallForDay60 = () => (wallPromise ??= todaysWall());
+    let newWallsPromise: ReturnType<typeof newFreeWalls> | undefined;
+    const wallsForEarlyStep = () => (newWallsPromise ??= newFreeWalls(nowMs).catch((err) => {
+      newWallsPromise = undefined;
+      throw err;
+    }));
     let sent = 0;
     let failed = 0;
 
     for (const offset of offsets) {
       for (const n of WIN_BACK_STEPS) {
-        const copy = notificationCopyPayload(winBackCopy(n));
         let cursor: admin.firestore.QueryDocumentSnapshot | undefined;
         while (true) {
           let q = db
@@ -206,6 +309,17 @@ export const sendWinBackPushes = onSchedule(
                 if (await marketingPushesOff(uid)) return false;
 
                 const wall = n === 60 ? await wallForDay60() : undefined;
+                let news: EarlyNews | undefined;
+                if (n === EARLY_STEP) {
+                  const walls = await wallsForEarlyStep();
+                  if (walls.length === 0) return false;
+                  const blocked = await db.collection(`usersv2/${uid}/blockedUsers`).get();
+                  const planned = planEarlyNews(data.interestCategories, walls, lastOpen.toMillis(),
+                    new Set(blocked.docs.map((creator) => creator.id)));
+                  if (!planned) return false;
+                  news = planned;
+                }
+                const copy = notificationCopyPayload(winBackCopy(n, tagsLine(news?.categoriesByNewWallCount ?? [])));
                 const targets = [
                   ...(await userPushTokens(uid, data.fcmToken)).map(
                     ({token, nativeLocalization}) => ({
@@ -242,11 +356,12 @@ export const sendWinBackPushes = onSchedule(
                     data: {
                       route: destination(n),
                       ...feedFor(n),
+                      ...topCategoryLink(news),
                       push_kind: "win_back",
                       step: String(n),
                       ...(wall?.wallId ? {wall_id: wall.wallId} : {}),
                     },
-                    imageUrl: wall?.imageUrl,
+                    imageUrl: news?.imageUrl ?? wall?.imageUrl,
                     modifier: uid,
                     channelId: "recommendations",
                     scoreKind: "win_back",

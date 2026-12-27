@@ -70,12 +70,13 @@ class RatePromptService {
   final Future<void> Function(AnalyticsEvent event) _track;
 
   /// Call after a good moment. It counts the action, then requests the native review card only when every rule passes.
-  Future<void> maybePrompt(RatePromptTrigger trigger) async {
+  /// Pass [ask] false when this moment already opened a sheet: the action counts and the card waits for a later one.
+  Future<void> maybePrompt(RatePromptTrigger trigger, {bool ask = true}) async {
     bool shownTracked = false;
     try {
       final int actions = _read<int>(actionsKey, 0) + 1;
       await _write(actionsKey, actions);
-      if (!_canAsk(actions)) return;
+      if (!ask || !_canAsk(actions)) return;
       if (!_claimStartupSlot()) return;
 
       await _write(lastAskAtKey, _clock().toUtc().toIso8601String());

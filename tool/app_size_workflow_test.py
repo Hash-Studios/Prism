@@ -120,6 +120,11 @@ const core = {setOutput: (key, value) => output[key] = value};
         self.assertIn("github.event_name == 'pull_request'", save['if'])
         self.assertLess(names.index('Build base APK'), names.index('Cache base APK for this PR'))
         self.assertLess(names.index('Cache base APK for this PR'), names.index('Checkout head for build'))
+        for build_name in ('Build base APK', 'Build head APK'):
+            build_run = next(step['run'] for step in steps if step.get('name') == build_name)
+            self.assertIn('rm -rf "${FLUTTER_ROOT:?}"/bin/cache/artifacts/engine/android-*', build_run)
+            self.assertIn('"${FLUTTER_ROOT:?}"/bin/cache/flutter_web_sdk', build_run)
+            self.assertIn('"${FLUTTER_ROOT:?}"/bin/cache/downloads', build_run)
 
 
 if __name__ == '__main__':

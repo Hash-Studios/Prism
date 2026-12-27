@@ -222,6 +222,78 @@ void main() {
       expect(bloc.state.config.enabled, isTrue);
       expect(repository.starts.single.$2, _urls('nature', 3));
     });
+
+    test('sets sourceStop when an enabled category has too few walls', () async {
+      repository.categories['Space'] = _urls('space', 1);
+      repository.config = const AutoRotateConfig(
+        enabled: true,
+        source: AutoRotateSource.category,
+        categoryName: 'Space',
+      );
+      await openAsPro();
+
+      expect(bloc.state.config.enabled, isFalse);
+      expect(bloc.state.sourceStop, (tooFew: true, source: AutoRotateSource.category, categoryName: 'Space'));
+    });
+
+    test('a category list that cannot load is not reported as short', () async {
+      repository.config = const AutoRotateConfig(
+        enabled: true,
+        source: AutoRotateSource.category,
+        categoryName: 'Space',
+      );
+      await openAsPro();
+
+      expect(bloc.state.config.enabled, isFalse);
+      expect(bloc.state.sourceStop?.tooFew, isFalse);
+    });
+
+    test('does not set sourceStop when the user picks a category with too few walls', () async {
+      repository.categories['Space'] = _urls('space', 1);
+      repository.config = const AutoRotateConfig(enabled: true);
+      await openAsPro(favourites: _urls('fav', 3));
+
+      bloc.add(const AutoRotateEvent.categoryChanged('Space'));
+      await _settle();
+
+      expect(bloc.state.config.enabled, isFalse);
+      expect(bloc.state.sourceStop, isNull);
+    });
+
+    test('favourites arriving on launch do not stop a running category rotation or set sourceStop', () async {
+      repository.config = const AutoRotateConfig(
+        enabled: true,
+        source: AutoRotateSource.category,
+        categoryName: 'Space',
+      );
+      repository.applied = _urls('space', 3);
+      repository.statusValue = const AutoRotateStatus(isRunning: true, nextRunEpochMs: 1);
+
+      bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'u1'));
+      bloc.add(AutoRotateEvent.favouritesChanged(_urls('fav', 3)));
+      await _settle();
+
+      expect(bloc.state.config.enabled, isTrue);
+      expect(bloc.state.status.isRunning, isTrue);
+      expect(bloc.state.sourceStop, isNull);
+      expect(repository.stops, 0);
+    });
+
+    test('favourites arriving on launch restart a category rotation that is not running', () async {
+      repository.categories['Space'] = _urls('space', 3);
+      repository.config = const AutoRotateConfig(
+        enabled: true,
+        source: AutoRotateSource.category,
+        categoryName: 'Space',
+      );
+
+      bloc.add(const AutoRotateEvent.entitlementChanged(isPro: true, userId: 'u1'));
+      bloc.add(AutoRotateEvent.favouritesChanged(_urls('fav', 3)));
+      await _settle();
+
+      expect(bloc.state.status.isRunning, isTrue);
+      expect(repository.starts.single.$2, _urls('space', 3));
+    });
   });
 
   group('other sources', () {

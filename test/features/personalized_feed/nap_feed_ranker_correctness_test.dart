@@ -305,7 +305,7 @@ void main() {
       }
     });
 
-    test('getCategories caches _hasDesktopWalls within TTL and re-queries when AI filter changes', () async {
+    test('getCategories checks the desktop walls once and again when the AI filter changes', () async {
       final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
       final _MockPrism prism = _MockPrism();
       when(() => prism.fetchDesktopCompanions()).thenAnswer(

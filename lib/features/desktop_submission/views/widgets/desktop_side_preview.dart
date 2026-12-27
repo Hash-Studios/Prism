@@ -1,4 +1,5 @@
 import 'package:Prism/core/cache/prism_image_cache.dart';
+import 'package:Prism/core/widgets/cover_image.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -56,11 +57,13 @@ class DesktopSidePreview extends StatelessWidget {
               color: cs.onSurface.withValues(alpha: 0.08),
               child: Center(child: Icon(Icons.desktop_windows_outlined, color: cs.onSurfaceVariant)),
             )
-          : Image(
-              image: desktopImage!,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => ColoredBox(color: cs.surfaceContainerHighest),
+          : LayoutBuilder(
+              builder: (context, constraints) => Image(
+                image: CoverImage.forSize(desktopImage!, constraints.biggest, MediaQuery.devicePixelRatioOf(context)),
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => ColoredBox(color: cs.surfaceContainerHighest),
+              ),
             ),
     );
     final Widget desktop = width != null && height != null

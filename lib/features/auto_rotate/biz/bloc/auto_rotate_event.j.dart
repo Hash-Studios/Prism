@@ -27,6 +27,7 @@ abstract class AutoRotateEvent with _$AutoRotateEvent {
   const factory AutoRotateEvent.folderChanged({required String folderId, String? name}) = _FolderChanged;
   const factory AutoRotateEvent.folderSettled() = _FolderSettled;
   const factory AutoRotateEvent.folderStopAcknowledged() = _FolderStopAcknowledged;
+  const factory AutoRotateEvent.sourceStopAcknowledged() = _SourceStopAcknowledged;
   const factory AutoRotateEvent.chargingOnlyChanged(bool chargingOnly) = _ChargingOnlyChanged;
   const factory AutoRotateEvent.rotateNowPressed() = _RotateNowPressed;
   const factory AutoRotateEvent.favouritesSettled() = _FavouritesSettled;

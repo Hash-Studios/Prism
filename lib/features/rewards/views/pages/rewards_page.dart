@@ -4,6 +4,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
+import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/coins/coin_pill.dart';
@@ -56,6 +57,7 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
   final GlobalKey _earnKey = GlobalKey();
 
   final ScrollController _scroll = ScrollController();
+  bool _moreOpen = false;
   bool? _tabWasActive;
   bool _redeemSheetOpened = false;
   bool _redeemSheetActive = false;
@@ -140,19 +142,31 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) unawaited(CoinsService.instance.refreshCreatorProgress());
   }
 
-  /// The list builds rows lazily, so the target may not exist yet. Scroll down a screen at a time until it does.
+  /// The list builds rows lazily, so the target may not exist yet. Look a screen at a time, up and then down.
   Future<void> _scrollTo(GlobalKey key) async {
-    for (int step = 0; step < 12 && mounted && key.currentContext == null; step++) {
-      if (!_scroll.hasClients) return;
-      final ScrollPosition position = _scroll.position;
-      if (position.pixels >= position.maxScrollExtent) return;
-      _scroll.jumpTo((position.pixels + position.viewportDimension).clamp(0.0, position.maxScrollExtent));
-      await WidgetsBinding.instance.endOfFrame;
+    for (final int direction in const <int>[-1, 1]) {
+      for (int step = 0; step < 12 && mounted && key.currentContext == null; step++) {
+        if (!_scroll.hasClients) return;
+        final ScrollPosition position = _scroll.position;
+        final double next = (position.pixels + direction * position.viewportDimension).clamp(
+          0.0,
+          position.maxScrollExtent,
+        );
+        if (next == position.pixels) break;
+        _scroll.jumpTo(next);
+        await WidgetsBinding.instance.endOfFrame;
+      }
     }
     final BuildContext? target = key.currentContext;
     if (target == null || !target.mounted || !mounted) return;
     final Duration duration = context.motion(PrismDurations.slow);
     await Scrollable.ensureVisible(target, duration: duration, curve: PrismCurves.move);
+  }
+
+  void _toggleMore() {
+    PrismHaptics.tap();
+    setState(() => _moreOpen = !_moreOpen);
+    unawaited(analytics.track(RewardsCtaTappedEvent(section: 'more', cta: _moreOpen ? 'open' : 'close')));
   }
 
   void _back() => Navigator.of(context).maybePop();
@@ -192,7 +206,11 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
             sliver: SliverList.list(
               children: <Widget>[
                 if (DailyMomentConfig.enabled) ...<Widget>[
+                  const BalanceCard(),
+                  gap,
                   const DailyMomentTodayCard(),
+                  const SizedBox(height: PrismSpace.xxl),
+                  TodayCard(onOpenSpin: () => unawaited(showSpinWheel(context))),
                   KeyedSubtree(key: _earnKey, child: const RewardsEarnSection()),
                   LayoutBuilder(
                     builder: (context, constraints) => ExperimentalInlineAd(
@@ -208,46 +226,45 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
                     ),
                   ),
                   const SizedBox(height: PrismSpace.lg),
-                  PrismSectionHeader(
-                    key: const ValueKey<String>('rewards-more'),
-                    title: context.l10n.dailyMomentMore,
-                    padding: const EdgeInsets.only(bottom: PrismSpace.sm),
-                  ),
-                  PrismGroup(
-                    children: <Widget>[
-                      PrismRow(
-                        icon: Icons.calendar_today_outlined,
-                        title: context.l10n.economyDailyStreak,
-                        showChevron: true,
-                        onTap: () {
-                          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'more', cta: 'daily_streak')));
-                          showStreakDetails(context, onEarnCoins: () => _scrollTo(_earnKey));
-                        },
-                      ),
-                      PrismRow(
-                        icon: Icons.toll_outlined,
-                        title: context.l10n.economySpinTheWheel,
-                        showChevron: true,
-                        onTap: () {
-                          unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'more', cta: 'spin_wheel')));
-                          context.router.root.push(SpinWheelRoute());
-                        },
-                      ),
-                    ],
-                  ),
-                  gap,
-                  const DropCard(),
-                  RankProgressCard(onOpenShop: () => context.router.root.push(const ShopRoute())),
-                  gap,
-                  const CreatorProgressCard(),
-                  gap,
-                  TodayCard(onOpenSpin: () => unawaited(showSpinWheel(context))),
-                  gap,
-                  FreezeCard(onEarnCoins: () => _scrollTo(_earnKey)),
-                  const RewardsLinksSection(),
-                  const RewardsBadgesSection(),
-                  const RewardsCollectionSection(),
-                  const RewardsActivitySection(),
+                  _MoreRow(open: _moreOpen, onTap: _toggleMore),
+                  if (_moreOpen) ...<Widget>[
+                    gap,
+                    PrismGroup(
+                      children: <Widget>[
+                        PrismRow(
+                          icon: Icons.calendar_today_outlined,
+                          title: context.l10n.economyDailyStreak,
+                          showChevron: true,
+                          onTap: () {
+                            unawaited(
+                              analytics.track(const RewardsCtaTappedEvent(section: 'more', cta: 'daily_streak')),
+                            );
+                            showStreakDetails(context, onEarnCoins: () => _scrollTo(_earnKey));
+                          },
+                        ),
+                        PrismRow(
+                          icon: Icons.toll_outlined,
+                          title: context.l10n.economySpinTheWheel,
+                          showChevron: true,
+                          onTap: () {
+                            unawaited(analytics.track(const RewardsCtaTappedEvent(section: 'more', cta: 'spin_wheel')));
+                            context.router.root.push(SpinWheelRoute());
+                          },
+                        ),
+                      ],
+                    ),
+                    gap,
+                    const DropCard(),
+                    RankProgressCard(onOpenShop: () => context.router.root.push(const ShopRoute())),
+                    gap,
+                    const CreatorProgressCard(),
+                    gap,
+                    FreezeCard(onEarnCoins: () => _scrollTo(_earnKey)),
+                    const RewardsLinksSection(),
+                    const RewardsBadgesSection(),
+                    const RewardsCollectionSection(),
+                    const RewardsActivitySection(),
+                  ],
                 ] else ...<Widget>[
                   const RewardsHero(),
                   gap,
@@ -289,6 +306,33 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
       ),
     );
   }
+}
+
+/// Opens and closes the slower rewards: streak, Drops, rank, badges, collection and coin history.
+class _MoreRow extends StatelessWidget {
+  const _MoreRow({required this.open, required this.onTap});
+
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    key: const ValueKey<String>('rewards-more'),
+    child: Semantics(
+      expanded: open,
+      child: PrismGroup(
+        children: <Widget>[
+          PrismRow(
+            icon: Icons.more_horiz_rounded,
+            title: context.l10n.dailyMomentMore,
+            subtitle: context.l10n.economyMoreRewards,
+            trailing: Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20),
+            onTap: onTap,
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// The Rewards tab body. Kept apart from [RewardsPage] so the tab and the pushed route have distinct routes.

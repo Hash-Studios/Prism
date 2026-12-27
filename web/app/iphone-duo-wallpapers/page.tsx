@@ -16,9 +16,9 @@ export const metadata: Metadata = {
 
 export default function DuoWallpapersPage() {
   return <>
-    <Header />
+    <Header surface="dark" />
     <main className="min-h-screen bg-base-900">
-      <section className="mx-auto w-full max-w-5xl px-4 py-20 sm:px-6 sm:py-24 lg:px-8">
+      <section className="mx-auto w-full max-w-5xl px-4 pb-20 pt-32 sm:px-6 sm:pb-24 lg:px-8">
         <h1 className="max-w-3xl text-balance text-4xl font-bold tracking-tight text-white sm:text-5xl">{copy.duoWebHeading}</h1>
         <p className="mt-5 max-w-2xl text-lg leading-relaxed text-white/75">{copy.duoWebIntro}</p>
         <div className="mt-8 flex flex-wrap gap-3">

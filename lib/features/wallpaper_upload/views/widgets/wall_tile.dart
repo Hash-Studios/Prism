@@ -7,6 +7,8 @@ import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
+import 'package:Prism/core/purchases/upload_quota.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/upload/wallpaper/wall_files.dart';
 import 'package:Prism/features/wallpaper_upload/biz/wall_release.dart';
@@ -42,13 +44,29 @@ class _WallTileState extends State<WallTile> {
   /// Wall ids whose variant link was already tracked in this app run.
   static final Set<String> _trackedVariantLinks = <String>{};
 
+  /// The server gives a free upload back when the files of a pending wall from this week are deleted. It never counts
+  /// AI walls, so only the app has to give those back.
+  bool get _givesUploadBack {
+    final DateTime? createdAt = wallpaper.createdAt;
+    return !rejected &&
+        !app_state.prismUser.premium &&
+        createdAt != null &&
+        UploadQuota.countsThisWeek(createdAt) &&
+        (wallpaper.data()['isAiGenerated'] == true || hasWallFiles(wallpaper.data()));
+  }
+
   Future<void> _confirmDelete() async {
     if (_deleting) return;
     final l10n = context.l10n;
+    final bool givesUploadBack = _givesUploadBack;
     final confirmed = await showPrismConfirm(
       context,
       title: rejected ? l10n.wallpaperUploadDeleteConfirmTitle : l10n.wallUploadWithdrawTitle,
-      message: rejected ? l10n.corePopupCannotUndo : l10n.wallUploadWithdrawBody,
+      message: rejected
+          ? l10n.corePopupCannotUndo
+          : givesUploadBack
+          ? '${l10n.wallUploadWithdrawBody} ${l10n.wallUploadWithdrawSlotBack}'
+          : l10n.wallUploadWithdrawBody,
       confirmLabel: rejected ? l10n.wallUploadDeleteHistory : l10n.wallUploadWithdraw,
       destructive: true,
     );
@@ -62,6 +80,7 @@ class _WallTileState extends State<WallTile> {
         successToast: rejected ? l10n.wallpaperUploadDeleted : l10n.wallUploadWithdrawn,
         l10n: l10n,
         pendingWallData: rejected ? null : wallpaper.data(),
+        releaseUploadFrom: givesUploadBack ? wallpaper.createdAt : null,
       );
     } finally {
       if (mounted) setState(() => _deleting = false);
@@ -289,7 +308,17 @@ Future<void> _deleteDoc({
   required String successToast,
   required AppLocalizations l10n,
   Map<String, dynamic>? pendingWallData,
+  DateTime? releaseUploadFrom,
 }) async {
+  Future<void> releaseUpload() async {
+    if (releaseUploadFrom == null) return;
+    try {
+      await UploadQuota.releaseWeeklyUpload(releaseUploadFrom);
+    } catch (error, stackTrace) {
+      logger.w('Could not give the weekly upload back', tag: 'Upload', error: error, stackTrace: stackTrace);
+    }
+  }
+
   try {
     if (pendingWallData?['kind'] == 'live') {
       // Live asset deletion is blocked while the wall still references those assets.
@@ -302,6 +331,7 @@ Future<void> _deleteDoc({
         toasts.error('$successToast. ${l10n.wallpaperUploadDeleteError}');
         return;
       }
+      await releaseUpload();
       toasts.success(successToast);
       return;
     }
@@ -309,6 +339,8 @@ Future<void> _deleteDoc({
     // A pending wall still holds a weekly upload slot. Deleting its files gives the slot back.
     if (pendingWallData != null) await deleteWallFiles(pendingWallData, throwOnFailure: true);
     await firestoreClient.deleteDoc(collection, id, sourceTag: sourceTag);
+    // Last, so a withdraw that failed half way and was tried again gives one upload back, not two.
+    await releaseUpload();
     if (pendingWallData != null) analytics.track(UploadWithdrawnEvent(assetId: id));
     toasts.success(successToast);
   } on FirestoreError catch (e, st) {

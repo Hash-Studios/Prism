@@ -3,6 +3,8 @@
 ## Decisions
 
 - Search is free. No premium or coin gate.
+- Wall tags are in English. In another app language, `englishSearchQuery` changes the category, colour and AI style words the app has translated to their English names before the search. There is no translation service. Other words go out as typed, so Search always says that English words find more.
+- When the user clears or leaves a search, its filters go too. Filters set on Discover before a search stay for that search.
 - No watch version filter: `showsWatchSet` returns true for every Prism wall that is not a Duo pair, so a filter would hide only Duo pairs.
 - A kind filter, Depth Effect, Spatial Scene or **Prism walls only** makes the search Prism only. Wallhaven and Pexels are not called and there is no next page.
 - The colour filter state is not kept across app restarts. `/search` is not an app path. The link path is `/dashboard/search`.

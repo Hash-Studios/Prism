@@ -35,11 +35,19 @@ ICON_BUTTON_DIRS = ('lib/features', 'lib/core/widgets')
 STRING = re.compile(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"")
 
 
-def dart_files(root, dirs):
-    for d in dirs:
-        for path in sorted((root / d).rglob('*.dart')):
-            if not path.name.endswith(GENERATED):
-                yield path
+# Text that every match of a rule contains. Skipping the other files and lines first saves most of the time.
+KEYWORDS = {
+    **{f'banned-{name}': name for name in BANNED},
+    'curves-ease-in': 'Curves.easeIn',
+    'font-weight-thin': 'FontWeight.w',
+    'raw-colour': 'Color',
+}
+
+
+def dart_files(root, directory):
+    """[(path, text)] of the hand-written Dart files in a directory."""
+    return [(path, path.read_text(encoding='utf-8')) for path in sorted((root / directory).rglob('*.dart'))
+            if not path.name.endswith(GENERATED)]
 
 
 def call_args(text, open_index):
@@ -58,18 +66,21 @@ def call_args(text, open_index):
 def scan(root):
     """Return {rule: {relative file: [line numbers]}}."""
     hits = {}
+    files = {d: dart_files(root, d) for d in {d for _, _, dirs in LINE_RULES.values() for d in dirs} | set(ICON_BUTTON_DIRS)}
 
     def add(rule, path, line):
         hits.setdefault(rule, {}).setdefault(path.relative_to(root).as_posix(), []).append(line)
 
     for rule, (pattern, _, dirs) in LINE_RULES.items():
         regex = re.compile(pattern)
-        for path in dart_files(root, dirs):
-            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
-                if regex.search(STRING.sub("''", line).split('//')[0]):
+        keyword = KEYWORDS[rule]
+        for path, text in (file for d in dirs for file in files[d]):
+            if keyword not in text:
+                continue
+            for number, line in enumerate(text.splitlines(), 1):
+                if keyword in line and regex.search(STRING.sub("''", line).split('//')[0]):
                     add(rule, path, number)
-    for path in dart_files(root, ICON_BUTTON_DIRS):
-        text = path.read_text(encoding='utf-8')
+    for path, text in (file for d in ICON_BUTTON_DIRS for file in files[d]):
         for match in re.finditer(r'(?<![\w.])IconButton(?:\.(?:filled|filledTonal|outlined))?\(', text):
             if not re.search(r'\btooltip\s*:', call_args(text, match.end() - 1)):
                 add('icon-button-tooltip', path, text.count('\n', 0, match.start()) + 1)

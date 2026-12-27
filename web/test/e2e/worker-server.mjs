@@ -5,7 +5,7 @@ import worker from '../../../infra/cloudflare/worker/src/index.ts';
 
 const PORT = Number(process.env.PORT ?? 3108);
 const SITE = 'https://prismwalls.com';
-const FIRESTORE_PREFIX = 'https://firestore.googleapis.com/v1/projects/prism-test/databases/(default)/documents/';
+const FIRESTORE_PREFIX = 'https://firestore.us.rep.googleapis.com/v1/projects/prism-test/databases/(default)/documents/';
 const PREVIEW_PREFIX = 'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview';
 const THUMB = 'https://img.prismwalls.com/previews/aaa.img';
 const DESKTOP_THUMB = 'https://img.prismwalls.com/previews/desktop-dw1.jpg';

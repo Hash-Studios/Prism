@@ -85,6 +85,7 @@ class AnalyticsSessionManager {
   bool _inBackground = false;
   DateTime? _pausedAt;
   DateTime? _firstLaunchAtUtc;
+  DateTime? _previousSessionAt;
   int _sessionNumber = 0;
   int? _daysSinceLastSession;
   int _coldDaysSinceInstall = 0;
@@ -112,6 +113,9 @@ class AnalyticsSessionManager {
   DateTime? get firstLaunchAtUtc => _firstLaunchAtUtc;
 
   int? get daysSinceLastSession => _daysSinceLastSession;
+
+  /// When the user last left Prism before this session. Null in the first session.
+  DateTime? get previousSessionAt => _previousSessionAt;
 
   bool get isInBackground => _inBackground;
 
@@ -190,7 +194,7 @@ class AnalyticsSessionManager {
     final DateTime nowUtc = _clock().toUtc();
     final SettingsLocalDataSource? settings = _settings();
 
-    final DateTime? previousSessionAt = _readLastSessionAt(settings);
+    final DateTime? previousSessionAt = _previousSessionAt = _readLastSessionAt(settings);
     final ({int sessionNumber, DateTime firstLaunchAt}) state = _readOrAdvanceSessionState(settings, nowUtc);
     _sessionNumber = state.sessionNumber;
     _firstLaunchAtUtc = state.firstLaunchAt;
@@ -366,6 +370,7 @@ class AnalyticsSessionManager {
   }) {
     _currentSessionId = _idGenerator();
     _sessionNumber += 1;
+    _previousSessionAt = previousSessionAt;
     _endSequence = 0;
     _lastEmittedDurationMs = 0;
 

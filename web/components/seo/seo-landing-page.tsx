@@ -17,10 +17,10 @@ export function SeoLandingPage({ content }: SeoLandingPageProps) {
 
   return (
     <>
-      <Header />
+      <Header surface="dark" />
 
-      <main className="min-h-screen bg-hero-noise">
-        <section className="border-b border-white/10 py-20 sm:py-24">
+      <main className="min-h-screen bg-base-900 bg-hero-noise">
+        <section className="border-b border-white/10 pb-20 pt-32 sm:pb-24">
           <div className="mx-auto w-full max-w-5xl px-4 sm:px-6 lg:px-8">
             <Badge>Wallpaper personalization</Badge>
             <h1 className="mt-5 text-balance text-4xl font-bold tracking-tight text-white sm:text-5xl">

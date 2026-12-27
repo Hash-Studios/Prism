@@ -192,6 +192,36 @@ void main() {
     expect(find.text('20'), findsOneWidget, reason: 'the cost is shown as a number');
     expect(find.byType(Glint), findsOneWidget);
   });
+
+  testWidgets('a balance below zero says that a refund caused it', (tester) async {
+    CoinsService.instance.balanceNotifier.value = -20;
+    addTearDown(() => CoinsService.instance.balanceNotifier.value = 0);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => showCoinGateSheet<void>(
+                context,
+                title: 'Download',
+                cost: 10,
+                message: (missing) => 'You need $missing more coins.',
+                options: const [],
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('You need 30 more coins.'), findsOneWidget);
+    expect(find.textContaining(AppLocalizationsEn().economyRefundDebt(20)), findsOneWidget);
+  });
 }
 
 double _contrastRatio(Color foreground, Color background) {

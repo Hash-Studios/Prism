@@ -154,13 +154,19 @@ void main() {
     expect(find.text(AppLocalizationsEn().economyBadgePixelArtist), findsNothing);
   });
 
-  testWidgets('daily moment places Today, Earn, Spend and More in order', (tester) async {
+  testWidgets('daily moment leads with the balance and folds the rest under More', (tester) async {
     await pumpPage(tester, enabled: true);
+    final balance = find.byType(BalanceCard);
+    final quests = find.byType(TodayCard);
     final today = find.byType(DailyMomentTodayCard);
     final earn = find.byType(RewardsEarnSection);
     final spend = find.byType(RewardsSpendSection);
     final more = find.byKey(const ValueKey<String>('rewards-more'));
     final moreRows = find.text(AppLocalizationsEn().economySpinTheWheel);
+    expect(balance, findsOneWidget);
+    expect(tester.getTopLeft(balance).dy, lessThan(tester.getTopLeft(today).dy));
+    expect(tester.getTopLeft(today).dy, lessThan(tester.getTopLeft(quests).dy));
+    expect(tester.getTopLeft(quests).dy, lessThanOrEqualTo(tester.getTopLeft(earn).dy));
     expect(today, findsOneWidget);
     expect(earn, findsOneWidget);
     expect(spend, findsOneWidget);
@@ -169,12 +175,34 @@ void main() {
     expect(tester.getTopLeft(earn).dy, lessThan(tester.getTopLeft(spend).dy));
     expect(tester.getTopLeft(spend).dy, lessThan(tester.getTopLeft(more).dy));
     expect(find.byType(RewardsHero), findsNothing);
-    expect(find.byType(BalanceCard), findsNothing);
     expect(find.byType(CoinBalancePill), findsNothing);
+    expect(quests, findsOneWidget);
+    const folded = <Type>[
+      DropCard,
+      RankProgressCard,
+      CreatorProgressCard,
+      FreezeCard,
+      RewardsLinksSection,
+      RewardsBadgesSection,
+      RewardsCollectionSection,
+      RewardsActivitySection,
+    ];
+    for (final section in folded) {
+      expect(find.byType(section), findsNothing, reason: '$section');
+    }
+    expect(moreRows, findsNothing);
+
+    await tester.tap(more);
+    await tester.pump();
+    for (final section in folded) {
+      expect(find.byType(section), findsOneWidget, reason: '$section');
+    }
     expect(moreRows, findsOneWidget);
-    expect(find.byType(TodayCard), findsOneWidget);
     expect(find.text(AppLocalizationsEn().economyDailyStreak), findsOneWidget);
-    expect(find.text(AppLocalizationsEn().economySpinTheWheel), findsOneWidget);
+
+    await tester.tap(more);
+    await tester.pump();
+    expect(find.byType(RankProgressCard), findsNothing);
   });
 
   testWidgets('legacy layout keeps hero, quests and balance', (tester) async {

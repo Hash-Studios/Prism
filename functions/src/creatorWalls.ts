@@ -128,6 +128,23 @@ async function eligibleAccount(uid: string): Promise<"" | "ineligible" | "too_ne
   return "";
 }
 
+async function ownsApprovedWall(uid: string,
+  read: (query: admin.firestore.Query) => Promise<admin.firestore.QuerySnapshot>): Promise<boolean> {
+  const approved = db.collection("walls").where("creatorUid", "==", uid).where("review", "==", true).limit(20);
+  let query = approved;
+  for (;;) {
+    const page = await read(query);
+    if (page.docs.some((doc) => approvedWall(doc.data()))) return true;
+    if (page.size < 20) return false;
+    query = approved.startAfter(page.docs[page.size - 1]);
+  }
+}
+
+/** True when the seller rules of `setWallPrice` pass for this account, before any wall is uploaded. */
+export async function canSellWalls(uid: string): Promise<boolean> {
+  return await eligibleAccount(uid) === "" && ownsApprovedWall(uid, (query) => query.get());
+}
+
 export interface SetWallPriceResponse {success: boolean; reason: string; price: number}
 
 /** Puts a price on, changes or removes (price 0) the price of the caller's own original upload. */
@@ -183,16 +200,8 @@ export const setWallPrice = onCall(
           return refused("creator_wall_not_original");
         }
       }
-      let hasApprovedWall = wall.review === true && approvedWall(wall);
-      let cursor: admin.firestore.QueryDocumentSnapshot | undefined;
-      while (!hasApprovedWall) {
-        let query = db.collection("walls").where("creatorUid", "==", uid).where("review", "==", true).limit(20);
-        if (cursor) query = query.startAfter(cursor);
-        const page = await tx.get(query);
-        hasApprovedWall = page.docs.some((doc) => approvedWall(doc.data()));
-        if (hasApprovedWall || page.size < 20) break;
-        cursor = page.docs[page.size - 1];
-      }
+      const hasApprovedWall = wall.review === true && approvedWall(wall) ||
+        await ownsApprovedWall(uid, (query) => tx.get(query));
       if (!hasApprovedWall) {
         return refused("creator_wall_seller_no_approved_wall");
       }

@@ -137,7 +137,7 @@ void main() {
     expect(query.limit, 100);
   });
 
-  test('reject moves the wall to rejectedWalls and notifies its creator', () async {
+  test('reject moves the wall to rejectedWalls and leaves the creator notice to the server', () async {
     const FirestoreDocument wall = FirestoreDocument('wall-1', <String, dynamic>{
       'email': 'creator@example.com',
       'wallpaper_thumb': 'https://example.com/wall.jpg',
@@ -162,9 +162,7 @@ void main() {
     expect(rejected['review'], isFalse);
     expect(rejected['rejectionReason'], 'Wrong aspect ratio');
     expect(rejected['rejectedAt'], isA<DateTime>());
-    expect(client.writes.single.op, 'add');
-    expect(client.writes.single.collection, FirebaseCollections.notifications);
-    expect((client.writes.single.data!['notification'] as Map<String, dynamic>)['body'], 'Wrong aspect ratio');
+    expect(client.writes, isEmpty);
   });
 
   test('report rejection uses the current creator even when the replacement has the same review flag', () async {
@@ -176,7 +174,6 @@ void main() {
       client.docs[FirebaseCollections.walls]!['reported'] = {'review': true, 'email': 'current@example.com'};
     };
     expect(await repository.rejectWallByFirestoreDocumentId('reported', reason: 'Violation'), isTrue);
-    expect(client.docs[FirebaseCollections.notifications]!.values.single['modifier'], 'current@example.com');
     expect(client.docs[FirebaseCollections.rejectedWalls]!['reported']!['email'], 'current@example.com');
   });
 
