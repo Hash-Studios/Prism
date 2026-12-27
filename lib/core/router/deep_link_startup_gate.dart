@@ -30,12 +30,14 @@ class DeepLinkStartupGate {
   /// True once the splash and onboarding are gone, or when no app router runs.
   static bool get isStartupOver => _current?.isReady ?? true;
 
-  /// True while the Home tab is the page on screen, or when no app router runs.
+  /// True while the Home tab is on screen with no sheet or dialog over it, or when no app router runs.
   static bool get isHomeOnTop {
     final StackRouter? router = _current?._router;
     if (router == null) return true;
     // The dashboard is the top route itself until its tabs are built.
-    return router.hasEntries && const <String>{DashboardRoute.name, HomeTabRoute.name}.contains(router.topRoute.name);
+    return router.hasEntries &&
+        !router.hasPagelessTopRoute &&
+        const <String>{DashboardRoute.name, HomeTabRoute.name}.contains(router.topRoute.name);
   }
 
   final StackRouter _router;

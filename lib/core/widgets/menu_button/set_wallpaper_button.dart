@@ -1012,11 +1012,11 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
   bool isLoading = false;
   bool _flowActive = false;
 
-  Future<void> _maybePromptNotificationPermission(bool enabled) async {
-    if (!enabled || !mounted) return;
+  Future<void> _maybePromptNotificationPermission(BuildContext page, bool enabled) async {
+    if (!enabled) return;
     try {
       await NotificationPermissionPromptService.instance.maybePromptAfterValueAction(
-        context,
+        page,
         sourceTag: 'notifications.permission_after_set_wallpaper',
       );
     } catch (e, st) {
@@ -1086,30 +1086,32 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
       unawaited(RatePromptService.instance.recordFailure());
     }
     if (result?.isSuccess ?? false) {
-      if (!mounted) return;
-      tap.onSet?.call();
       await _afterSet(tap, owner);
     }
   }
 
-  /// What may open after a wallpaper is set, now or by a retry. At most one question opens.
+  /// Reports a wallpaper that was set, now or by a retry, and opens at most one question.
   Future<void> _afterSet(SetWallpaperButton tap, String owner) async {
-    if (!mounted || !_isSignedInOwner(owner)) return;
-    if (await FirstWallpaperPaywall.maybeShow(context, source: 'first_wallpaper_set')) {
-      if (mounted && _isSignedInOwner(owner)) {
+    if (!mounted) return;
+    // [SetWallpaperButton.onSet] can remove this button, as it does in a selection bar, so the questions use the page.
+    final BuildContext page = ModalRoute.of(context)?.subtreeContext ?? context;
+    tap.onSet?.call();
+    if (!page.mounted || !_isSignedInOwner(owner)) return;
+    if (await FirstWallpaperPaywall.maybeShow(page, source: 'first_wallpaper_set')) {
+      if (_isSignedInOwner(owner)) {
         unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.wallpaperSet, ask: false));
       }
       return;
     }
-    if (!mounted || !_isSignedInOwner(owner)) return;
-    if (ModalRoute.of(context)?.isCurrent != false) {
-      await _maybePromptNotificationPermission(tap.promptNotificationPermissionOnSuccess);
+    if (!page.mounted || !_isSignedInOwner(owner)) return;
+    if (ModalRoute.of(page)?.isCurrent != false) {
+      await _maybePromptNotificationPermission(page, tap.promptNotificationPermissionOnSuccess);
     }
-    if (!mounted || !_isSignedInOwner(owner)) return;
+    if (!page.mounted || !_isSignedInOwner(owner)) return;
     unawaited(
       RatePromptService.instance.maybePrompt(
         RatePromptTrigger.wallpaperSet,
-        ask: ModalRoute.of(context)?.isCurrent != false,
+        ask: ModalRoute.of(page)?.isCurrent != false,
       ),
     );
   }

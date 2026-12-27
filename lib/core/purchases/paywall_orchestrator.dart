@@ -97,7 +97,8 @@ class PaywallOrchestrator {
   ValueListenable<bool> get presenting => _presentationGate.presenting;
 
   /// [canPresent] is read again after every wait before a page opens. [onPresented] runs when a page really opened, also
-  /// when the result is an error later. It can run more than once.
+  /// when the result is an error later. It can run more than once. [onOpening] runs right before the native page opens,
+  /// because its SDK says only afterwards whether it did.
   Future<PaywallResultValue> present({
     required String placement,
     required String source,
@@ -105,6 +106,7 @@ class PaywallOrchestrator {
     BuildContext? context,
     bool quietWhenUnavailable = false,
     bool Function()? canPresent,
+    VoidCallback? onOpening,
     VoidCallback? onPresented,
   }) => _presentationGate.run(() async {
     _activePresentations++;
@@ -117,6 +119,7 @@ class PaywallOrchestrator {
         context: context,
         quietWhenUnavailable: quietWhenUnavailable,
         canPresent: canPresent,
+        onOpening: onOpening,
         onPresented: onPresented,
       );
     } finally {
@@ -132,6 +135,7 @@ class PaywallOrchestrator {
     AppLocalizations? messages,
     BuildContext? context,
     bool Function()? canPresent,
+    VoidCallback? onOpening,
     VoidCallback? onPresented,
   }) async {
     if (!app_state.prismUser.loggedIn) {
@@ -148,6 +152,7 @@ class PaywallOrchestrator {
       context: presentationContext,
       quietWhenUnavailable: quietWhenUnavailable,
       canPresent: canPresent,
+      onOpening: onOpening,
       onPresented: onPresented,
     );
   }
@@ -189,6 +194,7 @@ class PaywallOrchestrator {
     AppLocalizations? messages,
     BuildContext? context,
     bool Function()? canPresent,
+    VoidCallback? onOpening,
     VoidCallback? onPresented,
   }) async {
     if (canPresent != null && !canPresent()) return PaywallResultValue.notPresented;
@@ -211,6 +217,7 @@ class PaywallOrchestrator {
             source: source,
             context: context,
             canPresent: canPresent,
+            onOpening: onOpening,
             onPresented: onPresented,
           )
         : PaywallResultValue.notPresented;
@@ -290,6 +297,7 @@ class PaywallOrchestrator {
     required String source,
     BuildContext? context,
     bool Function()? canPresent,
+    VoidCallback? onOpening,
     VoidCallback? onPresented,
   }) async {
     final String requestedUserId = app_state.prismUser.id.trim();
@@ -394,6 +402,7 @@ class PaywallOrchestrator {
             sheetOffering,
             placement: placement,
             source: source,
+            onOpening: onOpening,
             onPresented: onPresented,
           );
         } finally {
@@ -486,10 +495,12 @@ class PaywallOrchestrator {
     Offering offering, {
     required String placement,
     required String source,
+    VoidCallback? onOpening,
     VoidCallback? onPresented,
   }) async {
     Package? selectedPackage;
     PurchasesErrorCode? lastPurchaseError;
+    onOpening?.call();
     final PaywallResult paywallResult = await RevenueCatUI.presentPaywall(
       offering: offering,
       onPurchaseStarted: (package) {

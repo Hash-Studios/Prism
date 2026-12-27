@@ -6,8 +6,10 @@ import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/purchases/annual_trial.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/purchases/trial_reminder.dart';
+import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/features/premium/views/pages/trial_timeline_page.dart';
@@ -1168,6 +1170,37 @@ void main() {
           onPresented: () => presented++,
         );
         expect(presented, calls);
+      });
+    }
+
+    for (final (String name, Future<String> Function() reply, bool shown)
+        in <(String, Future<String> Function(), bool)>[
+          ('closed', () async => 'CANCELLED', true),
+          ('not presented', () async => 'NOT_PRESENTED', false),
+          ('failed to open', () async => throw PlatformException(code: 'no_activity'), false),
+        ]) {
+      testWidgets('the first-wallpaper paywall is stored as shown while the native page is open: $name', (
+        tester,
+      ) async {
+        FirstWallpaperPaywall.resetSession();
+        StartupModalSlot.reset();
+        bool isDue() => settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false);
+        bool? dueWhileOpen;
+        await installPaywall(
+          present: () {
+            dueWhileOpen = isDue();
+            return reply();
+          },
+        );
+        await FirstWallpaperPaywall.arm(settings);
+        await tester.pumpWidget(const SizedBox());
+        final BuildContext context = tester.element(find.byType(SizedBox));
+
+        final bool? result = await tester.runAsync(() => FirstWallpaperPaywall.maybeShow(context, source: 'test'));
+
+        expect(dueWhileOpen, isFalse, reason: 'the phone can end the app while the page is open');
+        expect(result, shown);
+        expect(isDue(), !shown);
       });
     }
 

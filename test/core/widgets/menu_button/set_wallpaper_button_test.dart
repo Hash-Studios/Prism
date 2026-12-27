@@ -192,7 +192,24 @@ void main() {
     WallpaperTarget? target,
     String url = '/tmp/wall.png',
     bool promptNotificationPermissionOnSuccess = false,
+    ValueNotifier<bool>? selecting,
   }) async {
+    final Widget button = SetWallpaperButton(
+      url: url,
+      wallpaperSource: source,
+      wallpaperId: wallpaperId,
+      thumbnailUrl: thumbnailUrl,
+      promptNotificationPermissionOnSuccess: promptNotificationPermissionOnSuccess,
+      onSet: onSet,
+      label: label,
+      entryPoint: entryPoint,
+      notes: notes,
+      onMatchAccent: onMatchAccent,
+      prepareSource: prepareSource,
+      prepareAuthorized: prepareAuthorized,
+      primary: primary,
+      target: target,
+    );
     const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (call) async => true);
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, null));
@@ -209,22 +226,12 @@ void main() {
 
         home: Scaffold(
           body: Center(
-            child: SetWallpaperButton(
-              url: url,
-              wallpaperSource: source,
-              wallpaperId: wallpaperId,
-              thumbnailUrl: thumbnailUrl,
-              promptNotificationPermissionOnSuccess: promptNotificationPermissionOnSuccess,
-              onSet: onSet,
-              label: label,
-              entryPoint: entryPoint,
-              notes: notes,
-              onMatchAccent: onMatchAccent,
-              prepareSource: prepareSource,
-              prepareAuthorized: prepareAuthorized,
-              primary: primary,
-              target: target,
-            ),
+            child: selecting == null
+                ? button
+                : ValueListenableBuilder<bool>(
+                    valueListenable: selecting,
+                    builder: (_, bool show, _) => show ? button : const SizedBox(),
+                  ),
           ),
         ),
       ),
@@ -1017,7 +1024,8 @@ void main() {
     });
     final _Client client = _Client(status: aw.WallpaperOperationStatus.failed);
     aw.AsyncWallpaper.debugSetClient(client);
-    await pumpButton(tester, label: 'Set');
+    int setCalls = 0;
+    await pumpButton(tester, label: 'Set', onSet: () => setCalls++);
 
     await tester.tap(find.text(l10n.coreSet));
     await tester.pumpAndSettle();
@@ -1027,10 +1035,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(shown, isEmpty);
     client.status = aw.WallpaperOperationStatus.applied;
+    expect(setCalls, 0);
     await tester.tap(find.text(l10n.coreTryAgain));
     await tester.pumpAndSettle(const Duration(seconds: 2));
 
     expect(shown, <String>['first_wallpaper_set']);
+    expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 1);
+    expect(setCalls, 1, reason: 'the set worked, so its stats and coins count too');
+  });
+
+  testWidgets('a Set in a selection bar still opens the first-wallpaper paywall when the bar goes away', (
+    tester,
+  ) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    await FirstWallpaperPaywall.arm(settings);
+    app_state.prismUser
+      ..loggedIn = true
+      ..id = 'selection-user';
+    final Completer<void> plansLoaded = Completer<void>();
+    final List<bool> pageIsThere = <bool>[];
+    FirstWallpaperPaywall.presentOverride = (context, _) async {
+      await plansLoaded.future;
+      pageIsThere.add(context.mounted);
+      return context.mounted ? PaywallResultValue.cancelled : PaywallResultValue.notPresented;
+    };
+    final ValueNotifier<bool> selecting = ValueNotifier<bool>(true);
+    addTearDown(() {
+      FirstWallpaperPaywall.presentOverride = null;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      selecting.dispose();
+    });
+    aw.AsyncWallpaper.debugSetClient(_Client());
+    await pumpButton(tester, label: 'Set', onSet: () => selecting.value = false, selecting: selecting);
+
+    await tester.tap(find.text(l10n.coreSet));
+    await tester.pumpAndSettle();
+    expect(find.byType(SetWallpaperButton), findsNothing);
+    plansLoaded.complete();
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    expect(pageIsThere, <bool>[true]);
+    expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: true), isFalse);
     expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 1);
   });
 

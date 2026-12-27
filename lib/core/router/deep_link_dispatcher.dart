@@ -12,6 +12,7 @@ import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
 import 'package:Prism/core/router/push_tap_startup.dart';
+import 'package:Prism/core/router/short_link_resolver.dart';
 import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
@@ -58,6 +59,9 @@ class DeepLinkDispatcher {
   /// a wallpaper link behind another link before onboarding ends.
   final List<DeepLinkActionEntity> _waiting = <DeepLinkActionEntity>[];
   DeepLinkActionEntity? _published;
+
+  /// Short links that turned out to open no content.
+  final Expando<bool> _opensNoContent = Expando<bool>();
   PageRouteInfo? _dailyMomentTarget;
   final Map<String, Future<DeepLinkDispatchResult>> _sharedImages = <String, Future<DeepLinkDispatchResult>>{};
   final Map<String, Future<DeepLinkDispatchResult>> _pendingSharedTexts = <String, Future<DeepLinkDispatchResult>>{};
@@ -246,11 +250,27 @@ class DeepLinkDispatcher {
     _ => false,
   };
 
+  DeepLinkActionEntity? get _firstWaiting =>
+      _waiting.where((action) => _opensContent(action) && _opensNoContent[action] != true).firstOrNull ??
+      _waiting.firstOrNull;
+
   void _addWaiting(DeepLinkActionEntity action) {
     if (_opensOnboarding(action) || _disposed.isCompleted) return;
     _waiting.add(action);
-    _published = _waiting.firstWhere(_opensContent, orElse: () => _waiting.first);
+    _published = _firstWaiting;
     DeepLinkStartupGate.waitingLink.value = _published;
+    if (action is ShortCodeIntent) unawaited(_checkShortLink(action));
+  }
+
+  /// A short link counts as content until the server says what it opens. An invite or a dead link must not hide a
+  /// wallpaper link that waits behind it. This shares the request that [_enqueue] started.
+  Future<void> _checkShortLink(ShortCodeIntent action) async {
+    final ShortLinkResult result = await ShortLinkResolver(
+      client: navigation.httpClient,
+      parser: navigation.parser,
+    ).resolve(action.code);
+    _opensNoContent[action] = !(result is ShortLinkResolved && _opensContent(result.action));
+    _publishWaiting();
   }
 
   void _removeWaiting(DeepLinkActionEntity action) {
@@ -261,7 +281,7 @@ class DeepLinkDispatcher {
   void _publishWaiting() {
     // A restart may have put a link of the next dispatcher there.
     if (_published == null || !identical(DeepLinkStartupGate.waitingLink.value, _published)) return;
-    _published = _waiting.where(_opensContent).firstOrNull ?? _waiting.firstOrNull;
+    _published = _firstWaiting;
     DeepLinkStartupGate.waitingLink.value = _published;
   }
 

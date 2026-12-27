@@ -63,9 +63,14 @@ abstract final class FirstWallpaperPaywall {
       late final PaywallResultValue result;
       bool shown = false;
       Future<void>? stored;
+      bool isOwner() => app_state.prismUser.loggedIn && app_state.prismUser.id == ownerId;
+      void store() {
+        if (isOwner()) stored ??= _clearDue(settings, ownerId);
+      }
+
       void onPresented() {
         shown = true;
-        if (app_state.prismUser.loggedIn && app_state.prismUser.id == ownerId) stored ??= _clearDue(settings, ownerId);
+        store();
       }
 
       await StartupModalSlot.holdWhile(() async {
@@ -77,13 +82,24 @@ abstract final class FirstWallpaperPaywall {
                   context: context,
                   quietWhenUnavailable: true,
                   canPresent: canShow,
+                  // The phone can end the app while the native page is open, so this must not wait for its result.
+                  onOpening: store,
                   onPresented: onPresented,
                 ));
       }, markShown: false);
-      if (!_neverShown.contains(result)) onPresented();
+      // An account change ends the load with one of these before a page opens.
+      final bool stoppedByAccountChange =
+          !isOwner() && (result == PaywallResultValue.error || result == PaywallResultValue.guestSignInRequired);
+      if (!_neverShown.contains(result) && !stoppedByAccountChange) onPresented();
       await stored;
-      if (!shown && app_state.prismUser.loggedIn && app_state.prismUser.id == ownerId && app_state.prismUser.premium) {
-        await _clearDue(settings, ownerId);
+      if (!shown && isOwner()) {
+        if (app_state.prismUser.premium) {
+          await _clearDue(settings, ownerId);
+        } else if (stored != null) {
+          // The native page did not open after all.
+          _shownButNotStoredFor = null;
+          await arm(settings);
+        }
       }
       return shown;
     } catch (error, stackTrace) {

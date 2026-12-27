@@ -1073,6 +1073,52 @@ void main() {
     expect(DeepLinkStartupGate.waitingLink.value, isNull);
   });
 
+  testWidgets('a short link hides a waiting wallpaper link only when it opens content', (tester) async {
+    await mount(tester);
+    for (final (String? target, bool hides) in <(String?, bool)>[
+      ('https://prismwalls.com/refer?inviterId=alice', false),
+      (null, false),
+      ('https://prismwalls.com/share?id=short&source=prism', true),
+    ]) {
+      dispatcher.dispose();
+      final Completer<http.Response> lookup = Completer<http.Response>();
+      dispatcher = create(
+        whenReady: () => Completer<bool>().future,
+        whenBootstrapped: () async => true,
+        navigation: DeepLinkNavigation(httpClient: MockClient((_) => lookup.future), onReferral: (_) async {}),
+      );
+      final Future<DeepLinkDispatchResult> short = dispatcher.openUri(
+        Uri.parse('https://prismwalls.com/l/first123'),
+        source: DeepLinkSourceValue.appLinks,
+      );
+      final Future<DeepLinkDispatchResult> wall = dispatcher.openUri(
+        Uri.parse('https://prismwalls.com/share?id=second&source=prism'),
+        source: DeepLinkSourceValue.appLinks,
+      );
+      await tester.pump();
+      expect(DeepLinkStartupGate.waitingLink.value, isA<ShortCodeIntent>(), reason: '$target');
+
+      lookup.complete(
+        target == null
+            ? http.Response('gone', 404)
+            : http.Response(jsonEncode(<String, String>{'canonical_url': target}), 200),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        DeepLinkStartupGate.waitingLink.value,
+        hides ? isA<ShortCodeIntent>() : isA<ShareLinkIntent>(),
+        reason: '$target',
+      );
+
+      dispatcher.cancel();
+      await tester.pump();
+      expect(await short, DeepLinkDispatchResult.cancelled);
+      expect(await wall, DeepLinkDispatchResult.cancelled);
+      expect(DeepLinkStartupGate.waitingLink.value, isNull);
+    }
+  });
+
   testWidgets('cancel clears waitingLink and cannot wipe out a link queued after sign-out', (tester) async {
     await mount(tester);
     dispatcher.dispose();

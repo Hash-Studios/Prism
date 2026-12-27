@@ -203,6 +203,22 @@ void main() {
     expect(await maybeShow(tester), isTrue);
   });
 
+  testWidgets('an account change that stops the load does not count as shown', (tester) async {
+    for (final PaywallResultValue stopped in <PaywallResultValue>[
+      PaywallResultValue.error,
+      PaywallResultValue.guestSignInRequired,
+    ]) {
+      app_state.prismUser = profileUser(id: 'user-a');
+      await FirstWallpaperPaywall.arm(settings);
+      FirstWallpaperPaywall.presentOverride = (_, source) async {
+        app_state.prismUser = profileUser(id: 'user-b');
+        return stopped;
+      };
+      expect(await maybeShow(tester), isFalse, reason: stopped.name);
+      expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isTrue, reason: stopped.name);
+    }
+  });
+
   testWidgets('clears due if the same user becomes Pro during load, and never clears another account', (tester) async {
     await FirstWallpaperPaywall.arm(settings);
     FirstWallpaperPaywall.presentOverride = (_, source) async {

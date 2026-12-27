@@ -465,6 +465,43 @@ void main() {
       expect(settings.get<bool>('notificationPermissionPromptedV2', defaultValue: false), isFalse);
     });
 
+    testOnIOS('does not open over a sheet on Home', (tester) async {
+      final router = StubAppRouter();
+      final gate = DeepLinkStartupGate(router: router);
+      addTearDown(gate.dispose);
+      final tracking = Completer<bool>();
+      AdConsent.instance = AdConsent(requestTracking: () => tracking.future);
+      await tester.pumpWidget(
+        MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          routerConfig: router.config(),
+        ),
+      );
+      await tester.pump();
+      gate.markBootstrapCompleted();
+      unawaited(service.askOnFirstHome(() => router.navigatorKey.currentContext, sourceTag: 'onboarding'));
+      unawaited(router.replaceAll(<PageRouteInfo>[const DashboardRoute()]));
+      await arriveHome(tester);
+      expect(DeepLinkStartupGate.isHomeOnTop, isTrue);
+      unawaited(
+        showModalBottomSheet<void>(
+          context: router.navigatorKey.currentContext!,
+          builder: (_) => const Text('wallpaper options'),
+        ),
+      );
+      await settle(tester);
+      expect(find.text('wallpaper options'), findsOneWidget);
+      tracking.complete(true);
+      await settle(tester);
+
+      expect(find.text('Get the Wall of the Day'), findsNothing);
+      expect(service.holdsHome(DateTime.now()), isFalse);
+      router.navigatorKey.currentState!.pop();
+      await settle(tester);
+      expect(DeepLinkStartupGate.isHomeOnTop, isTrue);
+    });
+
     testOnIOS('opens on Home when the app router runs', (tester) async {
       final router = StubAppRouter();
       final gate = DeepLinkStartupGate(router: router);
