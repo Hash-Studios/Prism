@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Harness {
-  _Harness({this.available = true, this.slotFree = true, this.requestThrows = false}) {
+  _Harness({this.available = true, this.slotFree = true, this.requestThrows = false, this.realSlot = false}) {
     service = RatePromptService(
       read: <T>(String key, T defaultValue) => (store[key] as T?) ?? defaultValue,
       write: (String key, Object? value) async => store[key] = value,
@@ -16,14 +18,20 @@ class _Harness {
       appVersion: () => version,
       claimStartupSlot: () {
         claims += 1;
-        return slotFree;
+        return realSlot ? StartupModalSlot.tryClaim() : slotFree;
       },
-      isReviewAvailable: () async => available,
+      isReviewAvailable: () async {
+        onAvailable?.call();
+        return available;
+      },
       requestReview: () async {
         order.add('request');
         if (requestThrows) throw StateError('store down');
       },
-      wait: (Duration duration) async => order.add('wait:${duration.inSeconds}'),
+      wait: (Duration duration) async {
+        order.add('wait:${duration.inSeconds}');
+        onWait?.call();
+      },
       track: (AnalyticsEvent event) async => events.add(event),
     );
   }
@@ -31,6 +39,9 @@ class _Harness {
   final bool available;
   final bool slotFree;
   final bool requestThrows;
+  final bool realSlot;
+  void Function()? onWait;
+  void Function()? onAvailable;
   int sessionNumber = 4;
   final Map<String, Object?> store = <String, Object?>{};
   final List<AnalyticsEvent> events = <AnalyticsEvent>[];
@@ -42,6 +53,13 @@ class _Harness {
   late final RatePromptService service;
 
   int get requests => order.where((String step) => step == 'request').length;
+
+  void expectNothingAsked() {
+    expect(requests, 0);
+    expect(events, isEmpty);
+    expect(store.containsKey(RatePromptService.lastAskAtKey), isFalse);
+    expect(store.containsKey(RatePromptService.askVersionKey), isFalse);
+  }
 
   Future<void> actions(int count, [RatePromptTrigger trigger = RatePromptTrigger.wallpaperSet]) async {
     for (var i = 0; i < count; i++) {
@@ -225,8 +243,7 @@ void main() {
 
     page.complete();
     await open;
-    // The next start of the app frees the slot.
-    StartupModalSlot.reset();
+    expect(StartupModalSlot.shown.value, isFalse, reason: 'a skipped ask must not use up the slot of this session');
     await service.maybePrompt(RatePromptTrigger.favourite);
     expect(requests, 1);
     expect(store.containsKey(RatePromptService.lastAskAtKey), isTrue);
@@ -257,6 +274,72 @@ void main() {
     paywallOpen = false;
     await service.maybePrompt(RatePromptTrigger.favourite);
     expect(requests, 1);
+  });
+
+  test('does not ask over a page that opened while the store answered', () async {
+    addTearDown(StartupModalSlot.reset);
+    final h = _Harness(realSlot: true);
+    final Completer<void> page = Completer<void>();
+    h.onAvailable = () => unawaited(StartupModalSlot.holdWhile(() => page.future));
+
+    await h.actions(3);
+
+    h.expectNothingAsked();
+    page.complete();
+  });
+
+  test('does not ask over a prompt that took the slot during the wait', () async {
+    addTearDown(StartupModalSlot.reset);
+    final h = _Harness(realSlot: true);
+    // The session ended sheet takes the slot this way, also when another prompt has it.
+    h.onWait = () => StartupModalSlot.shown.value = true;
+
+    await h.actions(3);
+
+    h.expectNothingAsked();
+  });
+
+  test('does not ask while the paywall orchestrator presents', () async {
+    addTearDown(StartupModalSlot.reset);
+    final presenting = PaywallOrchestrator.instance.presenting as ValueNotifier<bool>;
+    addTearDown(() => presenting.value = false);
+    final h = _Harness(realSlot: true)..onWait = () => presenting.value = true;
+
+    await h.actions(3);
+
+    h.expectNothingAsked();
+  });
+
+  test('does not ask when a set or download failed during the wait', () async {
+    final h = _Harness();
+    h.onWait = () => unawaited(h.service.recordFailure());
+
+    await h.actions(3);
+
+    h.expectNothingAsked();
+  });
+
+  test('stores nothing when the store check fails', () async {
+    final h = _Harness()..onAvailable = () => throw StateError('store down');
+
+    await h.actions(3);
+
+    h.expectNothingAsked();
+  });
+
+  test('two moments at once ask one time', () async {
+    addTearDown(StartupModalSlot.reset);
+    final h = _Harness(realSlot: true);
+    h.store[RatePromptService.actionsKey] = RatePromptService.minActions;
+
+    await Future.wait(<Future<void>>[
+      h.service.maybePrompt(RatePromptTrigger.favourite),
+      h.service.maybePrompt(RatePromptTrigger.download),
+    ]);
+
+    expect(h.requests, 1);
+    expect(h.events.whereType<RatePromptShownEvent>(), hasLength(1));
+    expect(h.store[RatePromptService.actionsKey], RatePromptService.minActions + 2);
   });
 
   test('recordFailure never throws', () async {

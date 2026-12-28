@@ -81,18 +81,19 @@ class RatePromptService {
       final int actions = _read<int>(actionsKey, 0) + 1;
       await _write(actionsKey, actions);
       if (!ask || !_canAsk(actions)) return;
-      if (!_claimStartupSlot()) return;
 
       await _wait(promptDelay);
-      // The Pro page or another sheet can open during the wait. Nothing is stored then, so a later moment can still ask.
-      if (_isPageOpen()) return;
+      // Play can take seconds to answer, so this comes before the checks below.
+      final bool available = await _isReviewAvailable();
+      // The Pro page, another prompt or a failed save can come during these waits. Nothing is stored and the slot stays
+      // free then, so a later moment can still ask.
+      if (_isPageOpen() || !_canAsk(actions) || !_claimStartupSlot()) return;
 
       await _write(lastAskAtKey, _clock().toUtc().toIso8601String());
       await _write(askVersionKey, _appVersion());
       shownTracked = true;
       unawaited(_track(RatePromptShownEvent(trigger: trigger.name, sessionNumber: _safeSessionNumber())));
 
-      final bool available = await _isReviewAvailable();
       if (available) await _requestReview();
       unawaited(_track(RatePromptResultEvent(result: available ? 'requested' : 'unavailable')));
     } catch (error, stackTrace) {
