@@ -31,7 +31,7 @@ class _LocalHistoryList {
   final String Function() _ownerId;
 
   /// Runs before a list of a guest or another account gets a new owner.
-  final Future<void> Function()? onOwnerChange;
+  final Future<void> Function(String owner)? onOwnerChange;
   OwnedHistory<HistoryWall>? _cache;
   Future<void>? _tail;
   int _clearVersion = 0;
@@ -83,7 +83,7 @@ class _LocalHistoryList {
     bool current() => version == _clearVersion && (isCurrent?.call() ?? true);
     return serialize(() async {
       if (!current() || _ownerId() != owner) return null;
-      if (!isOwn) await onOwnerChange?.call();
+      if (!isOwn) await onOwnerChange?.call(owner);
       if (!current() || _ownerId() != owner) return null;
       final OwnedHistory<HistoryWall> next = OwnedHistory<HistoryWall>(
         owner,
@@ -148,22 +148,31 @@ class RecentlyViewedStore extends ChangeNotifier {
 @lazySingleton
 class SyncedHistoryStore extends ChangeNotifier {
   SyncedHistoryStore(this._settings, this._firestore, {@ignoreParam String Function()? ownerId})
-    : _ownerId = ownerId ?? currentHistoryOwner,
-      _list = _LocalHistoryList(
-        _settings,
-        PersistenceKeys.syncedHistoryItems,
-        ownerId ?? currentHistoryOwner,
-        // The list no longer holds what was restored, so the next restore must ask the server again.
-        onOwnerChange: () => _settings.delete(PersistenceKeys.syncedHistoryRestoredFor),
-      );
+    : _ownerId = ownerId ?? currentHistoryOwner;
 
   final SettingsLocalDataSource _settings;
   final FirestoreClient _firestore;
   final String Function() _ownerId;
-  final _LocalHistoryList _list;
+  late final _LocalHistoryList _list = _LocalHistoryList(
+    _settings,
+    PersistenceKeys.syncedHistoryItems,
+    _ownerId,
+    onOwnerChange: _forgetRestore,
+  );
+  int _ownerChanges = 0;
   int _mutationVersion = 0;
   int _accountEpoch = 0;
   final Map<(String, int, int), Future<int>> _restores = <(String, int, int), Future<int>>{};
+
+  /// The list no longer holds what was restored for [owner], so its next restore must ask the server again.
+  /// A marker of another account stays: it does no harm, and a failed delete would lose the wall of [owner].
+  Future<void> _forgetRestore(String owner) async {
+    _ownerChanges++;
+    if (owner.isEmpty || _settings.get<String>(PersistenceKeys.syncedHistoryRestoredFor, defaultValue: '') != owner) {
+      return;
+    }
+    await _settings.delete(PersistenceKeys.syncedHistoryRestoredFor);
+  }
 
   bool _current(String uid, int epoch) => _accountEpoch == epoch && _ownerId() == uid;
 
@@ -299,6 +308,7 @@ class SyncedHistoryStore extends ChangeNotifier {
       isCurrent: current,
     );
     if (merged == null || !current()) return 0;
+    final int ownerChanges = _ownerChanges;
     notifyListeners();
     final Map<String, HistoryWall> onServer = <String, HistoryWall>{
       for (final HistoryWall entry in server) entry.key: entry,
@@ -312,7 +322,8 @@ class SyncedHistoryStore extends ChangeNotifier {
       sourceTag: 'wallpaper_history.synced.restore_merge',
     );
     return _list.serialize(() async {
-      if (!current()) return 0;
+      // Another account can use the list during the upload. Then it no longer holds what was restored.
+      if (!current() || ownerChanges != _ownerChanges) return 0;
       await _settings.set(PersistenceKeys.syncedHistoryRestoredFor, uid);
       return current() ? server.length : 0;
     });

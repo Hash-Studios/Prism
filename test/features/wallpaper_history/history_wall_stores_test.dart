@@ -251,6 +251,47 @@ void main() {
       expect(back.items().map((wall) => wall.id), <String>['new', 'a']);
     });
 
+    test('an old marker that cannot be deleted never blocks a record of the next account', () async {
+      final _FailingDeleteMarkerLocalStore local = _FailingDeleteMarkerLocalStore();
+      final SyncedHistoryStore store = SyncedHistoryStore(
+        SettingsLocalDataSource(local),
+        firestore,
+        ownerId: () => uid,
+      );
+      await store.restore('u1');
+      local.failMarkerDelete = true;
+      await expectLater(store.clearLocal(), throwsStateError);
+
+      uid = 'u2';
+      await store.record(_wall('b', _base));
+
+      expect(store.items().single.id, 'b');
+      expect(firestore.ops, <String>['set:usersv2/u2/history/wallhaven_b']);
+    });
+
+    test('a restore that still uploads cannot set the marker after another account used the list', () async {
+      final SyncedHistoryStore store = SyncedHistoryStore(settings, firestore, ownerId: () => uid);
+      firestore.serverDocs = <Map<String, dynamic>>[_wall('a', _base).toDoc()];
+      firestore.serverIds = <String>['wallhaven_a'];
+      firestore.batchGate = Completer<void>();
+      final Future<int> restoring = store.restore('u1', seed: <HistoryWall>[_wall('seed', _base)]);
+      await pumpEventQueue();
+      expect(firestore.batches, 1);
+
+      // A new sign-in can overtake the sign-out, which then skips clearLocal.
+      uid = 'u2';
+      await store.record(_wall('other', _base));
+      uid = 'u1';
+      await store.record(_wall('new', _base.add(const Duration(hours: 1))));
+      firestore.batchGate!.complete();
+      await restoring;
+      firestore.queries = 0;
+
+      expect(await store.restore('u1'), 1);
+      expect(firestore.queries, 1);
+      expect(store.items().map((wall) => wall.id), <String>['new', 'a']);
+    });
+
     test('a queued record never stamps the previous account wall with the next owner', () async {
       final _GatedSetLocalStore local = _GatedSetLocalStore(Completer<void>());
       final SettingsLocalDataSource localSettings = SettingsLocalDataSource(local);
