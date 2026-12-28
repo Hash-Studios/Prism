@@ -25,7 +25,7 @@ Synced with deduplication by `lib/core/analytics/analytics_audience_sync.dart` (
 ### Identity & Billing (5)
 | Property | Wire Values / Buckets | Use in Mixpanel / GA4 |
 |---|---|---|
-| `logged_in` | `0`, `1` | Split signed-in members vs iOS guest browsers |
+| `logged_in` | `0`, `1` | Split signed-in members vs guest browsers |
 | `is_premium` | `0`, `1` | Active Pro subscriber slice (including guest Pro) |
 | `subscription_tier` | `free`, `pro`, `lifetime` | Plan mix & LTV segmentation |
 | `trial_status` | `none`, `active`, `converted` (`converted` means premium without an active trial) | Trial-to-paid conversion & churn |

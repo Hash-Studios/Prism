@@ -59,6 +59,20 @@ class AppLocalizationsPt extends AppLocalizations {
       'Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.';
 
   @override
+  String get economyDailySaveLeft => '1 grátis hoje';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return 'Hoje você tem 1 papel de parede padrão grátis e um novo a cada dia. Depois, cada um custa $price moedas.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Amanhã você pode salvar outro grátis.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'Além disso, a cada dia você pode salvar 1 papel de parede padrão grátis.';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -3420,9 +3434,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get coreSignInToFavouriteWallpaper => 'Entre para adicionar este papel de parede aos favoritos';
-
-  @override
-  String get coreSignInToShareWallpaper => 'Entre para compartilhar este papel de parede';
 
   @override
   String get coreSignInToEditWallpaper => 'Entre para editar este papel de parede';
@@ -8328,6 +8339,10 @@ class AppLocalizationsPt extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'Papel de parede definido na tela de bloqueio.';
 
   @override
+  String get onboardingFirstWallpaperSwapped =>
+      'Esse papel de parede não está disponível. Aqui está um que você pode usar.';
+
+  @override
   String get onboardingFollow => 'Seguir';
 
   @override
@@ -8382,12 +8397,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get onboardingLoadCreatorsFailed => 'Não foi possível carregar os criadores.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '→ grátis para você';
 
   @override
   String get onboardingRecoveryCreatorsFailed =>
@@ -8460,6 +8469,18 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get onboardingTryAgainLower => 'Tente novamente';
+
+  @override
+  String get onboardingWaitingFolder => 'Guardamos seu link. A pasta abre em seguida.';
+
+  @override
+  String get onboardingWaitingFolderInvite => 'Guardamos seu link. A pasta abre depois que você entrar.';
+
+  @override
+  String get onboardingWaitingProfile => 'Guardamos seu link. O perfil abre em seguida.';
+
+  @override
+  String get onboardingWaitingWallpaper => 'O papel de parede compartilhado está pronto. Entre para defini-lo.';
 
   @override
   String onboardingWallpaperForInterest(String category) {
@@ -17211,6 +17232,20 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.';
 
   @override
+  String get economyDailySaveLeft => '1 grátis hoje';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return 'Hoje você tem 1 papel de parede padrão grátis e um novo a cada dia. Depois, cada um custa $price moedas.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Amanhã você pode salvar outro grátis.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'Além disso, a cada dia você pode salvar 1 papel de parede padrão grátis.';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -20572,9 +20607,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get coreSignInToFavouriteWallpaper => 'Entre para adicionar este papel de parede aos favoritos';
-
-  @override
-  String get coreSignInToShareWallpaper => 'Entre para compartilhar este papel de parede';
 
   @override
   String get coreSignInToEditWallpaper => 'Entre para editar este papel de parede';
@@ -25480,6 +25512,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get onboardingFirstWallpaperSetLock => 'Papel de parede definido na tela de bloqueio.';
 
   @override
+  String get onboardingFirstWallpaperSwapped =>
+      'Esse papel de parede não está disponível. Aqui está um que você pode usar.';
+
+  @override
   String get onboardingFollow => 'Seguir';
 
   @override
@@ -25534,12 +25570,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get onboardingLoadCreatorsFailed => 'Não foi possível carregar os criadores.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '→ grátis para você';
 
   @override
   String get onboardingRecoveryCreatorsFailed =>
@@ -25612,6 +25642,18 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get onboardingTryAgainLower => 'Tente novamente';
+
+  @override
+  String get onboardingWaitingFolder => 'Guardamos seu link. A pasta abre em seguida.';
+
+  @override
+  String get onboardingWaitingFolderInvite => 'Guardamos seu link. A pasta abre depois que você entrar.';
+
+  @override
+  String get onboardingWaitingProfile => 'Guardamos seu link. O perfil abre em seguida.';
+
+  @override
+  String get onboardingWaitingWallpaper => 'O papel de parede compartilhado está pronto. Entre para defini-lo.';
 
   @override
   String onboardingWallpaperForInterest(String category) {

@@ -114,7 +114,7 @@ void main() {
   });
 
   testWidgets('a premium wall opens the desktop sheet without Send to my computer', (tester) async {
-    await pumpDetail(tester, _prism(collections: const <String>['space']));
+    await pumpDetail(tester, _prism(collections: const <String>['mesh gradients']));
 
     await tester.ensureVisible(find.byType(DesktopVersionChip));
     await tester.pumpAndSettle();

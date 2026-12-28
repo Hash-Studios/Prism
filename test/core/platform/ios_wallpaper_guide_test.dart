@@ -1,6 +1,10 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
+import 'package:Prism/core/purchases/paywall_orchestrator.dart';
+import 'package:Prism/core/rating/rate_prompt_service.dart';
+import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
@@ -230,5 +234,108 @@ void main() {
     expect(isPhotosPermissionDenied('PHOTO_PERMISSION_DENIED'), isTrue);
     expect(isPhotosPermissionDenied('PHOTO_PERMISSION_RESTRICTED'), isFalse);
     expect(isPhotosPermissionDenied(null), isFalse);
+  });
+
+  platformTest(
+    'does not open over another route, a hidden page, a held slot or a paywall, and stays available',
+    TargetPlatform.iOS,
+    (tester) async {
+      addTearDown(StartupModalSlot.reset);
+      final presenting = PaywallOrchestrator.instance.presenting as ValueNotifier<bool>;
+      addTearDown(() => presenting.value = false);
+      final ValueNotifier<bool> visible = ValueNotifier<bool>(true);
+      addTearDown(visible.dispose);
+      final GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
+      late BuildContext hostContext;
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: nav,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ValueListenableBuilder<bool>(
+            valueListenable: visible,
+            builder: (context, enabled, _) => TickerMode(
+              enabled: enabled,
+              child: Builder(
+                builder: (inner) {
+                  hostContext = inner;
+                  return const Scaffold();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      unawaited(nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('other')))));
+      await tester.pumpAndSettle();
+      expect(await showIosSetWallpaperGuide(hostContext), isFalse);
+      expect(IosWallpaperGuideSession.shown, isFalse);
+      nav.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      visible.value = false;
+      await tester.pump();
+      expect(await showIosSetWallpaperGuide(hostContext), isFalse);
+      expect(IosWallpaperGuideSession.shown, isFalse);
+      visible.value = true;
+      await tester.pump();
+
+      final Completer<void> slot = Completer<void>();
+      final Future<void> held = StartupModalSlot.holdWhile(() => slot.future);
+      expect(await showIosSetWallpaperGuide(hostContext), isFalse);
+      expect(IosWallpaperGuideSession.shown, isFalse);
+      slot.complete();
+      await held;
+
+      presenting.value = true;
+      expect(await showIosSetWallpaperGuide(hostContext), isFalse);
+      expect(IosWallpaperGuideSession.shown, isFalse);
+      presenting.value = false;
+
+      final Future<bool> opened = showIosSetWallpaperGuide(hostContext);
+      await tester.pumpAndSettle();
+      expect(find.byType(IosWallpaperGuideSheet), findsOneWidget);
+      Navigator.of(tester.element(find.byType(IosWallpaperGuideSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(await opened, isTrue);
+    },
+  );
+
+  platformTest('keeps the rating card from stacking while open, then lets a later moment ask', TargetPlatform.iOS, (
+    tester,
+  ) async {
+    addTearDown(StartupModalSlot.reset);
+    final BuildContext context = await pumpHost(tester);
+    int reviewRequests = 0;
+    final Map<String, Object?> store = <String, Object?>{
+      RatePromptService.actionsKey: RatePromptService.minActions - 1,
+    };
+    final ratePrompt = RatePromptService(
+      read: <T>(String key, T defaultValue) => (store[key] as T?) ?? defaultValue,
+      write: (String key, Object? value) async => store[key] = value,
+      clock: () => DateTime.utc(2026, 3, 20),
+      firstLaunchAt: () => DateTime.utc(2026, 3),
+      sessionNumber: () => 4,
+      appVersion: () => '3.4.0',
+      isReviewAvailable: () async => true,
+      requestReview: () async => reviewRequests += 1,
+      wait: (_) async {},
+      track: (AnalyticsEvent _) async {},
+    );
+
+    final Future<bool> guide = showIosSetWallpaperGuide(context);
+    await tester.pumpAndSettle();
+
+    await ratePrompt.maybePrompt(RatePromptTrigger.aiWallpaperSaved);
+    expect(reviewRequests, 0);
+    expect(StartupModalSlot.shown.value, isFalse);
+
+    Navigator.of(tester.element(find.byType(IosWallpaperGuideSheet))).pop();
+    await tester.pumpAndSettle();
+    expect(await guide, isTrue);
+
+    await ratePrompt.maybePrompt(RatePromptTrigger.aiWallpaperSaved);
+    expect(reviewRequests, 1);
   });
 }

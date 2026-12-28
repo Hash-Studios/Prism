@@ -302,7 +302,7 @@ void main() {
         'STREAK': _wall('STREAK', streakExclusive: true),
         'RESERVED': _wall('RESERVED', dropReserved: true),
         'DROP': _wall('DROP', dropWeek: '2026-W44'),
-        'PREMIUM': _wall('PREMIUM', collections: <String>['space']),
+        'PREMIUM': _wall('PREMIUM', collections: <String>['mesh gradients']),
         'UNPROTECTED': <String, dynamic>{..._wall('UNPROTECTED'), 'originalProtected': false},
         'UNREVIEWED': _wall('UNREVIEWED', review: false),
       };
@@ -330,7 +330,7 @@ void main() {
       walls = <String, Map<String, dynamic>>{
         'Z': _wall('Z'),
         'BLOCKED': _wall('BLOCKED', creatorUid: 'blocked-uid'),
-        'PREMIUM': _wall('PREMIUM', collections: <String>['space']),
+        'PREMIUM': _wall('PREMIUM', collections: <String>['mesh gradients']),
         'A': _wall('A'),
       };
       blocks.completeInitial(<String>{'blocked-uid'});

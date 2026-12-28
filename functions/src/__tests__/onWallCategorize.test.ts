@@ -148,7 +148,7 @@ test("original access still quotes the premium price after an admin classifies d
     return DETECTED;
   });
   store.set("usersv2/viewer", {coins: 100});
-  store.set("usersv2/viewer/private/economy", {graceDownloadsUsed: 100});
+  store.set("usersv2/viewer/private/economy", {graceDownloadsUsed: 100, dailyFreeSaveDay: new Date().toISOString().slice(0, 10)});
   store.set("ownedAssets/asset", {status: "ready", canonicalPath: "walls/w1", incarnation: 1,
     incarnationNanos: 1_000_000, original, thumb});
   for (const stored of [original, thumb]) {

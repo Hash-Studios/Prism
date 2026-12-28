@@ -5,8 +5,10 @@ import 'package:Prism/core/analytics/analytics_session_manager.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/session/data/app_session_tracker.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:in_app_review/in_app_review.dart';
@@ -27,6 +29,7 @@ class RatePromptService {
     int? Function()? sessionNumber,
     String Function()? appVersion,
     bool Function()? claimStartupSlot,
+    bool Function()? isPageOpen,
     Future<bool> Function()? isReviewAvailable,
     Future<void> Function()? requestReview,
     Future<void> Function(Duration duration)? wait,
@@ -38,6 +41,7 @@ class RatePromptService {
        _sessionNumber = sessionNumber ?? _defaultSessionNumber,
        _appVersion = appVersion ?? (() => app_state.currentAppVersion),
        _claimStartupSlot = claimStartupSlot ?? StartupModalSlot.tryClaim,
+       _isPageOpen = isPageOpen ?? _defaultIsPageOpen,
        _isReviewAvailable = isReviewAvailable ?? InAppReview.instance.isAvailable,
        _requestReview = requestReview ?? InAppReview.instance.requestReview,
        _wait = wait ?? Future<void>.delayed,
@@ -50,6 +54,7 @@ class RatePromptService {
   static const Duration failureCooldown = Duration(days: 3);
   static const Duration minGapBetweenAsks = Duration(days: 90);
   static const Duration promptDelay = Duration(seconds: 2);
+  static const Duration reviewLimit = Duration(minutes: 1);
 
   static const String actionsKey = 'rate_prompt.actions';
   static const String lastAskAtKey = 'rate_prompt.last_ask_at';
@@ -64,6 +69,7 @@ class RatePromptService {
   final int? Function() _sessionNumber;
   final String Function() _appVersion;
   final bool Function() _claimStartupSlot;
+  final bool Function() _isPageOpen;
   final Future<bool> Function() _isReviewAvailable;
   final Future<void> Function() _requestReview;
   final Future<void> Function(Duration duration) _wait;
@@ -77,26 +83,58 @@ class RatePromptService {
       final int actions = _read<int>(actionsKey, 0) + 1;
       await _write(actionsKey, actions);
       if (!ask || !_canAsk(actions)) return;
-      if (!_claimStartupSlot()) return;
-
-      await _write(lastAskAtKey, _clock().toUtc().toIso8601String());
-      await _write(askVersionKey, _appVersion());
-      shownTracked = true;
-      unawaited(_track(RatePromptShownEvent(trigger: trigger.name, sessionNumber: _safeSessionNumber())));
 
       await _wait(promptDelay);
+      // Play can take seconds to answer, so this comes before the checks below.
       final bool available = await _isReviewAvailable();
-      if (available) await _requestReview();
-      unawaited(_track(RatePromptResultEvent(result: available ? 'requested' : 'unavailable')));
-    } catch (error, stackTrace) {
-      if (shownTracked) {
-        try {
-          unawaited(_track(const RatePromptResultEvent(result: 'error')).catchError((Object _) {}));
-        } catch (_) {}
+      // The Pro page, another prompt or a failed save can come during these waits. Nothing is stored and the slot stays
+      // free then, so a later moment can still ask.
+      if (_isPageOpen() || !_canAsk(actions)) return;
+      // Without a card nobody was asked, so the 90 days do not start.
+      if (!available) {
+        _report(const RatePromptResultEvent(result: 'unavailable'));
+        return;
       }
+      if (!_claimStartupSlot()) return;
+
+      // Nothing waits between the checks above and the request, or a page could open in that time.
+      final Future<void> stored = _storeAsk();
+      shownTracked = true;
+      _report(RatePromptShownEvent(trigger: trigger.name, sessionNumber: _safeSessionNumber()));
+
+      // Play can stay silent. Without a limit no other prompt could open for the rest of the session.
+      await StartupModalSlot.holdWhile(() => _requestReview().timeout(reviewLimit, onTimeout: () {}), markShown: false);
+      _report(const RatePromptResultEvent(result: 'requested'));
+      await stored;
+    } catch (error, stackTrace) {
+      if (shownTracked) _report(const RatePromptResultEvent(result: 'error'));
       logger.w('Rate prompt failed.', tag: 'RatePrompt', error: error, stackTrace: stackTrace);
     }
   }
+
+  /// Never throws, so analytics cannot stop the card.
+  void _report(AnalyticsEvent event) {
+    try {
+      unawaited(_track(event).catchError((Object _) {}));
+    } catch (_) {}
+  }
+
+  Future<void> _storeAsk() => Future.wait(<Future<void>>[
+    _storeAskValue(lastAskAtKey, _clock().toUtc().toIso8601String()),
+    _storeAskValue(askVersionKey, _appVersion()),
+  ]);
+
+  /// Never throws, because the request does not wait for it.
+  Future<void> _storeAskValue(String key, String value) async {
+    try {
+      await _write(key, value);
+    } catch (error, stackTrace) {
+      logger.w('Rate prompt ask not saved.', tag: 'RatePrompt', error: error, stackTrace: stackTrace);
+    }
+  }
+
+  static bool _defaultIsPageOpen() =>
+      StartupModalSlot.isHeld || PaywallOrchestrator.instance.presenting.value || openPrismSheetCount > 0;
 
   int? _safeSessionNumber() {
     try {

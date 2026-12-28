@@ -2,11 +2,11 @@ import 'package:Prism/core/router/app_router.dart';
 
 /// Who can open a route. `PlatformAccountGuard` reads [routeAccess] for guarded stack navigation.
 enum RouteAccess {
-  /// Anyone, also a signed-out Android user: startup, sign-in and legal pages.
+  /// Anyone, also when guest browsing is off: startup, sign-in and legal pages.
   open,
 
-  /// Guests can view it where guest browsing is allowed (iOS). The content is public; actions on it still ask for
-  /// sign-in with `requireSignedInAction`.
+  /// Guests can view it while `guestBrowsingAllowed` is on. The content is public or stays on this device. Actions that
+  /// need an account still ask for sign-in with `requireSignedInAction`.
   public,
 
   /// Any signed-in account.
@@ -60,6 +60,8 @@ const Map<String, RouteAccess> routeAccess = <String, RouteAccess>{
   FoldersDiscoverRoute.name: RouteAccess.public,
   // A guest sees a public folder only. A private folder stays owner or member only (rules and page check it).
   FolderRoute.name: RouteAccess.public,
+  // A guest sees the favourites and history on this device. The Folders and Downloads tabs show a sign-in prompt.
+  LibraryRoute.name: RouteAccess.public,
 
   // profiles/*/followers and profiles/*/following need sign-in.
   FollowersRoute.name: RouteAccess.account,
@@ -91,7 +93,6 @@ const Map<String, RouteAccess> routeAccess = <String, RouteAccess>{
   BlockedAccountsRoute.name: RouteAccess.owner,
   FavouriteWallpaperRoute.name: RouteAccess.owner,
   DownloadRoute.name: RouteAccess.owner,
-  LibraryRoute.name: RouteAccess.owner,
   EditWallRoute.name: RouteAccess.owner,
   CreatorStatsRoute.name: RouteAccess.owner,
   ReviewRoute.name: RouteAccess.owner,

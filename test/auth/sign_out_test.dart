@@ -16,6 +16,7 @@ import 'package:Prism/core/personalization/taste_signals.dart';
 import 'package:Prism/core/platform/pigeon/prism_widget_api.g.dart';
 import 'package:Prism/core/platform/streak_widget_sync.dart';
 import 'package:Prism/core/platform/widget_channel.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/personalized_feed/data/feed_impression_store.dart';
@@ -438,6 +439,24 @@ void main() {
     expect(widgets.snapshots, <StreakWidgetSnapshot?>[null]);
   });
 
+  test('clears the Android streak widget snapshot so the next user does not inherit it', () async {
+    final _FakeWidgetApi widgets = _FakeWidgetApi();
+    WidgetChannel.api = widgets;
+    WidgetChannel.isSupportedPlatform = () => true;
+    addTearDown(() {
+      WidgetChannel.api = PrismWidgetHostApi();
+      WidgetChannel.isSupportedPlatform = () => false;
+      StreakWidgetSync.resetForTest();
+    });
+    app_state.prismUser = profileUser();
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    await auth.signOutGoogle();
+
+    expect(widgets.snapshots, <StreakWidgetSnapshot?>[null]);
+  });
+
   test('a switch during Shortcuts cleanup cannot clear the replacement account widget', () async {
     final started = Completer<void>();
     final gate = Completer<void>();
@@ -732,6 +751,20 @@ void main() {
 
     expect(_log.last, 'auth.signOut');
     expect(_log, contains('firestore.update usersv2/u1 {loggedIn: false}'));
+  });
+
+  test('sign-out clears the first-wallpaper paywall flag, while a failed guest sign-in rollback keeps it', () async {
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    app_state.prismUser = profileUser();
+    await FirstWallpaperPaywall.arm(settings);
+    expect(await auth.signOutGoogle(), isTrue);
+    expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isFalse);
+
+    app_state.prismUser = profileUser(id: '', loggedIn: false);
+    await FirstWallpaperPaywall.arm(settings);
+    firestore.failReads = true;
+    await expectLater(auth.signInWithGoogle(), throwsA(isA<StateError>()));
+    expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isTrue);
   });
 }
 

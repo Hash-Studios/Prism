@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
+import 'package:Prism/core/persistence/data_sources/session_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -18,6 +20,8 @@ import 'package:Prism/core/widgets/glint/glint_state.dart';
 import 'package:Prism/core/widgets/home/wallpapers/loading.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/session/data/repositories/session_repository_impl.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/download_screen.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -235,6 +239,33 @@ void main() {
     expect(played, <String>['tap']);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+  });
+
+  testWidgets('a session that ends hides the downloads, and signing in shows them again', (tester) async {
+    getIt.registerSingleton<SessionRepository>(SessionRepositoryImpl(SessionLocalDataSource(InMemoryLocalStore())));
+    final File file = makeFile('a.png');
+    onList = () async => DownloadItemsResult(success: true, items: <String>[file.path]);
+    final PrismUsersV2 account = app_constants.createGuestPrismUser()
+      ..id = 'user'
+      ..loggedIn = true;
+    app_state.prismUser = account;
+    await pumpScreen(tester);
+    await tester.longPress(find.byKey(ValueKey<String>(file.path)));
+    await tester.pump();
+
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(ValueKey<String>(file.path)), findsNothing);
+    expect(find.bySemanticsLabel('Delete'), findsNothing);
+    expect(find.text('Sign in to use Downloads'), findsOneWidget);
+
+    app_state.prismUser = account;
+    await tester.pump();
+    await tester.pump();
+    await flushStatIo(tester);
+    expect(find.text('Sign in to use Downloads'), findsNothing);
+    expect(find.byKey(ValueKey<String>(file.path)), findsOneWidget);
   });
 
   testWidgets('guest cancelling sign-in cannot delete a download', (tester) async {

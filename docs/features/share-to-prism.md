@@ -2,7 +2,7 @@
 
 ## Decisions
 
-- Guests: iOS guests see the share sheet, and every action asks them to sign in first. The editor that Set opens hides Share, so the shared image goes nowhere the user did not choose. Android has no guest mode.
+- Guests see the share sheet, and every action asks them to sign in first. The editor that Set opens hides Share, so the shared image goes nowhere the user did not choose.
 - `shareLinkImage` guests may call it, because a guest sees the sheet before sign-in.
 - Android: `ShareTargetActivity` is translucent with no UI. A share opens in the sender's task, and MainActivity there would start a second Flutter engine. So it starts MainActivity with `prism://share-in` and FLAG_ACTIVITY_NEW_TASK.
 - Android refuses `file://` streams and content from Prism's own providers, so a share cannot point Prism at private files.

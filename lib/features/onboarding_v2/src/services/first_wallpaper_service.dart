@@ -3,12 +3,16 @@ import 'dart:math';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/premium_wall_utils.dart';
 import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
+import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/domain/repositories/category_feed_repository.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
 import 'package:Prism/features/wall_of_the_day/domain/repositories/wall_of_the_day_repository.dart';
+import 'package:Prism/logger/logger.dart';
 import 'package:async_wallpaper/async_wallpaper.dart' as aw;
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
@@ -35,6 +39,9 @@ class FirstWallpaperService {
        _setWallpaper = setWallpaper,
        _saveMedia = saveMedia ?? ((request) => PrismMediaHostApi().saveMedia(request)),
        _originalAccess = originalAccess ?? OriginalAccessService.instance;
+
+  /// The server refused the original, or could not be reached. The same wall fails again, so the caller offers another.
+  static const String originalUnavailable = 'original_unavailable';
 
   final CategoryFeedRepository _categoryFeedRepository;
   final WallOfTheDayRepository _wallOfTheDayRepository;
@@ -75,9 +82,33 @@ class FirstWallpaperService {
     return _fetchWotdVm();
   }
 
+  /// A wall that ships with the app. It needs no network and no server grant. It is the onboarding art, so an empty
+  /// thumbnail makes the background show that asset. Null only when the phone cannot store the file.
+  Future<OnboardingWallpaperVm?> starterWallpaper() async {
+    try {
+      final starter = (await BundledWallpapers.load()).first;
+      return OnboardingWallpaperVm(
+        fullUrl: starter.fullUrl,
+        thumbnailUrl: '',
+        sourceCategory: '',
+        wallpaperId: starter.id,
+        wallpaperSource: starter.source,
+      );
+    } catch (error, stackTrace) {
+      logger.w('Could not load the starter wallpaper.', tag: 'Onboarding', error: error, stackTrace: stackTrace);
+      return null;
+    }
+  }
+
+  static bool _isFree(PrismWallpaper wall) =>
+      wall.creatorPrice <= 0 &&
+      !wall.isStreakExclusive &&
+      !isPremiumWall(app_state.premiumCollections, wall.collections ?? const <String>[]);
+
   OnboardingWallpaperVm? _pickRandomValidItem(List<FeedItemEntity> items, {required String sourceCategory}) {
     final valid = <OnboardingWallpaperVm>[];
     for (final item in items) {
+      if (item is PrismFeedItem && !_isFree(item.wallpaper)) continue;
       final (fullUrl, thumbnailUrl) = item.when(
         prism: (_, wall) => (wall.fullUrl, wall.thumbnailUrl),
         wallhaven: (_, wall) => (wall.fullUrl, wall.thumbnailUrl),
@@ -102,6 +133,8 @@ class FirstWallpaperService {
     final result = await _wallOfTheDayRepository.fetchToday();
     final wotd = result.data;
     if (!result.isSuccess || wotd == null || (wotd.url.isEmpty && wotd.thumbnailUrl.isEmpty)) return null;
+    final wall = wotd.wallpaper;
+    if (wall != null && !_isFree(wall)) return null;
     return OnboardingWallpaperVm(
       fullUrl: wotd.url,
       thumbnailUrl: wotd.source == WallpaperSource.prism
@@ -131,15 +164,26 @@ class FirstWallpaperService {
       if (!app_state.prismUser.loggedIn || sessionOwner != app_state.prismUser.id) {
         return const FirstWallpaperResult(success: false, errorCode: 'account_changed');
       }
-      final authorizedUrl = await _originalAccess.resolve(
-        url: fullUrl,
-        wallpaperId: wallpaperId,
-        wallpaperSource: wallpaperSource,
-        action: defaultTargetPlatform == TargetPlatform.android
-            ? OriginalAccessAction.set
-            : OriginalAccessAction.download,
-        maxCoins: 0,
-      );
+      final String authorizedUrl;
+      try {
+        authorizedUrl = await _originalAccess.resolve(
+          url: fullUrl,
+          wallpaperId: wallpaperId,
+          wallpaperSource: wallpaperSource,
+          action: defaultTargetPlatform == TargetPlatform.android
+              ? OriginalAccessAction.set
+              : OriginalAccessAction.download,
+          maxCoins: 0,
+        );
+      } catch (error, stackTrace) {
+        if (!app_state.prismUser.loggedIn ||
+            sessionOwner != app_state.prismUser.id ||
+            _originalAccess.ownerId != owner) {
+          return const FirstWallpaperResult(success: false, errorCode: 'account_changed');
+        }
+        logger.w('First wallpaper access refused.', tag: 'Onboarding', error: error, stackTrace: stackTrace);
+        return const FirstWallpaperResult(success: false, errorCode: originalUnavailable);
+      }
       if (!app_state.prismUser.loggedIn || sessionOwner != app_state.prismUser.id || _originalAccess.ownerId != owner) {
         return const FirstWallpaperResult(success: false, errorCode: 'account_changed');
       }

@@ -5,6 +5,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/pending_download.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
@@ -129,7 +130,7 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
     isPro: app_state.prismUser.premium,
     premiumUnlocked: CoinsService.instance.premiumContentUnlocked,
     balance: CoinsService.instance.balanceNotifier.value,
-    graceLeft: CoinsService.instance.graceDownloadsLeft,
+    graceLeft: CoinsService.instance.freeSavesLeft,
     price: CoinSpendAction.wallpaperDownload.cost(),
   );
 
@@ -243,6 +244,7 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
             failure = error.requiredCoins > maxCoins
                 ? FolderSaveFailure.priceChanged
                 : FolderSaveFailure.notEnoughCoins;
+            if (failure == FolderSaveFailure.priceChanged) _reloadOldPrice(maxCoins);
             return CoinMutationResult(
               success: false,
               changed: false,
@@ -306,7 +308,10 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
     if (downloadFailure != null) return FolderWallOutcome.failed(downloadFailure);
     FolderSaveFailure? failure;
     String? paidTxId;
-    final bool pro = app_state.prismUser.premium;
+    // The gate opens the wall free only for this bypass. Any other Pro spend needs the price limit too.
+    final bool proBypass =
+        app_state.prismUser.premium &&
+        EconomyConfig.current.proBypassActions.contains(CoinSpendAction.wallpaperDownload.name);
     final CoinGateResult result = await _gate.run(
       _spec(
         wall,
@@ -314,12 +319,12 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
         premiumBypass: true,
         refundOnFailure: true,
         onPaid: (txId) => paidTxId = txId,
-        spend: pro
+        spend: proBypass
             ? null
             : (tag) => _chargeLock.run(() async {
                 if (ownerId != owner || _hasPendingPayment(owner, wall.identity)) return _paymentUnavailable();
                 final int balance = CoinsService.instance.balanceNotifier.value;
-                final bool free = CoinsService.instance.graceDownloadsLeft > 0;
+                final bool free = CoinsService.instance.freeSavesLeft > 0;
                 if (!free && CoinSpendAction.wallpaperDownload.cost() > maxCoins) {
                   failure = FolderSaveFailure.priceChanged;
                   return CoinMutationResult(
@@ -337,7 +342,19 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
                   reason: 'content_${wall.id}',
                   label: _label(wall),
                   pendingDownloadLink: wall.identity,
+                  maxCoins: maxCoins,
                 );
+                if (spent.reason == 'price_changed') {
+                  failure = FolderSaveFailure.priceChanged;
+                  _reloadOldPrice(maxCoins);
+                  // The free save was used elsewhere, so the next plan must not count on it.
+                  unawaited(
+                    CoinsService.instance.refreshBalance().catchError((Object error, StackTrace stackTrace) {
+                      logger.w('Could not refresh the free saves', error: error, stackTrace: stackTrace);
+                      return app_state.prismUser.coins;
+                    }),
+                  );
+                }
                 if (spent.insufficientBalance) failure = FolderSaveFailure.notEnoughCoins;
                 if (spent.success && -spent.delta > maxCoins) failure = FolderSaveFailure.priceChanged;
                 return spent;
@@ -351,6 +368,11 @@ class FolderSaveGatewayImpl implements FolderSaveGateway {
       ),
     );
     return _outcome(result, failure);
+  }
+
+  /// The server refused the full price this app knows, so that price is old and the next plan needs the new one.
+  void _reloadOldPrice(int maxCoins) {
+    if (maxCoins >= CoinSpendAction.wallpaperDownload.cost()) unawaited(EconomyConfig.load(force: true));
   }
 
   CoinMutationResult _paymentUnavailable() => CoinMutationResult.noChange(

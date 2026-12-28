@@ -82,7 +82,7 @@ void main() {
     expect(find.text('Your screen, reimagined.'), findsOneWidget);
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.text('Continue with Apple'), findsNothing);
-    expect(find.text('Browse without an account'), findsNothing);
+    expect(find.text('Browse without an account'), findsOneWidget);
     expect(
       tester.getSemantics(find.byType(OnboardingTermsRow)).label,
       'By continuing you agree to the Terms and Privacy policy',
@@ -134,16 +134,35 @@ void main() {
     }
   });
 
-  testWidgets('Android never offers guest browsing, with or without accepted terms', (tester) async {
+  for (final TargetPlatform platform in <TargetPlatform>[TargetPlatform.android, TargetPlatform.iOS]) {
+    testWidgets('the terms box comes before every button on ${platform.name}', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        await pumpWelcome(tester, accepted: false);
+
+        final double termsBottom = tester.getBottomLeft(find.byType(OnboardingTermsRow)).dy;
+        for (final String label in <String>[
+          if (platform == TargetPlatform.iOS) 'Continue with Apple',
+          'Continue with Google',
+          'Browse without an account',
+        ]) {
+          expect(termsBottom, lessThanOrEqualTo(tester.getTopLeft(find.text(label)).dy), reason: label);
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
+
+  testWidgets('Android offers guest browsing once the terms are accepted', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
-      await pumpWelcome(tester, accepted: false);
-      expect(find.text('Continue with Apple'), findsNothing);
-      expect(find.text('Browse without an account'), findsNothing);
-      expect(browse, 0);
       await pumpWelcome(tester, accepted: true);
-      expect(find.text('Browse without an account'), findsNothing);
-      expect(browse, 0);
+      expect(find.text('Continue with Apple'), findsNothing);
+
+      await tester.tap(find.text('Browse without an account'));
+
+      expect(browse, 1);
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

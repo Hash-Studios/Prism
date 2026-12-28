@@ -1,12 +1,19 @@
+// ignore_for_file: depend_on_referenced_packages
+
 import 'dart:async';
 
 import 'package:Prism/core/coins/economy_config.dart';
+import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/personalization/ranking_rules.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
+import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
+import 'package:Prism/features/startup/domain/entities/startup_config_entity.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
 import 'package:firebase_remote_config_platform_interface/firebase_remote_config_platform_interface.dart';
@@ -18,7 +25,13 @@ import '../../../support/in_memory_local_store.dart';
 class _Config extends FirebaseRemoteConfigPlatform {
   bool failPreparation = false;
   bool failRead = false;
+
+  /// A slow first start: the defaults never land, and every read gives the plugin's empty answer.
+  bool slowDefaults = false;
   int rollout = 150;
+  Map<String, String> stringOverrides = <String, String>{};
+  Map<String, bool> boolOverrides = <String, bool>{};
+  Map<String, int> intOverrides = <String, int>{};
   RemoteConfigFetchStatus fetchStatus = RemoteConfigFetchStatus.success;
   Future<bool> Function()? onFetchAndActivate;
 
@@ -32,7 +45,8 @@ class _Config extends FirebaseRemoteConfigPlatform {
   }
 
   @override
-  Future<void> setDefaults(Map<String, dynamic> defaultParameters) async {}
+  Future<void> setDefaults(Map<String, dynamic> defaultParameters) =>
+      slowDefaults ? Completer<void>().future : Future<void>.value();
   @override
   Future<bool> activate() async => true;
   @override
@@ -42,8 +56,15 @@ class _Config extends FirebaseRemoteConfigPlatform {
   @override
   RemoteConfigFetchStatus get lastFetchStatus => fetchStatus;
   @override
+  RemoteConfigValue getValue(String key) => slowDefaults
+      ? RemoteConfigValue(null, ValueSource.valueStatic)
+      : RemoteConfigValue(const <int>[], ValueSource.valueRemote);
+  @override
   String getString(String key) {
+    if (slowDefaults) return '';
     if (failRead) throw StateError('corrupt config');
+    final String? override = stringOverrides[key];
+    if (override != null) return override;
     return switch (key) {
       'obsoleteVersion' => ' 9.1.0 ',
       'verifiedUsers' => '["creator-a", "creator-b",]',
@@ -54,9 +75,17 @@ class _Config extends FirebaseRemoteConfigPlatform {
   }
 
   @override
-  bool getBool(String key) => key != 'ai_submit_enabled';
+  bool getBool(String key) {
+    if (slowDefaults) return false;
+    return boolOverrides[key] ?? key != 'ai_submit_enabled';
+  }
+
   @override
-  int getInt(String key) => rollout;
+  int getInt(String key) {
+    if (slowDefaults) return 0;
+    return intOverrides[key] ?? rollout;
+  }
+
   @override
   double getDouble(String key) => 0;
 }
@@ -78,7 +107,11 @@ void main() {
     config
       ..failPreparation = false
       ..failRead = false
+      ..slowDefaults = false
       ..rollout = 150
+      ..stringOverrides = <String, String>{}
+      ..boolOverrides = <String, bool>{}
+      ..intOverrides = <String, int>{}
       ..fetchStatus = RemoteConfigFetchStatus.success
       ..onFetchAndActivate = null;
     settings = SettingsLocalDataSource(InMemoryLocalStore());
@@ -116,6 +149,81 @@ void main() {
     expect(result.isSuccess, isTrue);
     expect(result.data!.aiRolloutPercent, 0);
     expect(result.data!.obsoleteAppVersion, '9.1.0');
+  });
+
+  test('a start that gives up before the defaults land keeps AI, plans and Pro collections on', () {
+    config.slowDefaults = true;
+    fakeAsync((FakeAsync async) {
+      Result<StartupConfigEntity>? result;
+      unawaited(StartupRepositoryImpl().bootstrap().then((value) => result = value));
+      async.elapse(const Duration(seconds: 4));
+
+      final StartupConfigEntity value = result!.data!;
+      expect(value.aiEnabled, defaultAiEnabled);
+      expect(value.aiRolloutPercent, defaultAiRolloutPercent);
+      expect(value.aiSubmitEnabled, defaultAiSubmitEnabled);
+      expect(value.aiVariationsEnabled, defaultAiVariationsEnabled);
+      expect(value.useRcPaywalls, defaultUseRcPaywalls);
+      expect(value.onboardingV2Enabled, defaultOnboardingV2Enabled);
+      expect(value.premiumCollections, defaultPremiumCollections);
+      expect(value.verifiedUsers, defaultVerifiedUsers);
+      expect(value.topImageLink, defaultTopImageLink);
+      expect(value.bannerTextOn, defaultBannerTextOn);
+      expect(value.bannerUrl, defaultBannerUrl);
+      expect(value.obsoleteAppVersion, defaultObsoleteAppVersion);
+      expect(settings.get<String>(PersistenceKeys.obsoleteAppVersion, defaultValue: ''), isEmpty);
+      expect(RankingRules.current, same(RankingRules.x2026));
+    });
+  });
+
+  test('remote false, 0 and empty values still win over built-in fallbacks', () async {
+    config
+      ..boolOverrides = <String, bool>{
+        'ai_enabled': false,
+        'ai_submit_enabled': false,
+        'ai_variations_enabled': false,
+        'use_rc_paywalls': false,
+        'onboarding_v2_enabled': false,
+        RankingRules.remoteConfigKey: false,
+      }
+      ..intOverrides = <String, int>{'ai_rollout_percent': 0}
+      ..stringOverrides = <String, String>{
+        'topImageLink': '',
+        'bannerURL': '',
+        'bannerTextOn': 'false',
+        'premiumCollections': '',
+        'verifiedUsers': '[]',
+        'obsoleteVersion': '   ',
+      };
+
+    final StartupConfigEntity value = (await StartupRepositoryImpl().bootstrap()).data!;
+
+    expect(value.aiEnabled, isFalse);
+    expect(value.aiRolloutPercent, 0);
+    expect(value.aiSubmitEnabled, isFalse);
+    expect(value.aiVariationsEnabled, isFalse);
+    expect(value.useRcPaywalls, isFalse);
+    expect(value.onboardingV2Enabled, isFalse);
+    expect(value.topImageLink, '');
+    expect(value.bannerUrl, '');
+    expect(value.bannerTextOn, isFalse);
+    expect(value.premiumCollections, isEmpty);
+    expect(value.verifiedUsers, isEmpty);
+    expect(value.obsoleteAppVersion, defaultObsoleteAppVersion);
+    expect(settings.get<String>(PersistenceKeys.obsoleteAppVersion, defaultValue: ''), isEmpty);
+    expect(RankingRules.current, same(RankingRules.legacy));
+  });
+
+  test('list parser reads quoted lists without a trailing comma', () async {
+    config.stringOverrides = <String, String>{
+      'verifiedUsers': '["creator-a", "creator-b"]',
+      'premiumCollections': '["space", "mesh gradients"]',
+    };
+
+    final StartupConfigEntity value = (await StartupRepositoryImpl().bootstrap()).data!;
+
+    expect(value.verifiedUsers, <String>['creator-a', 'creator-b']);
+    expect(value.premiumCollections, <String>['space', 'mesh gradients']);
   });
 
   test('unreadable config returns a failure without replacing the current config', () async {

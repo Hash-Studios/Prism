@@ -369,6 +369,7 @@ class EconomyFlags {
     this.foundersUntil = '2026-11-30T00:00:00Z',
     this.legacyPricingUntil = '2027-01-31T00:00:00Z',
     this.creatorWallsEnabled = false,
+    this.dailyFreeSave = true,
   });
 
   factory EconomyFlags.fromMap(Map<String, dynamic> m) {
@@ -379,6 +380,7 @@ class EconomyFlags {
       foundersUntil: _string(m['foundersUntil'], d.foundersUntil),
       legacyPricingUntil: _string(m['legacyPricingUntil'], d.legacyPricingUntil),
       creatorWallsEnabled: _bool(m['creatorWallsEnabled'], d.creatorWallsEnabled),
+      dailyFreeSave: _bool(m['dailyFreeSave'], d.dailyFreeSave),
     );
   }
 
@@ -394,6 +396,9 @@ class EconomyFlags {
   /// Server switch for creator premium walls. While it is off, `setWallPrice` refuses a new price and
   /// `unlockCreatorWall` refuses a new purchase. Removing a price (price 0) and replaying an existing receipt still work.
   final bool creatorWallsEnabled;
+
+  /// One free standard save each UTC day, after the welcome free saves.
+  final bool dailyFreeSave;
 
   DateTime? get foundersUntilAt => DateTime.tryParse(foundersUntil)?.toUtc();
 }

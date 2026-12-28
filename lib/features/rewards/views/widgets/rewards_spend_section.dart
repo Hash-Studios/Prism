@@ -28,24 +28,37 @@ class RewardsSpendSection extends StatelessWidget {
   final VoidCallback? onStreakFreeze;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge(<Listenable>[
+      CoinsService.instance.graceDownloadsUsedNotifier,
+      CoinsService.instance.dailyFreeSaveDayNotifier,
+      CoinsService.instance.sessionRevisionNotifier,
+      EconomyConfig.notifier,
+    ]),
+    builder: (context, _) => _buildSection(context),
+  );
+
+  Widget _buildSection(BuildContext context) {
     final int graceLeft = CoinsService.instance.graceDownloadsLeft;
+    final int freeLeft = CoinsService.instance.freeSavesLeft;
     final bool isPro = app_state.prismUser.premium;
     final int aiFrom = proPrice(CoinPolicy.aiGenerationFast, isPro);
     final int dropWall = proPrice(CoinPolicy.dropWall, isPro);
     final int shopFrom = shopFromPrice(DateTime.now());
+    final bool dailySaves = EconomyConfig.current.flags.dailyFreeSave;
     final String? graceNote = graceLeft <= 0
-        ? null
+        ? (freeLeft > 0 ? context.l10n.economyDailySaveLeft : null)
         : graceLeft == CoinPolicy.graceDownloads
         ? context.l10n.economyFirstDownloadsFree(graceLeft)
-        : context.l10n.economyFreeDownloadsLeft(graceLeft);
+        : context.l10n.economyFreeDownloadsLeft(freeLeft);
     final String boostInfo = context.l10n.economyBoostInfo(CoinPolicy.boostWall);
     final String giftInfo = context.l10n.economyGiftPassInfo(CoinPolicy.giftPremiumPass);
-    final String downloadsInfo = context.l10n.economyDownloadsInfo(
+    final String welcomeInfo = context.l10n.economyDownloadsInfo(
       CoinPolicy.wallpaperDownload,
       CoinPolicy.graceDownloads,
-      (graceNote != null).toString(),
+      (graceLeft > 0).toString(),
     );
+    final String downloadsInfo = dailySaves ? '$welcomeInfo ${context.l10n.economyDownloadsDailyInfo}' : welcomeInfo;
     final List<_SpendTile> tiles = <_SpendTile>[
       _SpendTile(
         art: rewardsCoverAsset(0),

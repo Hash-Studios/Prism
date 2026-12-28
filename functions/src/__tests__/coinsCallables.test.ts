@@ -1241,7 +1241,9 @@ test("premium-bypassed zero-delta receipts cannot be refunded", async (t) => {
   assert.equal(store.get("coinRefundDaily/user-1_" + new Date().toISOString().slice(0, 10)), undefined);
 });
 
-test("spendCoins v2: the first 3 downloads ever are free, the 4th pays 10", async (t) => {
+test("spendCoins v2: 3 welcome downloads, then one free a UTC day, then 10 coins", async (t) => {
+  const now = Date.parse("2026-12-28T23:59:00Z");
+  const setNow = clock(t, now);
   const store = installFakeDb(t, {[USER]: {coins: 100}});
   for (const left of [2, 1, 0]) {
     const free = await v2Spend({action: "wallpaperDownload"});
@@ -1253,9 +1255,59 @@ test("spendCoins v2: the first 3 downloads ever are free, the 4th pays 10", asyn
   }
   assert.equal(store.get(PRIVATE)?.graceDownloadsUsed, 3);
   assert.equal(store.get(PRIVATE)?.rev, 3);
+  for (let i = 0; i < 2; i++) {
+    const daily = await v2Spend({action: "wallpaperDownload", requestId: "daily_request_1"});
+    assert.equal(daily.bypassed, true);
+    assert.equal(daily.reason, "daily_free_download");
+    assert.equal(daily.dailyFreeSaveDay, "2026-12-28");
+    assert.equal(daily.graceDownloadsLeft, undefined);
+  }
+  assert.equal(store.get(PRIVATE)?.rev, 4);
   const paid = await v2Spend({action: "wallpaperDownload"});
   assert.equal(paid.changed, true);
   assert.equal(paid.delta, -10);
+  setNow(now + 2 * 60_000);
+  assert.equal((await v2Spend({action: "wallpaperDownload"})).dailyFreeSaveDay, "2026-12-29");
+  assert.equal((await v2Spend({action: "wallpaperDownload"})).delta, -10);
+  assert.equal(store.get(USER)?.coins, 80);
+});
+
+test("spendCoins v2: a request from before midnight never moves a newer daily save day back", async (t) => {
+  clock(t, Date.parse("2026-12-28T23:59:59Z"));
+  const store = installFakeDb(t, {
+    [USER]: {coins: 100},
+    [PRIVATE]: {graceDownloadsUsed: 3, dailyFreeSaveDay: "2026-12-29"},
+  });
+  assert.equal((await v2Spend({action: "wallpaperDownload"})).delta, -10);
+  assert.equal(store.get(PRIVATE)?.dailyFreeSaveDay, "2026-12-29");
+});
+
+test("spendCoins v2: maxCoins charges nothing when the price is higher and still allows a free save", async (t) => {
+  const store = installFakeDb(t, {[USER]: {coins: 100}, [PRIVATE]: {graceDownloadsUsed: 3}});
+  const free = await v2Spend({action: "wallpaperDownload", maxCoins: 0});
+  assert.equal(free.reason, "daily_free_download");
+  const before = structuredClone([...store.entries()]);
+  const refused = await v2Spend({action: "wallpaperDownload", maxCoins: 9, requestId: "capped_request_1"});
+  assert.equal(refused.success, false);
+  assert.equal(refused.insufficientBalance, false);
+  assert.equal(refused.reason, "price_changed");
+  assert.deepEqual([...store.entries()], before);
+  assert.equal((await v2Spend({action: "wallpaperDownload", maxCoins: 10, requestId: "capped_request_1"})).delta, -10);
+  await assert.rejects(() => v2Spend({action: "wallpaperDownload", maxCoins: -1}), {code: "invalid-argument"});
+});
+
+test("spendCoins v2: a replay returns the first charge whatever maxCoins the retry sends, and never charges twice", async (t) => {
+  const store = installFakeDb(t, {
+    [USER]: {coins: 100},
+    [PRIVATE]: {graceDownloadsUsed: 3, dailyFreeSaveDay: "9999-12-31"},
+  });
+  const spend = {action: "wallpaperDownload", requestId: "capped_replay_1"};
+  assert.equal((await v2Spend({...spend, maxCoins: 10})).delta, -10);
+  for (const maxCoins of [0, 10, undefined]) {
+    const replay = await v2Spend({...spend, ...(maxCoins === undefined ? {} : {maxCoins})});
+    assert.equal(replay.success, true);
+    assert.equal(replay.delta, -10, "the app sees the real charge and refunds one over its limit");
+  }
   assert.equal(store.get(USER)?.coins, 90);
 });
 
@@ -1289,7 +1341,7 @@ test("spendCoins: a price override in economyConfig is charged", async (t) => {
   const store = installFakeDb(t, {
     [USER]: {coins: 100},
     [PRIVATE]: {graceDownloadsUsed: 3},
-    [ECONOMY_CONFIG_DOC]: {spend: {wallpaperDownload: 12}},
+    [ECONOMY_CONFIG_DOC]: {spend: {wallpaperDownload: 12}, flags: {dailyFreeSave: false}},
   });
   assert.equal((await v2Spend({action: "wallpaperDownload"})).delta, -12);
   assert.equal(store.get(USER)?.coins, 88);

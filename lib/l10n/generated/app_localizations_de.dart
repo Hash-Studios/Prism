@@ -60,6 +60,20 @@ class AppLocalizationsDe extends AppLocalizations {
       'Deine Anzeigenbelohnung ist noch nicht bestätigt. Tippe noch einmal, sobald die Coins da sind.';
 
   @override
+  String get economyDailySaveLeft => 'Heute 1 gratis';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return 'Heute 1 Standard-Hintergrundbild gratis und jeden Tag ein neues. Danach kostet jedes $price Coins.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Morgen kannst du wieder eins gratis speichern.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'Außerdem kannst du jeden Tag 1 Standard-Hintergrundbild gratis speichern.';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -3392,9 +3406,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get coreSignInToFavouriteWallpaper => 'Melde dich an, um dieses Hintergrundbild zu den Favoriten hinzuzufügen';
-
-  @override
-  String get coreSignInToShareWallpaper => 'Melde dich an, um dieses Hintergrundbild zu teilen';
 
   @override
   String get coreSignInToEditWallpaper => 'Melde dich an, um dieses Hintergrundbild zu bearbeiten';
@@ -8141,6 +8152,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'Hintergrundbild für den Sperrbildschirm festgelegt.';
 
   @override
+  String get onboardingFirstWallpaperSwapped =>
+      'Dieses Hintergrundbild ist nicht verfügbar. Hier ist eins, das du nutzen kannst.';
+
+  @override
   String get onboardingFollow => 'Folgen';
 
   @override
@@ -8195,12 +8210,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get onboardingLoadCreatorsFailed => 'Künstler konnten nicht geladen werden.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '   →  kostenlos für dich';
 
   @override
   String get onboardingRecoveryCreatorsFailed =>
@@ -8275,6 +8284,20 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get onboardingTryAgainLower => 'Erneut versuchen';
+
+  @override
+  String get onboardingWaitingFolder => 'Wir haben deinen Link gespeichert. Als Nächstes öffnet sich der Ordner.';
+
+  @override
+  String get onboardingWaitingFolderInvite =>
+      'Wir haben deinen Link gespeichert. Der Ordner öffnet sich nach der Anmeldung.';
+
+  @override
+  String get onboardingWaitingProfile => 'Wir haben deinen Link gespeichert. Als Nächstes öffnet sich das Profil.';
+
+  @override
+  String get onboardingWaitingWallpaper =>
+      'Dein geteiltes Hintergrundbild ist bereit. Melde dich an, um es festzulegen.';
 
   @override
   String onboardingWallpaperForInterest(String category) {

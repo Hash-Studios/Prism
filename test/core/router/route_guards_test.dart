@@ -124,7 +124,6 @@ void main() {
     '/photo-preview',
     '/fav-walls',
     '/downloads',
-    '/library',
     '/notifications',
     '/quick-tile-settings',
     '/auto-rotate',
@@ -135,7 +134,7 @@ void main() {
     '/dashboard/rewards',
   ]) {
     for (final cancel in [false, true]) {
-      testWidgets('iOS guest action $path ${cancel ? 'cancels without continuation' : 'resumes after sign-in'}', (
+      testWidgets('guest action $path ${cancel ? 'cancels without continuation' : 'resumes after sign-in'}', (
         tester,
       ) async {
         final appRouter = _HistoryGuardRouter(includeChildren: true);
@@ -164,10 +163,10 @@ void main() {
           expect(appRouter.currentUrl, path);
         }
         expect(continuation.pendingNavigation, isNull);
-      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+      }, variant: TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
     }
 
-    testWidgets('signed-in iOS opens action $path directly', (tester) async {
+    testWidgets('a signed-in user opens action $path directly', (tester) async {
       app_state.prismUser.loggedIn = true;
       final appRouter = _HistoryGuardRouter(includeChildren: true);
       final continuation = AuthNavigationContinuation.of(appRouter);
@@ -178,11 +177,11 @@ void main() {
       await tester.pumpAndSettle();
       expect(appRouter.currentUrl, path);
       expect(continuation.pendingNavigation, isNull);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    }, variant: TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
   }
 
-  for (final path in ['/settings', '/theme', '/premium', '/clock-preview', '/drops/week/preview/wall']) {
-    testWidgets('iOS guest keeps passive browse/control route $path', (tester) async {
+  for (final path in ['/settings', '/theme', '/premium', '/library', '/clock-preview', '/drops/week/preview/wall']) {
+    testWidgets('a guest keeps passive browse/control route $path', (tester) async {
       final appRouter = _HistoryGuardRouter();
       final continuation = AuthNavigationContinuation.of(appRouter);
       addTearDown(continuation.dispose);
@@ -192,7 +191,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(appRouter.currentUrl, path);
       expect(continuation.pendingNavigation, isNull);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    }, variant: TargetPlatformVariant({TargetPlatform.android, TargetPlatform.iOS}));
   }
 
   for (final path in [
@@ -204,43 +203,8 @@ void main() {
     '/user/artist',
     '/drops/this-week',
   ]) {
-    for (final useNavigate in [false, true]) {
-      testWidgets('Android guest defers ${useNavigate ? 'navigatePath' : 'pushPath'} $path until sign-in', (
-        tester,
-      ) async {
-        final appRouter = _HistoryGuardRouter();
-        final continuation = AuthNavigationContinuation.of(appRouter);
-        addTearDown(continuation.dispose);
-        await tester.pumpWidget(MaterialApp.router(routerConfig: appRouter.config()));
-        await tester.pumpAndSettle();
-
-        if (useNavigate) {
-          unawaited(appRouter.navigatePath(path));
-        } else {
-          unawaited(appRouter.pushPath(path));
-        }
-        await tester.pumpAndSettle();
-
-        expect(appRouter.current.name, OnboardingV2ShellRoute.name);
-        expect(appRouter.stackData.where((route) => route.name == OnboardingV2ShellRoute.name), hasLength(1));
-        final outcome = continuation.pendingNavigation!;
-        app_state.prismUser.loggedIn = true;
-        continuation.markBootstrapCompleted();
-        unawaited(appRouter.replaceAll([const DashboardRoute()]));
-        await tester.pumpAndSettle();
-
-        expect(await outcome, isTrue);
-        expect(appRouter.currentUrl, path);
-        expect(continuation.pendingNavigation, isNull);
-        expect(appRouter.stackData.where((route) => route.name == OnboardingV2ShellRoute.name), isEmpty);
-      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-    }
-
     for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
-      testWidgets('$platform permits $path ${platform == TargetPlatform.iOS ? 'as a guest' : 'when signed in'}', (
-        tester,
-      ) async {
-        app_state.prismUser.loggedIn = platform == TargetPlatform.android;
+      testWidgets('$platform permits $path as a guest', (tester) async {
         final appRouter = _HistoryGuardRouter();
         final continuation = AuthNavigationContinuation.of(appRouter);
         addTearDown(continuation.dispose);
@@ -293,50 +257,9 @@ void main() {
     }
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-  for (final cancel in [false, true]) {
-    testWidgets('Android nested browse ${cancel ? 'cancels' : 'resumes'} the exact child destination', (tester) async {
-      final appRouter = _HistoryGuardRouter(includeChildren: true);
-      final continuation = AuthNavigationContinuation.of(appRouter);
-      addTearDown(continuation.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: appRouter.config()));
-      await tester.pumpAndSettle();
-
-      unawaited(appRouter.replaceAll([AboutRoute()]));
-      await tester.pumpAndSettle();
-      unawaited(appRouter.pushPath('/dashboard/search/users'));
-      await tester.pumpAndSettle();
-      expect(appRouter.current.name, OnboardingV2ShellRoute.name);
-      expect(find.text(UserSearchRoute.name), findsNothing);
-      final outcome = continuation.pendingNavigation!;
-
-      if (cancel) {
-        expect(await appRouter.maybePop(), isTrue);
-        await tester.pumpAndSettle();
-        expect(continuation.pendingNavigation, isNull);
-        expect(await outcome, isFalse);
-      }
-      app_state.prismUser.loggedIn = true;
-      continuation.markBootstrapCompleted();
-      unawaited(appRouter.replaceAll([const DashboardRoute()]));
-      await tester.pumpAndSettle();
-
-      expect(continuation.pendingNavigation, isNull);
-      if (cancel) {
-        expect(find.text(UserSearchRoute.name), findsNothing);
-        expect(appRouter.currentUrl, '/dashboard');
-      } else {
-        expect(await outcome, isTrue);
-        expect(appRouter.currentUrl, '/dashboard/search/users');
-        expect(find.text(UserSearchRoute.name), findsOneWidget);
-      }
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-  }
-
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
     for (final relation in ['followers', 'following']) {
-      testWidgets('signed-out $platform relation link falls back to a guarded public profile: $relation', (
-        tester,
-      ) async {
+      testWidgets('signed-out $platform relation link falls back to the public profile: $relation', (tester) async {
         final appRouter = _HistoryGuardRouter();
         final continuation = AuthNavigationContinuation.of(appRouter);
         addTearDown(continuation.dispose);
@@ -352,21 +275,15 @@ void main() {
         unawaited(appRouter.push(route!));
         await tester.pumpAndSettle();
 
-        if (platform == TargetPlatform.android) {
-          expect(appRouter.current.name, OnboardingV2ShellRoute.name);
-          expect(find.text(ProfileRoute.name), findsNothing);
-          expect(continuation.pendingNavigation, isNotNull);
-        } else {
-          expect(appRouter.currentUrl, '/user/alice');
-          expect(find.text(ProfileRoute.name), findsOneWidget);
-          expect(continuation.pendingNavigation, isNull);
-        }
+        expect(appRouter.currentUrl, '/user/alice');
+        expect(find.text(ProfileRoute.name), findsOneWidget);
+        expect(continuation.pendingNavigation, isNull);
       }, variant: TargetPlatformVariant.only(platform));
     }
   }
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
-    testWidgets('a cold nested deep link respects the guest policy on $platform', (tester) async {
+    testWidgets('a cold nested deep link opens for a guest on $platform', (tester) async {
       final appRouter = _HistoryGuardRouter(includeChildren: true);
       final continuation = AuthNavigationContinuation.of(appRouter);
       addTearDown(continuation.dispose);
@@ -377,15 +294,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      if (platform == TargetPlatform.android) {
-        expect(appRouter.current.name, OnboardingV2ShellRoute.name);
-        expect(find.text(UserSearchRoute.name), findsNothing);
-        expect(continuation.pendingNavigation, isNotNull);
-      } else {
-        expect(appRouter.currentUrl, '/dashboard/search/users');
-        expect(find.text(UserSearchRoute.name), findsOneWidget);
-        expect(continuation.pendingNavigation, isNull);
-      }
+      expect(appRouter.currentUrl, '/dashboard/search/users');
+      expect(find.text(UserSearchRoute.name), findsOneWidget);
+      expect(continuation.pendingNavigation, isNull);
     }, variant: TargetPlatformVariant({platform}));
   }
 

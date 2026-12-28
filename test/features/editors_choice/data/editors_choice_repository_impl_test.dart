@@ -63,7 +63,7 @@ void main() {
     test('drops ineligible picks and keeps the server order', () async {
       final Map<String, Map<String, dynamic>> walls = <String, Map<String, dynamic>>{
         'NEWEST': _wall('NEWEST'),
-        'PREMIUM': _wall('PREMIUM', collections: <String>['space']),
+        'PREMIUM': _wall('PREMIUM', collections: <String>['mesh gradients']),
         'UNPROTECTED': _wall('UNPROTECTED', protected: false),
         'NOT_PICKED': _wall('NOT_PICKED', withPickTime: false),
         'OLDEST': _wall('OLDEST'),
@@ -81,7 +81,7 @@ void main() {
     });
     test('ineligible picks do not use up the limit', () async {
       final Map<String, Map<String, dynamic>> walls = <String, Map<String, dynamic>>{
-        'PREMIUM': _wall('PREMIUM', collections: <String>['space']),
+        'PREMIUM': _wall('PREMIUM', collections: <String>['mesh gradients']),
         'UNPROTECTED': _wall('UNPROTECTED', protected: false),
         'A': _wall('A'),
         'B': _wall('B'),

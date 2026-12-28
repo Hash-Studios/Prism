@@ -30,22 +30,21 @@ class GuestFavouritesMerger {
   Future<int> mergeInto(String userId) async {
     final Map<String, Map<String, Object?>> saved = await _store.readAll();
     if (saved.isEmpty) return 0;
-    final starterIds = saved.entries
-        .where(
-          (entry) => BundledWallpapers.isStarterIdentity(
-            entry.key,
-            WallpaperSourceX.fromWire(entry.value['provider']?.toString() ?? ''),
-          ),
-        )
-        .map((entry) => entry.key)
-        .toSet();
-    final cloudSaved = Map<String, Map<String, Object?>>.from(saved)..removeWhere((id, _) => starterIds.contains(id));
+    String rawIdOf(Map<String, Object?> data, String docId) =>
+        data['id']?.toString().trim().isNotEmpty == true ? data['id'].toString() : docId;
+    String keyOf(Map<String, Object?> data, String docId) =>
+        favouriteKey(WallpaperSourceX.fromWire(data['provider']?.toString() ?? ''), rawIdOf(data, docId));
+    final Set<String> starterStoreKeys = <String>{};
+    for (final MapEntry<String, Map<String, Object?>> entry in saved.entries) {
+      final WallpaperSource source = WallpaperSourceX.fromWire(entry.value['provider']?.toString() ?? '');
+      if (BundledWallpapers.isStarterIdentity(rawIdOf(entry.value, entry.key), source)) {
+        starterStoreKeys.add(entry.key);
+      }
+    }
+    final cloudSaved = Map<String, Map<String, Object?>>.from(saved)
+      ..removeWhere((id, _) => starterStoreKeys.contains(id));
     if (cloudSaved.isEmpty) return 0;
     final String path = 'usersv2/$userId/images';
-    String keyOf(Map<String, Object?> data, String docId) => favouriteKey(
-      WallpaperSourceX.fromWire(data['provider']?.toString() ?? ''),
-      data['id']?.toString().trim().isNotEmpty == true ? data['id'].toString() : docId,
-    );
     final Set<String> existing =
         (await _firestoreClient
                 .query<String>(
@@ -54,7 +53,10 @@ class GuestFavouritesMerger {
                 )
                 .timeout(_networkTimeout))
             .toSet();
-    // Guest favourites are stored under the raw wall ID; the account doc goes under the favourite key.
+    // A removal that was still running when sign-in started can land during the query. It must not come back.
+    final Set<String> stillSaved = (await _store.readAll()).keys.toSet();
+    cloudSaved.removeWhere((id, _) => !stillSaved.contains(id));
+    // Guest favourites may be stored under the raw wall ID or the favourite key; the account doc uses the key.
     final List<MapEntry<String, Map<String, Object?>>> missing = <String, Map<String, Object?>>{
       for (final MapEntry<String, Map<String, Object?>> entry in cloudSaved.entries)
         keyOf(entry.value, entry.key): entry.value,
@@ -73,7 +75,11 @@ class GuestFavouritesMerger {
           .timeout(_networkTimeout);
     }
     await _store.remove(cloudSaved.keys);
-    await _favoritesLocal.replaceWallFavourites('', starterIds);
+    // Only what is still on the device keeps its heart. A starter can be removed during the merge too.
+    await _favoritesLocal.replaceWallFavourites('', <String>{
+      for (final MapEntry<String, Map<String, Object?>> entry in (await _store.readAll()).entries)
+        keyOf(entry.value, entry.key),
+    });
     if (missing.isNotEmpty) unawaited(analytics.track(GuestFavouritesMergedEvent(count: missing.length)));
     return missing.length;
   }

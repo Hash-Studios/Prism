@@ -109,7 +109,7 @@ PrismWallpaper _wall(int n, {bool boosted = false, bool premium = false}) {
       favourites: 20 + n * 3,
     ),
     title: 'Wall $n',
-    collections: premium ? const <String>['space'] : null,
+    collections: premium ? const <String>['mesh gradients'] : null,
     boostedUntil: boosted ? DateTime.now().add(const Duration(hours: 3)) : null,
   );
 }

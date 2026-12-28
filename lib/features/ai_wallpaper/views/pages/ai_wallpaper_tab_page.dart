@@ -20,6 +20,7 @@ import 'package:Prism/core/platform/live_activity_channel.dart';
 import 'package:Prism/core/platform/pigeon/prism_live_activity_api.g.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/share/share_card.dart';
@@ -1166,9 +1167,12 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         file: !hideSetWallpaperUi,
         wallpaperId: record.id,
         wallpaperSource: WallpaperSource.downloaded,
-        saveAction: (label, fixes) => PrismButton(
-          label: label,
-          onPressed: () => _save(record, fixes: fixes),
+        paywallSource: 'first_ai_set',
+        saveAction: (label, fixes) => Builder(
+          builder: (BuildContext button) => PrismButton(
+            label: label,
+            onPressed: () => _save(record, fixes: fixes, preview: ModalRoute.of(button)?.subtreeContext),
+          ),
         ),
       );
     } catch (error) {
@@ -1222,14 +1226,35 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         wallpaperSource: WallpaperSource.downloaded,
         forceScreen: true,
         entryPoint: 'ai_wallpaper',
+        paywallSource: 'first_ai_set',
       );
     } finally {
       if (mounted) setState(() => _applying = false);
     }
   }
 
-  Future<void> _save(AiGenerationRecord record, {List<ReadabilityFix> fixes = const <ReadabilityFix>[]}) async {
-    if (_saving || !_isLoggedIn || record.userId != app_state.prismUser.id) return;
+  bool _isVisibleRoute(BuildContext page) =>
+      ModalRoute.of(page)?.isCurrent != false && TickerMode.getValuesNotifier(page).value.enabled;
+
+  /// One question at most after a save. The paywall can load for some seconds, so the save does not wait for it.
+  ///
+  /// [page] is the Duo preview while it covers this page, else this page when it is visible on top.
+  Future<void> _askAfterSave(bool Function() ownsSession, {required bool guided, BuildContext? page}) async {
+    final bool offered =
+        page != null &&
+        page.mounted &&
+        await FirstWallpaperPaywall.maybeShow(page, source: 'first_ai_save', canPresent: ownsSession);
+    if (!ownsSession()) return;
+    final bool canAsk = !guided && !offered && page != null && page.mounted && _isVisibleRoute(page);
+    await RatePromptService.instance.maybePrompt(RatePromptTrigger.aiWallpaperSaved, ask: canAsk);
+  }
+
+  Future<void> _save(
+    AiGenerationRecord record, {
+    List<ReadabilityFix> fixes = const <ReadabilityFix>[],
+    BuildContext? preview,
+  }) async {
+    if (!mounted || _saving || !_isLoggedIn || record.userId != app_state.prismUser.id) return;
     final int ownerSession = CoinsService.instance.economySession;
     bool ownsSession() =>
         _isLoggedIn && record.userId == app_state.prismUser.id && ownerSession == CoinsService.instance.economySession;
@@ -1268,10 +1293,18 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           }
         }());
         toasts.success(wallpaperSavedMessage(l10n));
-        final bool guided = mounted && await showIosSetWallpaperGuide(context, duoReveal: record.isDuoReveal);
-        if (ownsSession()) {
-          unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.aiWallpaperSaved, ask: !guided));
+        BuildContext? activePage() {
+          if (preview != null && preview.mounted) return _isVisibleRoute(preview) ? preview : null;
+          if (mounted && _isVisibleRoute(context)) return context;
+          return null;
         }
+
+        final BuildContext? guidePage = activePage();
+        final bool guided =
+            guidePage != null &&
+            guidePage.mounted &&
+            await showIosSetWallpaperGuide(guidePage, duoReveal: record.isDuoReveal);
+        if (ownsSession()) unawaited(_askAfterSave(ownsSession, guided: guided, page: activePage()));
       } else if (isPhotosPermissionDenied(result.errorCode)) {
         unawaited(analytics.track(const AiStudioActionEvent(action: 'save_result', detail: 'permission_denied')));
         if (mounted) showPhotosPermissionDenied(context);
@@ -1299,21 +1332,30 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     _trackShareEvent(const InviteShareTappedEvent(sourceContext: 'ai_wallpaper'));
     try {
       final AppLocalizations l10n = context.l10n;
-      await (widget.shareSheet ?? showShareSheet)(
-        context,
-        ShareCardContent(
-          imageUrl: record.displayUrl(isPremium: app_state.prismUser.premium),
-          link: 'https://prismwalls.com',
-          brandName: l10n.appTitle,
-          contextLine: l10n.economyAiMadeWithPrism,
-          duoReveal: record.isDuoReveal,
-          contentId: record.id,
-          foldedLabel: l10n.duoFolded,
-          unfoldedLabel: l10n.duoUnfolded,
-          cta: l10n.duoGetOnPrism,
-        ),
-        'ai_wallpaper',
+      final ShareCardContent content = ShareCardContent(
+        imageUrl: record.displayUrl(isPremium: app_state.prismUser.premium),
+        link: 'https://prismwalls.com',
+        brandName: l10n.appTitle,
+        contextLine: l10n.economyAiMadeWithPrism,
+        duoReveal: record.isDuoReveal,
+        contentId: record.id,
+        foldedLabel: l10n.duoFolded,
+        unfoldedLabel: l10n.duoUnfolded,
+        cta: l10n.duoGetOnPrism,
       );
+      if (widget.shareSheet case final ShareSheetOpen custom) {
+        await custom(context, content, 'ai_wallpaper');
+      } else {
+        await showShareSheet(
+          context,
+          content,
+          'ai_wallpaper',
+          ownerUserId: app_state.prismUser.id,
+          ownerChanges: getIt.isRegistered<SessionRepository>()
+              ? getIt<SessionRepository>().watchCurrentUser().map((user) => user.loggedIn ? user.id : '')
+              : null,
+        );
+      }
     } catch (error, stackTrace) {
       logger.w('AI share failed', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
       _trackShareEvent(

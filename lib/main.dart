@@ -96,6 +96,7 @@ import 'package:Prism/features/ios_shortcuts/views/widgets/shortcuts_folders_lis
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/layout_prefs/views/layout_prefs_scope.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:Prism/features/quick_tiles/data/quick_tile_defaults.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
@@ -742,6 +743,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     StreakWidgetSync.start();
     if (value) {
       unawaited(ReviewLiveActivitySync.start());
+      unawaited(StarterFollows.resume(app_state.prismUser.id));
       // Coins require auth, so coin sync only runs for signed-in users.
       unawaited(_syncCoinEconomy(sourceTag: 'startup_login_status'));
     }
@@ -1229,6 +1231,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       getIt<LayoutPrefsStore>().addListener(_onLayoutPrefsChanged);
     }
     LowDataMode.enabled.addListener(_onLowDataModeChanged);
+    CoinsService.instance.startDayBoundaryWatch();
     CoinsService.instance.economyReadyUserId.addListener(_onEconomyNotifierChanged);
     CoinsService.instance.balanceNotifier.addListener(_onEconomyNotifierChanged);
     CoinsService.instance.streakNotifier.addListener(_onEconomyNotifierChanged);
@@ -1350,6 +1353,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       getIt<LayoutPrefsStore>().removeListener(_onLayoutPrefsChanged);
     }
     LowDataMode.enabled.removeListener(_onLowDataModeChanged);
+    CoinsService.instance.stopDayBoundaryWatch();
     CoinsService.instance.economyReadyUserId.removeListener(_onEconomyNotifierChanged);
     CoinsService.instance.balanceNotifier.removeListener(_onEconomyNotifierChanged);
     CoinsService.instance.streakNotifier.removeListener(_onEconomyNotifierChanged);
@@ -1406,6 +1410,9 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
                 : 'guest';
             getIt<NotificationsLocalDataSource>().setOwner(ownerId);
             context.read<FoldersBloc>().add(const FoldersEvent.cleared());
+            if (ownerId == 'guest') {
+              context.read<FavouriteWallsBloc>().add(const FavouriteWallsEvent.started(userId: ''));
+            }
             // The iOS Shortcuts folder snapshot syncs only from a loaded folder list, so load it on sign-in there.
             if (ownerId != 'guest' && defaultTargetPlatform == TargetPlatform.iOS) {
               context.read<FoldersBloc>().add(FoldersEvent.started(userId: state.session.userId));

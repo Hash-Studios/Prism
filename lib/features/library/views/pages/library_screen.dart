@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -9,8 +10,10 @@ import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/fav_grid.dart';
 import 'package:Prism/features/folders/folders.dart';
 import 'package:Prism/features/library/views/widgets/offline_chip.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/download_screen.dart';
 import 'package:Prism/features/wallpaper_history/biz/bloc/wallpaper_history_bloc.j.dart';
+import 'package:Prism/features/wallpaper_history/data/history_owner.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
 import 'package:Prism/features/wallpaper_history/views/widgets/wallpaper_history_list.dart';
@@ -50,9 +53,10 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
   late final TabController _controller;
   WallpaperHistoryBloc? _history;
   bool _historyStarted = false;
-  (int, int, int)? _historyRevisions;
+  (String, int, int, int)? _historyRevisions;
   Object? _tabRequest;
   int _lastIndex = 0;
+  StreamSubscription<PrismUsersV2>? _session;
   late final LifecycleDwellSession _tabDwell = LifecycleDwellSession(onLifecycle: _onAppLifecycleChanged);
   bool _appForeground = true;
   bool _routeVisible = true;
@@ -65,6 +69,12 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     _controller = TabController(length: _tabs.length, vsync: this, initialIndex: _lastIndex)
       ..addListener(_onTabChanged);
     if (_currentTab == LibraryTab.history) _ensureHistoryStarted();
+    if (getIt.isRegistered<SessionRepository>()) {
+      // Sign-out empties the history stores. This page stays open then, so an open History list has to read them again.
+      _session = getIt<SessionRepository>().watchCurrentUser().listen((_) {
+        if (_historyStarted) _ensureHistoryStarted();
+      });
+    }
     _tabDwell
       ..attach()
       ..start();
@@ -123,13 +133,14 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
 
   LibraryTab get _currentTab => _tabs[_controller.index];
 
-  (int, int, int)? _readHistoryRevisions() {
+  (String, int, int, int)? _readHistoryRevisions() {
     if (!getIt.isRegistered<WallpaperHistoryStore>() ||
         !getIt.isRegistered<SyncedHistoryStore>() ||
         !getIt.isRegistered<RecentlyViewedStore>()) {
       return null;
     }
     return (
+      currentHistoryOwner(),
       getIt<WallpaperHistoryStore>().revision,
       getIt<SyncedHistoryStore>().revision,
       getIt<RecentlyViewedStore>().revision,
@@ -140,7 +151,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
 
   void _ensureHistoryStarted() {
     final WallpaperHistoryBloc bloc = _ensureHistoryBloc();
-    final (int, int, int)? revisions = _readHistoryRevisions();
+    final (String, int, int, int)? revisions = _readHistoryRevisions();
     if (_historyStarted && revisions != null && revisions == _historyRevisions) return;
     _historyStarted = true;
     _historyRevisions = revisions;
@@ -185,6 +196,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
     _controller
       ..removeListener(_onTabChanged)
       ..dispose();
+    unawaited(_session?.cancel());
     final WallpaperHistoryBloc? history = _history;
     if (history != null) unawaited(history.close());
     super.dispose();
@@ -193,7 +205,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
   Widget _body(LibraryTab tab) => switch (tab) {
     LibraryTab.favourites => const FavouriteGrid(),
     LibraryTab.folders => const FoldersGrid(),
-    LibraryTab.downloads => const DownloadsBody(),
+    LibraryTab.downloads => const AccountDownloads(),
     // Defer creating & starting WallpaperHistoryBloc until TabBarView actually mounts the History page.
     LibraryTab.history => Builder(builder: (_) => _buildHistoryTab()),
   };

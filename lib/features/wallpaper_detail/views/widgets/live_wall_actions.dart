@@ -5,8 +5,11 @@ import 'dart:io';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_live_video_cache.dart';
+import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -129,6 +132,13 @@ class LiveSetButtonState extends State<LiveSetButton> {
   Future<void> _run() async {
     if (_busy) return;
     final int request = ++_request;
+    final String? owner = app_state.prismUser.loggedIn ? app_state.prismUser.id : null;
+    final int ownerSession = CoinsService.instance.economySession;
+    bool sameOwner() =>
+        owner != null &&
+        app_state.prismUser.loggedIn &&
+        app_state.prismUser.id == owner &&
+        CoinsService.instance.economySession == ownerSession;
     final Future<LiveApplyOutcome> Function(String path)? apply = widget.apply;
     final Future<void> Function()? onSet = widget.onSet;
     final AppLocalizations l10n = context.l10n;
@@ -168,6 +178,10 @@ class LiveSetButtonState extends State<LiveSetButton> {
           ? PrismToastKind.success
           : PrismToastKind.plain,
     );
+    // With "confirm in preview" Android does not say if the person confirmed, so the paywall waits for another wallpaper.
+    if (outcome.status == LiveApplyStatus.applied && sameOwner()) {
+      unawaited(FirstWallpaperPaywall.maybeShow(context, source: 'first_live_set', canPresent: sameOwner));
+    }
   }
 
   void _toast(String message, PrismToastKind kind) => showPrismToast(Overlay.of(context), message, kind: kind);
@@ -215,6 +229,13 @@ class _LiveSaveVideoButtonState extends State<LiveSaveVideoButton> {
   Future<void> _run() async {
     if (_busy) return;
     final int request = ++_request;
+    final String? owner = app_state.prismUser.loggedIn ? app_state.prismUser.id : null;
+    final int ownerSession = CoinsService.instance.economySession;
+    bool sameOwner() =>
+        owner != null &&
+        app_state.prismUser.loggedIn &&
+        app_state.prismUser.id == owner &&
+        CoinsService.instance.economySession == ownerSession;
     final Future<OperationResult> Function(String path)? save = widget.save;
     final AppLocalizations l10n = context.l10n;
     setState(() => _busy = true);
@@ -231,6 +252,9 @@ class _LiveSaveVideoButtonState extends State<LiveSaveVideoButton> {
     setState(() => _busy = false);
     if (saved) {
       toasts.success(l10n.liveWallSaveVideoDone);
+      if (sameOwner()) {
+        unawaited(FirstWallpaperPaywall.maybeShow(context, source: 'first_live_save', canPresent: sameOwner));
+      }
     } else {
       toasts.error(l10n.liveWallSaveVideoFailed);
     }

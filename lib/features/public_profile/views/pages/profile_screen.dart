@@ -79,6 +79,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   StreamSubscription<PrismUsersV2>? _sessionSubscription;
   late String _viewerKey;
   int _viewerRevision = 0;
+  bool _sessionSyncScheduled = false;
   late String _profileIdentifier = widget.profileIdentifier ?? app_state.prismUser.id;
   late Stream<PublicProfileEntity?> _profileStream = _watchProfile();
   UserBlockRepository? _blocks;
@@ -209,7 +210,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // A guest (iOS browse-without-account) has no profile of their own, so it asks them to sign in. Other users'
+    if (_viewerKey != _viewerKeyFor(app_state.prismUser) && !_sessionSyncScheduled) {
+      _sessionSyncScheduled = true;
+      scheduleMicrotask(() {
+        _sessionSyncScheduled = false;
+        if (mounted) _onSessionChanged(app_state.prismUser);
+      });
+    }
+    // A guest has no profile of their own, so it asks them to sign in. Other users'
     // public profiles are readable without an account; their actions ask for sign-in.
     if (!app_state.prismUser.loggedIn && _isOwnProfile) {
       return PrismPage(

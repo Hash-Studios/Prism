@@ -49,7 +49,7 @@ OriginalTapPrice? originalTapPrice({
       .cost();
   final int freeLeft = action == OriginalAccessAction.edit || action == OriginalAccessAction.live || premiumContent
       ? 0
-      : coins.graceDownloadsLeft;
+      : coins.freeSavesLeft;
   if (freeLeft > 0) return (cost: 0, freeLeft: freeLeft);
   return cost > 0 ? (cost: cost, freeLeft: null) : null;
 }
@@ -83,10 +83,21 @@ bool expectsFreeOriginal({
   return price == null || price.cost == 0;
 }
 
+/// The note under a Set or Download button that uses a free save. After the welcome ones, only today's is left.
+String freeSavesNote(AppLocalizations l10n) => CoinsService.instance.graceDownloadsLeft > 0
+    ? l10n.economyFreeSavesLeft(CoinsService.instance.freeSavesLeft)
+    : l10n.economyDailySaveLeft;
+
+/// [message] of a sheet that asks for coins, plus when the next free save comes. Empty for a wallpaper that never uses
+/// one.
+String withNextFreeSave(String message, AppLocalizations l10n, {required bool usesFreeSaves}) =>
+    usesFreeSaves && EconomyConfig.current.flags.dailyFreeSave ? '$message ${l10n.economyDailySaveTomorrow}' : message;
+
 /// Rebuilds a price when the server prices, free saves, passes, Drop unlocks, Downloads index, balance or session change.
 final Listenable originalTapPriceChanges = Listenable.merge(<Listenable>[
   EconomyConfig.notifier,
   CoinsService.instance.graceDownloadsUsedNotifier,
+  CoinsService.instance.dailyFreeSaveDayNotifier,
   CoinsService.instance.passesNotifier,
   CoinsService.instance.dropsUnlockedNotifier,
   CoinsService.instance.balanceNotifier,
@@ -146,6 +157,8 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
   VoidCallback? onGetCoins,
   bool desktop = false,
   String? desktopVersion,
+  bool premiumContent = false,
+  bool isPair = false,
   bool Function()? isActive,
 }) async {
   if (!await requireSignedInAction(
@@ -219,11 +232,22 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
           cost: quote.requiredCoins,
           message: (_) => enough
               ? l10n.economyDownloadCost(label, quote.requiredCoins)
-              : l10n.economyDownloadCoinsNeeded(
-                  quote.requiredCoins - quote.currentBalance,
-                  CoinsService.instance.adsRewardNow,
-                  adsAllowed ? 'true' : 'false',
-                  adState,
+              : withNextFreeSave(
+                  l10n.economyDownloadCoinsNeeded(
+                    quote.requiredCoins - quote.currentBalance,
+                    CoinsService.instance.adsRewardNow,
+                    adsAllowed ? 'true' : 'false',
+                    adState,
+                  ),
+                  l10n,
+                  // A premium wall, Edit or Make it live never gets a free save. The app does not know if a wall in a
+                  // pair is premium, so a pair never promises one.
+                  usesFreeSaves:
+                      !premiumContent &&
+                      !isPair &&
+                      (action == OriginalAccessAction.download || action == OriginalAccessAction.set) &&
+                      CoinSpendAction.wallpaperDownload.cost() > 0 &&
+                      quote.requiredCoins == CoinSpendAction.wallpaperDownload.cost(),
                 ),
           options: [
             if (enough) CoinGateOption(label: label, value: CoinGateChoice.spend),
@@ -369,6 +393,7 @@ Future<String?> resolveOriginalWithConsent(
       initialQuote: pendingQuote,
       desktop: desktop,
       desktopVersion: desktopVersion,
+      premiumContent: premiumContent,
       isActive: isActive,
     );
     pendingQuote = null;

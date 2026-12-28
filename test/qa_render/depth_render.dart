@@ -77,7 +77,7 @@ PrismWallpaper _wall(int n, WallDepthTier? tier, {bool boosted = false, bool pre
       createdAt: DateTime(2026, 10, 12),
     ),
     title: 'Wall $n',
-    collections: premium ? const <String>['space'] : null,
+    collections: premium ? const <String>['mesh gradients'] : null,
     tags: const <String>['mountain', 'night', 'portrait'],
     boostedUntil: boosted ? DateTime.now().add(const Duration(hours: 3)) : null,
     depthTier: tier,

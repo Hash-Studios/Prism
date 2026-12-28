@@ -759,7 +759,7 @@ void main() {
 
   testWidgets('a premium wallpaper page keeps the star badge', (tester) async {
     await pumpCarousel(tester, <PrismFeedItem>[
-      _wall('a', collections: <String>['space']),
+      _wall('a', collections: <String>['mesh gradients']),
     ]);
 
     await swipeToNextPage(tester);

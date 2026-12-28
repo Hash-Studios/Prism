@@ -45,4 +45,37 @@ void main() {
     final AppLocalizations hi = await loadAppLocalizations(const Locale('hi'));
     expect(hi.economyMoreRewards, contains(hi.economyCoinHistoryTitle));
   });
+
+  test('daily free save strings across all locales have no em dashes and valid grammar', () async {
+    const List<Locale> locales = <Locale>[
+      Locale('en'),
+      Locale('de'),
+      Locale('es'),
+      Locale('hi'),
+      Locale('id'),
+      Locale('pt'),
+      Locale('pt', 'BR'),
+    ];
+    for (final Locale locale in locales) {
+      final AppLocalizations l10n = await loadAppLocalizations(locale);
+      for (final String text in <String>[
+        l10n.economyDailySaveLeft,
+        l10n.economyGoalDailySave(10),
+        l10n.economyDailySaveTomorrow,
+        l10n.economyDownloadsDailyInfo,
+      ]) {
+        expect(text, isNotEmpty, reason: 'empty string for $locale');
+        expect(text, isNot(contains('—')), reason: 'em dash in $locale: $text');
+      }
+    }
+    final AppLocalizations de = await loadAppLocalizations(const Locale('de'));
+    expect(de.economyGoalDailySave(10), isNot(contains(', und')));
+    final AppLocalizations es = await loadAppLocalizations(const Locale('es'));
+    expect(es.economyGoalDailySave(10), isNot(contains(', y')));
+    final AppLocalizations pt = await loadAppLocalizations(const Locale('pt'));
+    expect(pt.economyGoalDailySave(10), isNot(contains(', e')));
+    final AppLocalizations hi = await loadAppLocalizations(const Locale('hi'));
+    expect(hi.economyDownloadsDailyInfo, isNot(contains('सेव करें')));
+    expect(hi.economyDailySaveTomorrow, startsWith('आप '));
+  });
 }

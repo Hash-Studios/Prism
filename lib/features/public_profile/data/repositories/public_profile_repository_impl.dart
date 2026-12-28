@@ -15,6 +15,7 @@ import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/public_profile/domain/entities/public_profile_entity.dart';
 import 'package:Prism/features/public_profile/domain/entities/public_profile_wall_entity.dart';
 import 'package:Prism/features/public_profile/domain/entities/user_relation_kind.dart';
@@ -908,6 +909,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     if (currentUserId.trim().isEmpty || targetUserId.trim().isEmpty || currentUserId == targetUserId) {
       return Result.error(ServerFailure('Unable to $verb user: invalid profile id.'));
     }
+    if (!follow) unawaited(StarterFollows.noteUnfollow(targetUserId.trim()));
     try {
       await _setFollow(targetUserId.trim(), follow);
       return Result.success<void>(null);

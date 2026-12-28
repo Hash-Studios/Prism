@@ -39,6 +39,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../support/fake_app_analytics.dart';
+import '../../support/paywall_probe.dart';
 import '../../support/test_firebase_auth.dart';
 
 /// A 1 x 1 PNG. The picker and the measure step are faked, so the bytes only need to decode.
@@ -1440,6 +1441,34 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       assets.download.complete(File('/tmp/unused-result.jpg'));
       await tester.pump();
+    });
+
+    testWidgets('Download opens the first-wallpaper paywall', (tester) async {
+      const BasicMessageChannel<Object?> downloadChannel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.Prism.PrismMediaHostApi.enqueueDownload',
+        PrismMediaHostApi.pigeonChannelCodec,
+      );
+      tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+        downloadChannel,
+        (_) async => <Object?>[OperationResult(success: true)],
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(downloadChannel, null),
+      );
+      final _Harness harness = _Harness()..pendingJson = pending('user-1');
+      harness.onLookup = (_) async => _successMap;
+      final _Assets assets = _Assets();
+      OfflineAssetStore.testOverride = assets;
+      addTearDown(() => OfflineAssetStore.testOverride = null);
+      await _pumpPage(tester, harness);
+      await _settle(tester);
+      final List<String> paywalls = await armPaywallProbe();
+      await tester.tap(find.text('Download'));
+      await tester.pump();
+      expect(paywalls, isEmpty);
+      assets.download.complete(File('/tmp/unused-result.jpg'));
+      await _settle(tester);
+      expect(paywalls, <String>['first_photo_save']);
     });
 
     testWidgets('stale Download and folder callbacks cannot act after an A-B-A session change', (tester) async {
