@@ -95,23 +95,28 @@ class WelcomePrimaryButton extends StatelessWidget {
   }
 }
 
-/// A text-only button for the welcome art: white at 85%, 44 high.
+/// A text-only button for the welcome art: white at 85%, or 50% when disabled, 44 high.
 class WelcomeTextButton extends StatelessWidget {
   const WelcomeTextButton({super.key, required this.label, required this.onPressed});
 
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
+    final Color color = Colors.white.withValues(alpha: onPressed == null ? 0.5 : 0.85);
     return PressScale(
+      enabled: onPressed != null,
       child: TextButton(
-        onPressed: () {
-          PrismHaptics.tap();
-          onPressed();
-        },
+        onPressed: onPressed == null
+            ? null
+            : () {
+                PrismHaptics.tap();
+                onPressed!();
+              },
         style: TextButton.styleFrom(
-          foregroundColor: Colors.white.withValues(alpha: 0.85),
+          foregroundColor: color,
+          disabledForegroundColor: color,
           minimumSize: const Size.fromHeight(44),
           textStyle: PrismTextStyles.button,
           splashFactory: NoSplash.splashFactory,

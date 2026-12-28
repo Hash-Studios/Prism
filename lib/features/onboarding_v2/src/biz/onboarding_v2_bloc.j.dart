@@ -34,6 +34,7 @@ import 'package:Prism/features/onboarding_v2/src/domain/usecases/save_interests_
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
+import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
 import 'package:Prism/features/taste_quiz/domain/entities/taste_quiz.dart';
 import 'package:Prism/features/taste_quiz/domain/repositories/taste_quiz_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -75,6 +76,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     this._settingsLocal,
     this._tasteQuizRepository, {
     @ignoreParam FirebaseRemoteConfig? remoteConfig,
+    @ignoreParam Future<void>? remoteConfigSettled,
     @ignoreParam AiGenerationRepositoryImpl? aiRepository,
     @ignoreParam Future<String> Function(String)? acquireGeneratedImage,
     @ignoreParam Future<AppLocalizations> Function()? loadLocalizations,
@@ -82,6 +84,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   }) : _aiRepositoryOverride = aiRepository,
        _acquireGeneratedImage = acquireGeneratedImage ?? _acquireGeneratedFile,
        _remoteConfigOverride = remoteConfig,
+       _remoteConfigSettled = remoteConfigSettled,
        _loadLocalizations = loadLocalizations ?? loadDeviceAppLocalizations,
        super(OnboardingV2State.initial().copyWith(steps: steps)) {
     on<_Started>(_onStarted);
@@ -119,6 +122,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   final SettingsLocalDataSource _settingsLocal;
   final TasteQuizRepository _tasteQuizRepository;
   final FirebaseRemoteConfig? _remoteConfigOverride;
+  final Future<void>? _remoteConfigSettled;
   final Future<AppLocalizations> Function() _loadLocalizations;
   FirebaseRemoteConfig? get _remoteConfig => _remoteConfigOverride ?? FirebaseInit.remoteConfigIfInitialized;
   final AiGenerationRepositoryImpl? _aiRepositoryOverride;
@@ -234,10 +238,22 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
   Future<void> _onLoadRetried(_LoadRetried event, Emitter<OnboardingV2State> emit) => _loadData(emit);
 
+  /// Null once Remote Config has settled. On a new install the splash opens sign-in before that, so nobody leaves the
+  /// sign-in step until then: every later step, and the paywall, can read Remote Config.
+  Future<void>? get _remoteConfigPending => _remoteConfigSettled ?? StartupRepositoryImpl.bootstrapping;
+
+  Future<void> _waitForRemoteConfig() async {
+    final Future<void>? pending = _remoteConfigPending;
+    if (pending != null) await pending;
+  }
+
   Future<void> _loadData(Emitter<OnboardingV2State> emit) async {
     final wallpaperAtStart = state.wallpaperData;
     _onboardingStopwatch ??= Stopwatch()..start();
     emit(state.copyWith(loadStatus: LoadStatus.loading, navRequest: null));
+    // The interests come from Remote Config.
+    await _waitForRemoteConfig();
+    if (emit.isDone) return;
     final catalog = await PersonalizedInterestsCatalog.load(
       remoteConfig: _remoteConfig,
       settingsLocal: _settingsLocal,
@@ -282,7 +298,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       ),
     );
     // A signed-in user who left onboarding part way resumes after sign-in.
-    if (!isClosed &&
+    if (!emit.isDone &&
         app_state.prismUser.loggedIn &&
         state.step == OnboardingV2Step.auth &&
         !state.isAuthLoading &&
@@ -332,6 +348,9 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         );
       }
 
+      await _waitForRemoteConfig();
+      if (emit.isDone) return;
+
       if (alreadyCompleted) {
         await _skipForReturningUser(emit);
         return;
@@ -360,7 +379,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
                 onTimeout: OnboardingStarterPackData.initial,
               )
             : state.starterPackData;
-        if (isClosed) return;
+        if (emit.isDone) return;
         emit(
           state.copyWith(
             isAuthLoading: false,
@@ -384,7 +403,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         _enterStep(OnboardingV2Step.interests);
         if (!showsStarterPack) return;
         final starterPackData = await _fetchStarterPack();
-        if (!isClosed && state.starterPackData.creators.isEmpty) {
+        if (!emit.isDone && state.starterPackData.creators.isEmpty) {
           emit(state.copyWith(starterPackData: starterPackData));
         }
       }
@@ -477,6 +496,12 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     }
     if (_trackedStep == OnboardingV2Step.auth) {
       _trackStepExited(_stepAuth, stepEnum: OnboardingV2Step.auth, action: OnboardingStepActionValue.skip);
+    }
+    final Future<void>? remoteConfigPending = _remoteConfigPending;
+    if (remoteConfigPending != null) {
+      emit(state.copyWith(isAuthLoading: true, navRequest: null));
+      await remoteConfigPending;
+      if (emit.isDone) return;
     }
     if (state.linkWaiting) {
       emit(state.copyWith(isGuest: true, isAuthLoading: false, navRequest: null));
