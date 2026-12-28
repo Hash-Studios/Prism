@@ -302,7 +302,7 @@ void main() {
         claimStartupSlot: StartupModalSlot.tryClaim,
         isReviewAvailable: () async => true,
         requestReview: () async => requests += 1,
-        wait: (_) async {},
+        wait: Future<void>.delayed,
         track: (AnalyticsEvent event) async => events.add(event),
       );
     });
@@ -340,7 +340,7 @@ void main() {
       await tester.tap(find.text('Done'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      await tester.pump();
+      await tester.pump(RatePromptService.promptDelay);
     }
 
     testWidgets('the paywall opens after the guide of a saved Live Photo, and no rating card with it', (tester) async {
