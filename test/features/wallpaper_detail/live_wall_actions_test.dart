@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/features/live_wallpaper/domain/entities/live_apply_outcome.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/live_wall_actions.dart';
@@ -14,6 +16,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_app_analytics.dart';
+import '../../support/paywall_probe.dart';
+import '../../support/profile_user_fixture.dart';
 
 final AppLocalizationsEn l10n = AppLocalizationsEn();
 
@@ -99,6 +103,51 @@ void main() {
       expect(recorded, 1);
       expect(tester.takeException(), isNull);
     });
+
+    for (final LiveApplyStatus status in LiveApplyStatus.values) {
+      testWidgets('the paywall ${status == LiveApplyStatus.applied ? 'opens' : 'waits'} after $status', (tester) async {
+        final PrismUsersV2 previous = app_state.prismUser;
+        app_state.prismUser = profileUser();
+        addTearDown(() => app_state.prismUser = previous);
+        final List<String> opened = await armPaywallProbe();
+        await pumpWidget(
+          tester,
+          LiveSetButton(
+            live: live,
+            wallId: 'wall-1',
+            download: (_) async => video,
+            apply: (_) async => LiveApplyOutcome(status),
+          ),
+        );
+        await tester.tap(find.text(l10n.liveWallSetLive));
+        await tester.pumpAndSettle();
+        expect(opened, status == LiveApplyStatus.applied ? <String>['first_live_set'] : isEmpty);
+      });
+    }
+
+    for (final bool saved in <bool>[true, false]) {
+      testWidgets('the paywall ${saved ? 'opens' : 'waits'} when saving the video ${saved ? 'works' : 'fails'}', (
+        tester,
+      ) async {
+        captureToasts(tester, <MethodCall>[]);
+        final PrismUsersV2 previous = app_state.prismUser;
+        app_state.prismUser = profileUser();
+        addTearDown(() => app_state.prismUser = previous);
+        final List<String> opened = await armPaywallProbe();
+        await pumpWidget(
+          tester,
+          LiveSaveVideoButton(
+            live: live,
+            download: (_) async => video,
+            save: (_) async => OperationResult(success: saved),
+          ),
+        );
+        await tester.tap(find.text(l10n.liveWallSaveVideo));
+        await tester.pumpAndSettle();
+        expect(opened, saved ? <String>['first_live_save'] : isEmpty);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
 
     testWidgets('an apply already started records the original wall after the button is disposed', (tester) async {
       final Completer<LiveApplyOutcome> pending = Completer<LiveApplyOutcome>();

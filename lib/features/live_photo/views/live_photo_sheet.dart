@@ -7,6 +7,7 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -81,7 +82,9 @@ Future<void> showLivePhotoSheet(
       app_state.prismUser.id != owner) {
     return;
   }
-  unawaited((ratePrompt ?? RatePromptService.instance).maybePrompt(RatePromptTrigger.livePhotoSaved));
+  final bool offered = await FirstWallpaperPaywall.maybeShow(context, source: 'first_live_save');
+  if (!app_state.prismUser.loggedIn || app_state.prismUser.id != owner) return;
+  unawaited((ratePrompt ?? RatePromptService.instance).maybePrompt(RatePromptTrigger.livePhotoSaved, ask: !offered));
 }
 
 class _LivePhotoAccessWatch extends StatefulWidget {

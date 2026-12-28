@@ -45,6 +45,7 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
+import '../../support/paywall_probe.dart';
 import '../../support/wait_for_real_io.dart';
 
 const String _heroPngBase64 =
@@ -828,6 +829,7 @@ void main() {
       final repository = _CountingAiGenerationRepository();
       OfflineAssetStore.testOverride = _FakeAssetStore(heroFile);
       await _pumpPage(tester, repository);
+      final List<String> paywalls = await armPaywallProbe();
 
       await _generate(tester);
       expect(find.byTooltip(AppLocalizationsEn().economyAiSave), findsNothing);
@@ -844,6 +846,12 @@ void main() {
       expect(opened, isEmpty);
       final List<AiResultAppliedEvent> applied = analytics.events.whereType<AiResultAppliedEvent>().toList();
       expect(applied.single.platform, 'ios');
+
+      expect(opened, isEmpty);
+      expect(paywalls, isEmpty);
+      Navigator.of(tester.element(find.byType(IosWallpaperGuideSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(paywalls, <String>['first_ai_save']);
       await tester.pump(const Duration(seconds: 2));
     });
   });

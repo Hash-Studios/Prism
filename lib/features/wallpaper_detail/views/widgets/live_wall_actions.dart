@@ -7,6 +7,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_live_video_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -168,6 +169,10 @@ class LiveSetButtonState extends State<LiveSetButton> {
           ? PrismToastKind.success
           : PrismToastKind.plain,
     );
+    // With "confirm in preview" Android does not say if the person confirmed, so the paywall waits for another wallpaper.
+    if (outcome.status == LiveApplyStatus.applied) {
+      unawaited(FirstWallpaperPaywall.maybeShow(context, source: 'first_live_set'));
+    }
   }
 
   void _toast(String message, PrismToastKind kind) => showPrismToast(Overlay.of(context), message, kind: kind);
@@ -231,6 +236,7 @@ class _LiveSaveVideoButtonState extends State<LiveSaveVideoButton> {
     setState(() => _busy = false);
     if (saved) {
       toasts.success(l10n.liveWallSaveVideoDone);
+      unawaited(FirstWallpaperPaywall.maybeShow(context, source: 'first_live_save'));
     } else {
       toasts.error(l10n.liveWallSaveVideoFailed);
     }

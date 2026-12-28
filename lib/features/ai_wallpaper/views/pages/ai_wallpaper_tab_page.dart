@@ -20,6 +20,7 @@ import 'package:Prism/core/platform/live_activity_channel.dart';
 import 'package:Prism/core/platform/pigeon/prism_live_activity_api.g.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/share/share_card.dart';
@@ -1222,10 +1223,18 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         wallpaperSource: WallpaperSource.downloaded,
         forceScreen: true,
         entryPoint: 'ai_wallpaper',
+        paywallSource: 'first_ai_set',
       );
     } finally {
       if (mounted) setState(() => _applying = false);
     }
+  }
+
+  /// One question at most after a save. The paywall can load for some seconds, so the save does not wait for it.
+  Future<void> _askAfterSave(bool Function() ownsSession, {required bool guided}) async {
+    final bool offered = mounted && await FirstWallpaperPaywall.maybeShow(context, source: 'first_ai_save');
+    if (!ownsSession()) return;
+    await RatePromptService.instance.maybePrompt(RatePromptTrigger.aiWallpaperSaved, ask: !guided && !offered);
   }
 
   Future<void> _save(AiGenerationRecord record, {List<ReadabilityFix> fixes = const <ReadabilityFix>[]}) async {
@@ -1269,9 +1278,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         }());
         toasts.success(wallpaperSavedMessage(l10n));
         final bool guided = mounted && await showIosSetWallpaperGuide(context, duoReveal: record.isDuoReveal);
-        if (ownsSession()) {
-          unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.aiWallpaperSaved, ask: !guided));
-        }
+        if (ownsSession()) unawaited(_askAfterSave(ownsSession, guided: guided));
       } else if (isPhotosPermissionDenied(result.errorCode)) {
         unawaited(analytics.track(const AiStudioActionEvent(action: 'save_result', detail: 'permission_denied')));
         if (mounted) showPhotosPermissionDenied(context);

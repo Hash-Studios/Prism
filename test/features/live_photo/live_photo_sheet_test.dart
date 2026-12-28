@@ -18,6 +18,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_app_analytics.dart';
+import '../../support/paywall_probe.dart';
 import '../../support/profile_user_fixture.dart';
 import 'fake_live_photo_repository.dart';
 
@@ -338,6 +339,19 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
     }
+
+    testWidgets('the paywall opens after the guide of a saved Live Photo, and no rating card with it', (tester) async {
+      app_state.prismUser = profileUser();
+      final List<String> opened = await armPaywallProbe();
+      await openFlow(tester);
+      await startExport(tester);
+      await completeSaveToGuide(tester);
+      expect(opened, isEmpty);
+
+      await closeGuide(tester);
+      expect(opened, <String>['first_live_save']);
+      expect(requests, 0);
+    });
 
     testWidgets('saved Live Photo prompts only after the guide closes', (tester) async {
       await openFlow(tester);

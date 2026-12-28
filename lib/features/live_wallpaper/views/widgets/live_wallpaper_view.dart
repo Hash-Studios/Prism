@@ -10,6 +10,7 @@ import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/url_utils.dart';
 import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
@@ -252,6 +253,7 @@ class _LiveWallpaperViewState extends State<LiveWallpaperView> with WidgetsBindi
         _screensSet = outcome;
         _screensSetOwner = app_state.prismUser.id;
       });
+      unawaited(FirstWallpaperPaywall.maybeShow(context, source: 'first_live_set'));
       return;
     }
     if (outcome.status == LiveApplyStatus.applied) {
@@ -278,6 +280,9 @@ class _LiveWallpaperViewState extends State<LiveWallpaperView> with WidgetsBindi
               ? PrismToastKind.success
               : PrismToastKind.plain,
         );
+        if (outcome.status == LiveApplyStatus.applied) {
+          unawaited(FirstWallpaperPaywall.maybeShow(context, source: 'first_live_set'));
+        }
     }
   }
 

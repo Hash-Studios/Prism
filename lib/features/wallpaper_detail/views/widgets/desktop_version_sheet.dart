@@ -7,6 +7,7 @@ import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/wall_desktop.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -63,7 +64,9 @@ class DesktopVersionActions {
           DownloadRequest(link: file.path, filenameWithoutExtension: 'prism_${wall.id}_desktop', isLocalFile: true),
         );
         if (!result.success) throw StateError('Save failed: ${result.errorCode}');
-        if (context.mounted) toasts.success(l10n.coreWallpaperSavedPhotos);
+        if (!context.mounted) return;
+        toasts.success(l10n.coreWallpaperSavedPhotos);
+        unawaited(FirstWallpaperPaywall.maybeShow(context, source: 'first_desktop_save'));
         return;
       }
       await SetWallpaperFlow.run(
@@ -71,6 +74,7 @@ class DesktopVersionActions {
         url: file.path,
         thumbnailUrl: desktop.thumbnailUrl,
         entryPoint: 'desktop_version_sheet',
+        paywallSource: 'first_desktop_set',
       );
     } catch (error, stackTrace) {
       logger.w('Desktop version could not be applied', error: error, stackTrace: stackTrace);
