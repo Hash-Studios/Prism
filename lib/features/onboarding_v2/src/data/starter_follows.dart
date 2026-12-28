@@ -9,6 +9,7 @@ import 'package:Prism/core/persistence/data_sources/settings_local_data_source.d
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
+import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
@@ -307,6 +308,8 @@ abstract final class StarterFollows {
 
   @visibleForTesting
   static Future<String?> loadPackFromRemoteConfig(FirebaseRemoteConfig remoteConfig) async {
+    final Future<void>? pending = StartupRepositoryImpl.bootstrapping;
+    if (pending != null) await pending;
     final String cached = remoteConfig.getString(OnboardingV2Config.remoteConfigStarterPackKey);
     if (_creators(cached).isNotEmpty) return cached;
     await remoteConfig.fetchAndActivate().timeout(_packTimeout);

@@ -473,6 +473,98 @@ void main() {
     expect(trackedNames().where((name) => name == 'onboarding_step_exited'), hasLength(1));
   });
 
+  test(
+    'authCompleted arriving while guest browse waits for Remote Config does not mix guest and signed-in state',
+    () async {
+      final Completer<void> settled = Completer<void>();
+      final OnboardingV2Bloc bloc = buildBloc(remoteConfigSettled: settled.future)
+        ..add(const OnboardingV2Event.started())
+        ..add(const OnboardingV2Event.guestBrowseStarted());
+      addTearDown(bloc.close);
+      await pumpEventQueue();
+
+      app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+      bloc.add(const OnboardingV2Event.authCompleted());
+      await pumpEventQueue();
+
+      settled.complete();
+      await pumpEventQueue();
+
+      expect(bloc.state.step, OnboardingV2Step.interests);
+      expect(bloc.state.isGuest, isTrue);
+      expect(bloc.state.isAuthLoading, isFalse);
+      verifyNever(() => onboardingRepository.fetchUserCompletionStatus(userId: any(named: 'userId')));
+      expect(trackedNames().where((name) => name == 'onboarding_step_completed'), isEmpty);
+    },
+  );
+
+  test(
+    'authLoadingChanged(false) while waiting for Remote Config does not clear loading or allow a second guest browse',
+    () async {
+      final Completer<void> settled = Completer<void>();
+      final OnboardingV2Bloc guestBloc = buildBloc(remoteConfigSettled: settled.future)
+        ..add(const OnboardingV2Event.started())
+        ..add(const OnboardingV2Event.guestBrowseStarted());
+      addTearDown(guestBloc.close);
+      await pumpEventQueue();
+
+      guestBloc.add(const OnboardingV2Event.authLoadingChanged(isLoading: false));
+      await pumpEventQueue();
+      expect(guestBloc.state.isAuthLoading, isTrue);
+
+      guestBloc.add(const OnboardingV2Event.guestBrowseStarted());
+      settled.complete();
+      await pumpEventQueue();
+      expect(guestBloc.state.step, OnboardingV2Step.interests);
+      expect(guestBloc.state.isGuest, isTrue);
+      expect(guestBloc.state.isAuthLoading, isFalse);
+
+      final Completer<void> authSettled = Completer<void>();
+      app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+      final OnboardingV2Bloc authBloc = buildBloc(remoteConfigSettled: authSettled.future)
+        ..add(const OnboardingV2Event.authCompleted());
+      addTearDown(authBloc.close);
+      await pumpEventQueue();
+
+      authBloc.add(const OnboardingV2Event.authLoadingChanged(isLoading: false));
+      await pumpEventQueue();
+      expect(authBloc.state.isAuthLoading, isTrue);
+
+      authSettled.complete();
+      await pumpEventQueue();
+      expect(authBloc.state.step, OnboardingV2Step.interests);
+      expect(authBloc.state.isAuthLoading, isFalse);
+    },
+  );
+
+  test('a failing remoteConfigSettled future does not leave auth loading stuck', () async {
+    final Completer<void> guestSettled = Completer<void>();
+    final OnboardingV2Bloc guestBloc = buildBloc(remoteConfigSettled: guestSettled.future)
+      ..add(const OnboardingV2Event.guestBrowseStarted());
+    addTearDown(guestBloc.close);
+    await pumpEventQueue();
+    expect(guestBloc.state.isAuthLoading, isTrue);
+
+    guestSettled.completeError(StateError('rc failed'));
+    await pumpEventQueue();
+    expect(guestBloc.state.isAuthLoading, isFalse);
+    expect(guestBloc.state.step, OnboardingV2Step.interests);
+    expect(guestBloc.state.isGuest, isTrue);
+
+    final Completer<void> authSettled = Completer<void>();
+    app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+    final OnboardingV2Bloc authBloc = buildBloc(remoteConfigSettled: authSettled.future)
+      ..add(const OnboardingV2Event.authCompleted());
+    addTearDown(authBloc.close);
+    await pumpEventQueue();
+    expect(authBloc.state.isAuthLoading, isTrue);
+
+    authSettled.completeError(StateError('rc failed'));
+    await pumpEventQueue();
+    expect(authBloc.state.isAuthLoading, isFalse);
+    expect(authBloc.state.step, OnboardingV2Step.interests);
+  });
+
   blocTest<OnboardingV2Bloc, OnboardingV2State>(
     'starts with local interest defaults when Remote Config is unavailable',
     build: () => buildBloc(includeRemoteConfig: false),
@@ -3455,5 +3547,33 @@ void main() {
         await bloc.close();
       });
     }
+
+    test('does not preload Home when the signed-in session has no user id or was signed out', () async {
+      app_state.prismUser = _user(id: '', loggedIn: true);
+      final OnboardingV2Bloc brokenSessionBloc = buildBloc(steps: onboardingSteps, preloadHome: () async => loads++)
+        ..add(const OnboardingV2Event.authCompleted());
+      addTearDown(brokenSessionBloc.close);
+      await pumpEventQueue();
+      brokenSessionBloc.add(const OnboardingV2Event.interestsSkipped());
+      await pumpEventQueue();
+      expect(brokenSessionBloc.state.step, OnboardingV2Step.firstWallpaper);
+      expect(loads, 0);
+
+      brokenSessionBloc.add(const OnboardingV2Event.firstWallpaperStepContinued());
+      await pumpEventQueue();
+      expect(loads, 0);
+
+      app_state.prismUser = _user(id: 'resume-user', loggedIn: true);
+      resume(isSetUp: false);
+      final OnboardingV2Bloc signedOutBloc = buildBloc(steps: onboardingSteps, preloadHome: () async => loads++)
+        ..add(const OnboardingV2Event.authCompleted());
+      addTearDown(signedOutBloc.close);
+      await pumpEventQueue();
+      app_state.prismUser = _user(id: '', loggedIn: false);
+      signedOutBloc.add(const OnboardingV2Event.interestsSkipped());
+      await pumpEventQueue();
+      expect(signedOutBloc.state.step, OnboardingV2Step.firstWallpaper);
+      expect(loads, 0);
+    });
   });
 }

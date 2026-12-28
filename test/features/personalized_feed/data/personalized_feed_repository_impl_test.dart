@@ -2378,6 +2378,63 @@ void main() {
       expect(gems(firestore), 2);
     });
 
+    test('concurrent offline refreshes share one load instead of asking the sources twice', () async {
+      app_state.prismUser = _signedInUser();
+      final firestore = _CountingWallsFirestore()..fail = true;
+      final cache = _DelayedFeedCache();
+      final repository = _repository(
+        firestore: firestore,
+        cache: cache,
+        settings: SettingsLocalDataSource(InMemoryLocalStore()),
+        favourites: _CountingFavourites(),
+        wallhaven: _OfflineWallhaven(),
+        pexels: _OfflinePexels(),
+      );
+
+      final Future<Result<PersonalizedFeedPage>> first = repository.fetch(_firstPage);
+      await cache.started.future;
+      final Future<Result<PersonalizedFeedPage>> second = repository.fetch(_firstPage);
+      cache.release.complete();
+
+      final results = await Future.wait(<Future<Result<PersonalizedFeedPage>>>[first, second]);
+      expect(results.every((result) => result.isSuccess && result.data!.fromCache), isTrue);
+      expect(gems(firestore), 1);
+    });
+
+    test('a refresh that falls through to a newer offline prime still asks the sources once more', () async {
+      app_state.prismUser = _signedInUser();
+      final firestore = _CountingWallsFirestore()..fail = true;
+      final settings = SettingsLocalDataSource(InMemoryLocalStore());
+      final cache = _DelayedFeedCache();
+      final repository = _repository(
+        firestore: firestore,
+        cache: cache,
+        settings: settings,
+        favourites: _CountingFavourites(),
+        wallhaven: _OfflineWallhaven(),
+        pexels: _OfflinePexels(),
+      );
+
+      // First prime fails offline and waits in cache fallback; Home refresh joins it.
+      final firstPrime = repository.primeFirstPage();
+      await cache.started.future;
+      final refresh = repository.fetch(_firstPage);
+      // Interests change and a second prime starts while still offline, then network comes back before Home retries.
+      await settings.set(OnboardingV2Keys.selectedInterests, 'Space');
+      final secondPrime = repository.primeFirstPage();
+      await Future<void>.delayed(Duration.zero);
+      firestore.fail = false;
+      cache.release.complete();
+
+      expect(await firstPrime, isNull);
+      expect((await secondPrime)!.fromCache, isTrue);
+      final Result<PersonalizedFeedPage> result = await refresh;
+      expect(result.isSuccess, isTrue);
+      expect(result.data!.fromCache, isFalse);
+      expect(result.data!.items.where(BundledWallpapers.isStarter), isEmpty);
+      expect(gems(firestore), 3);
+    });
+
     test('readCached paints the disk page instead of waiting for a prime still in flight', () async {
       final cache = _WriteGatedFeedCache()..snapshot = cacheSnapshot(<FeedItemEntity>[_prismItem('disk-old')]);
       final repository = _repository(

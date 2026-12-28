@@ -361,4 +361,23 @@ void main() {
 
     expect(find.text(DashboardRoute.name), findsOneWidget);
   });
+
+  testWidgets('a guest navigating to Dashboard right as bootstrap reports an obsolete version still sees OldVersion', (
+    tester,
+  ) async {
+    app_state.prismUser = createGuestPrismUser();
+    await pumpApp(tester);
+    expect(find.text(OnboardingV2ShellRoute.name), findsOneWidget);
+
+    bootstrapResult.complete(Result.success(_config('99.0.0')));
+    await tester.runAsync(() => bloc.stream.first);
+    // Simulates OnboardingV2Shell calling replaceAll([DashboardRoute()]) in the same frame before unmount.
+    unawaited(router.replaceAll([const DashboardRoute()]));
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    expect(find.byType(OldVersion), findsOneWidget);
+    expect(find.text(DashboardRoute.name), findsNothing);
+  });
 }

@@ -154,6 +154,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   bool _completionInFlight = false;
   bool _completionTracked = false;
   bool _authCompletionInFlight = false;
+  bool _guestBrowseInFlight = false;
   int _saveAttemptId = 0;
   int _completionAttemptId = 0;
   int _wallpaperActionAttemptId = 0;
@@ -232,7 +233,10 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   /// Runs once the interests and the follows are saved, and again when onboarding ends, in case the last step changed
   /// what Home shows. A page that is ready or still loading is not loaded twice. A failure only means that Home loads
   /// its page itself.
-  void _prepareHome() => Future<void>.sync(_preloadHome).ignore();
+  void _prepareHome() {
+    if (state.isGuest || !app_state.prismUser.loggedIn || app_state.prismUser.id.trim().isEmpty) return;
+    Future<void>.sync(_preloadHome).ignore();
+  }
 
   int _finishStepDwell() {
     final int durationMs = _stepDwell.isActive ? _stepDwell.finish() : 0;
@@ -254,7 +258,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
   Future<void> _waitForRemoteConfig() async {
     final Future<void>? pending = _remoteConfigPending;
-    if (pending != null) await pending;
+    if (pending != null) await pending.then<void>((_) {}, onError: (Object _) {});
   }
 
   Future<void> _loadData(Emitter<OnboardingV2State> emit) async {
@@ -288,7 +292,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     }
 
     final wallpaperVm = await _recommendFirstWallpaper();
-    if (isClosed) return;
+    if (emit.isDone) return;
 
     final latest = state;
     final loadedWallpaper = latest.wallpaperData == wallpaperAtStart
@@ -329,7 +333,11 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   }
 
   Future<void> _onAuthCompleted(_AuthCompleted event, Emitter<OnboardingV2State> emit) async {
-    if (state.step != OnboardingV2Step.auth || _authCompletionInFlight || _completionInFlight || _completionTracked) {
+    if (state.step != OnboardingV2Step.auth ||
+        _authCompletionInFlight ||
+        _guestBrowseInFlight ||
+        _completionInFlight ||
+        _completionTracked) {
       return;
     }
     _authCompletionInFlight = true;
@@ -344,7 +352,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
       if (!OnboardingV2Config.debugForceOnboarding && userId.isNotEmpty) {
         final statusResult = await _onboardingRepository.fetchUserCompletionStatus(userId: userId);
-        if (isClosed) return;
+        if (emit.isDone) return;
         statusResult.fold(
           onSuccess: (status) {
             skipInterests = status.hasInterests;
@@ -483,6 +491,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   }
 
   void _onAuthLoadingChanged(_AuthLoadingChanged event, Emitter<OnboardingV2State> emit) {
+    if (_authCompletionInFlight || _guestBrowseInFlight) return;
     emit(state.copyWith(isAuthLoading: event.isLoading, navRequest: null));
   }
 
@@ -499,35 +508,46 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     if (!guestBrowsingAllowed ||
         state.step != OnboardingV2Step.auth ||
         state.isAuthLoading ||
+        _guestBrowseInFlight ||
         _authCompletionInFlight ||
         _completionInFlight ||
         _completionTracked) {
       return;
     }
-    if (_trackedStep == OnboardingV2Step.auth) {
-      _trackStepExited(_stepAuth, stepEnum: OnboardingV2Step.auth, action: OnboardingStepActionValue.skip);
+    _guestBrowseInFlight = true;
+    try {
+      if (_trackedStep == OnboardingV2Step.auth) {
+        _trackStepExited(_stepAuth, stepEnum: OnboardingV2Step.auth, action: OnboardingStepActionValue.skip);
+      }
+      if (_remoteConfigPending != null) {
+        emit(state.copyWith(isAuthLoading: true, navRequest: null));
+        await _waitForRemoteConfig();
+        if (emit.isDone ||
+            state.step != OnboardingV2Step.auth ||
+            _authCompletionInFlight ||
+            _completionInFlight ||
+            _completionTracked) {
+          return;
+        }
+      }
+      if (state.linkWaiting) {
+        emit(state.copyWith(isGuest: true, isAuthLoading: false, navRequest: null));
+        await _finishGuest(emit);
+        return;
+      }
+      emit(
+        state.copyWith(
+          isGuest: true,
+          step: OnboardingV2Step.interests,
+          actionStatus: ActionStatus.idle,
+          isAuthLoading: false,
+          navRequest: null,
+        ),
+      );
+      _enterStep(OnboardingV2Step.interests, isGuest: true);
+    } finally {
+      _guestBrowseInFlight = false;
     }
-    final Future<void>? remoteConfigPending = _remoteConfigPending;
-    if (remoteConfigPending != null) {
-      emit(state.copyWith(isAuthLoading: true, navRequest: null));
-      await remoteConfigPending;
-      if (emit.isDone) return;
-    }
-    if (state.linkWaiting) {
-      emit(state.copyWith(isGuest: true, isAuthLoading: false, navRequest: null));
-      await _finishGuest(emit);
-      return;
-    }
-    emit(
-      state.copyWith(
-        isGuest: true,
-        step: OnboardingV2Step.interests,
-        actionStatus: ActionStatus.idle,
-        isAuthLoading: false,
-        navRequest: null,
-      ),
-    );
-    _enterStep(OnboardingV2Step.interests, isGuest: true);
   }
 
   /// A guest has no account to save to, so the picks stay on the device. Signing in later sends them to the server.
