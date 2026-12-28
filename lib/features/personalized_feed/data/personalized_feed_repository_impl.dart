@@ -182,13 +182,26 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     final int impressionRevision = _impressions.revision;
     final PersonalizedFeedPage? primed = await _readPrimedPage();
     if (scope != _cacheScope || impressionRevision != _impressions.revision) return null;
-    if (primed != null) return primed;
+    if (primed != null) {
+      _clearOpenedWith();
+      return primed;
+    }
     final warm = _warm;
     _warm = null;
     final page = await _readCachedPage(scope, snapshot: warm?.scope == scope ? warm!.snapshot : null);
     final PersonalizedFeedPage? latestPrime = await _readPrimedPage();
     if (scope != _cacheScope || impressionRevision != _impressions.revision) return null;
-    if (latestPrime != null) return latestPrime;
+    if (latestPrime != null) {
+      _clearOpenedWith();
+      return latestPrime;
+    }
+    if (page != null && page.items.isNotEmpty && !page.items.every(BundledWallpapers.isStarter)) {
+      _openedWith = <String>{for (final item in page.items) item.canonicalKey};
+      _openedWithScope = scope;
+      _openedWithImpressionRevision = impressionRevision;
+    } else {
+      _clearOpenedWith();
+    }
     return page;
   }
 
@@ -202,7 +215,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         _now().difference(primed.at) >= _primedTtl) {
       return null;
     }
-    return (await _resolvePageOne(primed)).data;
+    return (await _resolvePageOne(primed, strictPrime: true)).data;
   }
 
   Future<PersonalizedFeedPage?> _readCachedPage(String scope, {Future<FeedSnapshot?>? snapshot}) async {
@@ -234,6 +247,18 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   /// How long a [primeFirstPage] result stays usable.
   static const Duration _primedTtl = Duration(minutes: 15);
 
+  /// The saved walls that Home opened with. They stay at the top of the screen, but not at the top of the next save, or
+  /// each start would open with the same walls.
+  Set<String> _openedWith = const <String>{};
+  String? _openedWithScope;
+  int? _openedWithImpressionRevision;
+
+  void _clearOpenedWith() {
+    _openedWith = const <String>{};
+    _openedWithScope = null;
+    _openedWithImpressionRevision = null;
+  }
+
   _PrimedPage? _primed;
   _PrimedPage? _inFlightPageOne;
   int _feedGeneration = 0;
@@ -242,6 +267,11 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     final int utcDay = _now().toUtc().millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
     return '${_primeContextKey()}|$utcDay|${_tasteSignals.revision}:${_tasteSignals.version}|${_impressions.revision}:${_impressions.version}';
   }
+
+  /// What a page-one refresh must match when it ends. The screen reports the saved walls as shown while the refresh still
+  /// loads, and the user may open one. That changes the next ranking, not the use of this page.
+  String _refreshKey() =>
+      '${_primeContextKey()}|${_tasteSignals.revision}|${_impressions.revision}:${_impressions.hiddenVersion}';
 
   String _primeContextKey() => <Object?>[
     _cacheScope,
@@ -270,14 +300,15 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     return _primeResult(entry);
   }
 
-  Future<PersonalizedFeedPage?> _primeResult(_PrimedPage entry) async => (await _resolvePageOne(entry)).data;
+  Future<PersonalizedFeedPage?> _primeResult(_PrimedPage entry) async =>
+      (await _resolvePageOne(entry, strictPrime: true)).data;
 
-  Future<Result<PersonalizedFeedPage>> _resolvePageOne(_PrimedPage entry) async {
+  Future<Result<PersonalizedFeedPage>> _resolvePageOne(_PrimedPage entry, {bool strictPrime = false}) async {
     try {
       final Result<PersonalizedFeedPage> result = await entry.page;
       if (!result.isSuccess ||
           entry.generation != _feedGeneration ||
-          entry.key != _primeKey() ||
+          !(strictPrime ? entry.key == _primeKey() : _isCurrentPage(entry)) ||
           _now().difference(entry.at) >= _primedTtl ||
           _needsKnownBlocksRebuild(entry)) {
         return Result.error(const UnknownFailure('Primed feed page is no longer current'));
@@ -287,6 +318,9 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       return Result.error(const UnknownFailure('Primed feed page failed'));
     }
   }
+
+  bool _isCurrentPage(_PrimedPage entry) =>
+      entry.refreshKey == null ? entry.key == _primeKey() : entry.refreshKey == _refreshKey();
 
   bool _needsKnownBlocksRebuild(_PrimedPage entry) =>
       entry.builtWithUnknownBlocks && _userBlockRepository.blockedCreators is KnownBlockedCreators;
@@ -319,7 +353,14 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     }
     final int generation = ++_feedGeneration;
     final Completer<Result<PersonalizedFeedPage>> completer = Completer<Result<PersonalizedFeedPage>>();
-    final _PrimedPage entry = _PrimedPage(key: key, at: _now(), page: completer.future, generation: generation);
+    final String? refreshKey = offer ? null : _refreshKey();
+    final _PrimedPage entry = _PrimedPage(
+      key: key,
+      refreshKey: refreshKey,
+      at: _now(),
+      page: completer.future,
+      generation: generation,
+    );
     entry.claimed = !offer;
     _inFlightPageOne = entry;
     if (offer) _primed = entry;
@@ -328,6 +369,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         final Result<PersonalizedFeedPage> result = await _fetchFresh(
           request,
           expectedPrimeKey: key,
+          expectedRefreshKey: refreshKey,
           onPrimeKeyChanged: (updatedKey) => entry.key = updatedKey,
           onUnknownBlocks: () => entry.builtWithUnknownBlocks = true,
           operationGeneration: generation,
@@ -375,7 +417,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       final Result<PersonalizedFeedPage> result = await _resolvePageOne(started);
       if (result.isSuccess ||
           started.generation != _feedGeneration ||
-          started.key != _primeKey() ||
+          !_isCurrentPage(started) ||
           _now().difference(started.at) >= _primedTtl ||
           !_needsKnownBlocksRebuild(started)) {
         return result;
@@ -390,6 +432,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   Future<Result<PersonalizedFeedPage>> _fetchFresh(
     FetchPersonalizedFeedRequest request, {
     String? expectedPrimeKey,
+    String? expectedRefreshKey,
     void Function(String updatedKey)? onPrimeKeyChanged,
     void Function()? onUnknownBlocks,
     int? operationGeneration,
@@ -398,6 +441,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     final String userId = app_state.prismUser.id.trim();
     final int tasteRevision = _tasteSignals.revision;
     final int impressionRevision = _impressions.revision;
+    final int impressionVersion = _impressions.version;
     final int generation = operationGeneration ?? _feedGeneration;
     bool isCurrentSession() =>
         app_state.prismUser.id.trim() == userId &&
@@ -405,7 +449,13 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         _impressions.revision == impressionRevision;
     String? primeKey = expectedPrimeKey;
     final String primeContext = _primeContextKey();
-    bool isCurrentPrime() => primeKey == null || (primeContext == _primeContextKey() && primeKey == _primeKey());
+    final String refreshKey = expectedRefreshKey ?? _refreshKey();
+    // Only a first page is dropped when the user hides a wall. The next pages stay useful.
+    bool contextChanged() =>
+        expectedPrimeKey == null ? primeContext != _primeContextKey() : refreshKey != _refreshKey();
+    bool isCurrentPrime() => expectedRefreshKey != null
+        ? expectedRefreshKey == _refreshKey()
+        : primeKey == null || (primeContext == _primeContextKey() && primeKey == _primeKey());
     bool isCurrentGeneration() => generation == _feedGeneration;
     final bool isGuest = userId.isEmpty;
     final String cacheScope = isGuest ? 'guest' : userId.toLowerCase();
@@ -447,6 +497,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         final Future<List<String>> followingFuture = isGuest
             ? Future.value(const <String>[])
             : _loadFollowingUids(userId);
+        final bool maySeedTaste = !isGuest && !_tasteSignals.isSeeded;
         final Future<void> seedFuture = isGuest
             ? Future<void>.value()
             : _seedTasteFromFavourites(userId, expectedRevision: tasteRevision);
@@ -456,11 +507,14 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         );
         final Map<String, dynamic> userDoc = await userDocFuture;
         await seedFuture;
-        if (primeKey != null && primeContext == _primeContextKey()) {
+        if (!isCurrentSession() || contextChanged() || !isCurrentGeneration()) {
+          return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
+        }
+        if (maySeedTaste && primeKey != null && _impressions.version == impressionVersion) {
           primeKey = _primeKey();
           onPrimeKeyChanged?.call(primeKey);
         }
-        if (!isCurrentSession() || !isCurrentPrime() || !isCurrentGeneration()) {
+        if (!isCurrentPrime()) {
           return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
         }
         final List<String> interests = _resolveInterests(userDoc, catalog);
@@ -595,9 +649,16 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       }
       // Pages 1 and 2 fill the cap, so later pages would only rewrite the same items.
       if (blocked is KnownBlockedCreators && (request.refresh || request.page <= 2)) {
+        final Set<String> openedWith =
+            _openedWithScope == cacheScope && _openedWithImpressionRevision == impressionRevision
+            ? _openedWith
+            : const <String>{};
         final Future<void> cacheWrite = _writeCachedItems(
           scope: cacheScope,
-          cachedItems: merged.take(_cacheCap).toList(growable: false),
+          cachedItems: <FeedItemEntity>[
+            ...merged.where((item) => !openedWith.contains(item.canonicalKey)),
+            ...merged.where((item) => openedWith.contains(item.canonicalKey)),
+          ].take(_cacheCap).toList(growable: false),
         );
         if (awaitCacheWrite) {
           await cacheWrite;
@@ -609,6 +670,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
       }
       if (skipped.isNotEmpty) {
+        final bool keyWasCurrent = primeKey != null && primeKey == _primeKey();
         try {
           await _tasteSignals.recordAll(skipped, expectedRevision: tasteRevision);
           if (isCurrentSession() && isCurrentGeneration()) {
@@ -622,10 +684,10 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         } catch (error) {
           logger.w('[PersonalizedFeed] scrolled-past signals failed: $error');
         }
-        if (!isCurrentSession() || primeContext != _primeContextKey() || !isCurrentGeneration()) {
+        if (!isCurrentSession() || contextChanged() || !isCurrentGeneration()) {
           return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
         }
-        if (primeKey != null) {
+        if (keyWasCurrent) {
           primeKey = _primeKey();
           onPrimeKeyChanged?.call(primeKey);
         }
@@ -1355,9 +1417,18 @@ typedef _CachedFeed = ({DateTime cachedAt, List<FeedItemEntity> items});
 typedef _WallRow = ({String docId, PrismWallDocDto dto});
 
 class _PrimedPage {
-  _PrimedPage({required this.key, required this.at, required this.page, required this.generation});
+  _PrimedPage({
+    required this.key,
+    required this.refreshKey,
+    required this.at,
+    required this.page,
+    required this.generation,
+  });
 
   String key;
+
+  /// Set when a refresh of the screen started this page, not a prime. See `_refreshKey`.
+  final String? refreshKey;
   final DateTime at;
   final Future<Result<PersonalizedFeedPage>> page;
   final int generation;

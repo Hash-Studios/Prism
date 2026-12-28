@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:io' show SocketException;
+import 'dart:math' as math;
 
-import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
@@ -691,6 +692,97 @@ void main() {
 
     expect(find.byKey(const ValueKey<String>('following-human')), findsOneWidget);
     expect(pageTwoCalls, 2);
+  });
+
+  testWidgets('a first start with no connection loads, then offers Try again below the bundled starters', (
+    tester,
+  ) async {
+    final PersonalizedFeedPage starters = _page(<String>['starter-sunset', 'starter-prism']);
+    Completer<Result<PersonalizedFeedPage>> load = Completer<Result<PersonalizedFeedPage>>();
+    when(() => feedRepository.readCached()).thenAnswer((_) async => starters);
+    when(() => fetchUseCase(any())).thenAnswer((_) => load.future);
+    await pumpScreen(tester);
+    final Finder tryAgain = find.widgetWithText(PrismButton, 'Try again');
+    expect(find.byType(LoadingCards), findsOneWidget);
+    expect(tryAgain, findsNothing);
+
+    load.complete(Result.error(const NetworkFailure('offline')));
+    await _settle(tester);
+    expect(find.byType(LoadingCards), findsNothing);
+    expect(tryAgain, findsOneWidget);
+
+    // With no source at all the repository answers with the starters again, and no more pages.
+    load = Completer<Result<PersonalizedFeedPage>>();
+    await tester.tap(tryAgain);
+    await tester.pump();
+    load.complete(Result.success(PersonalizedFeedPage(items: starters.items, hasMore: false, fromCache: true)));
+    await _settle(tester);
+    expect(find.text(AppLocalizationsEn().wallpaperFeedCaughtUpTitle), findsNothing);
+    expect(tryAgain, findsOneWidget);
+
+    load = Completer<Result<PersonalizedFeedPage>>()
+      ..complete(Result.success(_page(<String>['w1', 'w2', 'w3', 'w4', 'w5', 'w6'])));
+    await tester.tap(tryAgain);
+    await _settle(tester);
+    expect(tryAgain, findsNothing);
+    expect(find.byType(WallpaperTile), findsWidgets);
+  });
+
+  testWidgets('scrolling the starter-only error screen does not auto-page, and fetching more shows loading', (
+    tester,
+  ) async {
+    final PersonalizedFeedPage starters = _page(<String>['starter-sunset', 'starter-prism']);
+    int calls = 0;
+    final Completer<Result<PersonalizedFeedPage>> secondCall = Completer<Result<PersonalizedFeedPage>>();
+    when(() => feedRepository.readCached()).thenAnswer((_) async => starters);
+    when(() => fetchUseCase(any())).thenAnswer((_) {
+      calls++;
+      if (calls == 1) return Future<Result<PersonalizedFeedPage>>.value(Result.error(const NetworkFailure('offline')));
+      return secondCall.future;
+    });
+    await pumpScreen(tester, viewSize: const Size(400, 600), disableAnimations: true);
+
+    final Finder tryAgain = find.widgetWithText(PrismButton, 'Try again');
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await _settle(tester);
+    expect(tryAgain, findsOneWidget);
+    expect(calls, 1, reason: 'scrolling the offline starter error must not ask for page 2');
+
+    feedBloc(tester).add(const PersonalizedFeedEvent.fetchMoreRequested());
+    await _settle(tester);
+    expect(find.byType(LoadingCards), findsOneWidget);
+    expect(tryAgain, findsNothing);
+
+    secondCall.complete(Result.error(const NetworkFailure('offline')));
+    await _settle(tester);
+  });
+
+  testWidgets('hiding AI walls beside starters does not report a connection error', (tester) async {
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    await settings.set('showAiWallpapers', false);
+    when(() => fetchUseCase(any())).thenAnswer(
+      (_) async => Result.success(
+        PersonalizedFeedPage(
+          items: <FeedItemEntity>[_item('starter-sunset'), _item('starter-prism'), _item('ai-1', isAiGenerated: true)],
+          hasMore: false,
+        ),
+      ),
+    );
+    await pumpScreen(tester);
+
+    expect(find.widgetWithText(PrismButton, 'Try again'), findsNothing);
+    expect(find.text(AppLocalizationsEn().wallpaperFeedLoadError), findsNothing);
+  });
+
+  testWidgets('Try again stays clear of the bottom bar on a small phone', (tester) async {
+    when(() => feedRepository.readCached()).thenAnswer((_) async => _page(<String>['starter-sunset', 'starter-prism']));
+    when(() => fetchUseCase(any())).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
+    await pumpScreen(tester, viewSize: const Size(360, 800), statusBar: 24);
+    await _settle(tester);
+
+    // The bar and the gesture area take about 100 of the 800 on the phone where the bar covered the button.
+    expect(tester.getRect(find.widgetWithText(PrismButton, 'Try again')).bottom, lessThan(700));
   });
 
   testWidgets('Latest continues past an AI-only page by itself when AI is hidden', (tester) async {
@@ -2176,6 +2268,219 @@ void main() {
       expect(position.pixels, 0);
     });
 
+    for (final double scrolled in <double>[0, 700]) {
+      testWidgets('a fresh page never changes the walls on screen, scrolled $scrolled', (tester) async {
+        final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+        when(
+          () => feedRepository.readCached(),
+        ).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i')));
+        when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+        await pumpScreen(tester, viewSize: const Size(600, 800));
+        final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+        if (scrolled > 0) await scroll(tester, -scrolled);
+        final double before = position.pixels;
+        Map<String, Rect> walls() => <String, Rect>{
+          for (final Element tile in find.byType(FeedWallTile).evaluate())
+            if ((tile.widget as FeedWallTile).item.id case final String id)
+              if (tester.getRect(find.byWidget(tile.widget)) case final Rect rect
+                  when rect.overlaps(const Rect.fromLTWH(0, 0, 600, 800)))
+                id: rect,
+        };
+        final Map<String, Rect> shown = walls();
+        expect(shown, isNotEmpty);
+
+        fresh.complete(Result.success(_page(List<String>.generate(60, (i) => 'new$i'))));
+        await _settle(tester);
+
+        expect(position.pixels, before);
+        expect(walls(), shown);
+        for (int i = 0; i < 6; i++) {
+          await scroll(tester, -700);
+        }
+        // The fresh walls follow below, each one once.
+        final List<String> feed = tester
+            .widget<FeedWallTile>(find.byType(FeedWallTile).last)
+            .feed!
+            .map((item) => item.id)
+            .toList(growable: false);
+        final int firstFresh = feed.indexWhere((id) => id.startsWith('new'));
+        expect(feed.take(firstFresh), everyElement(startsWith('old')));
+        expect(feed.skip(firstFresh), List<String>.generate(60, (i) => 'new$i'));
+        expect(firstFresh, lessThan(45));
+      });
+    }
+
+    testWidgets('fresh page replaces off-screen cache-extent tiles instead of keeping the whole saved page', (
+      tester,
+    ) async {
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i')));
+      when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+      await pumpScreen(tester, viewSize: const Size(600, 800));
+      Map<String, Rect> visibleWalls() => <String, Rect>{
+        for (final Element tile in find.byType(FeedWallTile).evaluate())
+          if ((tile.widget as FeedWallTile).item.id case final String id)
+            if (tester.getRect(find.byWidget(tile.widget)) case final Rect rect
+                when rect.overlaps(const Rect.fromLTWH(0, 0, 600, 800)))
+              id: rect,
+      };
+      final Map<String, Rect> shown = visibleWalls();
+      expect(shown, isNotEmpty);
+      // Scroll cache extent builds more tiles below the viewport than are visible on screen.
+      expect(find.byType(FeedWallTile, skipOffstage: false).evaluate().length, greaterThan(shown.length));
+
+      fresh.complete(Result.success(_page(List<String>.generate(24, (i) => 'new$i'))));
+      await _settle(tester);
+
+      expect(visibleWalls(), shown);
+      final List<String> feed = tester
+          .widget<FeedWallTile>(find.byType(FeedWallTile).first)
+          .feed!
+          .map((item) => item.id)
+          .toList(growable: false);
+      final int firstFresh = feed.indexWhere((id) => id.startsWith('new'));
+      expect(firstFresh, shown.length);
+      expect(feed.take(firstFresh), everyElement(startsWith('old')));
+      expect(feed.skip(firstFresh), List<String>.generate(24, (i) => 'new$i'));
+    });
+
+    testWidgets('scrolling back up before the fresh page arrives does not keep tiles scrolled off screen', (
+      tester,
+    ) async {
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i')));
+      when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+      await pumpScreen(tester, viewSize: const Size(600, 800));
+      await scroll(tester, -700);
+      await scroll(tester, 700);
+      final int visibleCount = find
+          .byType(FeedWallTile)
+          .evaluate()
+          .where((tile) => tester.getRect(find.byWidget(tile.widget)).overlaps(const Rect.fromLTWH(0, 0, 600, 800)))
+          .length;
+      expect(visibleCount, greaterThan(0));
+
+      fresh.complete(Result.success(_page(List<String>.generate(24, (i) => 'new$i'))));
+      await _settle(tester);
+
+      final List<String> feed = tester
+          .widget<FeedWallTile>(find.byType(FeedWallTile).first)
+          .feed!
+          .map((item) => item.id)
+          .toList(growable: false);
+      expect(feed.indexWhere((id) => id.startsWith('new')), visibleCount);
+    });
+
+    testWidgets('deep carousel preview walls do not keep unbuilt external grid walls ahead of the fresh page', (
+      tester,
+    ) async {
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      FeedItemEntity externalItem(String id) => FeedItemEntity.wallhaven(
+        id: id,
+        wallpaper: WallhavenWallpaper(
+          core: WallpaperCore(id: id, source: WallpaperSource.wallhaven, fullUrl: '', thumbnailUrl: ''),
+        ),
+      );
+      final List<FeedItemEntity> cachedItems = <FeedItemEntity>[
+        for (int i = 0; i < 12; i++) externalItem('ext$i'),
+        for (int i = 0; i < 12; i++) _item('prism$i'),
+      ];
+      when(() => feedRepository.readCached()).thenAnswer(
+        (_) async => PersonalizedFeedPage(
+          items: cachedItems,
+          hasMore: true,
+          usedKeys: cachedItems.map((item) => item.canonicalKey).toList(growable: false),
+        ),
+      );
+      when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+      await pumpScreen(tester, viewSize: const Size(600, 800));
+      final int visibleCount = find
+          .byType(FeedWallTile)
+          .evaluate()
+          .where((tile) => tester.getRect(find.byWidget(tile.widget)).overlaps(const Rect.fromLTWH(0, 0, 600, 800)))
+          .length;
+      expect(visibleCount, lessThan(12));
+
+      fresh.complete(Result.success(_page(List<String>.generate(24, (i) => 'new$i'))));
+      await _settle(tester);
+
+      final FeedCarousel carousel = tester.widget<FeedCarousel>(find.byType(FeedCarousel));
+      expect(carousel.previewWalls.map((item) => item.id), <String>['prism0', 'prism1', 'prism2', 'prism3']);
+      final List<String> feed = tester
+          .widget<FeedWallTile>(find.byType(FeedWallTile).first)
+          .feed!
+          .map((item) => item.id)
+          .toList(growable: false);
+      expect(feed.indexWhere((id) => id.startsWith('new')), visibleCount);
+      expect(feed.take(visibleCount), List<String>.generate(visibleCount, (i) => 'ext$i'));
+    });
+
+    testWidgets('boosted first wall and extra feed rows keep scroll position and layout steady on fresh page', (
+      tester,
+    ) async {
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      final settings = SettingsLocalDataSource(InMemoryLocalStore());
+      await settings.set(AppSessionTracker.sessionCountKey, 1);
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      final viewed = RecentlyViewedStore(settings);
+      getIt.registerSingleton<RecentlyViewedStore>(viewed);
+      getIt.registerSingleton<SyncedHistoryStore>(
+        SyncedHistoryStore(settings, FakeFirestoreClient(), ownerId: () => ''),
+      );
+      final DateTime sessionStart = DateTime(2026, 10, 29, 10);
+      for (int i = 0; i < 4; i++) {
+        await viewed.record(
+          HistoryWall.tryCreate(
+            id: 'pickup-$i',
+            source: WallpaperSource.prism,
+            thumbnailUrl: 'https://example.com/pickup-$i-thumb.jpg',
+            action: HistoryAction.view,
+            at: sessionStart.subtract(Duration(minutes: 60 + i)),
+          )!,
+        );
+      }
+      moodRepository.moods = <MoodList>[
+        MoodList(mood: WallMood.dreamy, wallIds: List<String>.generate(12, (i) => 'd$i')),
+        MoodList(mood: WallMood.minimal, wallIds: List<String>.generate(12, (i) => 'm$i')),
+      ];
+      when(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer(
+        (_) async => TrendingFetch.success(<PrismWallpaper>[
+          _wall('old0', boostedUntil: DateTime.now().add(const Duration(hours: 2))),
+        ]),
+      );
+      when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i')));
+      when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+      await pumpScreen(tester, viewSize: const Size(600, 800), sessionStartedAt: sessionStart);
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      await scroll(tester, -700);
+      final double before = position.pixels;
+      expect(before, greaterThan(0));
+      Map<String, Rect> visibleWalls() => <String, Rect>{
+        for (final Element tile in find.byType(FeedWallTile).evaluate())
+          if ((tile.widget as FeedWallTile).item.id case final String id)
+            if (tester.getRect(find.byWidget(tile.widget)) case final Rect rect
+                when rect.overlaps(const Rect.fromLTWH(0, 0, 600, 800)))
+              id: rect,
+      };
+      final Map<String, Rect> shown = visibleWalls();
+      expect(shown, isNotEmpty);
+      final Rect? pickUpBefore = find.byType(PickUpRow).evaluate().isEmpty
+          ? null
+          : tester.getRect(find.byType(PickUpRow));
+      final Rect? moodBefore = find.byType(MoodRow).evaluate().isEmpty
+          ? null
+          : tester.getRect(find.byType(MoodRow).first);
+
+      fresh.complete(Result.success(_page(List<String>.generate(24, (i) => 'new$i'))));
+      await _settle(tester);
+
+      expect(position.pixels, before);
+      expect(visibleWalls(), shown);
+      if (pickUpBefore != null) expect(tester.getRect(find.byType(PickUpRow)), pickUpBefore);
+      if (moodBefore != null) expect(tester.getRect(find.byType(MoodRow).first), moodBefore);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('a fresh For you page moves For you to the top and leaves the shown tab alone', (tester) async {
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
       when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i')));
@@ -2378,6 +2683,62 @@ void main() {
 
       expect(scrollable.position.pixels, 0);
       expect(tester.getRect(find.byType(PrismTopAppBar)).top, 0);
+    });
+
+    testWidgets('a steady fast scroll does not wait at the end for the next page', (tester) async {
+      int page = 0;
+      when(() => fetchUseCase(any())).thenAnswer((_) async {
+        final int current = page++;
+        // A page takes this long on a real phone.
+        if (current > 0) await Future<void>.delayed(const Duration(milliseconds: 1100));
+        return Result.success(_page(List<String>.generate(24, (i) => 'p$current-$i'), hasMore: true));
+      });
+      await pumpScreen(tester, viewSize: const Size(360, 800));
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+      int waitedMs = 0;
+      // 1,500 pixels a second for 12,000 pixels.
+      for (double scrolled = 0; scrolled < 12000 && waitedMs < 20000;) {
+        final double next = math.min(position.pixels + 24, position.maxScrollExtent);
+        if (next > position.pixels) {
+          scrolled += next - position.pixels;
+          position.jumpTo(next);
+        } else {
+          waitedMs += 16;
+        }
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await _settle(tester);
+
+      expect(page, greaterThan(2));
+      expect(waitedMs, lessThan(100));
+    });
+
+    testWidgets('switching from a scrolled tab to a short tab at the top does not fetch page 2', (tester) async {
+      int latestCalls = 0;
+      when(() => prismRepository.hasMore).thenReturn(true);
+      when(() => prismRepository.fetchFeed(refresh: any(named: 'refresh'))).thenAnswer((_) async {
+        latestCalls++;
+        return Result.success(List<PrismWallpaper>.generate(12, (i) => _wall('late${latestCalls}_$i')));
+      });
+      when(
+        () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'wall$i'))));
+      await pumpScreen(tester, viewSize: const Size(600, 800), disableAnimations: true);
+
+      await tapTab(tester, 'Latest');
+      await _settle(tester);
+      expect(latestCalls, 1);
+
+      await tester.tap(tab('For you'));
+      await _settle(tester);
+      await scroll(tester, -700);
+      await scroll(tester, 80);
+
+      await tapTab(tester, 'Latest');
+      await _settle(tester);
+
+      expect(latestCalls, 1);
     });
   });
 }
