@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
+import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _Harness {
@@ -185,6 +188,75 @@ void main() {
 
     expect(h.requests, 1);
     expect(h.events.whereType<RatePromptResultEvent>().single.result, 'error');
+  });
+
+  test('does not ask over a page that opened during the wait, and asks at a later moment', () async {
+    addTearDown(StartupModalSlot.reset);
+    final Completer<void> page = Completer<void>();
+    late Future<void> open;
+    int waits = 0;
+    int requests = 0;
+    final Map<String, Object?> store = <String, Object?>{
+      RatePromptService.actionsKey: RatePromptService.minActions - 1,
+    };
+    final List<AnalyticsEvent> events = <AnalyticsEvent>[];
+    final service = RatePromptService(
+      read: <T>(String key, T defaultValue) => (store[key] as T?) ?? defaultValue,
+      write: (String key, Object? value) async => store[key] = value,
+      clock: () => DateTime.utc(2026, 3, 20),
+      firstLaunchAt: () => DateTime.utc(2026, 3),
+      sessionNumber: () => 4,
+      appVersion: () => '3.4.0',
+      isReviewAvailable: () async => true,
+      requestReview: () async => requests += 1,
+      wait: (Duration duration) async {
+        waits += 1;
+        if (waits == 1) open = StartupModalSlot.holdWhile(() => page.future);
+      },
+      track: (AnalyticsEvent event) async => events.add(event),
+    );
+
+    await service.maybePrompt(RatePromptTrigger.favourite);
+    expect(waits, 1);
+    expect(requests, 0);
+    expect(events, isEmpty);
+    expect(store.containsKey(RatePromptService.lastAskAtKey), isFalse);
+    expect(store.containsKey(RatePromptService.askVersionKey), isFalse);
+
+    page.complete();
+    await open;
+    // The next start of the app frees the slot.
+    StartupModalSlot.reset();
+    await service.maybePrompt(RatePromptTrigger.favourite);
+    expect(requests, 1);
+    expect(store.containsKey(RatePromptService.lastAskAtKey), isTrue);
+  });
+
+  test('does not ask while a paywall that does not hold the slot is open', () async {
+    bool paywallOpen = true;
+    int requests = 0;
+    final Map<String, Object?> store = <String, Object?>{RatePromptService.actionsKey: RatePromptService.minActions};
+    final service = RatePromptService(
+      read: <T>(String key, T defaultValue) => (store[key] as T?) ?? defaultValue,
+      write: (String key, Object? value) async => store[key] = value,
+      clock: () => DateTime.utc(2026, 3, 20),
+      firstLaunchAt: () => DateTime.utc(2026, 3),
+      sessionNumber: () => 4,
+      appVersion: () => '3.4.0',
+      claimStartupSlot: () => true,
+      isPageOpen: () => paywallOpen,
+      isReviewAvailable: () async => true,
+      requestReview: () async => requests += 1,
+      wait: (Duration duration) async {},
+      track: (AnalyticsEvent event) async {},
+    );
+
+    await service.maybePrompt(RatePromptTrigger.favourite);
+    expect(requests, 0);
+
+    paywallOpen = false;
+    await service.maybePrompt(RatePromptTrigger.favourite);
+    expect(requests, 1);
   });
 
   test('recordFailure never throws', () async {

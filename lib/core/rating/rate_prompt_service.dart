@@ -5,6 +5,7 @@ import 'package:Prism/core/analytics/analytics_session_manager.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/session/data/app_session_tracker.dart';
@@ -27,6 +28,7 @@ class RatePromptService {
     int? Function()? sessionNumber,
     String Function()? appVersion,
     bool Function()? claimStartupSlot,
+    bool Function()? isPageOpen,
     Future<bool> Function()? isReviewAvailable,
     Future<void> Function()? requestReview,
     Future<void> Function(Duration duration)? wait,
@@ -38,6 +40,7 @@ class RatePromptService {
        _sessionNumber = sessionNumber ?? _defaultSessionNumber,
        _appVersion = appVersion ?? (() => app_state.currentAppVersion),
        _claimStartupSlot = claimStartupSlot ?? StartupModalSlot.tryClaim,
+       _isPageOpen = isPageOpen ?? _defaultIsPageOpen,
        _isReviewAvailable = isReviewAvailable ?? InAppReview.instance.isAvailable,
        _requestReview = requestReview ?? InAppReview.instance.requestReview,
        _wait = wait ?? Future<void>.delayed,
@@ -64,6 +67,7 @@ class RatePromptService {
   final int? Function() _sessionNumber;
   final String Function() _appVersion;
   final bool Function() _claimStartupSlot;
+  final bool Function() _isPageOpen;
   final Future<bool> Function() _isReviewAvailable;
   final Future<void> Function() _requestReview;
   final Future<void> Function(Duration duration) _wait;
@@ -79,12 +83,15 @@ class RatePromptService {
       if (!ask || !_canAsk(actions)) return;
       if (!_claimStartupSlot()) return;
 
+      await _wait(promptDelay);
+      // The Pro page or another sheet can open during the wait. Nothing is stored then, so a later moment can still ask.
+      if (_isPageOpen()) return;
+
       await _write(lastAskAtKey, _clock().toUtc().toIso8601String());
       await _write(askVersionKey, _appVersion());
       shownTracked = true;
       unawaited(_track(RatePromptShownEvent(trigger: trigger.name, sessionNumber: _safeSessionNumber())));
 
-      await _wait(promptDelay);
       final bool available = await _isReviewAvailable();
       if (available) await _requestReview();
       unawaited(_track(RatePromptResultEvent(result: available ? 'requested' : 'unavailable')));
@@ -97,6 +104,8 @@ class RatePromptService {
       logger.w('Rate prompt failed.', tag: 'RatePrompt', error: error, stackTrace: stackTrace);
     }
   }
+
+  static bool _defaultIsPageOpen() => StartupModalSlot.isHeld || PaywallOrchestrator.instance.presenting.value;
 
   int? _safeSessionNumber() {
     try {
