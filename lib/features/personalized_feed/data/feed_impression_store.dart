@@ -21,6 +21,7 @@ class FeedImpressionStore {
   static const Duration _window = Duration(days: 14);
   int _revision = 0;
   int _version = 0;
+  int _hiddenVersion = 0;
   String? _cachedImpressionsRaw;
   Map<String, _Impression>? _cachedImpressions;
   String? _cachedHiddenRaw;
@@ -36,6 +37,12 @@ class FeedImpressionStore {
     return _version;
   }
 
+  /// Like [version], but only for hidden walls and a clear. Walls shown on screen do not change it.
+  int get hiddenVersion {
+    _syncExternalMutation();
+    return _hiddenVersion;
+  }
+
   void _syncExternalMutation() {
     final String impressionsRaw = _settingsLocal.get<String>(_key, defaultValue: '');
     if (!identical(impressionsRaw, _cachedImpressionsRaw)) {
@@ -49,6 +56,7 @@ class FeedImpressionStore {
     if (!identical(hiddenRaw, _cachedHiddenRaw)) {
       if (_cachedHiddenRaw != null && hiddenRaw != _cachedHiddenRaw) {
         _version++;
+        _hiddenVersion++;
         _cachedHidden = null;
       }
       _cachedHiddenRaw = hiddenRaw;
@@ -104,6 +112,7 @@ class FeedImpressionStore {
       _cachedHiddenRaw = encoded;
       _cachedHidden = kept;
       _version++;
+      _hiddenVersion++;
     }
   }
 
@@ -119,6 +128,7 @@ class FeedImpressionStore {
       _cachedHiddenRaw = encoded;
       _cachedHidden = hidden;
       _version++;
+      _hiddenVersion++;
     }
   }
 
@@ -158,6 +168,7 @@ class FeedImpressionStore {
   Future<void> clear() {
     _revision++;
     _version++;
+    _hiddenVersion++;
     _invalidateCaches();
     final Future<void> clear = (_scrolledPastWrite ?? Future<void>.value()).then((_) async {
       try {
@@ -206,6 +217,7 @@ class FeedImpressionStore {
     }
     if (_cachedHiddenRaw != null && raw != _cachedHiddenRaw) {
       _version++;
+      _hiddenVersion++;
     }
     _cachedHiddenRaw = raw;
     if (raw.isEmpty) {

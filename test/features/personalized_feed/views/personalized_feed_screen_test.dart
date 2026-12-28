@@ -2176,6 +2176,219 @@ void main() {
       expect(position.pixels, 0);
     });
 
+    for (final double scrolled in <double>[0, 700]) {
+      testWidgets('a fresh page never changes the walls on screen, scrolled $scrolled', (tester) async {
+        final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+        when(
+          () => feedRepository.readCached(),
+        ).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i')));
+        when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+        await pumpScreen(tester, viewSize: const Size(600, 800));
+        final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+        if (scrolled > 0) await scroll(tester, -scrolled);
+        final double before = position.pixels;
+        Map<String, Rect> walls() => <String, Rect>{
+          for (final Element tile in find.byType(FeedWallTile).evaluate())
+            if ((tile.widget as FeedWallTile).item.id case final String id)
+              if (tester.getRect(find.byWidget(tile.widget)) case final Rect rect
+                  when rect.overlaps(const Rect.fromLTWH(0, 0, 600, 800)))
+                id: rect,
+        };
+        final Map<String, Rect> shown = walls();
+        expect(shown, isNotEmpty);
+
+        fresh.complete(Result.success(_page(List<String>.generate(60, (i) => 'new$i'))));
+        await _settle(tester);
+
+        expect(position.pixels, before);
+        expect(walls(), shown);
+        for (int i = 0; i < 6; i++) {
+          await scroll(tester, -700);
+        }
+        // The fresh walls follow below, each one once.
+        final List<String> feed = tester
+            .widget<FeedWallTile>(find.byType(FeedWallTile).last)
+            .feed!
+            .map((item) => item.id)
+            .toList(growable: false);
+        final int firstFresh = feed.indexWhere((id) => id.startsWith('new'));
+        expect(feed.take(firstFresh), everyElement(startsWith('old')));
+        expect(feed.skip(firstFresh), List<String>.generate(60, (i) => 'new$i'));
+        expect(firstFresh, lessThan(45));
+      });
+    }
+
+    testWidgets('fresh page replaces off-screen cache-extent tiles instead of keeping the whole saved page', (
+      tester,
+    ) async {
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i')));
+      when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+      await pumpScreen(tester, viewSize: const Size(600, 800));
+      Map<String, Rect> visibleWalls() => <String, Rect>{
+        for (final Element tile in find.byType(FeedWallTile).evaluate())
+          if ((tile.widget as FeedWallTile).item.id case final String id)
+            if (tester.getRect(find.byWidget(tile.widget)) case final Rect rect
+                when rect.overlaps(const Rect.fromLTWH(0, 0, 600, 800)))
+              id: rect,
+      };
+      final Map<String, Rect> shown = visibleWalls();
+      expect(shown, isNotEmpty);
+      // Scroll cache extent builds more tiles below the viewport than are visible on screen.
+      expect(find.byType(FeedWallTile, skipOffstage: false).evaluate().length, greaterThan(shown.length));
+
+      fresh.complete(Result.success(_page(List<String>.generate(24, (i) => 'new$i'))));
+      await _settle(tester);
+
+      expect(visibleWalls(), shown);
+      final List<String> feed = tester
+          .widget<FeedWallTile>(find.byType(FeedWallTile).first)
+          .feed!
+          .map((item) => item.id)
+          .toList(growable: false);
+      final int firstFresh = feed.indexWhere((id) => id.startsWith('new'));
+      expect(firstFresh, shown.length);
+      expect(feed.take(firstFresh), everyElement(startsWith('old')));
+      expect(feed.skip(firstFresh), List<String>.generate(24, (i) => 'new$i'));
+    });
+
+    testWidgets('scrolling back up before the fresh page arrives does not keep tiles scrolled off screen', (
+      tester,
+    ) async {
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i')));
+      when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+      await pumpScreen(tester, viewSize: const Size(600, 800));
+      await scroll(tester, -700);
+      await scroll(tester, 700);
+      final int visibleCount = find
+          .byType(FeedWallTile)
+          .evaluate()
+          .where((tile) => tester.getRect(find.byWidget(tile.widget)).overlaps(const Rect.fromLTWH(0, 0, 600, 800)))
+          .length;
+      expect(visibleCount, greaterThan(0));
+
+      fresh.complete(Result.success(_page(List<String>.generate(24, (i) => 'new$i'))));
+      await _settle(tester);
+
+      final List<String> feed = tester
+          .widget<FeedWallTile>(find.byType(FeedWallTile).first)
+          .feed!
+          .map((item) => item.id)
+          .toList(growable: false);
+      expect(feed.indexWhere((id) => id.startsWith('new')), visibleCount);
+    });
+
+    testWidgets('deep carousel preview walls do not keep unbuilt external grid walls ahead of the fresh page', (
+      tester,
+    ) async {
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      FeedItemEntity externalItem(String id) => FeedItemEntity.wallhaven(
+        id: id,
+        wallpaper: WallhavenWallpaper(
+          core: WallpaperCore(id: id, source: WallpaperSource.wallhaven, fullUrl: '', thumbnailUrl: ''),
+        ),
+      );
+      final List<FeedItemEntity> cachedItems = <FeedItemEntity>[
+        for (int i = 0; i < 12; i++) externalItem('ext$i'),
+        for (int i = 0; i < 12; i++) _item('prism$i'),
+      ];
+      when(() => feedRepository.readCached()).thenAnswer(
+        (_) async => PersonalizedFeedPage(
+          items: cachedItems,
+          hasMore: true,
+          usedKeys: cachedItems.map((item) => item.canonicalKey).toList(growable: false),
+        ),
+      );
+      when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+      await pumpScreen(tester, viewSize: const Size(600, 800));
+      final int visibleCount = find
+          .byType(FeedWallTile)
+          .evaluate()
+          .where((tile) => tester.getRect(find.byWidget(tile.widget)).overlaps(const Rect.fromLTWH(0, 0, 600, 800)))
+          .length;
+      expect(visibleCount, lessThan(12));
+
+      fresh.complete(Result.success(_page(List<String>.generate(24, (i) => 'new$i'))));
+      await _settle(tester);
+
+      final FeedCarousel carousel = tester.widget<FeedCarousel>(find.byType(FeedCarousel));
+      expect(carousel.previewWalls.map((item) => item.id), <String>['prism0', 'prism1', 'prism2', 'prism3']);
+      final List<String> feed = tester
+          .widget<FeedWallTile>(find.byType(FeedWallTile).first)
+          .feed!
+          .map((item) => item.id)
+          .toList(growable: false);
+      expect(feed.indexWhere((id) => id.startsWith('new')), visibleCount);
+      expect(feed.take(visibleCount), List<String>.generate(visibleCount, (i) => 'ext$i'));
+    });
+
+    testWidgets('boosted first wall and extra feed rows keep scroll position and layout steady on fresh page', (
+      tester,
+    ) async {
+      final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
+      final settings = SettingsLocalDataSource(InMemoryLocalStore());
+      await settings.set(AppSessionTracker.sessionCountKey, 1);
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      final viewed = RecentlyViewedStore(settings);
+      getIt.registerSingleton<RecentlyViewedStore>(viewed);
+      getIt.registerSingleton<SyncedHistoryStore>(
+        SyncedHistoryStore(settings, FakeFirestoreClient(), ownerId: () => ''),
+      );
+      final DateTime sessionStart = DateTime(2026, 10, 29, 10);
+      for (int i = 0; i < 4; i++) {
+        await viewed.record(
+          HistoryWall.tryCreate(
+            id: 'pickup-$i',
+            source: WallpaperSource.prism,
+            thumbnailUrl: 'https://example.com/pickup-$i-thumb.jpg',
+            action: HistoryAction.view,
+            at: sessionStart.subtract(Duration(minutes: 60 + i)),
+          )!,
+        );
+      }
+      moodRepository.moods = <MoodList>[
+        MoodList(mood: WallMood.dreamy, wallIds: List<String>.generate(12, (i) => 'd$i')),
+        MoodList(mood: WallMood.minimal, wallIds: List<String>.generate(12, (i) => 'm$i')),
+      ];
+      when(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer(
+        (_) async => TrendingFetch.success(<PrismWallpaper>[
+          _wall('old0', boostedUntil: DateTime.now().add(const Duration(hours: 2))),
+        ]),
+      );
+      when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i')));
+      when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
+      await pumpScreen(tester, viewSize: const Size(600, 800), sessionStartedAt: sessionStart);
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+      await scroll(tester, -700);
+      final double before = position.pixels;
+      expect(before, greaterThan(0));
+      Map<String, Rect> visibleWalls() => <String, Rect>{
+        for (final Element tile in find.byType(FeedWallTile).evaluate())
+          if ((tile.widget as FeedWallTile).item.id case final String id)
+            if (tester.getRect(find.byWidget(tile.widget)) case final Rect rect
+                when rect.overlaps(const Rect.fromLTWH(0, 0, 600, 800)))
+              id: rect,
+      };
+      final Map<String, Rect> shown = visibleWalls();
+      expect(shown, isNotEmpty);
+      final Rect? pickUpBefore = find.byType(PickUpRow).evaluate().isEmpty
+          ? null
+          : tester.getRect(find.byType(PickUpRow));
+      final Rect? moodBefore = find.byType(MoodRow).evaluate().isEmpty
+          ? null
+          : tester.getRect(find.byType(MoodRow).first);
+
+      fresh.complete(Result.success(_page(List<String>.generate(24, (i) => 'new$i'))));
+      await _settle(tester);
+
+      expect(position.pixels, before);
+      expect(visibleWalls(), shown);
+      if (pickUpBefore != null) expect(tester.getRect(find.byType(PickUpRow)), pickUpBefore);
+      if (moodBefore != null) expect(tester.getRect(find.byType(MoodRow).first), moodBefore);
+      await tester.pumpWidget(const SizedBox());
+    });
+
     testWidgets('a fresh For you page moves For you to the top and leaves the shown tab alone', (tester) async {
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
       when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i')));

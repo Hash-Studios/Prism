@@ -217,6 +217,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   void initState() {
     super.initState();
     _bloc = getIt<PersonalizedFeedBloc>();
+    _bloc.onScreenKeys = _onScreenKeys;
     _trending = getIt<TrendingBloc>()..add(const TrendingEvent.started());
     _moods = getIt<MoodsCubit>();
     unawaited(_loadHomeMoods());
@@ -1032,6 +1033,64 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     _memoBoostedWalls = frozenBoosted;
     _memoPreviewWalls = previewWalls;
     _memoVisibleItems = visibleItems;
+  }
+
+  /// Canonical keys of the For you walls on screen, or above the fold, so the fresh page appends below them without
+  /// moving anything visible or keeping the off-screen cache extent.
+  Set<String> _onScreenKeys() {
+    if (!mounted || _shownChip != HomeFeedChip.forYou) return const <String>{};
+    final BuildContext? content = _contentKey.currentContext;
+    final RenderObject? stack = _contentStackKey.currentContext?.findRenderObject();
+    if (content == null || stack is! RenderBox || !stack.attached || !stack.hasSize) return const <String>{};
+    // Half a pixel less: the row right below the screen starts at this edge, give or take a rounding error.
+    final double viewportBottom = stack.localToGlobal(Offset(0, stack.size.height)).dy - 0.5;
+    int lastVisibleGridIndex = -1;
+    bool carouselShown = false;
+    void visit(Element element) {
+      final Widget widget = element.widget;
+      if (widget is FeedWallTile) {
+        final RenderObject? box = element.findRenderObject();
+        if (box is RenderBox &&
+            box.attached &&
+            box.hasSize &&
+            !box.size.isEmpty &&
+            box.localToGlobal(Offset.zero).dy < viewportBottom &&
+            widget.index > lastVisibleGridIndex) {
+          lastVisibleGridIndex = widget.index;
+        }
+        return;
+      }
+      if (widget is FeedCarousel) {
+        final RenderObject? box = element.findRenderObject();
+        if (box is RenderBox &&
+            box.attached &&
+            box.hasSize &&
+            !box.size.isEmpty &&
+            box.localToGlobal(Offset.zero).dy < viewportBottom) {
+          carouselShown = true;
+        }
+        return;
+      }
+      if (widget is MoodRow ||
+          widget is MoodChipRow ||
+          widget is FollowingTopicsRow ||
+          widget is EditorsChoiceRow ||
+          widget is CreatorsSection ||
+          widget is _PickUpRowSlot) {
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    content.visitChildElements(visit);
+    if (!carouselShown && lastVisibleGridIndex < 0) return const <String>{};
+    final Set<String> boostedIds = <String>{for (final PrismWallpaper wall in _memoBoostedWalls) wall.id};
+    return <String>{
+      for (final PrismFeedItem item in _memoPreviewWalls) item.canonicalKey,
+      for (final FeedItemEntity item in _memoFilteredItems)
+        if (item is PrismFeedItem && boostedIds.contains(item.id)) item.canonicalKey,
+      for (int i = 0; i <= lastVisibleGridIndex && i < _memoVisibleItems.length; i++) _memoVisibleItems[i].canonicalKey,
+    };
   }
 
   /// The For you tab: the carousel, then the grid. Active boosted walls follow the Wall of the Day in the carousel and
