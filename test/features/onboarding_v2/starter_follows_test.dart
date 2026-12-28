@@ -301,6 +301,42 @@ void main() {
     expect(followed, <String>['a', 'b', 'c']);
   });
 
+  test('an unfollow while the creator is being stored stops the follow', () async {
+    final List<Future<void>> notes = <Future<void>>[];
+    store.onSet = (String key, Object? value) {
+      if (value == 'new|a|') notes.add(StarterFollows.noteUnfollow('a'));
+    };
+    await StarterFollows.startForNewAccount('new');
+    await Future.wait(notes);
+
+    expect(notes, isNotEmpty);
+    expect(followed, <String>['b', 'c']);
+  });
+
+  test('an unfollow of somebody else is not a starter follow and does not use one up', () async {
+    final Future<String?> Function() pack = StarterFollows.packOverride!;
+    StarterFollows.packOverride = () async => null;
+    await StarterFollows.startForNewAccount('new');
+    await StarterFollows.noteUnfollow('friend');
+    expect(StarterFollows.ranFor(settings, 'new'), isFalse);
+
+    StarterFollows.packOverride = pack;
+    await StarterFollows.resume('new');
+    expect(followed, <String>['a', 'b', 'c']);
+    expect(StarterFollows.ranFor(settings, 'new'), isTrue);
+  });
+
+  test('a new account does not start with the unfollows of an earlier run', () async {
+    StarterFollows.packOverride = () async => null;
+    await StarterFollows.startForNewAccount('new');
+    await StarterFollows.noteUnfollow('a');
+    await settings.delete(StarterFollows.keyFor('new'));
+
+    StarterFollows.packOverride = () async => _pack(<(String, int)>[('a', 1), ('b', 2), ('c', 3)]);
+    await StarterFollows.startForNewAccount('new');
+    expect(followed, <String>['a', 'b', 'c']);
+  });
+
   test('an unfollow by an account without open starter follows stores nothing', () async {
     await StarterFollows.noteUnfollow('a');
     expect(settings.get<String>(StarterFollows.keyFor('new'), defaultValue: ''), isEmpty);
