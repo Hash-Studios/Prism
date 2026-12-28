@@ -1,5 +1,14 @@
 ## Changelog
 
+### v3.43.0
+- One free standard wallpaper save every day, after your welcome saves
+- Look around on Android before you sign in
+- A shorter start: sign in, pick what you like, and Home is ready with wallpapers
+- Search, collections and long feeds open faster, with less waiting at the bottom
+- 3D wallpapers use far less power while your phone is still
+- Collections and creator walls stay available offline, and Clear cache really frees space
+- Security and stability fixes
+
 ### v3.42.0
 - See the price, or your free saves, before you set, download or edit a wallpaper
 - Creators hear what happened to each upload, and see the upload rules before they start
