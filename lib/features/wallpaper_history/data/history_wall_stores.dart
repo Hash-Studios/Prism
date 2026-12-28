@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:Prism/analytics/analytics_service.dart';
@@ -10,8 +9,8 @@ import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
-import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/features/wallpaper_history/data/history_owner.dart';
 import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
 import 'package:Prism/features/wallpaper_history/domain/entities/history_wall.dart';
 import 'package:Prism/logger/logger.dart';
@@ -25,29 +24,32 @@ const Duration _networkTimeout = Duration(seconds: 15);
 
 /// A JSON list of [HistoryWall]s in the local settings box, with a memory copy.
 class _LocalHistoryList {
-  _LocalHistoryList(this._settings, this._key);
+  _LocalHistoryList(this._settings, this._key, this._ownerId);
 
   final SettingsLocalDataSource _settings;
   final String _key;
-  List<HistoryWall>? _cache;
+  final String Function() _ownerId;
+  OwnedHistory<HistoryWall>? _cache;
   Future<void>? _tail;
   int _clearVersion = 0;
   int _revision = 0;
 
   int get revision => _revision;
 
-  List<HistoryWall> read() {
-    final List<HistoryWall>? cached = _cache;
-    if (cached != null) return cached;
-    List<HistoryWall> loaded = <HistoryWall>[];
+  OwnedHistory<HistoryWall> get _stored {
+    if (_cache case final OwnedHistory<HistoryWall> cached) return cached;
     try {
-      final Object? decoded = jsonDecode(_settings.get<String>(_key, defaultValue: '[]'));
-      if (decoded is List) loaded = decoded.map(HistoryWall.tryParse).nonNulls.toList(growable: false);
+      return _cache = OwnedHistory.decode(_settings.get<String>(_key, defaultValue: ''), HistoryWall.tryParse);
     } catch (error, stackTrace) {
       logger.w('History list $_key could not be read', error: error, stackTrace: stackTrace);
+      return _cache = const OwnedHistory<HistoryWall>(null, <HistoryWall>[]);
     }
-    return _cache = List<HistoryWall>.unmodifiable(loaded);
   }
+
+  List<HistoryWall> read() => List<HistoryWall>.unmodifiable(_stored.itemsFor(_ownerId()));
+
+  /// False when the list came from a guest or another account.
+  bool get isOwn => _stored.owner == null || _stored.owner == _ownerId();
 
   Future<T> serialize<T>(Future<T> Function() action) {
     final Future<T> result = (_tail ?? Future<void>.value()).then((_) => action());
@@ -58,7 +60,7 @@ class _LocalHistoryList {
   Future<void> clear({Future<void> Function()? afterClear}) {
     _clearVersion++;
     _revision++;
-    _cache = const <HistoryWall>[];
+    _cache = const OwnedHistory<HistoryWall>(null, <HistoryWall>[]);
     return serialize(() async {
       try {
         await _settings.set(_key, '[]');
@@ -76,11 +78,15 @@ class _LocalHistoryList {
     bool current() => version == _clearVersion && (isCurrent?.call() ?? true);
     return serialize(() async {
       if (!current()) return null;
-      final List<HistoryWall> next = transform(read());
-      await _settings.set(_key, jsonEncode(next.map((item) => item.toJson()).toList(growable: false)));
+      final OwnedHistory<HistoryWall> next = OwnedHistory<HistoryWall>(
+        _ownerId(),
+        List<HistoryWall>.unmodifiable(transform(read())),
+      );
+      await _settings.set(_key, next.encode((item) => item.toJson()));
       if (!current()) return null;
       _revision++;
-      return _cache = List<HistoryWall>.unmodifiable(next);
+      _cache = next;
+      return next.items;
     });
   }
 }
@@ -88,7 +94,8 @@ class _LocalHistoryList {
 /// Walls the user looked at on this device. It never leaves the device.
 @lazySingleton
 class RecentlyViewedStore extends ChangeNotifier {
-  RecentlyViewedStore(this._settings) : _list = _LocalHistoryList(_settings, PersistenceKeys.viewedHistoryItems);
+  RecentlyViewedStore(this._settings)
+    : _list = _LocalHistoryList(_settings, PersistenceKeys.viewedHistoryItems, currentHistoryOwner);
 
   final SettingsLocalDataSource _settings;
   final _LocalHistoryList _list;
@@ -134,8 +141,8 @@ class RecentlyViewedStore extends ChangeNotifier {
 @lazySingleton
 class SyncedHistoryStore extends ChangeNotifier {
   SyncedHistoryStore(this._settings, this._firestore, {@ignoreParam String Function()? ownerId})
-    : _ownerId = ownerId ?? _signedInId,
-      _list = _LocalHistoryList(_settings, PersistenceKeys.syncedHistoryItems);
+    : _ownerId = ownerId ?? currentHistoryOwner,
+      _list = _LocalHistoryList(_settings, PersistenceKeys.syncedHistoryItems, ownerId ?? currentHistoryOwner);
 
   final SettingsLocalDataSource _settings;
   final FirestoreClient _firestore;
@@ -146,8 +153,6 @@ class SyncedHistoryStore extends ChangeNotifier {
   final Map<(String, int, int), Future<int>> _restores = <(String, int, int), Future<int>>{};
 
   bool _current(String uid, int epoch) => _accountEpoch == epoch && _ownerId() == uid;
-
-  static String _signedInId() => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
 
   static String collectionFor(String uid) => '${FirebaseCollections.usersV2}/$uid/history';
 
@@ -256,7 +261,8 @@ class SyncedHistoryStore extends ChangeNotifier {
     bool current() => _current(uid, epoch) && version == _mutationVersion;
     if (uid.isEmpty || !current()) return 0;
     final bool restored = await _list.serialize(
-      () async => _settings.get<String>(PersistenceKeys.syncedHistoryRestoredFor, defaultValue: '') == uid,
+      () async =>
+          _list.isOwn && _settings.get<String>(PersistenceKeys.syncedHistoryRestoredFor, defaultValue: '') == uid,
     );
     if (restored || !current()) return 0;
     final List<HistoryWall> server =

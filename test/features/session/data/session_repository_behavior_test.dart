@@ -89,4 +89,35 @@ void main() {
     expect(update.failure, isA<CacheFailure>());
     expect(update.failure?.message, 'Unable to update following: Bad state: disk write failed');
   });
+
+  test(
+    'a sign-out that the phone cannot store still reaches every page, and the last account does not return',
+    () async {
+      final local = _SessionStore();
+      await local.writeCurrentUser(
+        createGuestPrismUser()
+          ..id = 'last-account'
+          ..loggedIn = true,
+      );
+      final repository = SessionRepositoryImpl(local);
+      final observed = <bool>[];
+      final subscription = repository.watchCurrentUser().listen((user) => observed.add(user.loggedIn));
+      addTearDown(subscription.cancel);
+      await pumpEventQueue();
+
+      local.failWrite = true;
+      await repository.replaceCurrentUser(createGuestPrismUser());
+      await pumpEventQueue();
+      final session = await repository.getSession();
+
+      expect(observed, <bool>[true, false]);
+      expect(session.data?.loggedIn, isFalse);
+      expect(repository.currentUser.id, isEmpty);
+
+      local.failWrite = false;
+      await repository.replaceCurrentUser(createGuestPrismUser());
+      await local.writeCurrentUser(createGuestPrismUser()..id = 'changed-on-disk');
+      expect((await repository.getSession()).data?.userId, 'changed-on-disk');
+    },
+  );
 }

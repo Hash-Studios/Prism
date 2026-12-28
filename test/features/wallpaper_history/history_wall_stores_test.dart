@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
@@ -12,6 +14,7 @@ import 'package:Prism/features/wallpaper_history/domain/entities/history_wall.da
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/in_memory_local_store.dart';
+import '../../support/profile_user_fixture.dart';
 
 class _Batch implements FirestoreBatch {
   _Batch(this.ops, this.documents);
@@ -139,6 +142,52 @@ void main() {
     settings = SettingsLocalDataSource(backing);
     firestore = _FakeFirestore();
     uid = 'u1';
+  });
+
+  group('a list belongs to the account that made it', () {
+    final PrismUsersV2 previous = app_state.prismUser;
+    tearDown(() => app_state.prismUser = previous);
+
+    test('viewed walls stay hidden from the next person when sign-out could not clear them', () async {
+      app_state.prismUser = profileUser(id: 'first');
+      await RecentlyViewedStore(settings).record(_wall('a', _base));
+
+      app_state.prismUser = profileUser(id: '', loggedIn: false);
+      expect(RecentlyViewedStore(settings).items(), isEmpty);
+      app_state.prismUser = profileUser(id: 'second');
+      expect(RecentlyViewedStore(settings).items(), isEmpty);
+      app_state.prismUser = profileUser(id: 'first');
+      expect(RecentlyViewedStore(settings).items(), hasLength(1));
+    });
+
+    test('set and saved walls of the last account never reach the next account', () async {
+      SyncedHistoryStore store() => SyncedHistoryStore(settings, firestore, ownerId: () => uid);
+      await store().record(_wall('a', _base));
+      await pumpEventQueue();
+      await settings.set(PersistenceKeys.syncedHistoryRestoredFor, 'u1');
+
+      uid = 'u2';
+      firestore.ops.clear();
+      expect(store().items(), isEmpty);
+      await store().restore('u2');
+      expect(firestore.ops, isEmpty);
+
+      uid = '';
+      expect(store().items(), isEmpty);
+    });
+
+    test('the first account reads its history again after another account wrote here', () async {
+      SyncedHistoryStore store() => SyncedHistoryStore(settings, firestore, ownerId: () => uid);
+      await settings.set(PersistenceKeys.syncedHistoryRestoredFor, 'u1');
+      uid = 'u2';
+      await store().record(_wall('b', _base));
+      await pumpEventQueue();
+
+      uid = 'u1';
+      firestore.queries = 0;
+      await store().restore('u1');
+      expect(firestore.queries, 1);
+    });
   });
 
   group('RecentlyViewedStore', () {
@@ -415,6 +464,8 @@ void main() {
 
       await recording;
       expect(firestore.ops, isEmpty);
+      expect(store.items(), isEmpty, reason: 'the wall belongs to the account that set it');
+      uid = 'u1';
       expect(store.items().single.id, 'a');
     });
 

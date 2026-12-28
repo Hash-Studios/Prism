@@ -28,7 +28,7 @@ To bring the APK back, the owner does these steps in order:
 5. Remove the APK and its `.sha256` file from the older GitHub releases that contain the check. The page offers the newest APK in the last three releases, so without this it could fall back to a broken one.
 6. Set `APK_DOWNLOAD_AVAILABLE` to true, and add the APK back to the download sentence in `web/public/llms-full.txt`. The skipped APK browser tests then run again.
 
-Until step 5, the APKs on older GitHub releases still contain the check. Only the owner removes them.
+Step 5 is done: on 2026-12-28 the 21 APKs from 3.18.2 to 3.41.0 and their `.sha256` files were removed, because all of them had the check. The APKs up to 2.6.9 do not have it and stay. `make public-apk` can download the same files from Google Play again.
 
 ## Signing
 
