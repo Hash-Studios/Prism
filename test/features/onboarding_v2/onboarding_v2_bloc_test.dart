@@ -1929,7 +1929,7 @@ void main() {
       app_state.prismUser = _user(id: 'new-user', loggedIn: true);
       when(() => settingsLocalDataSource.isOpen).thenReturn(true);
       when(
-        () => settingsLocalDataSource.get<String>(StarterFollows.stateKey, defaultValue: ''),
+        () => settingsLocalDataSource.get<String>(StarterFollows.keyFor('new-user'), defaultValue: ''),
       ).thenReturn('new-user|a,b,c|done');
       when(
         () => onboardingRepository.fetchUserCompletionStatus(userId: 'new-user'),
@@ -1949,7 +1949,7 @@ void main() {
       app_state.prismUser = _user(id: 'new-user', loggedIn: true);
       when(() => settingsLocalDataSource.isOpen).thenReturn(true);
       when(
-        () => settingsLocalDataSource.get<String>(StarterFollows.stateKey, defaultValue: ''),
+        () => settingsLocalDataSource.get<String>(StarterFollows.keyFor('new-user'), defaultValue: ''),
       ).thenReturn('new-user||');
       when(
         () => onboardingRepository.fetchUserCompletionStatus(userId: 'new-user'),

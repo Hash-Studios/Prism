@@ -25,6 +25,7 @@ String _pack(List<(String, int)> creators) => jsonEncode(<Object?>[
 class _FailableLocalStore extends InMemoryLocalStore {
   bool ready = true;
   int? failWritesAfter;
+  void Function(String key, Object? value)? onSet;
   int _writeCount = 0;
 
   @override
@@ -37,6 +38,7 @@ class _FailableLocalStore extends InMemoryLocalStore {
     }
     _writeCount++;
     await super.set(key, value);
+    onSet?.call(key, value);
   }
 }
 
@@ -232,8 +234,76 @@ void main() {
     await oldRun;
 
     expect(followed, <String>['new:a', 'other:a', 'other:b', 'other:c']);
-    expect(settings.get<String>(StarterFollows.stateKey, defaultValue: ''), 'other|a,b,c|done');
+    expect(settings.get<String>(StarterFollows.keyFor('other'), defaultValue: ''), 'other|a,b,c|done');
     expect(analytics.events.whereType<FollowResultEvent>(), hasLength(3));
+  });
+
+  test('an unfinished account continues after another account was made on the phone', () async {
+    StarterFollows.followOverride = (String uid) async {
+      if (uid == 'b') throw FirebaseFunctionsException(code: 'unavailable', message: 'offline');
+      followed.add('${app_state.prismUser.id}:$uid');
+    };
+    await StarterFollows.startForNewAccount('new');
+    StarterFollows.followOverride = (String uid) async => followed.add('${app_state.prismUser.id}:$uid');
+    signIn('other');
+    await StarterFollows.startForNewAccount('other');
+    signIn('new');
+    expect(StarterFollows.ranFor(settings, 'new'), isTrue);
+    await StarterFollows.resume('new');
+
+    expect(followed, <String>['new:a', 'other:a', 'other:b', 'other:c', 'new:b', 'new:c']);
+  });
+
+  test('a creator the person unfollowed is not followed again when the first answer was lost', () async {
+    StarterFollows.followOverride = (String uid) async {
+      followed.add(uid);
+      if (uid == 'b') throw FirebaseFunctionsException(code: 'deadline-exceeded', message: 'no answer');
+    };
+    await StarterFollows.startForNewAccount('new');
+    expect(followed, <String>['a', 'b']);
+    await StarterFollows.noteUnfollow('b');
+
+    StarterFollows.followOverride = (String uid) async => followed.add(uid);
+    await StarterFollows.resume('new');
+    expect(followed, <String>['a', 'b', 'c']);
+  });
+
+  test('an unfollow while the follow is still running is kept', () async {
+    final Completer<void> gate = Completer<void>();
+    StarterFollows.followOverride = (String uid) async {
+      followed.add(uid);
+      if (uid == 'a') {
+        await gate.future;
+        throw FirebaseFunctionsException(code: 'unavailable', message: 'offline');
+      }
+    };
+    final Future<void> run = StarterFollows.startForNewAccount('new');
+    await pumpEventQueue();
+    await StarterFollows.noteUnfollow('a');
+    gate.complete();
+    await run;
+
+    StarterFollows.followOverride = (String uid) async => followed.add(uid);
+    await StarterFollows.resume('new');
+    expect(followed, <String>['a', 'b', 'c']);
+  });
+
+  test('a sign-out before the request was sent does not use up the creator', () async {
+    store.onSet = (String key, Object? value) {
+      if (value == 'new|a|') app_state.prismUser = createGuestPrismUser();
+    };
+    await StarterFollows.startForNewAccount('new');
+    expect(followed, isEmpty);
+
+    store.onSet = null;
+    signIn('new');
+    await StarterFollows.resume('new');
+    expect(followed, <String>['a', 'b', 'c']);
+  });
+
+  test('an unfollow by an account without open starter follows stores nothing', () async {
+    await StarterFollows.noteUnfollow('a');
+    expect(settings.get<String>(StarterFollows.keyFor('new'), defaultValue: ''), isEmpty);
   });
 
   test('account deletion clears only the deleted user and stops an in-flight run from writing back', () async {
@@ -250,7 +320,7 @@ void main() {
     midFlight.complete();
     await pending;
 
-    expect(settings.get<String>(StarterFollows.stateKey, defaultValue: ''), isEmpty);
+    expect(settings.get<String>(StarterFollows.keyFor('deleted'), defaultValue: ''), isEmpty);
     expect(StarterFollows.ranFor(settings, 'deleted'), isFalse);
 
     // Clearing another user leaves the active user's record intact.
@@ -258,7 +328,7 @@ void main() {
     StarterFollows.followOverride = (String uid) async => followed.add(uid);
     await StarterFollows.startForNewAccount('keeper');
     await StarterFollows.clearForUser(settings, 'deleted');
-    expect(settings.get<String>(StarterFollows.stateKey, defaultValue: ''), 'keeper|a,b,c|done');
+    expect(settings.get<String>(StarterFollows.keyFor('keeper'), defaultValue: ''), 'keeper|a,b,c|done');
   });
 
   test('a phone that cannot store state never follows unrecorded or re-follows after an unfollow', () async {
@@ -292,7 +362,7 @@ void main() {
     store.failWritesAfter = null;
     await StarterFollows.resume('new');
     expect(followed, <String>['a', 'b', 'c']);
-    expect(settings.get<String>(StarterFollows.stateKey, defaultValue: ''), 'new|a,b,c|done');
+    expect(settings.get<String>(StarterFollows.keyFor('new'), defaultValue: ''), 'new|a,b,c|done');
   });
 
   test('sign-out onboarding reset keeps the state for the same account without affecting another account', () async {

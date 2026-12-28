@@ -247,13 +247,13 @@ void main() {
     final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
     getIt.registerSingleton<SettingsLocalDataSource>(settings);
 
-    await settings.set(StarterFollows.stateKey, 'user-2|a,b,c|done');
+    await settings.set(StarterFollows.keyFor('user-2'), 'user-2|a,b,c|done');
     await LocalAccountDataCleaner().clearForUser('user-1');
-    expect(settings.get<String>(StarterFollows.stateKey, defaultValue: ''), 'user-2|a,b,c|done');
+    expect(settings.get<String>(StarterFollows.keyFor('user-2'), defaultValue: ''), 'user-2|a,b,c|done');
 
-    await settings.set(StarterFollows.stateKey, 'user-1|a,b,c|done');
+    await settings.set(StarterFollows.keyFor('user-1'), 'user-1|a,b,c|done');
     await LocalAccountDataCleaner().clearForUser('user-1');
-    expect(settings.get<String>(StarterFollows.stateKey, defaultValue: ''), isEmpty);
+    expect(settings.get<String>(StarterFollows.keyFor('user-1'), defaultValue: ''), isEmpty);
   });
 
   test('account deletion clears the iOS folders snapshot and rotation folder of the deleted user', () async {
