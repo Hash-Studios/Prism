@@ -11,7 +11,10 @@ class _Harness {
   _Harness({this.available = true, this.slotFree = true, this.requestThrows = false, this.realSlot = false}) {
     service = RatePromptService(
       read: <T>(String key, T defaultValue) => (store[key] as T?) ?? defaultValue,
-      write: (String key, Object? value) async => store[key] = value,
+      write: (String key, Object? value) async {
+        if (key == RatePromptService.lastAskAtKey) await onStoreAsk?.call();
+        store[key] = value;
+      },
       clock: () => now,
       firstLaunchAt: () => firstLaunch,
       sessionNumber: () => sessionNumber,
@@ -42,6 +45,7 @@ class _Harness {
   final bool realSlot;
   void Function()? onWait;
   void Function()? onAvailable;
+  Future<void> Function()? onStoreAsk;
   int sessionNumber = 4;
   final Map<String, Object?> store = <String, Object?>{};
   final List<AnalyticsEvent> events = <AnalyticsEvent>[];
@@ -325,6 +329,30 @@ void main() {
     await h.actions(3);
 
     h.expectNothingAsked();
+  });
+
+  test('asks without waiting for the phone to store it, so no page can open in between', () async {
+    final h = _Harness();
+    final Completer<void> disk = Completer<void>();
+    h.onStoreAsk = () => disk.future;
+
+    await h.actions(2);
+    final Future<void> ask = h.service.maybePrompt(RatePromptTrigger.favourite);
+    await pumpEventQueue();
+    expect(h.requests, 1);
+
+    disk.complete();
+    await ask;
+    expect(h.store.containsKey(RatePromptService.lastAskAtKey), isTrue);
+  });
+
+  test('still asks when the phone cannot store it', () async {
+    final h = _Harness()..onStoreAsk = () async => throw StateError('disk full');
+
+    await h.actions(3);
+
+    expect(h.requests, 1);
+    expect(h.events.whereType<RatePromptResultEvent>().single.result, 'requested');
   });
 
   test('two moments at once ask one time', () async {

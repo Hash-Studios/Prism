@@ -89,13 +89,14 @@ class RatePromptService {
       // free then, so a later moment can still ask.
       if (_isPageOpen() || !_canAsk(actions) || !_claimStartupSlot()) return;
 
-      await _write(lastAskAtKey, _clock().toUtc().toIso8601String());
-      await _write(askVersionKey, _appVersion());
+      // Nothing waits between the checks above and the request, or a page could open in that time.
+      final Future<void> stored = _storeAsk();
       shownTracked = true;
       unawaited(_track(RatePromptShownEvent(trigger: trigger.name, sessionNumber: _safeSessionNumber())));
 
       if (available) await _requestReview();
       unawaited(_track(RatePromptResultEvent(result: available ? 'requested' : 'unavailable')));
+      await stored;
     } catch (error, stackTrace) {
       if (shownTracked) {
         try {
@@ -103,6 +104,18 @@ class RatePromptService {
         } catch (_) {}
       }
       logger.w('Rate prompt failed.', tag: 'RatePrompt', error: error, stackTrace: stackTrace);
+    }
+  }
+
+  /// Never throws, because the request does not wait for it.
+  Future<void> _storeAsk() async {
+    try {
+      await Future.wait(<Future<void>>[
+        _write(lastAskAtKey, _clock().toUtc().toIso8601String()),
+        _write(askVersionKey, _appVersion()),
+      ]);
+    } catch (error, stackTrace) {
+      logger.w('Rate prompt ask not saved.', tag: 'RatePrompt', error: error, stackTrace: stackTrace);
     }
   }
 
