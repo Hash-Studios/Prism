@@ -11,9 +11,11 @@ class _Harness {
   _Harness({this.available = true, this.slotFree = true, this.requestThrows = false, this.realSlot = false}) {
     service = RatePromptService(
       read: <T>(String key, T defaultValue) => (store[key] as T?) ?? defaultValue,
-      write: (String key, Object? value) async {
-        if (key == RatePromptService.lastAskAtKey) await onStoreAsk?.call();
+      write: (String key, Object? value) {
+        if (key == RatePromptService.askVersionKey) onStoreVersion?.call();
+        // Like the real settings store: memory has the value at once, the disk comes later.
         store[key] = value;
+        return key == RatePromptService.lastAskAtKey && onStoreAsk != null ? onStoreAsk!() : Future<void>.value();
       },
       clock: () => now,
       firstLaunchAt: () => firstLaunch,
@@ -35,7 +37,10 @@ class _Harness {
         order.add('wait:${duration.inSeconds}');
         onWait?.call();
       },
-      track: (AnalyticsEvent event) async => events.add(event),
+      track: (AnalyticsEvent event) {
+        events.add(event);
+        return onTrack?.call() ?? Future<void>.value();
+      },
     );
   }
 
@@ -46,6 +51,8 @@ class _Harness {
   void Function()? onWait;
   void Function()? onAvailable;
   Future<void> Function()? onStoreAsk;
+  void Function()? onStoreVersion;
+  Future<void> Function()? onTrack;
   int sessionNumber = 4;
   final Map<String, Object?> store = <String, Object?>{};
   final List<AnalyticsEvent> events = <AnalyticsEvent>[];
@@ -334,11 +341,17 @@ void main() {
   test('asks without waiting for the phone to store it, so no page can open in between', () async {
     final h = _Harness();
     final Completer<void> disk = Completer<void>();
-    h.onStoreAsk = () => disk.future;
+    int? requestsAtFirstGap;
+    h.onStoreAsk = () {
+      // Runs in the first gap after the write started, which is the first time a page could open.
+      scheduleMicrotask(() => requestsAtFirstGap = h.requests);
+      return disk.future;
+    };
 
     await h.actions(2);
     final Future<void> ask = h.service.maybePrompt(RatePromptTrigger.favourite);
     await pumpEventQueue();
+    expect(requestsAtFirstGap, 1);
     expect(h.requests, 1);
 
     disk.complete();
@@ -353,6 +366,54 @@ void main() {
 
     expect(h.requests, 1);
     expect(h.events.whereType<RatePromptResultEvent>().single.result, 'requested');
+  });
+
+  test('does not ask again in the same session when the ask was not stored', () async {
+    addTearDown(StartupModalSlot.reset);
+    final h = _Harness(realSlot: true);
+    // When the phone refuses a write, the settings store loads the old values from the disk again.
+    h.onStoreAsk = () async {
+      await Future<void>.value();
+      h.store.remove(RatePromptService.lastAskAtKey);
+      h.store.remove(RatePromptService.askVersionKey);
+      throw StateError('disk full');
+    };
+
+    await h.actions(4);
+
+    expect(h.store.containsKey(RatePromptService.lastAskAtKey), isFalse);
+    expect(h.claims, 2);
+    expect(h.requests, 1);
+  });
+
+  test('no error escapes when both writes of the ask fail', () async {
+    final h = _Harness()
+      ..onStoreAsk = (() async => throw StateError('disk full'))
+      ..onStoreVersion = () => throw StateError('store closed');
+
+    await h.actions(3);
+    await pumpEventQueue();
+
+    expect(h.requests, 1);
+    expect(h.events.whereType<RatePromptResultEvent>().single.result, 'requested');
+  });
+
+  test('still asks when analytics throws', () async {
+    final h = _Harness()..onTrack = () => throw StateError('analytics down');
+
+    await h.actions(3);
+
+    expect(h.requests, 1);
+    expect(h.events.whereType<RatePromptResultEvent>().single.result, 'requested');
+  });
+
+  test('no error escapes when analytics fails later', () async {
+    final h = _Harness()..onTrack = () async => throw StateError('analytics down');
+
+    await h.actions(3);
+    await pumpEventQueue();
+
+    expect(h.requests, 1);
   });
 
   test('two moments at once ask one time', () async {

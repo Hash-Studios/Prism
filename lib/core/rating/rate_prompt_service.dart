@@ -92,28 +92,33 @@ class RatePromptService {
       // Nothing waits between the checks above and the request, or a page could open in that time.
       final Future<void> stored = _storeAsk();
       shownTracked = true;
-      unawaited(_track(RatePromptShownEvent(trigger: trigger.name, sessionNumber: _safeSessionNumber())));
+      _report(RatePromptShownEvent(trigger: trigger.name, sessionNumber: _safeSessionNumber()));
 
       if (available) await _requestReview();
-      unawaited(_track(RatePromptResultEvent(result: available ? 'requested' : 'unavailable')));
+      _report(RatePromptResultEvent(result: available ? 'requested' : 'unavailable'));
       await stored;
     } catch (error, stackTrace) {
-      if (shownTracked) {
-        try {
-          unawaited(_track(const RatePromptResultEvent(result: 'error')).catchError((Object _) {}));
-        } catch (_) {}
-      }
+      if (shownTracked) _report(const RatePromptResultEvent(result: 'error'));
       logger.w('Rate prompt failed.', tag: 'RatePrompt', error: error, stackTrace: stackTrace);
     }
   }
 
-  /// Never throws, because the request does not wait for it.
-  Future<void> _storeAsk() async {
+  /// Never throws, so analytics cannot stop the card.
+  void _report(AnalyticsEvent event) {
     try {
-      await Future.wait(<Future<void>>[
-        _write(lastAskAtKey, _clock().toUtc().toIso8601String()),
-        _write(askVersionKey, _appVersion()),
-      ]);
+      unawaited(_track(event).catchError((Object _) {}));
+    } catch (_) {}
+  }
+
+  Future<void> _storeAsk() => Future.wait(<Future<void>>[
+    _storeAskValue(lastAskAtKey, _clock().toUtc().toIso8601String()),
+    _storeAskValue(askVersionKey, _appVersion()),
+  ]);
+
+  /// Never throws, because the request does not wait for it.
+  Future<void> _storeAskValue(String key, String value) async {
+    try {
+      await _write(key, value);
     } catch (error, stackTrace) {
       logger.w('Rate prompt ask not saved.', tag: 'RatePrompt', error: error, stackTrace: stackTrace);
     }
