@@ -22,6 +22,7 @@ import 'package:Prism/core/widgets/home/feed_scroll.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/core/widgets/sign_in_prompt.dart';
+import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/ads/data/ad_experiment_config.dart';
 import 'package:Prism/features/ads/views/widgets/experimental_inline_ad.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -217,6 +218,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   void initState() {
     super.initState();
     _bloc = getIt<PersonalizedFeedBloc>();
+    _bloc.onScreenKeys = _onScreenKeys;
     _trending = getIt<TrendingBloc>()..add(const TrendingEvent.started());
     _moods = getIt<MoodsCubit>();
     unawaited(_loadHomeMoods());
@@ -513,6 +515,9 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
 
   bool _showsSignIn(HomeFeedChip chip) => chip == HomeFeedChip.following && !app_state.prismUser.loggedIn;
 
+  static bool _isOnlyStarters(List<FeedItemEntity> rawItems, List<FeedItemEntity> visibleItems) =>
+      visibleItems.isEmpty && rawItems.isNotEmpty && rawItems.every(BundledWallpapers.isStarter);
+
   void _maybeFetchMore(ScrollMetrics metrics) {
     if (metrics.maxScrollExtent <= 0 || !isNearFeedEnd(metrics)) {
       return;
@@ -523,7 +528,8 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
       if (!state.isFetchingMore &&
           state.hasMore &&
           state.status != LoadStatus.loading &&
-          state.actionStatus != ActionStatus.failure) {
+          state.actionStatus != ActionStatus.failure &&
+          !_isOnlyStarters(state.items, _memoVisibleItems)) {
         _bloc.add(const PersonalizedFeedEvent.fetchMoreRequested());
       }
       return;
@@ -1034,6 +1040,64 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     _memoVisibleItems = visibleItems;
   }
 
+  /// Canonical keys of the For you walls on screen, or above the fold, so the fresh page appends below them without
+  /// moving anything visible or keeping the off-screen cache extent.
+  Set<String> _onScreenKeys() {
+    if (!mounted || _shownChip != HomeFeedChip.forYou) return const <String>{};
+    final BuildContext? content = _contentKey.currentContext;
+    final RenderObject? stack = _contentStackKey.currentContext?.findRenderObject();
+    if (content == null || stack is! RenderBox || !stack.attached || !stack.hasSize) return const <String>{};
+    // Half a pixel less: the row right below the screen starts at this edge, give or take a rounding error.
+    final double viewportBottom = stack.localToGlobal(Offset(0, stack.size.height)).dy - 0.5;
+    int lastVisibleGridIndex = -1;
+    bool carouselShown = false;
+    void visit(Element element) {
+      final Widget widget = element.widget;
+      if (widget is FeedWallTile) {
+        final RenderObject? box = element.findRenderObject();
+        if (box is RenderBox &&
+            box.attached &&
+            box.hasSize &&
+            !box.size.isEmpty &&
+            box.localToGlobal(Offset.zero).dy < viewportBottom &&
+            widget.index > lastVisibleGridIndex) {
+          lastVisibleGridIndex = widget.index;
+        }
+        return;
+      }
+      if (widget is FeedCarousel) {
+        final RenderObject? box = element.findRenderObject();
+        if (box is RenderBox &&
+            box.attached &&
+            box.hasSize &&
+            !box.size.isEmpty &&
+            box.localToGlobal(Offset.zero).dy < viewportBottom) {
+          carouselShown = true;
+        }
+        return;
+      }
+      if (widget is MoodRow ||
+          widget is MoodChipRow ||
+          widget is FollowingTopicsRow ||
+          widget is EditorsChoiceRow ||
+          widget is CreatorsSection ||
+          widget is _PickUpRowSlot) {
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    content.visitChildElements(visit);
+    if (!carouselShown && lastVisibleGridIndex < 0) return const <String>{};
+    final Set<String> boostedIds = <String>{for (final PrismWallpaper wall in _memoBoostedWalls) wall.id};
+    return <String>{
+      for (final PrismFeedItem item in _memoPreviewWalls) item.canonicalKey,
+      for (final FeedItemEntity item in _memoFilteredItems)
+        if (item is PrismFeedItem && boostedIds.contains(item.id)) item.canonicalKey,
+      for (int i = 0; i <= lastVisibleGridIndex && i < _memoVisibleItems.length; i++) _memoVisibleItems[i].canonicalKey,
+    };
+  }
+
   /// The For you tab: the carousel, then the grid. Active boosted walls follow the Wall of the Day in the carousel and
   /// are left out of the grid, so a wall shows once.
   Widget _forYouSliver(
@@ -1051,6 +1115,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     final List<PrismWallpaper> boostedWalls = _memoBoostedWalls;
     final List<PrismFeedItem> previewWalls = _memoPreviewWalls;
     final List<FeedItemEntity> visibleItems = _memoVisibleItems;
+    final bool onlyStarters = _isOnlyStarters(state.items, visibleItems);
     final bool loadingFirstPage =
         state.items.isEmpty && (state.status == LoadStatus.initial || state.status == LoadStatus.loading);
     if (visibleItems.isNotEmpty) PerformanceProbe.markOnce('home.grid_first_paint');
@@ -1090,7 +1155,15 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
             ),
           ),
         if (!loadingFirstPage) const SliverToBoxAdapter(child: FollowingTopicsRow()),
-        ..._forYouGridSlivers(context, visibleState, visibleItems, moods, crossAxisCount, tileMemCacheHeight),
+        ..._forYouGridSlivers(
+          context,
+          visibleState,
+          visibleItems,
+          moods,
+          crossAxisCount,
+          tileMemCacheHeight,
+          onlyStarters: onlyStarters,
+        ),
       ],
     );
   }
@@ -1101,17 +1174,24 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     List<FeedItemEntity> visibleItems,
     List<MoodList> moods,
     int crossAxisCount,
-    int tileMemCacheHeight,
-  ) {
-    if (state.items.isEmpty) {
-      if (state.status == LoadStatus.initial || state.status == LoadStatus.loading) {
+    int tileMemCacheHeight, {
+    required bool onlyStarters,
+  }) {
+    // On a first start with no connection, the bundled starters are the whole feed. The carousel shows them, so the grid
+    // has nothing and must say what happens.
+    if (state.items.isEmpty || onlyStarters) {
+      if (state.status == LoadStatus.initial ||
+          state.status == LoadStatus.loading ||
+          (onlyStarters && (state.isRefreshing || state.isFetchingMore))) {
         return const <Widget>[SliverToBoxAdapter(child: LoadingCards(useFeedLayout: true))];
       }
-      if (state.status == LoadStatus.failure) {
+      if (state.status == LoadStatus.failure || onlyStarters) {
         return <Widget>[
           SliverToBoxAdapter(
             child: GlintState(
               kind: GlintStateKind.error,
+              // Small, so the button stays clear of the bottom bar on a small phone.
+              glintSize: 64,
               title: context.l10n.wallpaperFeedLoadError,
               body: context.l10n.wallpaperCheckConnection,
               actionLabel: context.l10n.wallpaperTryAgain,
