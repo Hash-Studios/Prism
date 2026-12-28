@@ -1241,7 +1241,7 @@ void main() {
       tester,
       WallpaperDetailLoaded(
         recommendations: const RecommendationState.exhausted(),
-        entity: _prism(collections: <String>['space']),
+        entity: _prism(collections: <String>['mesh gradients']),
         paletteLoading: false,
       ),
     );
