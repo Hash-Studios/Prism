@@ -24,11 +24,14 @@ const Duration _networkTimeout = Duration(seconds: 15);
 
 /// A JSON list of [HistoryWall]s in the local settings box, with a memory copy.
 class _LocalHistoryList {
-  _LocalHistoryList(this._settings, this._key, this._ownerId);
+  _LocalHistoryList(this._settings, this._key, this._ownerId, {this.onOwnerChange});
 
   final SettingsLocalDataSource _settings;
   final String _key;
   final String Function() _ownerId;
+
+  /// Runs before a list of a guest or another account gets a new owner.
+  final Future<void> Function()? onOwnerChange;
   OwnedHistory<HistoryWall>? _cache;
   Future<void>? _tail;
   int _clearVersion = 0;
@@ -79,6 +82,8 @@ class _LocalHistoryList {
     final String owner = _ownerId();
     bool current() => version == _clearVersion && (isCurrent?.call() ?? true);
     return serialize(() async {
+      if (!current() || _ownerId() != owner) return null;
+      if (!isOwn) await onOwnerChange?.call();
       if (!current() || _ownerId() != owner) return null;
       final OwnedHistory<HistoryWall> next = OwnedHistory<HistoryWall>(
         owner,
@@ -144,7 +149,13 @@ class RecentlyViewedStore extends ChangeNotifier {
 class SyncedHistoryStore extends ChangeNotifier {
   SyncedHistoryStore(this._settings, this._firestore, {@ignoreParam String Function()? ownerId})
     : _ownerId = ownerId ?? currentHistoryOwner,
-      _list = _LocalHistoryList(_settings, PersistenceKeys.syncedHistoryItems, ownerId ?? currentHistoryOwner);
+      _list = _LocalHistoryList(
+        _settings,
+        PersistenceKeys.syncedHistoryItems,
+        ownerId ?? currentHistoryOwner,
+        // The list no longer holds what was restored, so the next restore must ask the server again.
+        onOwnerChange: () => _settings.delete(PersistenceKeys.syncedHistoryRestoredFor),
+      );
 
   final SettingsLocalDataSource _settings;
   final FirestoreClient _firestore;

@@ -231,6 +231,26 @@ void main() {
       expect(afterRestart.items().single.id, 'a');
     });
 
+    test('the first account restores again also when it sets a wallpaper before the restore', () async {
+      SyncedHistoryStore store() => SyncedHistoryStore(settings, firestore, ownerId: () => uid);
+      uid = 'u1';
+      firestore.serverDocs = <Map<String, dynamic>>[_wall('a', _base).toDoc()];
+      firestore.serverIds = <String>['wallhaven_a'];
+      expect(await store().restore('u1'), 1);
+
+      // Sign-out could not clear the list or the marker, and another person sets a wallpaper.
+      uid = 'u2';
+      await store().record(_wall('other', _base));
+      uid = 'u1';
+      final SyncedHistoryStore back = store();
+      await back.record(_wall('new', _base.add(const Duration(hours: 1))));
+      firestore.queries = 0;
+
+      expect(await back.restore('u1'), 1);
+      expect(firestore.queries, 1);
+      expect(back.items().map((wall) => wall.id), <String>['new', 'a']);
+    });
+
     test('a queued record never stamps the previous account wall with the next owner', () async {
       final _GatedSetLocalStore local = _GatedSetLocalStore(Completer<void>());
       final SettingsLocalDataSource localSettings = SettingsLocalDataSource(local);
