@@ -4,7 +4,7 @@
 
 - `lib/core/router/deep_link_route_catalog.dart` owns paths and query validation. A new route needs a row in `routeAccess` (`lib/core/router/route_access.dart`), matching native association declarations and Worker routing.
 - Choose the strictest access rule that the Firestore rules let the page read. A Public route needs `firestore.rules` to let a signed-out user read what the page shows. A guest can read `profiles/{uid}`, `usernames/{name}`, `publicFolders/{id}` and its `items`, `folderTrending` and `creatorDirectory`. These hold only public projections. Follower lists, private `folders` and every write need sign-in.
-- Android has no guests. A signed-out Android user goes to sign-in even on a Public route.
+- Guests follow the same rules on Android and iOS. An `open` route (startup, onboarding, sign-in, not found and About) opens for everyone. A `public` route opens without an account while `guestBrowsingAllowed` is on. Any other route goes to sign-in, and Back returns to the page under it.
 - Short links with `type: "page"` accept only catalogued app paths. A short link can end in `?d=1`. Only Prism wall shares add it. The website uses it for desktop mode. The app ignores it.
 - Google Play links on Worker pages carry `referrer=`. Its decoded value is `prism_path=<URL-encoded path and query>`, at most 512 bytes. The app reads it once after an install. Change it in the Worker (`playStoreLink`) and the app together.
 - "Open in Prism" on iPhone goes to the other Prism host. When nothing opens, the page sees that host as the referrer and puts the App Store first. Do not add a marker to the link: shipped apps refuse unknown query keys.

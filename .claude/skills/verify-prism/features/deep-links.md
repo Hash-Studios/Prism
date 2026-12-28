@@ -16,7 +16,7 @@ adb -s "$PRISM_VERIFY_ANDROID_SERIAL" shell am start -a android.intent.action.VI
 - Warm: with Prism on Home, open `prism://settings`, then `prism://dashboard/search/users`, then `prism://dashboard/rewards`. Confirm the nested tab, not only the dashboard.
 - Chooser: `prism://wallpaper-filter` shows `Choose image` and must not open the picker by itself. Cancelling the native picker keeps the chooser open. Do not save, upload, buy or set a wallpaper.
 - Auth pending: signed out, open `prism://shop`. Onboarding appears and Shop stays absent. After the human signs in, Shop opens once. Repeat cold.
-- Auth cancel: signed out guest, open `prism://shop`, cancel the provider flow. Shop must not open. Back out of the pushed sign-in screen (or finish the iOS guest path): the destination is discarded, and a later unrelated sign-in must not reopen it. Android has no guest path: report as unavailable.
+- Auth cancel: signed out guest, open `prism://shop`, cancel the provider flow. Shop must not open. Back out of the pushed sign-in screen (or finish the guest path): the destination is discarded, and a later unrelated sign-in must not reopen it.
 - Failures: `prism://wallpaper-filter?filePath=%2Ftmp%2Fwall.jpg` opens not-found. Short links (`/l/<code>`) need an approved fixture. An offline failure keeps the link and retries once on reconnect.
 - Test encoded identifiers and at least one legacy alias, not a simpler URL.
 - Referral links (`/refer/<id>`) can award coins. Use an approved QA fixture only.

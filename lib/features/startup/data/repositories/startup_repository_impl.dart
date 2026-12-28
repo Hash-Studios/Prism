@@ -12,12 +12,13 @@ import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/personalization/ranking_rules.dart';
 import 'package:Prism/core/purchases/meta_ads_flag.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
+import 'package:Prism/core/startup/remote_config_values.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/data/notifications/notifications.dart';
 import 'package:Prism/features/ads/data/ad_experiment_config.dart';
 import 'package:Prism/features/ads/data/ad_experiment_service.dart';
-import 'package:Prism/features/creator_walls/domain/creator_walls_flag.dart';
 import 'package:Prism/features/coin_packs/domain/coin_packs_flag.dart';
+import 'package:Prism/features/creator_walls/domain/creator_walls_flag.dart';
 import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notifications_bloc.j.dart';
 import 'package:Prism/features/ios_shortcuts/data/ios_shortcuts_support.dart';
@@ -126,15 +127,17 @@ class StartupRepositoryImpl implements StartupRepository {
   static bool? lastFirebaseReady;
   static RemoteConfigStatusValue? lastRemoteConfigStatus;
 
+  /// Set while [bootstrap] runs, and completes when it ends. Onboarding can open before that, so what it reads from
+  /// Remote Config waits here.
+  static Future<void>? bootstrapping;
+
   StartupConfigEntity? _currentConfig;
 
   @override
   StartupConfigEntity? get currentConfig => _currentConfig;
 
   List<String> _parseStringList(String raw) {
-    var normalized = raw.replaceAll('"', '');
-    normalized = normalized.replaceAll('[', '');
-    normalized = normalized.replaceAll(',]', '');
+    final String normalized = raw.replaceAll(RegExp(r'["\[\]]'), '');
     if (normalized.trim().isEmpty) {
       return <String>[];
     }
@@ -142,7 +145,17 @@ class StartupRepositoryImpl implements StartupRepository {
   }
 
   @override
-  Future<Result<StartupConfigEntity>> bootstrap() async {
+  Future<Result<StartupConfigEntity>> bootstrap() {
+    final Future<Result<StartupConfigEntity>> result = _bootstrap();
+    late final Future<void> pending;
+    pending = result.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(bootstrapping, pending)) bootstrapping = null;
+    });
+    bootstrapping = pending;
+    return result;
+  }
+
+  Future<Result<StartupConfigEntity>> _bootstrap() async {
     // Wait for Firebase (started in background from main()) before touching RemoteConfig.
     final bool firebaseReady = await FirebaseInit.waitUntilReady();
     lastFirebaseReady = firebaseReady;
@@ -180,36 +193,35 @@ class StartupRepositoryImpl implements StartupRepository {
         logger.w('Firebase not ready; using hardcoded default config values.', tag: 'StartupRepository');
       }
 
-      final topImageLink = remoteConfig?.getString('topImageLink') ?? defaultTopImageLink;
-      final bannerText = remoteConfig?.getString('bannerText') ?? defaultBannerText;
+      final topImageLink = remoteConfig.stringOr('topImageLink', defaultTopImageLink);
+      final bannerText = remoteConfig.stringOr('bannerText', defaultBannerText);
       final bannerTextOn = parseRemoteBool(
-        remoteConfig?.getString('bannerTextOn') ?? defaultBannerTextOn.toString(),
+        remoteConfig.stringOr('bannerTextOn', defaultBannerTextOn.toString()),
         fallback: defaultBannerTextOn,
       );
-      final bannerUrl = remoteConfig?.getString('bannerURL') ?? defaultBannerUrl;
+      final bannerUrl = remoteConfig.stringOr('bannerURL', defaultBannerUrl);
       final SettingsLocalDataSource? settings = getIt.isRegistered<SettingsLocalDataSource>()
           ? getIt<SettingsLocalDataSource>()
           : null;
       final String cachedObsolete =
           settings?.get<String>(PersistenceKeys.obsoleteAppVersion, defaultValue: '').trim() ?? '';
-      final obsoleteVersion = resolveObsoleteVersion(remoteConfig?.getString('obsoleteVersion'), cachedObsolete);
-      final verifiedUsers = _parseStringList(
-        remoteConfig?.getString('verifiedUsers') ?? defaultVerifiedUsers.toString(),
-      );
+      final String remoteObsolete = remoteConfig.stringOr('obsoleteVersion', '').trim();
+      final obsoleteVersion = resolveObsoleteVersion(remoteObsolete, cachedObsolete);
+      final verifiedUsers = _parseStringList(remoteConfig.stringOr('verifiedUsers', defaultVerifiedUsers.toString()));
       final premiumCollections = _parseStringList(
-        remoteConfig?.getString('premiumCollections') ?? defaultPremiumCollections.toString(),
+        remoteConfig.stringOr('premiumCollections', defaultPremiumCollections.toString()),
       );
-      final aiEnabled = remoteConfig?.getBool('ai_enabled') ?? defaultAiEnabled;
-      final aiRolloutPercent = (remoteConfig?.getInt('ai_rollout_percent') ?? defaultAiRolloutPercent).clamp(0, 100);
-      final aiSubmitEnabled = remoteConfig?.getBool('ai_submit_enabled') ?? defaultAiSubmitEnabled;
-      final aiVariationsEnabled = remoteConfig?.getBool('ai_variations_enabled') ?? defaultAiVariationsEnabled;
-      final useRcPaywalls = remoteConfig?.getBool('use_rc_paywalls') ?? defaultUseRcPaywalls;
-      final onboardingV2Enabled = remoteConfig?.getBool('onboarding_v2_enabled') ?? defaultOnboardingV2Enabled;
-      AdExperimentService.instance.applyConfig(remoteConfig?.getString(AdExperimentConfig.remoteConfigKey) ?? '{}');
+      final aiEnabled = remoteConfig.boolOr('ai_enabled', defaultAiEnabled);
+      final aiRolloutPercent = remoteConfig.intOr('ai_rollout_percent', defaultAiRolloutPercent).clamp(0, 100);
+      final aiSubmitEnabled = remoteConfig.boolOr('ai_submit_enabled', defaultAiSubmitEnabled);
+      final aiVariationsEnabled = remoteConfig.boolOr('ai_variations_enabled', defaultAiVariationsEnabled);
+      final useRcPaywalls = remoteConfig.boolOr('use_rc_paywalls', defaultUseRcPaywalls);
+      final onboardingV2Enabled = remoteConfig.boolOr('onboarding_v2_enabled', defaultOnboardingV2Enabled);
+      AdExperimentService.instance.applyConfig(remoteConfig.stringOr(AdExperimentConfig.remoteConfigKey, '{}'));
       unawaited(AdExperimentService.instance.start());
       final String minBuildKey = defaultTargetPlatform == TargetPlatform.iOS ? 'min_build_ios' : 'min_build_android';
-      final minStoreBuild = remoteConfig?.getInt(minBuildKey) ?? defaultMinStoreBuild;
-      final storeUpdateBlocking = remoteConfig?.getBool('store_update_blocking') ?? defaultStoreUpdateBlocking;
+      final minStoreBuild = remoteConfig.intOr(minBuildKey, defaultMinStoreBuild);
+      final storeUpdateBlocking = remoteConfig.boolOr('store_update_blocking', defaultStoreUpdateBlocking);
 
       final entity = StartupConfigEntity(
         topImageLink: topImageLink,
@@ -230,7 +242,7 @@ class StartupRepositoryImpl implements StartupRepository {
       );
 
       _currentConfig = entity;
-      if (remoteConfig != null && settings != null) {
+      if (remoteObsolete.isNotEmpty && settings != null) {
         unawaited(settings.set(PersistenceKeys.obsoleteAppVersion, obsoleteVersion));
       }
 

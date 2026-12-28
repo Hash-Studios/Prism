@@ -23,6 +23,10 @@
   "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
   "economyAdConfirmingSlow": "Deine Anzeigenbelohnung ist noch nicht bestätigt. Tippe noch einmal, sobald die Coins da sind.",
   "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyDailySaveLeft": "Heute 1 gratis",
+  "economyGoalDailySave": "Heute 1 Standard-Hintergrundbild gratis und jeden Tag ein neues. Danach kostet jedes {price} Coins.",
+  "economyDailySaveTomorrow": "Morgen kannst du wieder eins gratis speichern.",
+  "economyDownloadsDailyInfo": "Außerdem kannst du jeden Tag 1 Standard-Hintergrundbild gratis speichern.",
   "economyFreeSavesLeft": "{count, plural, one{1 gratis übrig} other{{count} gratis übrig}}",
   "@economyFreeSavesLeft": {
     "description": "Under the Set label: free saves the user has left. Keep it very short.",
@@ -3151,7 +3155,6 @@
   "coreSignInToSaveWallpaper": "Melde dich an, um dieses Hintergrundbild zu speichern",
   "coreSignInToSetWallpaper": "Melde dich an, um dieses Hintergrundbild festzulegen",
   "coreSignInToFavouriteWallpaper": "Melde dich an, um dieses Hintergrundbild zu den Favoriten hinzuzufügen",
-  "coreSignInToShareWallpaper": "Melde dich an, um dieses Hintergrundbild zu teilen",
   "coreSignInToEditWallpaper": "Melde dich an, um dieses Hintergrundbild zu bearbeiten",
   "coreAppleSignInNetworkError": "Die Apple-Anmeldung ist fehlgeschlagen. Prüfe deine Verbindung und versuch es erneut.",
   "coreNoGoogleAccountOnPhone": "Füge diesem Smartphone zuerst ein Google-Konto hinzu und versuch es dann erneut.",
@@ -6896,6 +6899,7 @@
   "onboardingFirstWallpaperSetHome": "Hintergrundbild für den Startbildschirm festgelegt.",
   "onboardingFirstWallpaperSetHomeLock": "Hintergrundbild für Start- und Sperrbildschirm festgelegt.",
   "onboardingFirstWallpaperSetLock": "Hintergrundbild für den Sperrbildschirm festgelegt.",
+  "onboardingFirstWallpaperSwapped": "Dieses Hintergrundbild ist nicht verfügbar. Hier ist eins, das du nutzen kannst.",
   "onboardingFollow": "Folgen",
   "onboardingFollowCreatorMinimum": "Wir empfehlen dir, diesen {count} Künstlern zu folgen",
   "@onboardingFollowCreatorMinimum": {
@@ -6925,8 +6929,6 @@
   "onboardingHeadlineInterests": "Wähle deinen Stil",
   "onboardingLoadCategoriesFailed": "Kategorien konnten nicht geladen werden.",
   "onboardingLoadCreatorsFailed": "Künstler konnten nicht geladen werden.",
-  "onboardingPro": "Pro",
-  "onboardingProFree": "   →  kostenlos für dich",
   "onboardingRecoveryCreatorsFailed": "Künstler konnten nicht geladen werden. Prüfe deine Verbindung und tippe auf „Neu laden“.",
   "onboardingRecoveryFollowFailed": "Diesen Künstlern konnte nicht gefolgt werden. Versuche es erneut.",
   "onboardingRecoveryFollowFailedHelper": "Diesen Künstlern konnte nicht gefolgt werden. Prüfe deine Verbindung und versuche es erneut.",
@@ -6956,6 +6958,10 @@
   "onboardingSkipLower": "Überspringen",
   "onboardingTermsRequired": "Bitte stimme zuerst den Nutzungsbedingungen und der Datenschutzerklärung zu.",
   "onboardingTryAgainLower": "Erneut versuchen",
+  "onboardingWaitingFolder": "Wir haben deinen Link gespeichert. Als Nächstes öffnet sich der Ordner.",
+  "onboardingWaitingFolderInvite": "Wir haben deinen Link gespeichert. Der Ordner öffnet sich nach der Anmeldung.",
+  "onboardingWaitingProfile": "Wir haben deinen Link gespeichert. Als Nächstes öffnet sich das Profil.",
+  "onboardingWaitingWallpaper": "Dein geteiltes Hintergrundbild ist bereit. Melde dich an, um es festzulegen.",
   "onboardingWallpaperForInterest": "Wir haben dieses Hintergrundbild passend zu deinem Interesse an {category} ausgewählt.",
   "@onboardingWallpaperForInterest": {
     "placeholders": {

@@ -1,4 +1,5 @@
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 
 class OnboardingV2Keys {
   const OnboardingV2Keys._();
@@ -13,4 +14,5 @@ Future<void> resetOnboardingLocalState(SettingsLocalDataSource settings) => Futu
   settings.set(OnboardingV2Keys.onboardedNew, false),
   settings.set(OnboardingV2Keys.selectedInterests, ''),
   settings.set(OnboardingV2Keys.followedCreators, ''),
+  settings.set(FirstWallpaperPaywall.dueKey, false),
 ]);

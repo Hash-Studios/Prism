@@ -59,6 +59,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your ad reward is still not confirmed. When the coins arrive, tap again to finish.';
 
   @override
+  String get economyDailySaveLeft => '1 free today';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return '1 free standard wallpaper today, and a new one each day. After that, each costs $price coins.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Your next free save is tomorrow.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'You also get 1 free standard save each day.';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count free left', one: '1 free left');
     return '$_temp0';
@@ -3350,9 +3364,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get coreSignInToFavouriteWallpaper => 'Sign in to add this wallpaper to favourites';
-
-  @override
-  String get coreSignInToShareWallpaper => 'Sign in to share this wallpaper';
 
   @override
   String get coreSignInToEditWallpaper => 'Sign in to edit this wallpaper';
@@ -8041,6 +8052,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'Wallpaper set on your lock screen.';
 
   @override
+  String get onboardingFirstWallpaperSwapped => 'That wallpaper isn\'t available. Here is one you can use.';
+
+  @override
   String get onboardingFollow => 'follow';
 
   @override
@@ -8094,12 +8108,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingLoadCreatorsFailed => 'We could not load creators.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '  →  free for you';
 
   @override
   String get onboardingRecoveryCreatorsFailed => 'Couldn\'t load creators. Check your connection and tap Reload.';
@@ -8170,6 +8178,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingTryAgainLower => 'Try again';
+
+  @override
+  String get onboardingWaitingFolder => 'We kept your link. The folder opens next.';
+
+  @override
+  String get onboardingWaitingFolderInvite => 'We kept your link. The folder opens after you sign in.';
+
+  @override
+  String get onboardingWaitingProfile => 'We kept your link. The profile opens next.';
+
+  @override
+  String get onboardingWaitingWallpaper => 'Your shared wallpaper is ready. Sign in to set it.';
 
   @override
   String onboardingWallpaperForInterest(String category) {

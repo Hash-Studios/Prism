@@ -5,6 +5,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
@@ -12,6 +13,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
+import 'package:Prism/core/persistence/data_sources/session_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -58,6 +60,8 @@ import 'package:Prism/features/prism_feed/biz/bloc/paged_feed_bloc.j.dart';
 import 'package:Prism/features/prism_feed/domain/repositories/prism_wallpaper_repository.dart';
 import 'package:Prism/features/public_profile/biz/bloc/public_profile_bloc.j.dart';
 import 'package:Prism/features/session/data/app_session_tracker.dart';
+import 'package:Prism/features/session/data/repositories/session_repository_impl.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/trending/biz/bloc/trending_bloc.j.dart';
 import 'package:Prism/features/trending/domain/usecases/fetch_trending_usecase.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
@@ -171,7 +175,9 @@ PersonalizedFeedPage _page(
   bool isStale = false,
   Set<String> premium = const <String>{},
 }) => PersonalizedFeedPage(
-  items: ids.map((id) => _item(id, collections: premium.contains(id) ? const <String>['space'] : null)).toList(),
+  items: ids
+      .map((id) => _item(id, collections: premium.contains(id) ? const <String>['mesh gradients'] : null))
+      .toList(),
   hasMore: hasMore,
   isStale: isStale,
   usedKeys: ids,
@@ -457,6 +463,46 @@ void main() {
     await viewed.setEnabled(false);
     await tester.pump();
     expect(find.byType(PickUpRow), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the pickup row hides when the session changes without clearing viewed history', (tester) async {
+    final settings = SettingsLocalDataSource(InMemoryLocalStore());
+    await settings.set(AppSessionTracker.sessionCountKey, 1);
+    getIt.registerSingleton<SessionRepository>(SessionRepositoryImpl(SessionLocalDataSource(InMemoryLocalStore())));
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    final viewed = RecentlyViewedStore(settings);
+    getIt.registerSingleton<RecentlyViewedStore>(viewed);
+    getIt.registerSingleton<SyncedHistoryStore>(SyncedHistoryStore(settings, FakeFirestoreClient()));
+    final sessionStart = DateTime(2026, 10, 29, 10);
+    final PrismUsersV2 account = app_constants.createGuestPrismUser()
+      ..id = 'first'
+      ..loggedIn = true;
+    app_state.prismUser = account;
+    for (var i = 0; i < 4; i++) {
+      await viewed.record(
+        HistoryWall.tryCreate(
+          id: 'pickup-$i',
+          source: WallpaperSource.prism,
+          thumbnailUrl: 'https://example.com/pickup-$i-thumb.jpg',
+          action: HistoryAction.view,
+          at: sessionStart.subtract(Duration(hours: i + 1)),
+        )!,
+      );
+    }
+
+    await pumpScreen(tester, sessionStartedAt: sessionStart);
+    expect(find.byType(PickUpRow), findsOneWidget);
+
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(PickUpRow), findsNothing);
+
+    app_state.prismUser = account;
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(PickUpRow), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -1372,6 +1418,41 @@ void main() {
 
     expect(find.text('Sign in to use Following'), findsOneWidget);
     verifyNever(() => feedRepository.fetchFollowing(page: any(named: 'page')));
+  });
+
+  testWidgets('signing in as another account from the Following SignInPrompt replaces the previous account feed', (
+    tester,
+  ) async {
+    final Future<bool> Function(BuildContext) previousSignIn = signedInActionSignIn;
+    addTearDown(() => signedInActionSignIn = previousSignIn);
+    when(() => feedRepository.fetchFollowing(page: 1)).thenAnswer((_) async {
+      final String id = app_state.prismUser.id;
+      return Result.success(PersonalizedFeedPage(items: <FeedItemEntity>[_item('wall_$id')], hasMore: false));
+    });
+    app_state.prismUser = _user(loggedIn: true)..id = 'user_a';
+    await pumpScreen(tester);
+
+    await tapTab(tester, 'Following');
+    await _settle(tester);
+    verify(() => feedRepository.fetchFollowing(page: 1)).called(1);
+
+    // Session ends without restarting, then another user signs in in-place from the Following prompt.
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await tapTab(tester, 'For you');
+    await _settle(tester);
+    await tapTab(tester, 'Following');
+    await _settle(tester);
+    expect(find.text('Sign in to use Following'), findsOneWidget);
+
+    signedInActionSignIn = (_) async {
+      app_state.prismUser = _user(loggedIn: true)..id = 'user_b';
+      return true;
+    };
+    await tester.tap(find.widgetWithText(PrismButton, 'Sign in'));
+    await _settle(tester);
+
+    expect(find.text('Sign in to use Following'), findsNothing);
+    verify(() => feedRepository.fetchFollowing(page: 1)).called(1);
   });
 
   testWidgets('a failed Latest load offers Try again', (tester) async {

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:Prism/analytics/analytics_service.dart';
@@ -10,8 +9,8 @@ import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
-import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/features/wallpaper_history/data/history_owner.dart';
 import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
 import 'package:Prism/features/wallpaper_history/domain/entities/history_wall.dart';
 import 'package:Prism/logger/logger.dart';
@@ -25,29 +24,35 @@ const Duration _networkTimeout = Duration(seconds: 15);
 
 /// A JSON list of [HistoryWall]s in the local settings box, with a memory copy.
 class _LocalHistoryList {
-  _LocalHistoryList(this._settings, this._key);
+  _LocalHistoryList(this._settings, this._key, this._ownerId, {this.onOwnerChange});
 
   final SettingsLocalDataSource _settings;
   final String _key;
-  List<HistoryWall>? _cache;
+  final String Function() _ownerId;
+
+  /// Runs before a list of a guest or another account gets a new owner.
+  final Future<void> Function(String owner)? onOwnerChange;
+  OwnedHistory<HistoryWall>? _cache;
   Future<void>? _tail;
   int _clearVersion = 0;
   int _revision = 0;
 
   int get revision => _revision;
 
-  List<HistoryWall> read() {
-    final List<HistoryWall>? cached = _cache;
-    if (cached != null) return cached;
-    List<HistoryWall> loaded = <HistoryWall>[];
+  OwnedHistory<HistoryWall> get _stored {
+    if (_cache case final OwnedHistory<HistoryWall> cached) return cached;
     try {
-      final Object? decoded = jsonDecode(_settings.get<String>(_key, defaultValue: '[]'));
-      if (decoded is List) loaded = decoded.map(HistoryWall.tryParse).nonNulls.toList(growable: false);
+      return _cache = OwnedHistory.decode(_settings.get<String>(_key, defaultValue: ''), HistoryWall.tryParse);
     } catch (error, stackTrace) {
       logger.w('History list $_key could not be read', error: error, stackTrace: stackTrace);
+      return _cache = const OwnedHistory<HistoryWall>(null, <HistoryWall>[]);
     }
-    return _cache = List<HistoryWall>.unmodifiable(loaded);
   }
+
+  List<HistoryWall> read() => List<HistoryWall>.unmodifiable(_stored.itemsFor(_ownerId()));
+
+  /// False when the list came from a guest or another account.
+  bool get isOwn => _stored.owner == null || _stored.owner == _ownerId();
 
   Future<T> serialize<T>(Future<T> Function() action) {
     final Future<T> result = (_tail ?? Future<void>.value()).then((_) => action());
@@ -55,13 +60,14 @@ class _LocalHistoryList {
     return result;
   }
 
-  Future<void> clear({Future<void> Function()? afterClear}) {
+  Future<void> clear({String owner = '', Future<void> Function()? afterClear}) {
+    final OwnedHistory<HistoryWall> empty = OwnedHistory<HistoryWall>(owner, const <HistoryWall>[]);
     _clearVersion++;
     _revision++;
-    _cache = const <HistoryWall>[];
+    _cache = empty;
     return serialize(() async {
       try {
-        await _settings.set(_key, '[]');
+        await _settings.set(_key, empty.encode((item) => item.toJson()));
       } finally {
         await afterClear?.call();
       }
@@ -73,14 +79,21 @@ class _LocalHistoryList {
     bool Function()? isCurrent,
   }) {
     final int version = _clearVersion;
+    final String owner = _ownerId();
     bool current() => version == _clearVersion && (isCurrent?.call() ?? true);
     return serialize(() async {
-      if (!current()) return null;
-      final List<HistoryWall> next = transform(read());
-      await _settings.set(_key, jsonEncode(next.map((item) => item.toJson()).toList(growable: false)));
+      if (!current() || _ownerId() != owner) return null;
+      if (!isOwn) await onOwnerChange?.call(owner);
+      if (!current() || _ownerId() != owner) return null;
+      final OwnedHistory<HistoryWall> next = OwnedHistory<HistoryWall>(
+        owner,
+        List<HistoryWall>.unmodifiable(transform(_stored.itemsFor(owner))),
+      );
+      await _settings.set(_key, next.encode((item) => item.toJson()));
       if (!current()) return null;
       _revision++;
-      return _cache = List<HistoryWall>.unmodifiable(next);
+      _cache = next;
+      return next.items;
     });
   }
 }
@@ -88,7 +101,8 @@ class _LocalHistoryList {
 /// Walls the user looked at on this device. It never leaves the device.
 @lazySingleton
 class RecentlyViewedStore extends ChangeNotifier {
-  RecentlyViewedStore(this._settings) : _list = _LocalHistoryList(_settings, PersistenceKeys.viewedHistoryItems);
+  RecentlyViewedStore(this._settings)
+    : _list = _LocalHistoryList(_settings, PersistenceKeys.viewedHistoryItems, currentHistoryOwner);
 
   final SettingsLocalDataSource _settings;
   final _LocalHistoryList _list;
@@ -115,12 +129,12 @@ class RecentlyViewedStore extends ChangeNotifier {
   /// Moves [item] to the top. Does nothing while the setting is off.
   Future<void> record(HistoryWall item) async {
     if (!enabled) return;
-    await _list.update(
+    final List<HistoryWall>? next = await _list.update(
       (current) =>
           mergeHistory(<HistoryWall>[item.copyWith(action: HistoryAction.view)], current, cap: recentlyViewedLimit),
       isCurrent: () => enabled,
     );
-    notifyListeners();
+    if (next != null) notifyListeners();
   }
 
   Future<void> clear() async {
@@ -134,20 +148,33 @@ class RecentlyViewedStore extends ChangeNotifier {
 @lazySingleton
 class SyncedHistoryStore extends ChangeNotifier {
   SyncedHistoryStore(this._settings, this._firestore, {@ignoreParam String Function()? ownerId})
-    : _ownerId = ownerId ?? _signedInId,
-      _list = _LocalHistoryList(_settings, PersistenceKeys.syncedHistoryItems);
+    : _ownerId = ownerId ?? currentHistoryOwner;
 
   final SettingsLocalDataSource _settings;
   final FirestoreClient _firestore;
   final String Function() _ownerId;
-  final _LocalHistoryList _list;
+  late final _LocalHistoryList _list = _LocalHistoryList(
+    _settings,
+    PersistenceKeys.syncedHistoryItems,
+    _ownerId,
+    onOwnerChange: _forgetRestore,
+  );
+  int _ownerChanges = 0;
   int _mutationVersion = 0;
   int _accountEpoch = 0;
   final Map<(String, int, int), Future<int>> _restores = <(String, int, int), Future<int>>{};
 
-  bool _current(String uid, int epoch) => _accountEpoch == epoch && _ownerId() == uid;
+  /// The list no longer holds what was restored for [owner], so its next restore must ask the server again.
+  /// A marker of another account stays: it does no harm, and a failed delete would lose the wall of [owner].
+  Future<void> _forgetRestore(String owner) async {
+    _ownerChanges++;
+    if (owner.isEmpty || _settings.get<String>(PersistenceKeys.syncedHistoryRestoredFor, defaultValue: '') != owner) {
+      return;
+    }
+    await _settings.delete(PersistenceKeys.syncedHistoryRestoredFor);
+  }
 
-  static String _signedInId() => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+  bool _current(String uid, int epoch) => _accountEpoch == epoch && _ownerId() == uid;
 
   static String collectionFor(String uid) => '${FirebaseCollections.usersV2}/$uid/history';
 
@@ -219,7 +246,7 @@ class SyncedHistoryStore extends ChangeNotifier {
     if (uid.isNotEmpty && !_current(uid, epoch)) return;
     _mutationVersion++;
     final Set<String> deleteKeys = <String>{...keys, ...items().map((item) => item.key)};
-    await _list.clear();
+    await _list.clear(owner: uid);
     notifyListeners();
     if (uid.isEmpty) return;
     _send(uid, epoch: epoch, deletes: deleteKeys, sourceTag: 'wallpaper_history.synced.clear');
@@ -256,7 +283,8 @@ class SyncedHistoryStore extends ChangeNotifier {
     bool current() => _current(uid, epoch) && version == _mutationVersion;
     if (uid.isEmpty || !current()) return 0;
     final bool restored = await _list.serialize(
-      () async => _settings.get<String>(PersistenceKeys.syncedHistoryRestoredFor, defaultValue: '') == uid,
+      () async =>
+          _list.isOwn && _settings.get<String>(PersistenceKeys.syncedHistoryRestoredFor, defaultValue: '') == uid,
     );
     if (restored || !current()) return 0;
     final List<HistoryWall> server =
@@ -280,6 +308,7 @@ class SyncedHistoryStore extends ChangeNotifier {
       isCurrent: current,
     );
     if (merged == null || !current()) return 0;
+    final int ownerChanges = _ownerChanges;
     notifyListeners();
     final Map<String, HistoryWall> onServer = <String, HistoryWall>{
       for (final HistoryWall entry in server) entry.key: entry,
@@ -293,7 +322,8 @@ class SyncedHistoryStore extends ChangeNotifier {
       sourceTag: 'wallpaper_history.synced.restore_merge',
     );
     return _list.serialize(() async {
-      if (!current()) return 0;
+      // Another account can use the list during the upload. Then it no longer holds what was restored.
+      if (!current() || ownerChanges != _ownerChanges) return 0;
       await _settings.set(PersistenceKeys.syncedHistoryRestoredFor, uid);
       return current() ? server.length : 0;
     });

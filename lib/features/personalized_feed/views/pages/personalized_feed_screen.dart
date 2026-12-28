@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/analytics/trackers/scroll_milestone_tracker.dart';
@@ -48,7 +49,9 @@ import 'package:Prism/features/personalized_feed/views/widgets/prefetch_tiles.da
 import 'package:Prism/features/personalized_feed/views/widgets/trending_chip_sliver.dart';
 import 'package:Prism/features/prism_feed/biz/bloc/latest_feed_bloc.j.dart';
 import 'package:Prism/features/prism_feed/biz/bloc/paged_feed_bloc.j.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/trending/biz/bloc/trending_bloc.j.dart';
+import 'package:Prism/features/wallpaper_history/data/history_owner.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/features/wallpaper_history/domain/entities/history_wall.dart';
 import 'package:Prism/features/wallpaper_history/views/widgets/pick_up_row.dart';
@@ -126,6 +129,8 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   final LayoutPrefsStore? _layout = getIt.isRegistered<LayoutPrefsStore>() ? getIt<LayoutPrefsStore>() : null;
   late final DateTime _sessionStart = widget.sessionStartedAt ?? DateTime.now();
   Listenable? _historyListenable;
+  ValueNotifier<String>? _historyOwner;
+  StreamSubscription<PrismUsersV2>? _historyOwnerSub;
   late final TrendingBloc _trending;
   // Built in didChangeDependencies, so a tab tap (TabBar animates with the controller's own duration) follows reduce
   // motion. Rebuilt when that setting changes.
@@ -142,6 +147,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   String _lastUserId = app_state.prismUser.id;
   LatestFeedBloc? _latest;
   FollowingFeedBloc? _following;
+  String? _followingUserId;
   PopularFeedBloc? _popular;
   late final MoodsCubit _moods;
   final Set<String> _knownItemIds = <String>{};
@@ -219,6 +225,14 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
       if (getIt.isRegistered<RecentlyViewedStore>()) getIt<RecentlyViewedStore>(),
       if (getIt.isRegistered<SyncedHistoryStore>()) getIt<SyncedHistoryStore>(),
     ];
+    if (historyListenables.isNotEmpty && getIt.isRegistered<SessionRepository>()) {
+      final ValueNotifier<String> historyOwner = ValueNotifier<String>(currentHistoryOwner());
+      _historyOwner = historyOwner;
+      _historyOwnerSub = getIt<SessionRepository>().watchCurrentUser().listen((_) {
+        historyOwner.value = currentHistoryOwner();
+      });
+      historyListenables.add(historyOwner);
+    }
     _historyListenable = historyListenables.isEmpty ? null : Listenable.merge(historyListenables);
     _chipDwell.attach();
     _bloc.add(const PersonalizedFeedEvent.started());
@@ -310,6 +324,8 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   void dispose() {
     _flushChipDwell(_shownChip);
     _chipDwell.dispose();
+    unawaited(_historyOwnerSub?.cancel());
+    _historyOwner?.dispose();
     personalizedFeedSettingsRevision.removeListener(_onFeedSettingsChanged);
     _scrollController.dispose();
     _outgoing?.image.dispose();
@@ -332,9 +348,19 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
   PagedFeedBloc? _chipBloc(HomeFeedChip chip) => switch (chip) {
     HomeFeedChip.forYou || HomeFeedChip.trending => null,
     HomeFeedChip.latest => _latest ??= getIt<LatestFeedBloc>()..add(const PagedFeedEvent.started()),
-    HomeFeedChip.following => _following ??= getIt<FollowingFeedBloc>()..add(const PagedFeedEvent.started()),
+    HomeFeedChip.following => _ensureFollowingBloc(),
     HomeFeedChip.popular => _popular ??= getIt<PopularFeedBloc>()..add(const PagedFeedEvent.started()),
   };
+
+  PagedFeedBloc _ensureFollowingBloc() {
+    final String userId = app_state.prismUser.id;
+    if (_following == null || _followingUserId != userId) {
+      unawaited(_following?.close());
+      _followingUserId = userId;
+      _following = getIt<FollowingFeedBloc>()..add(const PagedFeedEvent.started());
+    }
+    return _following!;
+  }
 
   AnalyticsSurfaceValue _surfaceForChip(HomeFeedChip chip) => switch (chip) {
     HomeFeedChip.forYou => AnalyticsSurfaceValue.homeWallpaperGrid,

@@ -61,11 +61,13 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
   bool? _tabWasActive;
   bool _redeemSheetOpened = false;
   bool _redeemSheetActive = false;
+  String _loadedUserId = '';
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (app_state.prismUser.loggedIn) _loadedUserId = app_state.prismUser.id;
     unawaited(
       analytics.track(
         RewardsHubViewedEvent(
@@ -80,7 +82,10 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
     unawaited(EconomyConfig.refreshIfStale());
     _scheduleCreatorProgressRefresh();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) CoinsService.instance.refreshSpinWheelStatus();
+      if (mounted) {
+        CoinsService.instance.refreshSpinWheelStatus();
+        CoinsService.instance.refreshDayBoundary();
+      }
     });
     if (widget.scrollToEarn) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollTo(_earnKey));
@@ -173,14 +178,23 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    // Coin callables need auth; guests (iOS browse without an account) sign in first.
+    // Coin callables need auth; guests sign in first.
     if (!app_state.prismUser.loggedIn) {
+      _loadedUserId = '';
       return PrismPage(
         title: context.l10n.economyRewardsTitle,
         showBack: widget.showBack,
         onBack: _back,
         body: SignInPrompt(feature: context.l10n.economyRewardsTitle),
       );
+    }
+    final String userId = app_state.prismUser.id;
+    if (_loadedUserId != userId) {
+      _loadedUserId = userId;
+      _scheduleCreatorProgressRefresh();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) CoinsService.instance.refreshSpinWheelStatus();
+      });
     }
     const SizedBox gap = SizedBox(height: PrismSpace.sm);
     final double bottom = widget.showBack

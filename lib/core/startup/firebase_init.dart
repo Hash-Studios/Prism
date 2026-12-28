@@ -31,6 +31,9 @@ class FirebaseInit {
     return _future!;
   }
 
+  /// Ready future when startup started Firebase, or null when [setFuture] was never called (for example in unit tests).
+  static Future<bool>? get maybeReadyFuture => _future;
+
   static Future<bool> waitUntilReady({Duration timeout = const Duration(seconds: 3)}) =>
       readyFuture.timeout(timeout, onTimeout: () => false);
 

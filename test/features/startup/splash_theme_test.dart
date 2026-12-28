@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -44,10 +45,15 @@ void main() {
   setUp(() {
     getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
     bloc = _MockStartupBloc();
+    // Signed in but not onboarded: only this user stays on the splash until bootstrap ends.
+    app_state.prismUser = createGuestPrismUser()..loggedIn = true;
     when(() => bloc.state).thenReturn(StartupState.initial().copyWith(status: LoadStatus.loading));
   });
 
-  tearDown(getIt.reset);
+  tearDown(() async {
+    app_state.prismUser = createGuestPrismUser();
+    await getIt.reset();
+  });
 
   Future<void> pumpSplash(WidgetTester tester, ThemeMode mode, ThemeData light, ThemeData dark) async {
     await tester.pumpWidget(

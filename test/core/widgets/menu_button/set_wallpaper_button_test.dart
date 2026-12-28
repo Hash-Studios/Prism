@@ -6,6 +6,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
@@ -13,6 +14,8 @@ import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
+import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -44,6 +47,7 @@ import '../../../support/coins_test_backend.dart';
 import '../../../support/fake_app_analytics.dart';
 import '../../../support/in_memory_local_store.dart';
 import '../../../support/offline_asset_fixture.dart';
+import '../../../support/paywall_probe.dart';
 import '../../../support/profile_user_fixture.dart';
 
 final AppLocalizationsEn l10n = AppLocalizationsEn();
@@ -189,7 +193,25 @@ void main() {
     String? wallpaperId,
     WallpaperTarget? target,
     String url = '/tmp/wall.png',
+    bool promptNotificationPermissionOnSuccess = false,
+    ValueNotifier<bool>? selecting,
   }) async {
+    final Widget button = SetWallpaperButton(
+      url: url,
+      wallpaperSource: source,
+      wallpaperId: wallpaperId,
+      thumbnailUrl: thumbnailUrl,
+      promptNotificationPermissionOnSuccess: promptNotificationPermissionOnSuccess,
+      onSet: onSet,
+      label: label,
+      entryPoint: entryPoint,
+      notes: notes,
+      onMatchAccent: onMatchAccent,
+      prepareSource: prepareSource,
+      prepareAuthorized: prepareAuthorized,
+      primary: primary,
+      target: target,
+    );
     const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (call) async => true);
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, null));
@@ -206,21 +228,12 @@ void main() {
 
         home: Scaffold(
           body: Center(
-            child: SetWallpaperButton(
-              url: url,
-              wallpaperSource: source,
-              wallpaperId: wallpaperId,
-              thumbnailUrl: thumbnailUrl,
-              onSet: onSet,
-              label: label,
-              entryPoint: entryPoint,
-              notes: notes,
-              onMatchAccent: onMatchAccent,
-              prepareSource: prepareSource,
-              prepareAuthorized: prepareAuthorized,
-              primary: primary,
-              target: target,
-            ),
+            child: selecting == null
+                ? button
+                : ValueListenableBuilder<bool>(
+                    valueListenable: selecting,
+                    builder: (_, bool show, _) => show ? button : const SizedBox(),
+                  ),
           ),
         ),
       ),
@@ -291,9 +304,11 @@ void main() {
       int freeUsed = 0,
       bool premium = false,
       bool owned = false,
+      bool dailyLeft = false,
       WallpaperSource source = WallpaperSource.prism,
     }) async {
       CoinsService.instance.setPassesForTest(Passes.empty);
+      CoinsService.instance.dailyFreeSaveDayNotifier.value = dailyLeft ? '' : economyDayKey(DateTime.now());
       CoinsService.instance.graceDownloadsUsedNotifier.value = freeUsed;
       addTearDown(CoinsService.instance.resetSession);
       await tester.pumpWidget(
@@ -331,8 +346,55 @@ void main() {
       expect(semantics(tester), l10n.economyDownloadCostSemantics(l10n.coreSetWallpaper, CoinPolicy.wallpaperDownload));
     });
 
+    testWidgets("today's free save shows after the welcome ones, then the coin price", (tester) async {
+      await pumpPriced(tester, freeUsed: CoinPolicy.graceDownloads, dailyLeft: true);
+      expect(find.text(l10n.economyDailySaveLeft), findsOneWidget);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+
+      CoinsService.instance.dailyFreeSaveDayNotifier.value = economyDayKey(DateTime.now());
+      await tester.pump();
+      expect(find.text(l10n.economyDailySaveLeft), findsNothing);
+      expect(find.text('${CoinPolicy.wallpaperDownload}'), findsOneWidget);
+    });
+
+    testWidgets('crossing UTC midnight while the app is open brings back today free save on resume', (tester) async {
+      DateTime fakeNow = DateTime.utc(2026, 12, 28, 23, 59);
+      CoinsService.instance.clock = () => fakeNow;
+      addTearDown(() => CoinsService.instance.clock = DateTime.now);
+
+      await pumpPriced(tester, freeUsed: CoinPolicy.graceDownloads);
+      CoinsService.instance.dailyFreeSaveDayNotifier.value = economyDayKey(fakeNow);
+      await tester.pump();
+      expect(find.text('${CoinPolicy.wallpaperDownload}'), findsOneWidget);
+
+      fakeNow = DateTime.utc(2026, 12, 29, 0, 1);
+      CoinsService.instance.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.text(l10n.economyDailySaveLeft), findsOneWidget);
+      expect(find.byType(PrismCoinIcon), findsNothing);
+    });
+
+    testWidgets('an open page shows the new free save at UTC midnight with no resume', (tester) async {
+      DateTime fakeNow = DateTime.utc(2026, 12, 28, 23, 59);
+      CoinsService.instance.clock = () => fakeNow;
+      addTearDown(() => CoinsService.instance.clock = DateTime.now);
+      CoinsService.instance.refreshDayBoundary();
+
+      await pumpPriced(tester, freeUsed: CoinPolicy.graceDownloads);
+      CoinsService.instance.dailyFreeSaveDayNotifier.value = economyDayKey(fakeNow);
+      CoinsService.instance.startDayBoundaryWatch();
+      await tester.pump();
+      expect(find.text('${CoinPolicy.wallpaperDownload}'), findsOneWidget);
+
+      fakeNow = DateTime.utc(2026, 12, 29, 0, 0, 1);
+      await tester.pump(const Duration(seconds: 61));
+      await tester.pump();
+      expect(find.text(l10n.economyDailySaveLeft), findsOneWidget);
+      CoinsService.instance.stopDayBoundaryWatch();
+    });
+
     testWidgets('a premium wall costs coins even while free saves remain', (tester) async {
-      await pumpPriced(tester, premium: true);
+      await pumpPriced(tester, premium: true, dailyLeft: true);
       expect(find.text('${CoinPolicy.premiumWallpaperDownload}'), findsOneWidget);
     });
 
@@ -919,6 +981,194 @@ void main() {
 
     expect(client.requests.single.target, aw.WallpaperTarget.home);
     expect(onSetCalls, 1);
+  });
+
+  testWidgets('the first Set after onboarding opens the paywall once', (tester) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    await FirstWallpaperPaywall.arm(settings);
+    app_state.prismUser
+      ..loggedIn = true
+      ..id = 'new-user';
+    final List<String> shown = <String>[];
+    FirstWallpaperPaywall.presentOverride = (_, source) async {
+      shown.add(source);
+      return PaywallResultValue.cancelled;
+    };
+    addTearDown(() {
+      FirstWallpaperPaywall.presentOverride = null;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+    });
+    aw.AsyncWallpaper.debugSetClient(_Client());
+    await pumpButton(tester, label: 'Set');
+
+    for (int i = 0; i < 2; i++) {
+      await tester.tap(find.text(l10n.coreSet));
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+    }
+    expect(shown, <String>['first_wallpaper_set']);
+    expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 2);
+  });
+
+  testWidgets('Set stops loading while the first-wallpaper paywall loads and skips notification on another route', (
+    tester,
+  ) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    await settings.delete('notificationPermissionPromptedV2');
+    await FirstWallpaperPaywall.arm(settings);
+    app_state.prismUser
+      ..loggedIn = true
+      ..id = 'new-user';
+    final Completer<PaywallResultValue> paywall = Completer<PaywallResultValue>();
+    FirstWallpaperPaywall.presentOverride = (_, _) => paywall.future;
+    int notificationChecks = 0;
+    const MethodChannel messaging = MethodChannel('plugins.flutter.io/firebase_messaging');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(messaging, (call) async {
+      if (call.method == 'Messaging#getNotificationSettings') notificationChecks++;
+      return null;
+    });
+    addTearDown(() {
+      FirstWallpaperPaywall.presentOverride = null;
+      messenger.setMockMethodCallHandler(messaging, null);
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      if (!paywall.isCompleted) paywall.complete(PaywallResultValue.notPresented);
+    });
+    aw.AsyncWallpaper.debugSetClient(_Client());
+    await pumpButton(tester, label: 'Set', promptNotificationPermissionOnSuccess: true);
+
+    await tester.tap(find.text(l10n.coreSet));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(tester.widget<PrimaryActionPill>(find.byType(PrimaryActionPill)).isLoading, isFalse);
+
+    // Push another route while plans are loading, then abort the paywall load.
+    Navigator.of(
+      tester.element(find.byType(SetWallpaperButton)),
+    ).push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('other'))));
+    await tester.pumpAndSettle();
+    paywall.complete(PaywallResultValue.notPresented);
+    await tester.pumpAndSettle();
+
+    expect(notificationChecks, 0);
+    expect(
+      settings.get<int>(RatePromptService.actionsKey, defaultValue: 0),
+      1,
+      reason: 'the set worked, so it counts although another page covers the button',
+    );
+  });
+
+  testWidgets('a Set that works on the second try opens the first-wallpaper paywall', (tester) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    await FirstWallpaperPaywall.arm(settings);
+    app_state.prismUser
+      ..loggedIn = true
+      ..id = 'retry-user';
+    final List<String> shown = <String>[];
+    FirstWallpaperPaywall.presentOverride = (_, source) async {
+      shown.add(source);
+      return PaywallResultValue.cancelled;
+    };
+    addTearDown(() {
+      FirstWallpaperPaywall.presentOverride = null;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+    });
+    final _Client client = _Client(status: aw.WallpaperOperationStatus.failed);
+    aw.AsyncWallpaper.debugSetClient(client);
+    int setCalls = 0;
+    await pumpButton(tester, label: 'Set', onSet: () => setCalls++);
+
+    await tester.tap(find.text(l10n.coreSet));
+    await tester.pumpAndSettle();
+    expect(shown, isEmpty);
+    // A second failure must not count, and the paywall must open once.
+    await tester.tap(find.text(l10n.coreTryAgain));
+    await tester.pumpAndSettle();
+    expect(shown, isEmpty);
+    client.status = aw.WallpaperOperationStatus.applied;
+    expect(setCalls, 0);
+    await tester.tap(find.text(l10n.coreTryAgain));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    expect(shown, <String>['first_wallpaper_set']);
+    expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 1);
+    expect(setCalls, 1, reason: 'the set worked, so its stats and coins count too');
+  });
+
+  testWidgets('a page that sets without the button opens the paywall with its own source, also by a retry', (
+    tester,
+  ) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    app_state.prismUser
+      ..loggedIn = true
+      ..id = 'flow-user';
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+    final _Client client = _Client(status: aw.WallpaperOperationStatus.failed);
+    aw.AsyncWallpaper.debugSetClient(client);
+    final List<String> opened = await armPaywallProbe();
+    String? source;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => SetWallpaperFlow.run(
+                context,
+                url: wallFilePath,
+                wallpaperSource: WallpaperSource.downloaded,
+                paywallSource: source,
+              ),
+              child: const Text('go'),
+            ),
+          ),
+        ),
+      ),
+    );
+    source = 'first_ai_set';
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty, reason: 'a failed set is not a wallpaper');
+    client.status = aw.WallpaperOperationStatus.applied;
+    await tester.tap(find.text(l10n.coreTryAgain));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(opened, <String>['first_ai_set']);
+  });
+
+  testWidgets('a Set in a selection bar still opens the first-wallpaper paywall when the bar goes away', (
+    tester,
+  ) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    await FirstWallpaperPaywall.arm(settings);
+    app_state.prismUser
+      ..loggedIn = true
+      ..id = 'selection-user';
+    final Completer<void> plansLoaded = Completer<void>();
+    final List<bool> pageIsThere = <bool>[];
+    FirstWallpaperPaywall.presentOverride = (context, _) async {
+      await plansLoaded.future;
+      pageIsThere.add(context.mounted);
+      return context.mounted ? PaywallResultValue.cancelled : PaywallResultValue.notPresented;
+    };
+    final ValueNotifier<bool> selecting = ValueNotifier<bool>(true);
+    addTearDown(() {
+      FirstWallpaperPaywall.presentOverride = null;
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      selecting.dispose();
+    });
+    aw.AsyncWallpaper.debugSetClient(_Client());
+    await pumpButton(tester, label: 'Set', onSet: () => selecting.value = false, selecting: selecting);
+
+    await tester.tap(find.text(l10n.coreSet));
+    await tester.pumpAndSettle();
+    expect(find.byType(SetWallpaperButton), findsNothing);
+    plansLoaded.complete();
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    expect(pageIsThere, <bool>[true]);
+    expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: true), isFalse);
+    expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 1);
   });
 
   testWidgets('with a saved default target, tapping Set applies straight away', (tester) async {

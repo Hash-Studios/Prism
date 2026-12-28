@@ -314,6 +314,7 @@ class OriginalAccessService {
     _throwIfCreatorLocked(reply);
     if (reply['status'] == 'insufficient_balance' || reply['status'] == 'price_changed') {
       await completePair(assetIds, owner: owner);
+      if (reply['status'] == 'price_changed') _refreshEconomy();
       throw OriginalAccessInsufficientBalance(
         (reply['requiredCoins'] as num).toInt(),
         await _confirmedBalance(reply['currentBalance'] as num, owner),
@@ -346,7 +347,11 @@ class OriginalAccessService {
 
   /// Reads the free-save count again after a grant that used one. The reply can be a replay, so it is never counted here.
   void _refreshFreeSaves(Map<String, dynamic> reply) {
-    if (reply['basis'] != 'grace' && reply['basis'] != 'mixed') return;
+    if (!const <Object?>{'grace', 'daily', 'mixed'}.contains(reply['basis'])) return;
+    _refreshEconomy();
+  }
+
+  void _refreshEconomy() {
     unawaited(
       CoinsService.instance.refreshBalance().catchError((Object error, StackTrace stackTrace) {
         logger.w('Could not refresh the free saves', error: error, stackTrace: stackTrace);
@@ -478,6 +483,7 @@ class OriginalAccessService {
     _throwIfCreatorLocked(reply);
     if (reply['status'] == 'insufficient_balance' || reply['status'] == 'price_changed') {
       await complete(owner: owner, wallpaperId: key, action: action);
+      if (reply['status'] == 'price_changed' && (isActive?.call() ?? true)) _refreshEconomy();
       throw OriginalAccessInsufficientBalance(
         (reply['requiredCoins'] as num).toInt(),
         await _confirmedBalance(reply['currentBalance'] as num, owner),

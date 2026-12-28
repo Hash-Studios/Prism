@@ -59,6 +59,20 @@ class AppLocalizationsId extends AppLocalizations {
       'Hadiah iklanmu belum dikonfirmasi. Saat koin masuk, ketuk lagi untuk menyelesaikan.';
 
   @override
+  String get economyDailySaveLeft => '1 gratis hari ini';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return '1 wallpaper standar gratis hari ini, dan satu lagi setiap hari. Setelah itu, masing-masing $price koin.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Anda bisa menyimpan 1 lagi gratis besok.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'Anda juga bisa menyimpan 1 wallpaper standar gratis setiap hari.';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: 'Sisa $count gratis', one: 'Sisa 1 gratis');
     return '$_temp0';
@@ -3359,9 +3373,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get coreSignInToFavouriteWallpaper => 'Masuk untuk menambahkan wallpaper ini ke favorit';
-
-  @override
-  String get coreSignInToShareWallpaper => 'Masuk untuk membagikan wallpaper ini';
 
   @override
   String get coreSignInToEditWallpaper => 'Masuk untuk mengedit wallpaper ini';
@@ -8067,6 +8078,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'Wallpaper dipasang di layar kunci.';
 
   @override
+  String get onboardingFirstWallpaperSwapped => 'Wallpaper itu tidak tersedia. Anda bisa memakai yang ini.';
+
+  @override
   String get onboardingFollow => 'Ikuti';
 
   @override
@@ -8115,12 +8129,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get onboardingLoadCreatorsFailed => 'Kreator tidak dapat dimuat.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '  →  gratis untuk Anda';
 
   @override
   String get onboardingRecoveryCreatorsFailed => 'Kreator tidak dapat dimuat. Periksa koneksi lalu ketuk Muat ulang.';
@@ -8191,6 +8199,18 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get onboardingTryAgainLower => 'Coba lagi';
+
+  @override
+  String get onboardingWaitingFolder => 'Tautan Anda sudah kami simpan. Folder akan terbuka setelah ini.';
+
+  @override
+  String get onboardingWaitingFolderInvite => 'Tautan Anda sudah kami simpan. Folder akan terbuka setelah Anda masuk.';
+
+  @override
+  String get onboardingWaitingProfile => 'Tautan Anda sudah kami simpan. Profil akan terbuka setelah ini.';
+
+  @override
+  String get onboardingWaitingWallpaper => 'Wallpaper yang dibagikan kepada Anda sudah siap. Masuk untuk memasangnya.';
 
   @override
   String onboardingWallpaperForInterest(String category) {

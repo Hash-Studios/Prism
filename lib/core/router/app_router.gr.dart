@@ -321,6 +321,7 @@ class ClockPreviewRoute extends PageRouteInfo<ClockPreviewRouteArgs> {
     void Function(BuildContext, ImageProvider<Object>?)? livePhotoAction,
     bool duoReveal = false,
     bool allowDuo = false,
+    String? paywallSource,
     List<PageRouteInfo>? children,
   }) : super(
          ClockPreviewRoute.name,
@@ -338,6 +339,7 @@ class ClockPreviewRoute extends PageRouteInfo<ClockPreviewRouteArgs> {
            livePhotoAction: livePhotoAction,
            duoReveal: duoReveal,
            allowDuo: allowDuo,
+           paywallSource: paywallSource,
          ),
          initialChildren: children,
        );
@@ -362,6 +364,7 @@ class ClockPreviewRoute extends PageRouteInfo<ClockPreviewRouteArgs> {
         livePhotoAction: args.livePhotoAction,
         duoReveal: args.duoReveal,
         allowDuo: args.allowDuo,
+        paywallSource: args.paywallSource,
       );
     },
   );
@@ -382,6 +385,7 @@ class ClockPreviewRouteArgs {
     this.livePhotoAction,
     this.duoReveal = false,
     this.allowDuo = false,
+    this.paywallSource,
   });
 
   final Key? key;
@@ -410,9 +414,11 @@ class ClockPreviewRouteArgs {
 
   final bool allowDuo;
 
+  final String? paywallSource;
+
   @override
   String toString() {
-    return 'ClockPreviewRouteArgs{key: $key, link: $link, file: $file, wallpaperId: $wallpaperId, wallpaperSource: $wallpaperSource, thumbnailUrl: $thumbnailUrl, tint: $tint, saveAction: $saveAction, request: $request, spatialMapUrl: $spatialMapUrl, livePhotoAction: $livePhotoAction, duoReveal: $duoReveal, allowDuo: $allowDuo}';
+    return 'ClockPreviewRouteArgs{key: $key, link: $link, file: $file, wallpaperId: $wallpaperId, wallpaperSource: $wallpaperSource, thumbnailUrl: $thumbnailUrl, tint: $tint, saveAction: $saveAction, request: $request, spatialMapUrl: $spatialMapUrl, livePhotoAction: $livePhotoAction, duoReveal: $duoReveal, allowDuo: $allowDuo, paywallSource: $paywallSource}';
   }
 
   @override
@@ -429,7 +435,8 @@ class ClockPreviewRouteArgs {
         request == other.request &&
         spatialMapUrl == other.spatialMapUrl &&
         duoReveal == other.duoReveal &&
-        allowDuo == other.allowDuo;
+        allowDuo == other.allowDuo &&
+        paywallSource == other.paywallSource;
   }
 
   @override
@@ -444,7 +451,8 @@ class ClockPreviewRouteArgs {
       request.hashCode ^
       spatialMapUrl.hashCode ^
       duoReveal.hashCode ^
-      allowDuo.hashCode;
+      allowDuo.hashCode ^
+      paywallSource.hashCode;
 }
 
 /// generated route for

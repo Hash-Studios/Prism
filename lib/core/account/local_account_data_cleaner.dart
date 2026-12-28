@@ -22,6 +22,7 @@ import 'package:Prism/features/ios_shortcuts/data/native_asset_paths_store.dart'
 import 'package:Prism/features/ios_shortcuts/data/shortcuts_favourites_store.dart';
 import 'package:Prism/features/ios_shortcuts/data/shortcuts_folders_store.dart';
 import 'package:Prism/features/leaderboard/data/repositories/leaderboard_repository_impl.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/public_profile/domain/repositories/public_profile_repository.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
@@ -96,6 +97,14 @@ class LocalAccountDataCleaner {
       name: 'auto-rotate pass record',
       run: (String userId) =>
           AutoRotateRepositoryImpl.clearPassRecordForUser(settings: getIt<SettingsLocalDataSource>(), ownerId: userId),
+    ),
+    (
+      name: 'onboarding starter follows',
+      run: (String userId) async {
+        if (getIt.isRegistered<SettingsLocalDataSource>()) {
+          await StarterFollows.clearForUser(getIt<SettingsLocalDataSource>(), userId);
+        }
+      },
     ),
     (name: 'favourites', run: (String userId) => getIt<FavoritesLocalDataSource>().clearUser(userId)),
     (name: 'iOS favourites mirror', run: ShortcutsFavouritesStore.clearForUser),

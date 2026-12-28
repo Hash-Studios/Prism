@@ -85,8 +85,7 @@ class WallpaperQuickActionRegion extends StatelessWidget {
       unpinLabel: context.l10n.favouriteUnpin,
       readIsPinned: readIsPinned,
       dayNightLabel: dayNightSupportedNow ? context.l10n.dayNightTitle : null,
-      readIsFavourite: () =>
-          getIt<FavoritesLocalDataSource>().isWallFavourite(app_state.prismUser.id, favouriteKey(item.source, item.id)),
+      readIsFavourite: () => _isFavourite(item),
       tone: placeholderColorOf(item, Theme.of(context).colorScheme.surface),
       preview:
           preview ??
@@ -133,6 +132,17 @@ class WallpaperQuickActionRegion extends StatelessWidget {
   }
 }
 
+bool _isFavourite(FeedItemEntity item) =>
+    getIt<FavoritesLocalDataSource>().isWallFavourite(app_state.prismUser.id, favouriteKey(item.source, item.id));
+
+/// A guest can share a link, tune the feed and undo edits. A guest can also remove a favourite kept on this device, but
+/// adding one needs an account.
+bool _needsAccount(WallpaperQuickAction action, FeedItemEntity item) => switch (action) {
+  WallpaperQuickAction.share || WallpaperQuickAction.showLess || WallpaperQuickAction.resetOriginal => false,
+  WallpaperQuickAction.favourite => !_isFavourite(item),
+  WallpaperQuickAction.saveToFolder || WallpaperQuickAction.pin || WallpaperQuickAction.dayNight => true,
+};
+
 Future<void> _dispatch(
   BuildContext context,
   FeedItemEntity item,
@@ -143,13 +153,14 @@ Future<void> _dispatch(
   Future<FavouritePinOutcome?> Function()? onTogglePin,
   VariantGroup? variants,
 }) async {
+  // Read before sign-in: the new account may already have this wall, and "Favourite" must not remove it there.
+  final bool addFavourite = action == WallpaperQuickAction.favourite && !_isFavourite(item);
   final String? signInTitle = switch (action) {
     WallpaperQuickAction.favourite || WallpaperQuickAction.pin => context.l10n.coreSignInToFavouriteWallpaper,
-    WallpaperQuickAction.share => context.l10n.coreSignInToShareWallpaper,
     WallpaperQuickAction.saveToFolder => context.l10n.coreSignInToSaveWallpaper,
     _ => null,
   };
-  if (!await requireSignedInAction(context, title: signInTitle)) {
+  if (_needsAccount(action, item) && !await requireSignedInAction(context, title: signInTitle)) {
     if (!app_state.prismUser.loggedIn) {
       unawaited(
         analytics.track(
@@ -172,11 +183,7 @@ Future<void> _dispatch(
   try {
     switch (action) {
       case WallpaperQuickAction.favourite:
-        final bool saved = getIt<FavoritesLocalDataSource>().isWallFavourite(
-          app_state.prismUser.id,
-          favouriteKey(item.source, item.id),
-        );
-        result = resultOf(await _toggleFavourite(context, item, favourite: !saved));
+        result = resultOf(await _toggleFavourite(context, item, favourite: addFavourite));
       case WallpaperQuickAction.share:
         result = resultOf(
           await copyWallpaperLink(

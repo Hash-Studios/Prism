@@ -319,7 +319,7 @@ void main() {
     expect(fake.renders, isEmpty);
   });
 
-  testWidgets('cancelling sign-in does not copy or save a share card', (tester) async {
+  testWidgets('a guest copies the link without an account, and saving the image asks for one', (tester) async {
     _mockChannels(tester);
     final fake = _Fake(await _writeCards(tester));
     await _openSheet(tester, fake.services);
@@ -332,14 +332,17 @@ void main() {
     };
     addTearDown(() => signedInActionSignIn = original);
 
-    await tester.tap(_target(ShareTargetValue.copyLink));
-    await _settle(tester);
     await tester.tap(_target(ShareTargetValue.saveImage));
     await _settle(tester);
 
-    expect(prompts, 2);
-    expect(fake.copied, isEmpty);
+    expect(prompts, 1);
     expect(fake.saved, isEmpty);
+
+    await tester.tap(_target(ShareTargetValue.copyLink));
+    await _settle(tester);
+
+    expect(prompts, 1);
+    expect(fake.copied, <String>[_link]);
   });
 
   testWidgets('signing out while rendering prevents saving the image', (tester) async {

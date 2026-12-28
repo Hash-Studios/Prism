@@ -24,7 +24,6 @@ class OnboardingLayout {
   static const double welcomeBodyY = 535;
 
   static const double stepTitleY = 100;
-  static const double proBadgeY = 184;
   static const double interestsTitleX = 10;
   static const double starterPackTitleX = 10;
   static const double aiTitleX = 10;
@@ -62,6 +61,4 @@ class OnboardingLayout {
 
   /// Gap between the style row and the preview, in logical pixels. The row keeps its height on every screen.
   static const double aiStyleRowGap = 12;
-
-  static const double softenedBlurSigma = 100;
 }

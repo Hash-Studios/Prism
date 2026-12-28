@@ -22,7 +22,8 @@ Owner decision: full scope, option A (Pro pays half, never zero). Defaults live 
 - Themes selected before the upgrade are grandfathered on that device. Guests are locked only when switching.
 - Catalog ids are never deleted, only `retired`. A `proOnly` frame renders only while the profile is premium. Ownership survives a lapse, equipping does not.
 - Drop prices are snapshotted on the drop doc at planning time, so a mid-week config change never changes a live drop.
-- Every free spend outcome (grace, pass, bypass) with a `requestId` writes a zero-delta receipt so a replay cannot burn a second grace download.
+- After the 3 welcome saves (`award.graceDownloads`), one standard wallpaper is free each UTC day (`nextFreeSave` in `functions/src/economy.ts`, `CoinsService.freeSavesLeft` in the app). `usersv2/{uid}/private/economy.dailyFreeSaveDay` holds the last day used. It does not add up over days. Why: in November and December 2026, 40 of 76 people stopped at the price on their 4th save. `flags.dailyFreeSave: false` in `economyConfig/current` turns it off with no release. Old clients (no `pricingVersion` 2) do not get it.
+- Every free spend outcome (grace, daily, pass, bypass) with a `requestId` writes a zero-delta receipt so a replay cannot burn a second free save.
 - Day boundaries: quests, spin and ads use UTC days. The streak keeps its locked local day. Accepted.
 - Spin and chest sheets use a coin animation, not Glint. Celebrate is for rank-up and streak milestones only. Odds are shown.
 - The Drop card lives on Rewards only. "Watch a video" appears only when the balance is short.

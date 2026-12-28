@@ -12,7 +12,7 @@
 - A synced row from another device has no **Set again**, because it has no local file.
 - The Position studio sets a rendered copy but records the original wallpaper, so a set again works.
 - The editor, quick tiles, auto-rotate and live wallpapers do not write history.
-- Sign out clears the device copies. The account keeps the synced history.
+- Sign out clears the device copies. The account keeps the synced history. Each list also stores the account it belongs to (`OwnedHistory`), so the next person never sees it when the phone could not clear it. A guest's list goes along to the account they sign in to. A list from before 2026-12-28 has no owner and stays visible until the next set, download or view stores one.
 - "Pick up where you left off" shows only views from before the app opened, only on a returning session (`AppSessionTracker.sessionNumber > 1`), and only with 4 or more wallpapers.
 
 ## Limits

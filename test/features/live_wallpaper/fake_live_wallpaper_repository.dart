@@ -93,6 +93,6 @@ class FakeLiveWallpaperRepository implements LiveWallpaperRepository {
   @override
   Future<LiveApplyOutcome> applyVideo(String path) async {
     videoApplies.add(path);
-    return outcome;
+    return applyResult?.future ?? outcome;
   }
 }

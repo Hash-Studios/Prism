@@ -664,7 +664,7 @@ void main() {
     svc.balanceNotifier.value = 3;
     await _pump(tester, kLightTheme, const BalanceCard());
     expect(
-      find.text(l10n.economyGoalFreeSaves(CoinPolicy.graceDownloads, CoinPolicy.wallpaperDownload)),
+      find.text(l10n.economyGoalFreeSaves(CoinPolicy.graceDownloads + 1, CoinPolicy.wallpaperDownload)),
       findsOneWidget,
     );
     expect(find.textContaining('more coins'), findsNothing);
@@ -673,7 +673,14 @@ void main() {
 
     EconomyConfig.current = EconomyConfig.fromMap(<String, dynamic>{
       'award': <String, dynamic>{'graceDownloads': 0},
+    });
+    await tester.pump();
+    expect(find.text(l10n.economyGoalDailySave(CoinPolicy.wallpaperDownload)), findsOneWidget);
+
+    EconomyConfig.current = EconomyConfig.fromMap(<String, dynamic>{
+      'award': <String, dynamic>{'graceDownloads': 0},
       'spend': <String, dynamic>{'wallpaperDownload': 12},
+      'flags': <String, dynamic>{'dailyFreeSave': false},
     });
     await tester.pump();
     expect(
@@ -695,6 +702,9 @@ void main() {
   });
 
   testWidgets('the balance card updates when private economy loads with the same balance', (tester) async {
+    final DateTime now = DateTime.utc(2026, 12, 28, 12);
+    svc.clock = () => now;
+    addTearDown(() => svc.clock = DateTime.now);
     final CoinsTestBackend backend = CoinsTestBackend();
     await backend.install();
     final CoinsTestFirestore firestore = CoinsTestFirestore()
@@ -702,6 +712,7 @@ void main() {
       ..docs['usersv2/${backend.userId}/private/economy'] = <String, dynamic>{
         'rev': 1,
         'graceDownloadsUsed': CoinPolicy.graceDownloads,
+        'dailyFreeSaveDay': economyDayKey(now),
       };
     getIt.registerSingleton<FirestoreClient>(firestore);
     app_state.prismUser.coins = 3;
@@ -709,13 +720,36 @@ void main() {
 
     await _pump(tester, kLightTheme, const BalanceCard());
     expect(
-      find.text(AppLocalizationsEn().economyGoalFreeSaves(CoinPolicy.graceDownloads, CoinPolicy.wallpaperDownload)),
+      find.text(AppLocalizationsEn().economyGoalFreeSaves(CoinPolicy.graceDownloads + 1, CoinPolicy.wallpaperDownload)),
       findsOneWidget,
     );
 
     await svc.refreshBalance();
     await tester.pump();
     expect(find.text('7 more coins to your next standard wallpaper'), findsOneWidget);
+  });
+
+  testWidgets('the balance card rebuilds when the daily free save is used without a balance change', (tester) async {
+    final AppLocalizationsEn l10n = AppLocalizationsEn();
+    final DateTime now = DateTime.utc(2026, 12, 28, 12);
+    svc.clock = () => now;
+    addTearDown(() => svc.clock = DateTime.now);
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'daily-user'
+      ..loggedIn = true
+      ..coins = 3;
+    svc.setPassesForTest(Passes.empty);
+    svc.balanceNotifier.value = 3;
+    svc.graceDownloadsUsedNotifier.value = CoinPolicy.graceDownloads;
+    svc.dailyFreeSaveDayNotifier.value = '';
+    addTearDown(svc.resetSession);
+
+    await _pump(tester, kLightTheme, const BalanceCard());
+    expect(find.text(l10n.economyGoalDailySave(CoinPolicy.wallpaperDownload)), findsOneWidget);
+
+    svc.dailyFreeSaveDayNotifier.value = economyDayKey(now);
+    await tester.pump();
+    expect(find.text(l10n.economyGoalNextWallpaper(CoinPolicy.wallpaperDownload - 3)), findsOneWidget);
   });
 
   testWidgets('the goal goes away as soon as Pro turns on, with no coin change, and cancels its stream on dispose', (

@@ -5,9 +5,12 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/purchases/annual_trial.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/purchases/trial_reminder.dart';
+import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/features/premium/views/pages/trial_timeline_page.dart';
@@ -24,6 +27,20 @@ import '../../support/profile_user_fixture.dart';
 
 const StoreProduct _annualProduct = StoreProduct('prism_v3_pro_annual', '', '', 39.99, r'$39.99', 'USD');
 const StoreProduct _monthlyProduct = StoreProduct('prism_v3_pro_monthly', '', '', 4.99, r'$4.99', 'USD');
+
+class _FailingStore extends InMemoryLocalStore {
+  bool fail = false;
+
+  /// Runs after each write. The value can be read before the write is done, as on the phone.
+  Future<void> Function(String key, Object? value)? afterSet;
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    if (fail) throw StateError('disk full');
+    await super.set(key, value);
+    await afterSet?.call(key, value);
+  }
+}
 
 class _FakeStopwatch implements Stopwatch {
   _FakeStopwatch(this._clock);
@@ -1141,6 +1158,235 @@ void main() {
       expect(toasts, <String>[messages.premiumPagePlansUnavailable]);
     });
 
+    test('a paywall that Prism opened by itself says nothing when no plans load', () async {
+      final result = await orchestrator.present(
+        placement: PaywallPlacement.mainUpsell,
+        source: 'test',
+        quietWhenUnavailable: true,
+      );
+      expect(result.indicatesPurchase, isFalse);
+      expect(toasts, isEmpty);
+
+      // A person-opened paywall right after still reports the error.
+      final manual = await orchestrator.present(placement: PaywallPlacement.mainUpsell, source: 'manual');
+      final AppLocalizations messages = await loadAppLocalizations(WidgetsBinding.instance.platformDispatcher.locale);
+      expect(manual.indicatesPurchase, isFalse);
+      expect(toasts, <String>[messages.premiumPagePlansUnavailable]);
+    });
+
+    for (final (String sdkResult, int calls) in <(String, int)>[('CANCELLED', 1), ('ERROR', 1), ('NOT_PRESENTED', 0)]) {
+      test('reports that the paywall was on screen for $sdkResult: $calls', () async {
+        await installPaywall(present: () async => sdkResult);
+        int presented = 0;
+        await orchestrator.present(
+          placement: PaywallPlacement.mainUpsell,
+          source: 'test',
+          quietWhenUnavailable: true,
+          onPresented: () => presented++,
+        );
+        expect(presented, calls);
+      });
+    }
+
+    for (final (String name, Future<String> Function() reply, bool shown)
+        in <(String, Future<String> Function(), bool)>[
+          ('closed', () async => 'CANCELLED', true),
+          ('not presented', () async => 'NOT_PRESENTED', false),
+          ('failed to open', () async => throw PlatformException(code: 'no_activity'), false),
+        ]) {
+      testWidgets('the first-wallpaper paywall is stored as shown while the native page is open: $name', (
+        tester,
+      ) async {
+        FirstWallpaperPaywall.resetSession();
+        StartupModalSlot.reset();
+        bool isDue() => settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false);
+        bool? dueWhileOpen;
+        await installPaywall(
+          present: () {
+            dueWhileOpen = isDue();
+            return reply();
+          },
+        );
+        await FirstWallpaperPaywall.arm(settings);
+        await tester.pumpWidget(const SizedBox());
+        final BuildContext context = tester.element(find.byType(SizedBox));
+
+        final bool? result = await tester.runAsync(() => FirstWallpaperPaywall.maybeShow(context, source: 'test'));
+
+        expect(dueWhileOpen, isFalse, reason: 'the phone can end the app while the page is open');
+        expect(result, shown);
+        expect(isDue(), !shown);
+      });
+    }
+
+    testWidgets('the first-wallpaper paywall stays due when the page did not open and storing that fails', (
+      tester,
+    ) async {
+      FirstWallpaperPaywall.resetSession();
+      StartupModalSlot.reset();
+      final _FailingStore store = _FailingStore();
+      await getIt.unregister<SettingsLocalDataSource>();
+      settings = SettingsLocalDataSource(store);
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      String reply = 'NOT_PRESENTED';
+      int opened = 0;
+      await installPaywall(
+        present: () async {
+          opened++;
+          store.fail = reply == 'NOT_PRESENTED';
+          return reply;
+        },
+      );
+      await FirstWallpaperPaywall.arm(settings);
+      await tester.pumpWidget(const SizedBox());
+      final BuildContext context = tester.element(find.byType(SizedBox));
+      Future<bool?> show() => tester.runAsync(() => FirstWallpaperPaywall.maybeShow(context, source: 'test'));
+
+      expect(await show(), isFalse);
+      store.fail = false;
+      reply = 'CANCELLED';
+      expect(await show(), isTrue);
+      expect(await show(), isFalse);
+      expect(opened, 2);
+    });
+
+    testWidgets('who saw the first-wallpaper paywall is stored while the page is open, also behind a slow write', (
+      tester,
+    ) async {
+      FirstWallpaperPaywall.resetSession();
+      StartupModalSlot.reset();
+      final _FailingStore store = _FailingStore();
+      await getIt.unregister<SettingsLocalDataSource>();
+      settings = SettingsLocalDataSource(store);
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      late Completer<void> slowWrite;
+      String? seenWhileOpen;
+      await installPaywall(
+        present: () async {
+          seenWhileOpen = settings.get<String>(FirstWallpaperPaywall.seenKey, defaultValue: '');
+          slowWrite.complete();
+          return 'CANCELLED';
+        },
+      );
+      await FirstWallpaperPaywall.arm(settings);
+      store.afterSet = (key, value) async {
+        if (key == PersistenceKeys.settings(FirstWallpaperPaywall.dueKey)) await slowWrite.future;
+      };
+      await tester.pumpWidget(const SizedBox());
+      final BuildContext context = tester.element(find.byType(SizedBox));
+
+      final bool? result = await tester.runAsync(() {
+        slowWrite = Completer<void>();
+        return FirstWallpaperPaywall.maybeShow(context, source: 'test');
+      });
+      expect(result, isTrue);
+      expect(seenWhileOpen, app_state.prismUser.id);
+    });
+
+    testWidgets('a sign-out while the paywall is made due again still takes it back', (tester) async {
+      FirstWallpaperPaywall.resetSession();
+      StartupModalSlot.reset();
+      final _FailingStore store = _FailingStore();
+      await getIt.unregister<SettingsLocalDataSource>();
+      settings = SettingsLocalDataSource(store);
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      await installPaywall(present: () async => 'NOT_PRESENTED');
+      await FirstWallpaperPaywall.arm(settings);
+      bool signedOut = false;
+      store.afterSet = (key, value) async {
+        if (key != PersistenceKeys.settings(FirstWallpaperPaywall.seenKey) || value != '') return;
+        signedOut = true;
+        app_state.prismUser = profileUser(id: '', loggedIn: false);
+        await FirstWallpaperPaywall.disarm(settings);
+      };
+      await tester.pumpWidget(const SizedBox());
+      final BuildContext context = tester.element(find.byType(SizedBox));
+
+      expect(await tester.runAsync(() => FirstWallpaperPaywall.maybeShow(context, source: 'test')), isFalse);
+      expect(signedOut, isTrue);
+      expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: true), isFalse);
+    });
+
+    testWidgets('an account that signed out before the page failed to open is not remembered as having seen it', (
+      tester,
+    ) async {
+      FirstWallpaperPaywall.resetSession();
+      StartupModalSlot.reset();
+      late final String ownerId;
+      await installPaywall(
+        present: () async {
+          ownerId = app_state.prismUser.id;
+          app_state.prismUser = profileUser(id: '', loggedIn: false);
+          await FirstWallpaperPaywall.disarm(settings);
+          return 'NOT_PRESENTED';
+        },
+      );
+      await FirstWallpaperPaywall.arm(settings);
+      await tester.pumpWidget(const SizedBox());
+      final BuildContext context = tester.element(find.byType(SizedBox));
+
+      expect(await tester.runAsync(() => FirstWallpaperPaywall.maybeShow(context, source: 'test')), isFalse);
+      expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: true), isFalse);
+      expect(settings.get<String>(FirstWallpaperPaywall.seenKey, defaultValue: ''), isNot(contains(ownerId)));
+    });
+
+    test('aborts quietly when canPresent turns false while offerings are loading', () async {
+      final Completer<void> loadStarted = Completer<void>();
+      final Completer<void> finishLoad = Completer<void>();
+      var paywallCalls = 0;
+      await installPaywall(
+        beforePlacementReply: () async {
+          loadStarted.complete();
+          await finishLoad.future;
+        },
+        onPaywallCall: (_) => paywallCalls++,
+        present: () async => 'CANCELLED',
+      );
+      bool stillHere = true;
+
+      final Future<PaywallResultValue> pending = orchestrator.present(
+        placement: PaywallPlacement.mainUpsell,
+        source: 'first_wallpaper_set',
+        quietWhenUnavailable: true,
+        canPresent: () => stillHere,
+      );
+      await loadStarted.future;
+      stillHere = false;
+      finishLoad.complete();
+
+      expect(await pending, PaywallResultValue.notPresented);
+      expect(paywallCalls, 0);
+      expect(fakeAnalytics.events.whereType<PaywallImpressionEvent>(), isEmpty);
+      expect(toasts, isEmpty);
+    });
+
+    test('aborts quietly when canPresent turns false while the trial lookup is running', () async {
+      final Completer<void> trialStarted = Completer<void>();
+      final Completer<void> finishTrial = Completer<void>();
+      var paywallCalls = 0;
+      await installPaywall(onPaywallCall: (_) => paywallCalls++, present: () async => 'CANCELLED');
+      orchestrator.trialOfferLookupOverride = (_) async {
+        trialStarted.complete();
+        await finishTrial.future;
+        return (offer: null, reason: TrialUnavailableReason.ineligible);
+      };
+      bool stillHere = true;
+
+      final Future<PaywallResultValue> pending = orchestrator.present(
+        placement: PaywallPlacement.mainUpsell,
+        source: 'first_wallpaper_set',
+        quietWhenUnavailable: true,
+        canPresent: () => stillHere,
+      );
+      await trialStarted.future;
+      stillHere = false;
+      finishTrial.complete();
+
+      expect(await pending, PaywallResultValue.notPresented);
+      expect(paywallCalls, 0);
+      expect(toasts, isEmpty);
+    });
+
     group('annual trial', () {
       final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -1618,6 +1864,62 @@ void main() {
         expect(result, PaywallResultValue.purchased);
         await AnalyticsRuntime.instance.flush();
         expect(fakeAnalytics.events.whereType<PaywallResultEvent>().last.entitlementSynced, 1);
+
+        // The person goes back while the trial page is still being prepared: nothing opens, and the reminder stays off.
+        paywallCalls = 0;
+        await installPaywall(
+          annualProduct: annualProductJson(trialDays: 7),
+          onPaywallCall: (_) => paywallCalls++,
+          present: () async => 'CANCELLED',
+        );
+        await settings.set(TrialReminder.optInKey, false);
+        int presentedCalls = 0;
+        int eligibleReads = 0;
+        result = null;
+        unawaited(
+          orchestrator
+              .present(
+                placement: PaywallPlacement.mainUpsell,
+                source: 'test',
+                quietWhenUnavailable: true,
+                // The fifth read is the last one, right before the page opens.
+                canPresent: () => ++eligibleReads < 5,
+                onPresented: () => presentedCalls++,
+              )
+              .then((v) => result = v),
+        );
+        await pumpUntil(tester, () => result != null || find.byType(TrialTimelinePage).evaluate().isNotEmpty);
+        expect(find.byType(TrialTimelinePage), findsNothing);
+        expect(result, PaywallResultValue.notPresented);
+        expect(paywallCalls, 0);
+        expect(presentedCalls, 0);
+        expect(eligibleReads, 5);
+        expect(settings.get<bool>(TrialReminder.optInKey, defaultValue: false), isFalse);
+
+        // "See all plans" after the person may no longer see the paywall: the native sheet stays closed, but the trial
+        // page did show.
+        bool stillHere = true;
+        result = null;
+        unawaited(
+          orchestrator
+              .present(
+                placement: PaywallPlacement.mainUpsell,
+                source: 'test',
+                quietWhenUnavailable: true,
+                canPresent: () => stillHere,
+                onPresented: () => presentedCalls++,
+              )
+              .then((v) => result = v),
+        );
+        await pumpUntil(tester, () => find.byType(TrialTimelinePage).evaluate().isNotEmpty);
+        expect(presentedCalls, 1);
+        stillHere = false;
+        await tester.scrollUntilVisible(find.text('See all plans'), 200, scrollable: find.byType(Scrollable).last);
+        await tester.tap(find.text('See all plans'));
+        await tester.pumpAndSettle();
+        await pumpUntil(tester, () => result != null);
+        expect(result, PaywallResultValue.notPresented);
+        expect(paywallCalls, 0);
 
         DateTime dwellNow = DateTime.utc(2026);
         orchestrator.dwellClock = () => dwellNow;

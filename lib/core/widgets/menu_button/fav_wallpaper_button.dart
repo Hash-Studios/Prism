@@ -120,9 +120,11 @@ class _FavouriteWallpaperButtonState extends State<FavouriteWallpaperButton> {
 
   Future<bool> onFav(FavouriteWallEntity? wall, {required bool desired}) async {
     if (wall == null) return false;
-    if (!await requireSignedInAction(context, title: context.l10n.coreSignInToFavouriteWallpaper) || !mounted) {
+    // Only adding needs an account. A guest can remove a favourite kept on this device.
+    if (desired && !await requireSignedInAction(context, title: context.l10n.coreSignInToFavouriteWallpaper)) {
       return false;
     }
+    if (!mounted) return false;
     final AppLocalizations l10n = context.l10n;
     final int tapGeneration = ++_tapGeneration;
     // Flip the heart immediately at 0ms without showing a blocking loading spinner.

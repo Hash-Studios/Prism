@@ -8,8 +8,10 @@ import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
@@ -214,7 +216,7 @@ void main() {
   );
   const toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
 
-  /// Tells the service the server has [left] grace downloads, as a spend reply does.
+  /// Tells the service the server has [left] welcome saves and no daily one, as a spend reply does.
   Future<void> useGraceDownloads(int left) async {
     final prior = backend.onCall;
     backend.onCall = (name, parameters) async => <String, Object>{
@@ -223,6 +225,7 @@ void main() {
       'bypassed': true,
       'currentBalance': 100,
       'graceDownloadsLeft': left,
+      'dailyFreeSaveDay': economyDayKey(DateTime.now()),
       'reason': 'grace_download',
     };
     await CoinsService.instance.spend(CoinSpendAction.wallpaperDownload);
@@ -569,6 +572,66 @@ void main() {
     expect(find.text('Open Photos'), findsNothing);
     expect(notificationChecks, 1);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('the first save after onboarding opens the paywall, and nothing else', (tester) async {
+    final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+    await settings.delete('notificationPermissionPromptedV2');
+    await FirstWallpaperPaywall.arm(settings);
+    final List<String> shown = <String>[];
+    FirstWallpaperPaywall.presentOverride = (_, source) async {
+      shown.add(source);
+      return PaywallResultValue.cancelled;
+    };
+    int notificationChecks = 0;
+    const MethodChannel messaging = MethodChannel('plugins.flutter.io/firebase_messaging');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(messaging, (call) async {
+      if (call.method == 'Messaging#getNotificationSettings') notificationChecks++;
+      return null;
+    });
+    addTearDown(() {
+      FirstWallpaperPaywall.presentOverride = null;
+      messenger.setMockMethodCallHandler(messaging, null);
+    });
+
+    await pump(tester);
+    await tapSave(tester);
+    expect(shown, <String>['first_wallpaper_save']);
+    expect(notificationChecks, 0);
+
+    await pump(tester, contentId: 'wall-2', link: 'https://example.com/second.jpg');
+    await tapSave(tester);
+    expect(shown, hasLength(1));
+    expect(notificationChecks, 1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('DownloadButton stops loading before the first-wallpaper paywall finishes loading', (tester) async {
+    final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+    await FirstWallpaperPaywall.arm(settings);
+    final Completer<void> paywallStarted = Completer<void>();
+    final Completer<PaywallResultValue> paywall = Completer<PaywallResultValue>();
+    FirstWallpaperPaywall.presentOverride = (_, _) {
+      if (!paywallStarted.isCompleted) paywallStarted.complete();
+      return paywall.future;
+    };
+    addTearDown(() async {
+      FirstWallpaperPaywall.presentOverride = null;
+      if (!paywall.isCompleted) paywall.complete(PaywallResultValue.cancelled);
+      await settings.delete(FirstWallpaperPaywall.dueKey);
+    });
+
+    await pump(tester);
+    await tester.tap(find.byType(PrimaryActionPill));
+    await pumpUntil(tester, () => paywallStarted.isCompleted);
+    await tester.pump();
+
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(tester.widget<PrimaryActionPill>(find.byType(PrimaryActionPill)).isLoading, isFalse);
+
+    paywall.complete(PaywallResultValue.cancelled);
+    await settle(tester);
+    expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   group('a protected Prism wall the server does not give', () {
     late bool online;
@@ -1115,6 +1178,7 @@ void main() {
         find.textContaining('You need ${CoinPolicy.wallpaperDownload - 2} more coins to save this wallpaper.'),
         findsOneWidget,
       );
+      expect(find.textContaining('Your next free save is tomorrow.'), findsOneWidget);
       expect(find.text(watchAdOptionLabel(AppLocalizationsEn())), findsOneWidget);
       expect(find.text('Upgrade to Pro'), findsOneWidget);
       expect(enqueued, isEmpty);
@@ -1144,6 +1208,29 @@ void main() {
 
       expect(find.textContaining('You need ${CoinPolicy.premiumWallpaperDownload} more coins'), findsOneWidget);
       expect(find.textContaining('Each ad adds ${CoinsService.instance.adsRewardNow}.'), findsOneWidget);
+      expect(find.textContaining('Your next free save is tomorrow.'), findsNothing);
+    });
+
+    testWidgets('a wall the server prices as premium never says next free save is tomorrow', (tester) async {
+      app_state.prismUser.coins = 5;
+      CoinsService.instance.balanceNotifier.value = 5;
+      backend.onCall = (name, parameters) async => <String, Object>{
+        'status': 'quoted',
+        'assetId': 'wall-premium-server',
+        'action': 'download',
+        'requiredCoins': CoinPolicy.premiumWallpaperDownload,
+        'currentBalance': 5,
+        'basis': 'coins',
+      };
+      await pump(tester, link: '', contentId: 'wall-premium-server', source: WallpaperSource.prism);
+      await tapSave(tester);
+
+      expect(find.text('Not enough coins'), findsOneWidget);
+      expect(
+        find.textContaining('You need ${CoinPolicy.premiumWallpaperDownload - 5} more coins to save this wallpaper.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Your next free save is tomorrow.'), findsNothing);
     });
 
     testWidgets('leaving the sheet reports a cancelled save', (tester) async {
@@ -3583,6 +3670,7 @@ void main() {
             'bypassed': true,
             'currentBalance': 100,
             'graceDownloadsLeft': serverGrace,
+            'dailyFreeSaveDay': economyDayKey(DateTime.now()),
             'reason': 'grace_download',
           };
         }

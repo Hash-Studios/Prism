@@ -1,5 +1,7 @@
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/features/onboarding_v2/src/theme/onboarding_assets.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 /// The welcome art, cropped to fill. [imageScale] is an extra zoom on top of the crop.
@@ -35,9 +37,12 @@ class WelcomeArt extends StatelessWidget {
 /// The welcome art with a slow settle from a slight zoom on mount. It fades out once [visible] turns false, so the
 /// later steps sit on the themed page background.
 class WelcomeBackground extends StatefulWidget {
-  const WelcomeBackground({super.key, required this.visible});
+  const WelcomeBackground({super.key, required this.visible, this.wallpaperUrl = ''});
 
   final bool visible;
+
+  /// A shared wallpaper that waits behind sign-in. It covers the art once it loads. Empty shows the art only.
+  final String wallpaperUrl;
 
   /// How long the welcome art takes to settle from a slight zoom.
   static const Duration revealDuration = Duration(seconds: 2);
@@ -78,7 +83,20 @@ class _WelcomeBackgroundState extends State<WelcomeBackground> with SingleTicker
         opacity: widget.visible ? 1 : 0,
         child: ScaleTransition(
           scale: _scale,
-          child: const WelcomeArt(assetPath: OnboardingAssets.wallpaperPrimary),
+          child: Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              const WelcomeArt(assetPath: OnboardingAssets.wallpaperPrimary),
+              if (widget.wallpaperUrl.isNotEmpty)
+                CachedNetworkImage(
+                  imageUrl: widget.wallpaperUrl,
+                  cacheManager: PrismFullImageCache.instance,
+                  fit: BoxFit.cover,
+                  fadeInDuration: context.motion(PrismDurations.base),
+                  errorWidget: (_, _, _) => const SizedBox.shrink(),
+                ),
+            ],
+          ),
         ),
       ),
     );

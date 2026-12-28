@@ -11,6 +11,7 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/session/data/app_session_tracker.dart';
+import 'package:Prism/features/wallpaper_history/data/history_owner.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
 import 'package:Prism/features/wallpaper_history/domain/entities/history_wall.dart';
@@ -20,6 +21,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 
 class _PickUpMemo {
+  String? owner;
   SyncedHistoryStore? syncedStore;
   int syncedRevision = -1;
   WallpaperHistoryStore? appliedStore;
@@ -50,6 +52,7 @@ List<HistoryWall> pickUpWallsForSession({DateTime? now}) {
   final bool returningSession = AppSessionTracker.instance.sessionNumber > 1;
   if (!returningSession) return const <HistoryWall>[];
 
+  final String owner = currentHistoryOwner();
   final SyncedHistoryStore synced = getIt<SyncedHistoryStore>();
   final WallpaperHistoryStore? applied = getIt.isRegistered<WallpaperHistoryStore>()
       ? getIt<WallpaperHistoryStore>()
@@ -57,12 +60,14 @@ List<HistoryWall> pickUpWallsForSession({DateTime? now}) {
   final int syncedRev = synced.revision;
   final int appliedRev = applied?.revision ?? -1;
   final bool usedChanged =
+      _pickUpMemo.owner != owner ||
       !identical(_pickUpMemo.syncedStore, synced) ||
       _pickUpMemo.syncedRevision != syncedRev ||
       !identical(_pickUpMemo.appliedStore, applied) ||
       _pickUpMemo.appliedRevision != appliedRev;
   if (usedChanged) {
     _pickUpMemo
+      ..owner = owner
       ..syncedStore = synced
       ..syncedRevision = syncedRev
       ..appliedStore = applied

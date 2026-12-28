@@ -1,4 +1,5 @@
 import 'package:Prism/core/startup/firebase_init.dart';
+import 'package:Prism/core/startup/remote_config_values.dart';
 import 'package:Prism/logger/logger.dart';
 
 /// The For you ranker rules taken from X's 2026 feed algorithm (docs/research/x-algorithm-2026.md).
@@ -31,7 +32,7 @@ class RankingRules {
   static RankingRules get current {
     bool enabled = defaultEnabled;
     try {
-      enabled = FirebaseInit.remoteConfigIfInitialized?.getBool(remoteConfigKey) ?? enabled;
+      enabled = FirebaseInit.remoteConfigIfInitialized.boolOr(remoteConfigKey, enabled);
     } catch (error) {
       logger.w('[PersonalizedFeed] ranker flag unreadable, using the default: $error');
     }

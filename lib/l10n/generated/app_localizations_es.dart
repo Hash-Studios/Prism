@@ -60,6 +60,20 @@ class AppLocalizationsEs extends AppLocalizations {
       'Tu recompensa aún no está confirmada. Cuando lleguen las monedas, toca otra vez para terminar.';
 
   @override
+  String get economyDailySaveLeft => '1 gratis hoy';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return 'Hoy tienes 1 fondo estándar gratis y uno nuevo cada día. Después, cada uno cuesta $price monedas.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Mañana podrás guardar otro gratis.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'Además, cada día puedes guardar 1 fondo estándar gratis.';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -3385,9 +3399,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get coreSignInToFavouriteWallpaper => 'Inicia sesión para añadir este fondo a favoritos';
-
-  @override
-  String get coreSignInToShareWallpaper => 'Inicia sesión para compartir este fondo';
 
   @override
   String get coreSignInToEditWallpaper => 'Inicia sesión para editar este fondo';
@@ -8139,6 +8150,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get onboardingFirstWallpaperSetLock => 'Fondo de pantalla aplicado a la pantalla de bloqueo.';
 
   @override
+  String get onboardingFirstWallpaperSwapped => 'Ese fondo no está disponible. Aquí tienes uno que puedes usar.';
+
+  @override
   String get onboardingFollow => 'seguir';
 
   @override
@@ -8192,12 +8206,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get onboardingLoadCreatorsFailed => 'No pudimos cargar los creadores.';
-
-  @override
-  String get onboardingPro => 'Pro';
-
-  @override
-  String get onboardingProFree => '  →  gratis para ti';
 
   @override
   String get onboardingRecoveryCreatorsFailed =>
@@ -8270,6 +8278,18 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get onboardingTryAgainLower => 'Intentar de nuevo';
+
+  @override
+  String get onboardingWaitingFolder => 'Guardamos tu enlace. La carpeta se abrirá a continuación.';
+
+  @override
+  String get onboardingWaitingFolderInvite => 'Guardamos tu enlace. La carpeta se abrirá cuando inicies sesión.';
+
+  @override
+  String get onboardingWaitingProfile => 'Guardamos tu enlace. El perfil se abrirá a continuación.';
+
+  @override
+  String get onboardingWaitingWallpaper => 'El fondo que te compartieron está listo. Inicia sesión para ponerlo.';
 
   @override
   String onboardingWallpaperForInterest(String category) {

@@ -11,7 +11,7 @@
 - Partial failures:
   - If the watch file fails to save after the phone file saved, the spend stays, because the phone file was paid and is kept. `download_result` is `failed` with reason `set_save_failed` and the guide does not open.
   - If the desktop save fails, the desktop grant stays open for 5 minutes, so a retry does not charge again.
-  - If the user has exactly one grace download left and the set has a desktop version, the phone uses the grace download and the desktop grant needs coins the user did not confirm. Prism skips the desktop file and says so.
+  - If the user has exactly one free save left and the set has a desktop version, the phone uses the free save and the desktop grant needs coins the user did not confirm. Prism skips the desktop file and says so.
   - If another account signs in during the save, Prism saves no more files. The account that tapped keeps what it paid for.
 
 ## Guide facts (external systems)
