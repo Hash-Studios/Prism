@@ -55,7 +55,7 @@ extension OnboardingV2EventPatterns on OnboardingV2Event {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( _Started value)?  started,TResult Function( _AuthCompleted value)?  authCompleted,TResult Function( _GuestBrowseStarted value)?  guestBrowseStarted,TResult Function( _AuthLoadingChanged value)?  authLoadingChanged,TResult Function( _LoadRetried value)?  loadRetried,TResult Function( _InterestsSkipped value)?  interestsSkipped,TResult Function( _StarterPackSkipped value)?  starterPackSkipped,TResult Function( _TasteQuizFinished value)?  tasteQuizFinished,TResult Function( _InterestToggled value)?  interestToggled,TResult Function( _InterestsConfirmed value)?  interestsConfirmed,TResult Function( _CreatorFollowToggled value)?  creatorFollowToggled,TResult Function( _StarterPackConfirmed value)?  starterPackConfirmed,TResult Function( _StarterPackReloadRequested value)?  starterPackReloadRequested,TResult Function( _FirstWallpaperActionRequested value)?  firstWallpaperActionRequested,TResult Function( _FirstWallpaperActionCompleted value)?  firstWallpaperActionCompleted,TResult Function( _FirstWallpaperStepContinued value)?  firstWallpaperStepContinued,TResult Function( _PaywallResultReceived value)?  paywallResultReceived,TResult Function( _CompletionRetried value)?  completionRetried,TResult Function( _StepBack value)?  stepBack,TResult Function( _AiGenerationRequested value)?  aiGenerationRequested,TResult Function( _AiGenerationCompleted value)?  aiGenerationCompleted,TResult Function( _AiGenerationStepContinued value)?  aiGenerationStepContinued,TResult Function( _AiStyleSelected value)?  aiStyleSelected,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( _Started value)?  started,TResult Function( _AuthCompleted value)?  authCompleted,TResult Function( _GuestBrowseStarted value)?  guestBrowseStarted,TResult Function( _AuthLoadingChanged value)?  authLoadingChanged,TResult Function( _LoadRetried value)?  loadRetried,TResult Function( _LinkWaitingChanged value)?  linkWaitingChanged,TResult Function( _InterestsSkipped value)?  interestsSkipped,TResult Function( _StarterPackSkipped value)?  starterPackSkipped,TResult Function( _TasteQuizFinished value)?  tasteQuizFinished,TResult Function( _InterestToggled value)?  interestToggled,TResult Function( _InterestsConfirmed value)?  interestsConfirmed,TResult Function( _CreatorFollowToggled value)?  creatorFollowToggled,TResult Function( _StarterPackConfirmed value)?  starterPackConfirmed,TResult Function( _StarterPackReloadRequested value)?  starterPackReloadRequested,TResult Function( _FirstWallpaperActionRequested value)?  firstWallpaperActionRequested,TResult Function( _FirstWallpaperActionCompleted value)?  firstWallpaperActionCompleted,TResult Function( _FirstWallpaperStepContinued value)?  firstWallpaperStepContinued,TResult Function( _CompletionRetried value)?  completionRetried,TResult Function( _StepBack value)?  stepBack,TResult Function( _AiGenerationRequested value)?  aiGenerationRequested,TResult Function( _AiGenerationCompleted value)?  aiGenerationCompleted,TResult Function( _AiGenerationStepContinued value)?  aiGenerationStepContinued,TResult Function( _AiStyleSelected value)?  aiStyleSelected,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case _Started() when started != null:
@@ -63,7 +63,8 @@ return started(_that);case _AuthCompleted() when authCompleted != null:
 return authCompleted(_that);case _GuestBrowseStarted() when guestBrowseStarted != null:
 return guestBrowseStarted(_that);case _AuthLoadingChanged() when authLoadingChanged != null:
 return authLoadingChanged(_that);case _LoadRetried() when loadRetried != null:
-return loadRetried(_that);case _InterestsSkipped() when interestsSkipped != null:
+return loadRetried(_that);case _LinkWaitingChanged() when linkWaitingChanged != null:
+return linkWaitingChanged(_that);case _InterestsSkipped() when interestsSkipped != null:
 return interestsSkipped(_that);case _StarterPackSkipped() when starterPackSkipped != null:
 return starterPackSkipped(_that);case _TasteQuizFinished() when tasteQuizFinished != null:
 return tasteQuizFinished(_that);case _InterestToggled() when interestToggled != null:
@@ -74,8 +75,7 @@ return starterPackConfirmed(_that);case _StarterPackReloadRequested() when start
 return starterPackReloadRequested(_that);case _FirstWallpaperActionRequested() when firstWallpaperActionRequested != null:
 return firstWallpaperActionRequested(_that);case _FirstWallpaperActionCompleted() when firstWallpaperActionCompleted != null:
 return firstWallpaperActionCompleted(_that);case _FirstWallpaperStepContinued() when firstWallpaperStepContinued != null:
-return firstWallpaperStepContinued(_that);case _PaywallResultReceived() when paywallResultReceived != null:
-return paywallResultReceived(_that);case _CompletionRetried() when completionRetried != null:
+return firstWallpaperStepContinued(_that);case _CompletionRetried() when completionRetried != null:
 return completionRetried(_that);case _StepBack() when stepBack != null:
 return stepBack(_that);case _AiGenerationRequested() when aiGenerationRequested != null:
 return aiGenerationRequested(_that);case _AiGenerationCompleted() when aiGenerationCompleted != null:
@@ -99,7 +99,7 @@ return aiStyleSelected(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( _Started value)  started,required TResult Function( _AuthCompleted value)  authCompleted,required TResult Function( _GuestBrowseStarted value)  guestBrowseStarted,required TResult Function( _AuthLoadingChanged value)  authLoadingChanged,required TResult Function( _LoadRetried value)  loadRetried,required TResult Function( _InterestsSkipped value)  interestsSkipped,required TResult Function( _StarterPackSkipped value)  starterPackSkipped,required TResult Function( _TasteQuizFinished value)  tasteQuizFinished,required TResult Function( _InterestToggled value)  interestToggled,required TResult Function( _InterestsConfirmed value)  interestsConfirmed,required TResult Function( _CreatorFollowToggled value)  creatorFollowToggled,required TResult Function( _StarterPackConfirmed value)  starterPackConfirmed,required TResult Function( _StarterPackReloadRequested value)  starterPackReloadRequested,required TResult Function( _FirstWallpaperActionRequested value)  firstWallpaperActionRequested,required TResult Function( _FirstWallpaperActionCompleted value)  firstWallpaperActionCompleted,required TResult Function( _FirstWallpaperStepContinued value)  firstWallpaperStepContinued,required TResult Function( _PaywallResultReceived value)  paywallResultReceived,required TResult Function( _CompletionRetried value)  completionRetried,required TResult Function( _StepBack value)  stepBack,required TResult Function( _AiGenerationRequested value)  aiGenerationRequested,required TResult Function( _AiGenerationCompleted value)  aiGenerationCompleted,required TResult Function( _AiGenerationStepContinued value)  aiGenerationStepContinued,required TResult Function( _AiStyleSelected value)  aiStyleSelected,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( _Started value)  started,required TResult Function( _AuthCompleted value)  authCompleted,required TResult Function( _GuestBrowseStarted value)  guestBrowseStarted,required TResult Function( _AuthLoadingChanged value)  authLoadingChanged,required TResult Function( _LoadRetried value)  loadRetried,required TResult Function( _LinkWaitingChanged value)  linkWaitingChanged,required TResult Function( _InterestsSkipped value)  interestsSkipped,required TResult Function( _StarterPackSkipped value)  starterPackSkipped,required TResult Function( _TasteQuizFinished value)  tasteQuizFinished,required TResult Function( _InterestToggled value)  interestToggled,required TResult Function( _InterestsConfirmed value)  interestsConfirmed,required TResult Function( _CreatorFollowToggled value)  creatorFollowToggled,required TResult Function( _StarterPackConfirmed value)  starterPackConfirmed,required TResult Function( _StarterPackReloadRequested value)  starterPackReloadRequested,required TResult Function( _FirstWallpaperActionRequested value)  firstWallpaperActionRequested,required TResult Function( _FirstWallpaperActionCompleted value)  firstWallpaperActionCompleted,required TResult Function( _FirstWallpaperStepContinued value)  firstWallpaperStepContinued,required TResult Function( _CompletionRetried value)  completionRetried,required TResult Function( _StepBack value)  stepBack,required TResult Function( _AiGenerationRequested value)  aiGenerationRequested,required TResult Function( _AiGenerationCompleted value)  aiGenerationCompleted,required TResult Function( _AiGenerationStepContinued value)  aiGenerationStepContinued,required TResult Function( _AiStyleSelected value)  aiStyleSelected,}){
 final _that = this;
 switch (_that) {
 case _Started():
@@ -107,7 +107,8 @@ return started(_that);case _AuthCompleted():
 return authCompleted(_that);case _GuestBrowseStarted():
 return guestBrowseStarted(_that);case _AuthLoadingChanged():
 return authLoadingChanged(_that);case _LoadRetried():
-return loadRetried(_that);case _InterestsSkipped():
+return loadRetried(_that);case _LinkWaitingChanged():
+return linkWaitingChanged(_that);case _InterestsSkipped():
 return interestsSkipped(_that);case _StarterPackSkipped():
 return starterPackSkipped(_that);case _TasteQuizFinished():
 return tasteQuizFinished(_that);case _InterestToggled():
@@ -118,8 +119,7 @@ return starterPackConfirmed(_that);case _StarterPackReloadRequested():
 return starterPackReloadRequested(_that);case _FirstWallpaperActionRequested():
 return firstWallpaperActionRequested(_that);case _FirstWallpaperActionCompleted():
 return firstWallpaperActionCompleted(_that);case _FirstWallpaperStepContinued():
-return firstWallpaperStepContinued(_that);case _PaywallResultReceived():
-return paywallResultReceived(_that);case _CompletionRetried():
+return firstWallpaperStepContinued(_that);case _CompletionRetried():
 return completionRetried(_that);case _StepBack():
 return stepBack(_that);case _AiGenerationRequested():
 return aiGenerationRequested(_that);case _AiGenerationCompleted():
@@ -142,7 +142,7 @@ return aiStyleSelected(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( _Started value)?  started,TResult? Function( _AuthCompleted value)?  authCompleted,TResult? Function( _GuestBrowseStarted value)?  guestBrowseStarted,TResult? Function( _AuthLoadingChanged value)?  authLoadingChanged,TResult? Function( _LoadRetried value)?  loadRetried,TResult? Function( _InterestsSkipped value)?  interestsSkipped,TResult? Function( _StarterPackSkipped value)?  starterPackSkipped,TResult? Function( _TasteQuizFinished value)?  tasteQuizFinished,TResult? Function( _InterestToggled value)?  interestToggled,TResult? Function( _InterestsConfirmed value)?  interestsConfirmed,TResult? Function( _CreatorFollowToggled value)?  creatorFollowToggled,TResult? Function( _StarterPackConfirmed value)?  starterPackConfirmed,TResult? Function( _StarterPackReloadRequested value)?  starterPackReloadRequested,TResult? Function( _FirstWallpaperActionRequested value)?  firstWallpaperActionRequested,TResult? Function( _FirstWallpaperActionCompleted value)?  firstWallpaperActionCompleted,TResult? Function( _FirstWallpaperStepContinued value)?  firstWallpaperStepContinued,TResult? Function( _PaywallResultReceived value)?  paywallResultReceived,TResult? Function( _CompletionRetried value)?  completionRetried,TResult? Function( _StepBack value)?  stepBack,TResult? Function( _AiGenerationRequested value)?  aiGenerationRequested,TResult? Function( _AiGenerationCompleted value)?  aiGenerationCompleted,TResult? Function( _AiGenerationStepContinued value)?  aiGenerationStepContinued,TResult? Function( _AiStyleSelected value)?  aiStyleSelected,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( _Started value)?  started,TResult? Function( _AuthCompleted value)?  authCompleted,TResult? Function( _GuestBrowseStarted value)?  guestBrowseStarted,TResult? Function( _AuthLoadingChanged value)?  authLoadingChanged,TResult? Function( _LoadRetried value)?  loadRetried,TResult? Function( _LinkWaitingChanged value)?  linkWaitingChanged,TResult? Function( _InterestsSkipped value)?  interestsSkipped,TResult? Function( _StarterPackSkipped value)?  starterPackSkipped,TResult? Function( _TasteQuizFinished value)?  tasteQuizFinished,TResult? Function( _InterestToggled value)?  interestToggled,TResult? Function( _InterestsConfirmed value)?  interestsConfirmed,TResult? Function( _CreatorFollowToggled value)?  creatorFollowToggled,TResult? Function( _StarterPackConfirmed value)?  starterPackConfirmed,TResult? Function( _StarterPackReloadRequested value)?  starterPackReloadRequested,TResult? Function( _FirstWallpaperActionRequested value)?  firstWallpaperActionRequested,TResult? Function( _FirstWallpaperActionCompleted value)?  firstWallpaperActionCompleted,TResult? Function( _FirstWallpaperStepContinued value)?  firstWallpaperStepContinued,TResult? Function( _CompletionRetried value)?  completionRetried,TResult? Function( _StepBack value)?  stepBack,TResult? Function( _AiGenerationRequested value)?  aiGenerationRequested,TResult? Function( _AiGenerationCompleted value)?  aiGenerationCompleted,TResult? Function( _AiGenerationStepContinued value)?  aiGenerationStepContinued,TResult? Function( _AiStyleSelected value)?  aiStyleSelected,}){
 final _that = this;
 switch (_that) {
 case _Started() when started != null:
@@ -150,7 +150,8 @@ return started(_that);case _AuthCompleted() when authCompleted != null:
 return authCompleted(_that);case _GuestBrowseStarted() when guestBrowseStarted != null:
 return guestBrowseStarted(_that);case _AuthLoadingChanged() when authLoadingChanged != null:
 return authLoadingChanged(_that);case _LoadRetried() when loadRetried != null:
-return loadRetried(_that);case _InterestsSkipped() when interestsSkipped != null:
+return loadRetried(_that);case _LinkWaitingChanged() when linkWaitingChanged != null:
+return linkWaitingChanged(_that);case _InterestsSkipped() when interestsSkipped != null:
 return interestsSkipped(_that);case _StarterPackSkipped() when starterPackSkipped != null:
 return starterPackSkipped(_that);case _TasteQuizFinished() when tasteQuizFinished != null:
 return tasteQuizFinished(_that);case _InterestToggled() when interestToggled != null:
@@ -161,8 +162,7 @@ return starterPackConfirmed(_that);case _StarterPackReloadRequested() when start
 return starterPackReloadRequested(_that);case _FirstWallpaperActionRequested() when firstWallpaperActionRequested != null:
 return firstWallpaperActionRequested(_that);case _FirstWallpaperActionCompleted() when firstWallpaperActionCompleted != null:
 return firstWallpaperActionCompleted(_that);case _FirstWallpaperStepContinued() when firstWallpaperStepContinued != null:
-return firstWallpaperStepContinued(_that);case _PaywallResultReceived() when paywallResultReceived != null:
-return paywallResultReceived(_that);case _CompletionRetried() when completionRetried != null:
+return firstWallpaperStepContinued(_that);case _CompletionRetried() when completionRetried != null:
 return completionRetried(_that);case _StepBack() when stepBack != null:
 return stepBack(_that);case _AiGenerationRequested() when aiGenerationRequested != null:
 return aiGenerationRequested(_that);case _AiGenerationCompleted() when aiGenerationCompleted != null:
@@ -185,14 +185,15 @@ return aiStyleSelected(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  started,TResult Function()?  authCompleted,TResult Function()?  guestBrowseStarted,TResult Function( bool isLoading)?  authLoadingChanged,TResult Function()?  loadRetried,TResult Function()?  interestsSkipped,TResult Function()?  starterPackSkipped,TResult Function( bool completed)?  tasteQuizFinished,TResult Function( String categoryName)?  interestToggled,TResult Function()?  interestsConfirmed,TResult Function( String creatorEmail)?  creatorFollowToggled,TResult Function()?  starterPackConfirmed,TResult Function()?  starterPackReloadRequested,TResult Function()?  firstWallpaperActionRequested,TResult Function( bool success,  int elapsedMs,  String? errorCode,  WallpaperTarget? target)?  firstWallpaperActionCompleted,TResult Function()?  firstWallpaperStepContinued,TResult Function( bool didPurchase)?  paywallResultReceived,TResult Function()?  completionRetried,TResult Function()?  stepBack,TResult Function( String targetSize)?  aiGenerationRequested,TResult Function( String? imageUrl,  String? thumbnailUrl)?  aiGenerationCompleted,TResult Function()?  aiGenerationStepContinued,TResult Function( AiStylePreset style)?  aiStyleSelected,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  started,TResult Function()?  authCompleted,TResult Function()?  guestBrowseStarted,TResult Function( bool isLoading)?  authLoadingChanged,TResult Function()?  loadRetried,TResult Function( bool waiting)?  linkWaitingChanged,TResult Function()?  interestsSkipped,TResult Function()?  starterPackSkipped,TResult Function( bool completed)?  tasteQuizFinished,TResult Function( String categoryName)?  interestToggled,TResult Function()?  interestsConfirmed,TResult Function( String creatorEmail)?  creatorFollowToggled,TResult Function()?  starterPackConfirmed,TResult Function()?  starterPackReloadRequested,TResult Function()?  firstWallpaperActionRequested,TResult Function( bool success,  int elapsedMs,  String? errorCode,  WallpaperTarget? target)?  firstWallpaperActionCompleted,TResult Function()?  firstWallpaperStepContinued,TResult Function()?  completionRetried,TResult Function()?  stepBack,TResult Function( String targetSize)?  aiGenerationRequested,TResult Function( String? imageUrl,  String? thumbnailUrl)?  aiGenerationCompleted,TResult Function()?  aiGenerationStepContinued,TResult Function( AiStylePreset style)?  aiStyleSelected,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started();case _AuthCompleted() when authCompleted != null:
 return authCompleted();case _GuestBrowseStarted() when guestBrowseStarted != null:
 return guestBrowseStarted();case _AuthLoadingChanged() when authLoadingChanged != null:
 return authLoadingChanged(_that.isLoading);case _LoadRetried() when loadRetried != null:
-return loadRetried();case _InterestsSkipped() when interestsSkipped != null:
+return loadRetried();case _LinkWaitingChanged() when linkWaitingChanged != null:
+return linkWaitingChanged(_that.waiting);case _InterestsSkipped() when interestsSkipped != null:
 return interestsSkipped();case _StarterPackSkipped() when starterPackSkipped != null:
 return starterPackSkipped();case _TasteQuizFinished() when tasteQuizFinished != null:
 return tasteQuizFinished(_that.completed);case _InterestToggled() when interestToggled != null:
@@ -203,8 +204,7 @@ return starterPackConfirmed();case _StarterPackReloadRequested() when starterPac
 return starterPackReloadRequested();case _FirstWallpaperActionRequested() when firstWallpaperActionRequested != null:
 return firstWallpaperActionRequested();case _FirstWallpaperActionCompleted() when firstWallpaperActionCompleted != null:
 return firstWallpaperActionCompleted(_that.success,_that.elapsedMs,_that.errorCode,_that.target);case _FirstWallpaperStepContinued() when firstWallpaperStepContinued != null:
-return firstWallpaperStepContinued();case _PaywallResultReceived() when paywallResultReceived != null:
-return paywallResultReceived(_that.didPurchase);case _CompletionRetried() when completionRetried != null:
+return firstWallpaperStepContinued();case _CompletionRetried() when completionRetried != null:
 return completionRetried();case _StepBack() when stepBack != null:
 return stepBack();case _AiGenerationRequested() when aiGenerationRequested != null:
 return aiGenerationRequested(_that.targetSize);case _AiGenerationCompleted() when aiGenerationCompleted != null:
@@ -228,14 +228,15 @@ return aiStyleSelected(_that.style);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  started,required TResult Function()  authCompleted,required TResult Function()  guestBrowseStarted,required TResult Function( bool isLoading)  authLoadingChanged,required TResult Function()  loadRetried,required TResult Function()  interestsSkipped,required TResult Function()  starterPackSkipped,required TResult Function( bool completed)  tasteQuizFinished,required TResult Function( String categoryName)  interestToggled,required TResult Function()  interestsConfirmed,required TResult Function( String creatorEmail)  creatorFollowToggled,required TResult Function()  starterPackConfirmed,required TResult Function()  starterPackReloadRequested,required TResult Function()  firstWallpaperActionRequested,required TResult Function( bool success,  int elapsedMs,  String? errorCode,  WallpaperTarget? target)  firstWallpaperActionCompleted,required TResult Function()  firstWallpaperStepContinued,required TResult Function( bool didPurchase)  paywallResultReceived,required TResult Function()  completionRetried,required TResult Function()  stepBack,required TResult Function( String targetSize)  aiGenerationRequested,required TResult Function( String? imageUrl,  String? thumbnailUrl)  aiGenerationCompleted,required TResult Function()  aiGenerationStepContinued,required TResult Function( AiStylePreset style)  aiStyleSelected,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  started,required TResult Function()  authCompleted,required TResult Function()  guestBrowseStarted,required TResult Function( bool isLoading)  authLoadingChanged,required TResult Function()  loadRetried,required TResult Function( bool waiting)  linkWaitingChanged,required TResult Function()  interestsSkipped,required TResult Function()  starterPackSkipped,required TResult Function( bool completed)  tasteQuizFinished,required TResult Function( String categoryName)  interestToggled,required TResult Function()  interestsConfirmed,required TResult Function( String creatorEmail)  creatorFollowToggled,required TResult Function()  starterPackConfirmed,required TResult Function()  starterPackReloadRequested,required TResult Function()  firstWallpaperActionRequested,required TResult Function( bool success,  int elapsedMs,  String? errorCode,  WallpaperTarget? target)  firstWallpaperActionCompleted,required TResult Function()  firstWallpaperStepContinued,required TResult Function()  completionRetried,required TResult Function()  stepBack,required TResult Function( String targetSize)  aiGenerationRequested,required TResult Function( String? imageUrl,  String? thumbnailUrl)  aiGenerationCompleted,required TResult Function()  aiGenerationStepContinued,required TResult Function( AiStylePreset style)  aiStyleSelected,}) {final _that = this;
 switch (_that) {
 case _Started():
 return started();case _AuthCompleted():
 return authCompleted();case _GuestBrowseStarted():
 return guestBrowseStarted();case _AuthLoadingChanged():
 return authLoadingChanged(_that.isLoading);case _LoadRetried():
-return loadRetried();case _InterestsSkipped():
+return loadRetried();case _LinkWaitingChanged():
+return linkWaitingChanged(_that.waiting);case _InterestsSkipped():
 return interestsSkipped();case _StarterPackSkipped():
 return starterPackSkipped();case _TasteQuizFinished():
 return tasteQuizFinished(_that.completed);case _InterestToggled():
@@ -246,8 +247,7 @@ return starterPackConfirmed();case _StarterPackReloadRequested():
 return starterPackReloadRequested();case _FirstWallpaperActionRequested():
 return firstWallpaperActionRequested();case _FirstWallpaperActionCompleted():
 return firstWallpaperActionCompleted(_that.success,_that.elapsedMs,_that.errorCode,_that.target);case _FirstWallpaperStepContinued():
-return firstWallpaperStepContinued();case _PaywallResultReceived():
-return paywallResultReceived(_that.didPurchase);case _CompletionRetried():
+return firstWallpaperStepContinued();case _CompletionRetried():
 return completionRetried();case _StepBack():
 return stepBack();case _AiGenerationRequested():
 return aiGenerationRequested(_that.targetSize);case _AiGenerationCompleted():
@@ -270,14 +270,15 @@ return aiStyleSelected(_that.style);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  started,TResult? Function()?  authCompleted,TResult? Function()?  guestBrowseStarted,TResult? Function( bool isLoading)?  authLoadingChanged,TResult? Function()?  loadRetried,TResult? Function()?  interestsSkipped,TResult? Function()?  starterPackSkipped,TResult? Function( bool completed)?  tasteQuizFinished,TResult? Function( String categoryName)?  interestToggled,TResult? Function()?  interestsConfirmed,TResult? Function( String creatorEmail)?  creatorFollowToggled,TResult? Function()?  starterPackConfirmed,TResult? Function()?  starterPackReloadRequested,TResult? Function()?  firstWallpaperActionRequested,TResult? Function( bool success,  int elapsedMs,  String? errorCode,  WallpaperTarget? target)?  firstWallpaperActionCompleted,TResult? Function()?  firstWallpaperStepContinued,TResult? Function( bool didPurchase)?  paywallResultReceived,TResult? Function()?  completionRetried,TResult? Function()?  stepBack,TResult? Function( String targetSize)?  aiGenerationRequested,TResult? Function( String? imageUrl,  String? thumbnailUrl)?  aiGenerationCompleted,TResult? Function()?  aiGenerationStepContinued,TResult? Function( AiStylePreset style)?  aiStyleSelected,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  started,TResult? Function()?  authCompleted,TResult? Function()?  guestBrowseStarted,TResult? Function( bool isLoading)?  authLoadingChanged,TResult? Function()?  loadRetried,TResult? Function( bool waiting)?  linkWaitingChanged,TResult? Function()?  interestsSkipped,TResult? Function()?  starterPackSkipped,TResult? Function( bool completed)?  tasteQuizFinished,TResult? Function( String categoryName)?  interestToggled,TResult? Function()?  interestsConfirmed,TResult? Function( String creatorEmail)?  creatorFollowToggled,TResult? Function()?  starterPackConfirmed,TResult? Function()?  starterPackReloadRequested,TResult? Function()?  firstWallpaperActionRequested,TResult? Function( bool success,  int elapsedMs,  String? errorCode,  WallpaperTarget? target)?  firstWallpaperActionCompleted,TResult? Function()?  firstWallpaperStepContinued,TResult? Function()?  completionRetried,TResult? Function()?  stepBack,TResult? Function( String targetSize)?  aiGenerationRequested,TResult? Function( String? imageUrl,  String? thumbnailUrl)?  aiGenerationCompleted,TResult? Function()?  aiGenerationStepContinued,TResult? Function( AiStylePreset style)?  aiStyleSelected,}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started();case _AuthCompleted() when authCompleted != null:
 return authCompleted();case _GuestBrowseStarted() when guestBrowseStarted != null:
 return guestBrowseStarted();case _AuthLoadingChanged() when authLoadingChanged != null:
 return authLoadingChanged(_that.isLoading);case _LoadRetried() when loadRetried != null:
-return loadRetried();case _InterestsSkipped() when interestsSkipped != null:
+return loadRetried();case _LinkWaitingChanged() when linkWaitingChanged != null:
+return linkWaitingChanged(_that.waiting);case _InterestsSkipped() when interestsSkipped != null:
 return interestsSkipped();case _StarterPackSkipped() when starterPackSkipped != null:
 return starterPackSkipped();case _TasteQuizFinished() when tasteQuizFinished != null:
 return tasteQuizFinished(_that.completed);case _InterestToggled() when interestToggled != null:
@@ -288,8 +289,7 @@ return starterPackConfirmed();case _StarterPackReloadRequested() when starterPac
 return starterPackReloadRequested();case _FirstWallpaperActionRequested() when firstWallpaperActionRequested != null:
 return firstWallpaperActionRequested();case _FirstWallpaperActionCompleted() when firstWallpaperActionCompleted != null:
 return firstWallpaperActionCompleted(_that.success,_that.elapsedMs,_that.errorCode,_that.target);case _FirstWallpaperStepContinued() when firstWallpaperStepContinued != null:
-return firstWallpaperStepContinued();case _PaywallResultReceived() when paywallResultReceived != null:
-return paywallResultReceived(_that.didPurchase);case _CompletionRetried() when completionRetried != null:
+return firstWallpaperStepContinued();case _CompletionRetried() when completionRetried != null:
 return completionRetried();case _StepBack() when stepBack != null:
 return stepBack();case _AiGenerationRequested() when aiGenerationRequested != null:
 return aiGenerationRequested(_that.targetSize);case _AiGenerationCompleted() when aiGenerationCompleted != null:
@@ -496,6 +496,72 @@ String toString() {
 
 
 
+
+/// @nodoc
+
+
+class _LinkWaitingChanged implements OnboardingV2Event {
+  const _LinkWaitingChanged({required this.waiting});
+  
+
+ final  bool waiting;
+
+/// Create a copy of OnboardingV2Event
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$LinkWaitingChangedCopyWith<_LinkWaitingChanged> get copyWith => __$LinkWaitingChangedCopyWithImpl<_LinkWaitingChanged>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _LinkWaitingChanged&&(identical(other.waiting, waiting) || other.waiting == waiting));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,waiting);
+
+@override
+String toString() {
+  return 'OnboardingV2Event.linkWaitingChanged(waiting: $waiting)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$LinkWaitingChangedCopyWith<$Res> implements $OnboardingV2EventCopyWith<$Res> {
+  factory _$LinkWaitingChangedCopyWith(_LinkWaitingChanged value, $Res Function(_LinkWaitingChanged) _then) = __$LinkWaitingChangedCopyWithImpl;
+@useResult
+$Res call({
+ bool waiting
+});
+
+
+
+
+}
+/// @nodoc
+class __$LinkWaitingChangedCopyWithImpl<$Res>
+    implements _$LinkWaitingChangedCopyWith<$Res> {
+  __$LinkWaitingChangedCopyWithImpl(this._self, this._then);
+
+  final _LinkWaitingChanged _self;
+  final $Res Function(_LinkWaitingChanged) _then;
+
+/// Create a copy of OnboardingV2Event
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? waiting = null,}) {
+  return _then(_LinkWaitingChanged(
+waiting: null == waiting ? _self.waiting : waiting // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+
+}
 
 /// @nodoc
 
@@ -990,72 +1056,6 @@ String toString() {
 
 
 
-
-/// @nodoc
-
-
-class _PaywallResultReceived implements OnboardingV2Event {
-  const _PaywallResultReceived({required this.didPurchase});
-  
-
- final  bool didPurchase;
-
-/// Create a copy of OnboardingV2Event
-/// with the given fields replaced by the non-null parameter values.
-@JsonKey(includeFromJson: false, includeToJson: false)
-@pragma('vm:prefer-inline')
-_$PaywallResultReceivedCopyWith<_PaywallResultReceived> get copyWith => __$PaywallResultReceivedCopyWithImpl<_PaywallResultReceived>(this, _$identity);
-
-
-
-@override
-bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PaywallResultReceived&&(identical(other.didPurchase, didPurchase) || other.didPurchase == didPurchase));
-}
-
-
-@override
-int get hashCode => Object.hash(runtimeType,didPurchase);
-
-@override
-String toString() {
-  return 'OnboardingV2Event.paywallResultReceived(didPurchase: $didPurchase)';
-}
-
-
-}
-
-/// @nodoc
-abstract mixin class _$PaywallResultReceivedCopyWith<$Res> implements $OnboardingV2EventCopyWith<$Res> {
-  factory _$PaywallResultReceivedCopyWith(_PaywallResultReceived value, $Res Function(_PaywallResultReceived) _then) = __$PaywallResultReceivedCopyWithImpl;
-@useResult
-$Res call({
- bool didPurchase
-});
-
-
-
-
-}
-/// @nodoc
-class __$PaywallResultReceivedCopyWithImpl<$Res>
-    implements _$PaywallResultReceivedCopyWith<$Res> {
-  __$PaywallResultReceivedCopyWithImpl(this._self, this._then);
-
-  final _PaywallResultReceived _self;
-  final $Res Function(_PaywallResultReceived) _then;
-
-/// Create a copy of OnboardingV2Event
-/// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? didPurchase = null,}) {
-  return _then(_PaywallResultReceived(
-didPurchase: null == didPurchase ? _self.didPurchase : didPurchase // ignore: cast_nullable_to_non_nullable
-as bool,
-  ));
-}
-
-
-}
 
 /// @nodoc
 
@@ -2473,7 +2473,8 @@ $OnboardingWallpaperVmCopyWith<$Res>? get wallpaper {
 mixin _$OnboardingV2State {
 
  OnboardingV2Step get step; LoadStatus get loadStatus; ActionStatus get actionStatus; bool get isAuthLoading; OnboardingInterestsData get interestsData; OnboardingStarterPackData get starterPackData; OnboardingWallpaperData get wallpaperData; OnboardingAiData get aiData; bool get skipInterests; bool get skipStarterPack;/// iOS guest path: the user browses without an account and only picks interests.
- bool get isGuest; OnboardingV2NavRequest? get navRequest;/// The "This or that" rounds, ready before the step shows. Null skips the step.
+ bool get isGuest; List<OnboardingV2Step> get steps;/// A wallpaper, profile or folder link waits for onboarding to end. It opens right after sign-in or guest entry.
+ bool get linkWaiting; OnboardingV2NavRequest? get navRequest;/// The "This or that" rounds, ready before the step shows. Null skips the step.
  TasteQuizPlan? get tasteQuizPlan;/// The last save failed because the session no longer works (account deleted or access denied).
  bool get sessionInvalid; bool get completionFailed;
 /// Create a copy of OnboardingV2State
@@ -2486,16 +2487,16 @@ $OnboardingV2StateCopyWith<OnboardingV2State> get copyWith => _$OnboardingV2Stat
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is OnboardingV2State&&(identical(other.step, step) || other.step == step)&&(identical(other.loadStatus, loadStatus) || other.loadStatus == loadStatus)&&(identical(other.actionStatus, actionStatus) || other.actionStatus == actionStatus)&&(identical(other.isAuthLoading, isAuthLoading) || other.isAuthLoading == isAuthLoading)&&(identical(other.interestsData, interestsData) || other.interestsData == interestsData)&&(identical(other.starterPackData, starterPackData) || other.starterPackData == starterPackData)&&(identical(other.wallpaperData, wallpaperData) || other.wallpaperData == wallpaperData)&&(identical(other.aiData, aiData) || other.aiData == aiData)&&(identical(other.skipInterests, skipInterests) || other.skipInterests == skipInterests)&&(identical(other.skipStarterPack, skipStarterPack) || other.skipStarterPack == skipStarterPack)&&(identical(other.isGuest, isGuest) || other.isGuest == isGuest)&&(identical(other.navRequest, navRequest) || other.navRequest == navRequest)&&(identical(other.tasteQuizPlan, tasteQuizPlan) || other.tasteQuizPlan == tasteQuizPlan)&&(identical(other.sessionInvalid, sessionInvalid) || other.sessionInvalid == sessionInvalid)&&(identical(other.completionFailed, completionFailed) || other.completionFailed == completionFailed));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is OnboardingV2State&&(identical(other.step, step) || other.step == step)&&(identical(other.loadStatus, loadStatus) || other.loadStatus == loadStatus)&&(identical(other.actionStatus, actionStatus) || other.actionStatus == actionStatus)&&(identical(other.isAuthLoading, isAuthLoading) || other.isAuthLoading == isAuthLoading)&&(identical(other.interestsData, interestsData) || other.interestsData == interestsData)&&(identical(other.starterPackData, starterPackData) || other.starterPackData == starterPackData)&&(identical(other.wallpaperData, wallpaperData) || other.wallpaperData == wallpaperData)&&(identical(other.aiData, aiData) || other.aiData == aiData)&&(identical(other.skipInterests, skipInterests) || other.skipInterests == skipInterests)&&(identical(other.skipStarterPack, skipStarterPack) || other.skipStarterPack == skipStarterPack)&&(identical(other.isGuest, isGuest) || other.isGuest == isGuest)&&const DeepCollectionEquality().equals(other.steps, steps)&&(identical(other.linkWaiting, linkWaiting) || other.linkWaiting == linkWaiting)&&(identical(other.navRequest, navRequest) || other.navRequest == navRequest)&&(identical(other.tasteQuizPlan, tasteQuizPlan) || other.tasteQuizPlan == tasteQuizPlan)&&(identical(other.sessionInvalid, sessionInvalid) || other.sessionInvalid == sessionInvalid)&&(identical(other.completionFailed, completionFailed) || other.completionFailed == completionFailed));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,step,loadStatus,actionStatus,isAuthLoading,interestsData,starterPackData,wallpaperData,aiData,skipInterests,skipStarterPack,isGuest,navRequest,tasteQuizPlan,sessionInvalid,completionFailed);
+int get hashCode => Object.hash(runtimeType,step,loadStatus,actionStatus,isAuthLoading,interestsData,starterPackData,wallpaperData,aiData,skipInterests,skipStarterPack,isGuest,const DeepCollectionEquality().hash(steps),linkWaiting,navRequest,tasteQuizPlan,sessionInvalid,completionFailed);
 
 @override
 String toString() {
-  return 'OnboardingV2State(step: $step, loadStatus: $loadStatus, actionStatus: $actionStatus, isAuthLoading: $isAuthLoading, interestsData: $interestsData, starterPackData: $starterPackData, wallpaperData: $wallpaperData, aiData: $aiData, skipInterests: $skipInterests, skipStarterPack: $skipStarterPack, isGuest: $isGuest, navRequest: $navRequest, tasteQuizPlan: $tasteQuizPlan, sessionInvalid: $sessionInvalid, completionFailed: $completionFailed)';
+  return 'OnboardingV2State(step: $step, loadStatus: $loadStatus, actionStatus: $actionStatus, isAuthLoading: $isAuthLoading, interestsData: $interestsData, starterPackData: $starterPackData, wallpaperData: $wallpaperData, aiData: $aiData, skipInterests: $skipInterests, skipStarterPack: $skipStarterPack, isGuest: $isGuest, steps: $steps, linkWaiting: $linkWaiting, navRequest: $navRequest, tasteQuizPlan: $tasteQuizPlan, sessionInvalid: $sessionInvalid, completionFailed: $completionFailed)';
 }
 
 
@@ -2506,7 +2507,7 @@ abstract mixin class $OnboardingV2StateCopyWith<$Res>  {
   factory $OnboardingV2StateCopyWith(OnboardingV2State value, $Res Function(OnboardingV2State) _then) = _$OnboardingV2StateCopyWithImpl;
 @useResult
 $Res call({
- OnboardingV2Step step, LoadStatus loadStatus, ActionStatus actionStatus, bool isAuthLoading, OnboardingInterestsData interestsData, OnboardingStarterPackData starterPackData, OnboardingWallpaperData wallpaperData, OnboardingAiData aiData, bool skipInterests, bool skipStarterPack, bool isGuest, OnboardingV2NavRequest? navRequest, TasteQuizPlan? tasteQuizPlan, bool sessionInvalid, bool completionFailed
+ OnboardingV2Step step, LoadStatus loadStatus, ActionStatus actionStatus, bool isAuthLoading, OnboardingInterestsData interestsData, OnboardingStarterPackData starterPackData, OnboardingWallpaperData wallpaperData, OnboardingAiData aiData, bool skipInterests, bool skipStarterPack, bool isGuest, List<OnboardingV2Step> steps, bool linkWaiting, OnboardingV2NavRequest? navRequest, TasteQuizPlan? tasteQuizPlan, bool sessionInvalid, bool completionFailed
 });
 
 
@@ -2523,7 +2524,7 @@ class _$OnboardingV2StateCopyWithImpl<$Res>
 
 /// Create a copy of OnboardingV2State
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? step = null,Object? loadStatus = null,Object? actionStatus = null,Object? isAuthLoading = null,Object? interestsData = null,Object? starterPackData = null,Object? wallpaperData = null,Object? aiData = null,Object? skipInterests = null,Object? skipStarterPack = null,Object? isGuest = null,Object? navRequest = freezed,Object? tasteQuizPlan = freezed,Object? sessionInvalid = null,Object? completionFailed = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? step = null,Object? loadStatus = null,Object? actionStatus = null,Object? isAuthLoading = null,Object? interestsData = null,Object? starterPackData = null,Object? wallpaperData = null,Object? aiData = null,Object? skipInterests = null,Object? skipStarterPack = null,Object? isGuest = null,Object? steps = null,Object? linkWaiting = null,Object? navRequest = freezed,Object? tasteQuizPlan = freezed,Object? sessionInvalid = null,Object? completionFailed = null,}) {
   return _then(_self.copyWith(
 step: null == step ? _self.step : step // ignore: cast_nullable_to_non_nullable
 as OnboardingV2Step,loadStatus: null == loadStatus ? _self.loadStatus : loadStatus // ignore: cast_nullable_to_non_nullable
@@ -2536,6 +2537,8 @@ as OnboardingWallpaperData,aiData: null == aiData ? _self.aiData : aiData // ign
 as OnboardingAiData,skipInterests: null == skipInterests ? _self.skipInterests : skipInterests // ignore: cast_nullable_to_non_nullable
 as bool,skipStarterPack: null == skipStarterPack ? _self.skipStarterPack : skipStarterPack // ignore: cast_nullable_to_non_nullable
 as bool,isGuest: null == isGuest ? _self.isGuest : isGuest // ignore: cast_nullable_to_non_nullable
+as bool,steps: null == steps ? _self.steps : steps // ignore: cast_nullable_to_non_nullable
+as List<OnboardingV2Step>,linkWaiting: null == linkWaiting ? _self.linkWaiting : linkWaiting // ignore: cast_nullable_to_non_nullable
 as bool,navRequest: freezed == navRequest ? _self.navRequest : navRequest // ignore: cast_nullable_to_non_nullable
 as OnboardingV2NavRequest?,tasteQuizPlan: freezed == tasteQuizPlan ? _self.tasteQuizPlan : tasteQuizPlan // ignore: cast_nullable_to_non_nullable
 as TasteQuizPlan?,sessionInvalid: null == sessionInvalid ? _self.sessionInvalid : sessionInvalid // ignore: cast_nullable_to_non_nullable
@@ -2661,10 +2664,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( OnboardingV2Step step,  LoadStatus loadStatus,  ActionStatus actionStatus,  bool isAuthLoading,  OnboardingInterestsData interestsData,  OnboardingStarterPackData starterPackData,  OnboardingWallpaperData wallpaperData,  OnboardingAiData aiData,  bool skipInterests,  bool skipStarterPack,  bool isGuest,  OnboardingV2NavRequest? navRequest,  TasteQuizPlan? tasteQuizPlan,  bool sessionInvalid,  bool completionFailed)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( OnboardingV2Step step,  LoadStatus loadStatus,  ActionStatus actionStatus,  bool isAuthLoading,  OnboardingInterestsData interestsData,  OnboardingStarterPackData starterPackData,  OnboardingWallpaperData wallpaperData,  OnboardingAiData aiData,  bool skipInterests,  bool skipStarterPack,  bool isGuest,  List<OnboardingV2Step> steps,  bool linkWaiting,  OnboardingV2NavRequest? navRequest,  TasteQuizPlan? tasteQuizPlan,  bool sessionInvalid,  bool completionFailed)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _OnboardingV2State() when $default != null:
-return $default(_that.step,_that.loadStatus,_that.actionStatus,_that.isAuthLoading,_that.interestsData,_that.starterPackData,_that.wallpaperData,_that.aiData,_that.skipInterests,_that.skipStarterPack,_that.isGuest,_that.navRequest,_that.tasteQuizPlan,_that.sessionInvalid,_that.completionFailed);case _:
+return $default(_that.step,_that.loadStatus,_that.actionStatus,_that.isAuthLoading,_that.interestsData,_that.starterPackData,_that.wallpaperData,_that.aiData,_that.skipInterests,_that.skipStarterPack,_that.isGuest,_that.steps,_that.linkWaiting,_that.navRequest,_that.tasteQuizPlan,_that.sessionInvalid,_that.completionFailed);case _:
   return orElse();
 
 }
@@ -2682,10 +2685,10 @@ return $default(_that.step,_that.loadStatus,_that.actionStatus,_that.isAuthLoadi
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( OnboardingV2Step step,  LoadStatus loadStatus,  ActionStatus actionStatus,  bool isAuthLoading,  OnboardingInterestsData interestsData,  OnboardingStarterPackData starterPackData,  OnboardingWallpaperData wallpaperData,  OnboardingAiData aiData,  bool skipInterests,  bool skipStarterPack,  bool isGuest,  OnboardingV2NavRequest? navRequest,  TasteQuizPlan? tasteQuizPlan,  bool sessionInvalid,  bool completionFailed)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( OnboardingV2Step step,  LoadStatus loadStatus,  ActionStatus actionStatus,  bool isAuthLoading,  OnboardingInterestsData interestsData,  OnboardingStarterPackData starterPackData,  OnboardingWallpaperData wallpaperData,  OnboardingAiData aiData,  bool skipInterests,  bool skipStarterPack,  bool isGuest,  List<OnboardingV2Step> steps,  bool linkWaiting,  OnboardingV2NavRequest? navRequest,  TasteQuizPlan? tasteQuizPlan,  bool sessionInvalid,  bool completionFailed)  $default,) {final _that = this;
 switch (_that) {
 case _OnboardingV2State():
-return $default(_that.step,_that.loadStatus,_that.actionStatus,_that.isAuthLoading,_that.interestsData,_that.starterPackData,_that.wallpaperData,_that.aiData,_that.skipInterests,_that.skipStarterPack,_that.isGuest,_that.navRequest,_that.tasteQuizPlan,_that.sessionInvalid,_that.completionFailed);case _:
+return $default(_that.step,_that.loadStatus,_that.actionStatus,_that.isAuthLoading,_that.interestsData,_that.starterPackData,_that.wallpaperData,_that.aiData,_that.skipInterests,_that.skipStarterPack,_that.isGuest,_that.steps,_that.linkWaiting,_that.navRequest,_that.tasteQuizPlan,_that.sessionInvalid,_that.completionFailed);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -2702,10 +2705,10 @@ return $default(_that.step,_that.loadStatus,_that.actionStatus,_that.isAuthLoadi
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( OnboardingV2Step step,  LoadStatus loadStatus,  ActionStatus actionStatus,  bool isAuthLoading,  OnboardingInterestsData interestsData,  OnboardingStarterPackData starterPackData,  OnboardingWallpaperData wallpaperData,  OnboardingAiData aiData,  bool skipInterests,  bool skipStarterPack,  bool isGuest,  OnboardingV2NavRequest? navRequest,  TasteQuizPlan? tasteQuizPlan,  bool sessionInvalid,  bool completionFailed)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( OnboardingV2Step step,  LoadStatus loadStatus,  ActionStatus actionStatus,  bool isAuthLoading,  OnboardingInterestsData interestsData,  OnboardingStarterPackData starterPackData,  OnboardingWallpaperData wallpaperData,  OnboardingAiData aiData,  bool skipInterests,  bool skipStarterPack,  bool isGuest,  List<OnboardingV2Step> steps,  bool linkWaiting,  OnboardingV2NavRequest? navRequest,  TasteQuizPlan? tasteQuizPlan,  bool sessionInvalid,  bool completionFailed)?  $default,) {final _that = this;
 switch (_that) {
 case _OnboardingV2State() when $default != null:
-return $default(_that.step,_that.loadStatus,_that.actionStatus,_that.isAuthLoading,_that.interestsData,_that.starterPackData,_that.wallpaperData,_that.aiData,_that.skipInterests,_that.skipStarterPack,_that.isGuest,_that.navRequest,_that.tasteQuizPlan,_that.sessionInvalid,_that.completionFailed);case _:
+return $default(_that.step,_that.loadStatus,_that.actionStatus,_that.isAuthLoading,_that.interestsData,_that.starterPackData,_that.wallpaperData,_that.aiData,_that.skipInterests,_that.skipStarterPack,_that.isGuest,_that.steps,_that.linkWaiting,_that.navRequest,_that.tasteQuizPlan,_that.sessionInvalid,_that.completionFailed);case _:
   return null;
 
 }
@@ -2717,7 +2720,7 @@ return $default(_that.step,_that.loadStatus,_that.actionStatus,_that.isAuthLoadi
 
 
 class _OnboardingV2State implements OnboardingV2State {
-  const _OnboardingV2State({required this.step, required this.loadStatus, required this.actionStatus, required this.isAuthLoading, required this.interestsData, required this.starterPackData, required this.wallpaperData, required this.aiData, required this.skipInterests, required this.skipStarterPack, required this.isGuest, this.navRequest, this.tasteQuizPlan, this.sessionInvalid = false, this.completionFailed = false});
+  const _OnboardingV2State({required this.step, required this.loadStatus, required this.actionStatus, required this.isAuthLoading, required this.interestsData, required this.starterPackData, required this.wallpaperData, required this.aiData, required this.skipInterests, required this.skipStarterPack, required this.isGuest, final  List<OnboardingV2Step> steps = onboardingSteps, this.linkWaiting = false, this.navRequest, this.tasteQuizPlan, this.sessionInvalid = false, this.completionFailed = false}): _steps = steps;
   
 
 @override final  OnboardingV2Step step;
@@ -2732,6 +2735,15 @@ class _OnboardingV2State implements OnboardingV2State {
 @override final  bool skipStarterPack;
 /// iOS guest path: the user browses without an account and only picks interests.
 @override final  bool isGuest;
+ final  List<OnboardingV2Step> _steps;
+@override@JsonKey() List<OnboardingV2Step> get steps {
+  if (_steps is EqualUnmodifiableListView) return _steps;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_steps);
+}
+
+/// A wallpaper, profile or folder link waits for onboarding to end. It opens right after sign-in or guest entry.
+@override@JsonKey() final  bool linkWaiting;
 @override final  OnboardingV2NavRequest? navRequest;
 /// The "This or that" rounds, ready before the step shows. Null skips the step.
 @override final  TasteQuizPlan? tasteQuizPlan;
@@ -2749,16 +2761,16 @@ _$OnboardingV2StateCopyWith<_OnboardingV2State> get copyWith => __$OnboardingV2S
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _OnboardingV2State&&(identical(other.step, step) || other.step == step)&&(identical(other.loadStatus, loadStatus) || other.loadStatus == loadStatus)&&(identical(other.actionStatus, actionStatus) || other.actionStatus == actionStatus)&&(identical(other.isAuthLoading, isAuthLoading) || other.isAuthLoading == isAuthLoading)&&(identical(other.interestsData, interestsData) || other.interestsData == interestsData)&&(identical(other.starterPackData, starterPackData) || other.starterPackData == starterPackData)&&(identical(other.wallpaperData, wallpaperData) || other.wallpaperData == wallpaperData)&&(identical(other.aiData, aiData) || other.aiData == aiData)&&(identical(other.skipInterests, skipInterests) || other.skipInterests == skipInterests)&&(identical(other.skipStarterPack, skipStarterPack) || other.skipStarterPack == skipStarterPack)&&(identical(other.isGuest, isGuest) || other.isGuest == isGuest)&&(identical(other.navRequest, navRequest) || other.navRequest == navRequest)&&(identical(other.tasteQuizPlan, tasteQuizPlan) || other.tasteQuizPlan == tasteQuizPlan)&&(identical(other.sessionInvalid, sessionInvalid) || other.sessionInvalid == sessionInvalid)&&(identical(other.completionFailed, completionFailed) || other.completionFailed == completionFailed));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _OnboardingV2State&&(identical(other.step, step) || other.step == step)&&(identical(other.loadStatus, loadStatus) || other.loadStatus == loadStatus)&&(identical(other.actionStatus, actionStatus) || other.actionStatus == actionStatus)&&(identical(other.isAuthLoading, isAuthLoading) || other.isAuthLoading == isAuthLoading)&&(identical(other.interestsData, interestsData) || other.interestsData == interestsData)&&(identical(other.starterPackData, starterPackData) || other.starterPackData == starterPackData)&&(identical(other.wallpaperData, wallpaperData) || other.wallpaperData == wallpaperData)&&(identical(other.aiData, aiData) || other.aiData == aiData)&&(identical(other.skipInterests, skipInterests) || other.skipInterests == skipInterests)&&(identical(other.skipStarterPack, skipStarterPack) || other.skipStarterPack == skipStarterPack)&&(identical(other.isGuest, isGuest) || other.isGuest == isGuest)&&const DeepCollectionEquality().equals(other._steps, _steps)&&(identical(other.linkWaiting, linkWaiting) || other.linkWaiting == linkWaiting)&&(identical(other.navRequest, navRequest) || other.navRequest == navRequest)&&(identical(other.tasteQuizPlan, tasteQuizPlan) || other.tasteQuizPlan == tasteQuizPlan)&&(identical(other.sessionInvalid, sessionInvalid) || other.sessionInvalid == sessionInvalid)&&(identical(other.completionFailed, completionFailed) || other.completionFailed == completionFailed));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,step,loadStatus,actionStatus,isAuthLoading,interestsData,starterPackData,wallpaperData,aiData,skipInterests,skipStarterPack,isGuest,navRequest,tasteQuizPlan,sessionInvalid,completionFailed);
+int get hashCode => Object.hash(runtimeType,step,loadStatus,actionStatus,isAuthLoading,interestsData,starterPackData,wallpaperData,aiData,skipInterests,skipStarterPack,isGuest,const DeepCollectionEquality().hash(_steps),linkWaiting,navRequest,tasteQuizPlan,sessionInvalid,completionFailed);
 
 @override
 String toString() {
-  return 'OnboardingV2State(step: $step, loadStatus: $loadStatus, actionStatus: $actionStatus, isAuthLoading: $isAuthLoading, interestsData: $interestsData, starterPackData: $starterPackData, wallpaperData: $wallpaperData, aiData: $aiData, skipInterests: $skipInterests, skipStarterPack: $skipStarterPack, isGuest: $isGuest, navRequest: $navRequest, tasteQuizPlan: $tasteQuizPlan, sessionInvalid: $sessionInvalid, completionFailed: $completionFailed)';
+  return 'OnboardingV2State(step: $step, loadStatus: $loadStatus, actionStatus: $actionStatus, isAuthLoading: $isAuthLoading, interestsData: $interestsData, starterPackData: $starterPackData, wallpaperData: $wallpaperData, aiData: $aiData, skipInterests: $skipInterests, skipStarterPack: $skipStarterPack, isGuest: $isGuest, steps: $steps, linkWaiting: $linkWaiting, navRequest: $navRequest, tasteQuizPlan: $tasteQuizPlan, sessionInvalid: $sessionInvalid, completionFailed: $completionFailed)';
 }
 
 
@@ -2769,7 +2781,7 @@ abstract mixin class _$OnboardingV2StateCopyWith<$Res> implements $OnboardingV2S
   factory _$OnboardingV2StateCopyWith(_OnboardingV2State value, $Res Function(_OnboardingV2State) _then) = __$OnboardingV2StateCopyWithImpl;
 @override @useResult
 $Res call({
- OnboardingV2Step step, LoadStatus loadStatus, ActionStatus actionStatus, bool isAuthLoading, OnboardingInterestsData interestsData, OnboardingStarterPackData starterPackData, OnboardingWallpaperData wallpaperData, OnboardingAiData aiData, bool skipInterests, bool skipStarterPack, bool isGuest, OnboardingV2NavRequest? navRequest, TasteQuizPlan? tasteQuizPlan, bool sessionInvalid, bool completionFailed
+ OnboardingV2Step step, LoadStatus loadStatus, ActionStatus actionStatus, bool isAuthLoading, OnboardingInterestsData interestsData, OnboardingStarterPackData starterPackData, OnboardingWallpaperData wallpaperData, OnboardingAiData aiData, bool skipInterests, bool skipStarterPack, bool isGuest, List<OnboardingV2Step> steps, bool linkWaiting, OnboardingV2NavRequest? navRequest, TasteQuizPlan? tasteQuizPlan, bool sessionInvalid, bool completionFailed
 });
 
 
@@ -2786,7 +2798,7 @@ class __$OnboardingV2StateCopyWithImpl<$Res>
 
 /// Create a copy of OnboardingV2State
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? step = null,Object? loadStatus = null,Object? actionStatus = null,Object? isAuthLoading = null,Object? interestsData = null,Object? starterPackData = null,Object? wallpaperData = null,Object? aiData = null,Object? skipInterests = null,Object? skipStarterPack = null,Object? isGuest = null,Object? navRequest = freezed,Object? tasteQuizPlan = freezed,Object? sessionInvalid = null,Object? completionFailed = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? step = null,Object? loadStatus = null,Object? actionStatus = null,Object? isAuthLoading = null,Object? interestsData = null,Object? starterPackData = null,Object? wallpaperData = null,Object? aiData = null,Object? skipInterests = null,Object? skipStarterPack = null,Object? isGuest = null,Object? steps = null,Object? linkWaiting = null,Object? navRequest = freezed,Object? tasteQuizPlan = freezed,Object? sessionInvalid = null,Object? completionFailed = null,}) {
   return _then(_OnboardingV2State(
 step: null == step ? _self.step : step // ignore: cast_nullable_to_non_nullable
 as OnboardingV2Step,loadStatus: null == loadStatus ? _self.loadStatus : loadStatus // ignore: cast_nullable_to_non_nullable
@@ -2799,6 +2811,8 @@ as OnboardingWallpaperData,aiData: null == aiData ? _self.aiData : aiData // ign
 as OnboardingAiData,skipInterests: null == skipInterests ? _self.skipInterests : skipInterests // ignore: cast_nullable_to_non_nullable
 as bool,skipStarterPack: null == skipStarterPack ? _self.skipStarterPack : skipStarterPack // ignore: cast_nullable_to_non_nullable
 as bool,isGuest: null == isGuest ? _self.isGuest : isGuest // ignore: cast_nullable_to_non_nullable
+as bool,steps: null == steps ? _self._steps : steps // ignore: cast_nullable_to_non_nullable
+as List<OnboardingV2Step>,linkWaiting: null == linkWaiting ? _self.linkWaiting : linkWaiting // ignore: cast_nullable_to_non_nullable
 as bool,navRequest: freezed == navRequest ? _self.navRequest : navRequest // ignore: cast_nullable_to_non_nullable
 as OnboardingV2NavRequest?,tasteQuizPlan: freezed == tasteQuizPlan ? _self.tasteQuizPlan : tasteQuizPlan // ignore: cast_nullable_to_non_nullable
 as TasteQuizPlan?,sessionInvalid: null == sessionInvalid ? _self.sessionInvalid : sessionInvalid // ignore: cast_nullable_to_non_nullable

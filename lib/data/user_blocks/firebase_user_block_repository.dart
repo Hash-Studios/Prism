@@ -10,6 +10,7 @@ import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/parse_helpers.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/user_blocks/user_block_snapshot_codec.dart';
@@ -338,6 +339,8 @@ class FirebaseUserBlockRepository implements UserBlockRepository {
     final int generation = _sessionGeneration;
     final String uid = _session.currentUser.loggedIn ? _session.currentUser.id.trim() : '';
     if (uid.isEmpty) return Result.error(const ValidationFailure('Sign in to block users.'));
+    // The server ends the follow too, so a later start must not follow this creator again.
+    unawaited(StarterFollows.noteUnfollow(tid));
     late String operationId;
     try {
       final operation = await _saveBlockIntent(uid, tid, desired: true);

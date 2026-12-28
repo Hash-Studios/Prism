@@ -8,12 +8,15 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/monitoring/sentry_user_scope.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/review_live_activity_sync.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/purchases/purchases_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/favourite_walls/data/favourites_sync_service.dart';
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/theme_mode/domain/repositories/theme_repository.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/logger/logger.dart';
@@ -251,6 +254,15 @@ Future<void> completeSignIn({
 
   await app_state.persistPrismUser();
   operation.requireCurrent();
+  final Object? onboarding = existing?['onboardingV2'];
+  if (onboarding is Map && onboarding['completed'] == true && getIt.isRegistered<SettingsLocalDataSource>()) {
+    try {
+      await FirstWallpaperPaywall.disarm(getIt<SettingsLocalDataSource>());
+    } catch (error, stackTrace) {
+      logger.w('Could not clear the first-wallpaper paywall flag.', tag: 'Auth', error: error, stackTrace: stackTrace);
+    }
+  }
+  operation.requireCurrent();
   try {
     final Object? rawInterests = existing?['interestCategories'];
     final List<String> accountInterests = rawInterests is List
@@ -295,6 +307,7 @@ Future<void> completeSignIn({
   unawaited(FcmTokenService.instance.syncToken(userId: user.uid, messaging: resolvedMessaging));
   FcmTokenService.instance.listenForTokenRefresh(userId: user.uid, messaging: resolvedMessaging);
   unawaited(ReviewLiveActivitySync.start());
+  unawaited(existing == null ? StarterFollows.startForNewAccount(user.uid) : StarterFollows.resume(user.uid));
   Future<void> runBootstrap() async {
     operation.requireCurrent();
     final Future<void> favourites = _startFavouritesSync(user.uid);

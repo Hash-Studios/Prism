@@ -5,10 +5,10 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_dispatcher.dart';
-import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/deep_link_navigation.dart';
 import 'package:Prism/core/router/deep_link_parser.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
+import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/features/share_in/domain/shared_item.dart';
@@ -457,12 +457,14 @@ void main() {
     unawaited(router.replaceAll(<PageRouteInfo>[OnboardingV2ShellRoute()]));
     await tester.pumpAndSettle();
     expect(results(), isEmpty);
+    expect(DeepLinkStartupGate.waitingLink.value, isA<PageLinkIntent>());
     unawaited(router.replaceAll(const <PageRouteInfo>[SplashWidgetRoute()]));
     await tester.pumpAndSettle();
     expect(results(), isEmpty);
     unawaited(router.replaceAll(const <PageRouteInfo>[DashboardRoute()]));
     await tester.pumpAndSettle();
     expect(router.topRoute.name, AboutRoute.name);
+    expect(DeepLinkStartupGate.waitingLink.value, isNull);
     expect(results().single.result, EventResultValue.navigated);
   });
 
@@ -1034,5 +1036,160 @@ void main() {
     expect(httpCalls, 1);
     expect(referralCalls, 1);
     expect(router.topRoute.name, RewardsTabRoute.name);
+  });
+
+  testWidgets('a wallpaper link behind another waiting link is known before onboarding ends', (tester) async {
+    await mount(tester);
+    dispatcher.dispose();
+    final Completer<bool> ready = Completer<bool>();
+    dispatcher = create(whenReady: () => ready.future, whenBootstrapped: () async => true);
+
+    final Future<DeepLinkDispatchResult> about = dispatcher.openUri(
+      Uri.parse('prism://about'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+    expect(DeepLinkStartupGate.waitingLink.value, isA<PageLinkIntent>());
+    final Future<DeepLinkDispatchResult> wall = dispatcher.openUri(
+      Uri.parse('https://prismwalls.com/share?id=second&source=prism'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+    expect(DeepLinkStartupGate.waitingLink.value, isA<ShareLinkIntent>());
+
+    // A later link without content does not hide the wallpaper.
+    final Future<DeepLinkDispatchResult> later = dispatcher.openUri(
+      Uri.parse('prism://downloads'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+    expect(DeepLinkStartupGate.waitingLink.value, isA<ShareLinkIntent>());
+
+    ready.complete(true);
+    await tester.pumpAndSettle();
+    expect(await about, DeepLinkDispatchResult.navigated);
+    expect(await wall, DeepLinkDispatchResult.navigated);
+    expect(await later, DeepLinkDispatchResult.navigated);
+    expect(DeepLinkStartupGate.waitingLink.value, isNull);
+  });
+
+  testWidgets('a short link hides a waiting wallpaper link only when it opens content', (tester) async {
+    await mount(tester);
+    for (final (String? target, bool hides) in <(String?, bool)>[
+      ('https://prismwalls.com/refer?inviterId=alice', false),
+      (null, false),
+      ('https://prismwalls.com/share?id=short&source=prism', true),
+    ]) {
+      dispatcher.dispose();
+      final Completer<http.Response> lookup = Completer<http.Response>();
+      dispatcher = create(
+        whenReady: () => Completer<bool>().future,
+        whenBootstrapped: () async => true,
+        navigation: DeepLinkNavigation(httpClient: MockClient((_) => lookup.future), onReferral: (_) async {}),
+      );
+      final Future<DeepLinkDispatchResult> short = dispatcher.openUri(
+        Uri.parse('https://prismwalls.com/l/first123'),
+        source: DeepLinkSourceValue.appLinks,
+      );
+      final Future<DeepLinkDispatchResult> wall = dispatcher.openUri(
+        Uri.parse('https://prismwalls.com/share?id=second&source=prism'),
+        source: DeepLinkSourceValue.appLinks,
+      );
+      await tester.pump();
+      expect(DeepLinkStartupGate.waitingLink.value, isA<ShortCodeIntent>(), reason: '$target');
+
+      lookup.complete(
+        target == null
+            ? http.Response('gone', 404)
+            : http.Response(jsonEncode(<String, String>{'canonical_url': target}), 200),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(
+        DeepLinkStartupGate.waitingLink.value,
+        hides ? isA<ShortCodeIntent>() : isA<ShareLinkIntent>(),
+        reason: '$target',
+      );
+
+      dispatcher.cancel();
+      await tester.pump();
+      expect(await short, DeepLinkDispatchResult.cancelled);
+      expect(await wall, DeepLinkDispatchResult.cancelled);
+      expect(DeepLinkStartupGate.waitingLink.value, isNull);
+    }
+  });
+
+  testWidgets('cancel clears waitingLink and cannot wipe out a link queued after sign-out', (tester) async {
+    await mount(tester);
+    dispatcher.dispose();
+    final Completer<bool> ready = Completer<bool>();
+    dispatcher = create(whenReady: () => ready.future, whenBootstrapped: () async => true);
+
+    final Future<DeepLinkDispatchResult> first = dispatcher.openUri(
+      Uri.parse('https://prismwalls.com/share?id=first&source=prism'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+    expect(DeepLinkStartupGate.waitingLink.value, isA<ShareLinkIntent>());
+
+    dispatcher.cancel();
+    await tester.pump();
+    expect(DeepLinkStartupGate.waitingLink.value, isNull);
+
+    final Future<DeepLinkDispatchResult> second = dispatcher.openUri(
+      Uri.parse('https://prismwalls.com/share?id=second&source=prism'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+    expect(await first, DeepLinkDispatchResult.cancelled);
+    expect(DeepLinkStartupGate.waitingLink.value, isA<ShareLinkIntent>().having((e) => e.wallId, 'wallId', 'second'));
+
+    ready.complete(true);
+    await tester.pumpAndSettle();
+    expect(await second, DeepLinkDispatchResult.navigated);
+    expect(DeepLinkStartupGate.waitingLink.value, isNull);
+  });
+
+  testWidgets('disposing an old dispatcher across restart does not clear a newer dispatcher waitingLink', (
+    tester,
+  ) async {
+    await mount(tester);
+    dispatcher.dispose();
+    final Completer<bool> oldReady = Completer<bool>();
+    final Completer<bool> newReady = Completer<bool>();
+    final DeepLinkDispatcher oldDispatcher = create(
+      whenReady: () => oldReady.future,
+      whenBootstrapped: () async => true,
+    );
+    final Future<DeepLinkDispatchResult> oldResult = oldDispatcher.openUri(
+      Uri.parse('https://prismwalls.com/share?id=old&source=prism'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+    expect(DeepLinkStartupGate.waitingLink.value, isA<ShareLinkIntent>().having((e) => e.wallId, 'wallId', 'old'));
+
+    // Simulate RestartWidget.restartApp: new router + dispatcher start before old dispatcher disposes.
+    final _LinkTestRouter nextRouter = _LinkTestRouter();
+    final DeepLinkDispatcher newDispatcher = DeepLinkDispatcher(
+      router: nextRouter,
+      whenReady: () => newReady.future,
+      whenBootstrapped: () async => true,
+      track: (event) async {},
+    );
+    dispatcher = newDispatcher;
+    final Future<DeepLinkDispatchResult> newResult = newDispatcher.openUri(
+      Uri.parse('https://prismwalls.com/share?id=fresh&source=prism'),
+      source: DeepLinkSourceValue.appLinks,
+    );
+    await tester.pump();
+
+    oldDispatcher.dispose();
+    await tester.pump();
+    expect(await oldResult, DeepLinkDispatchResult.cancelled);
+    expect(DeepLinkStartupGate.waitingLink.value, isA<ShareLinkIntent>().having((e) => e.wallId, 'wallId', 'fresh'));
+
+    newDispatcher.dispose();
+    expect(await newResult, DeepLinkDispatchResult.cancelled);
+    expect(DeepLinkStartupGate.waitingLink.value, isNull);
   });
 }

@@ -451,6 +451,7 @@ void main() {
       aiRepository: aiRepository,
       acquireGeneratedImage: (_) async => '/tmp/generated.jpg',
       loadLocalizations: () async => AppLocalizationsEn(),
+      steps: OnboardingV2Step.values,
     );
 
     setUp(() {
@@ -475,6 +476,7 @@ void main() {
         () => fetchStarterPackUseCase(const NoParams()),
       ).thenAnswer((_) async => Result.success(<OnboardingStarterCreatorEntity>[]));
       when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => null);
+      when(() => firstWallpaperService.starterWallpaper()).thenAnswer((_) async => null);
       when(() => settingsLocalDataSource.set(any(), any())).thenAnswer((_) async {});
       when(
         () => onboardingRepository.fetchUserCompletionStatus(userId: any(named: 'userId')),

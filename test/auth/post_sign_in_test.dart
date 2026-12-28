@@ -13,10 +13,12 @@ import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/persistence/data_sources/session_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo.dart';
 import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo_impl.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/session/data/repositories/session_repository_impl.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/notifications/fcm_token_service.dart';
@@ -1090,6 +1092,104 @@ void main() {
         'Anime',
         'Minimal',
       ]);
+    });
+
+    test('signing in to an account that finished onboarding clears the guest first-wallpaper paywall flag', () async {
+      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      await FirstWallpaperPaywall.arm(settings);
+      getIt.registerSingleton<OnboardingV2Repository>(OnboardingV2RepositoryImpl(firestore, settings));
+      firestore.docs[FirebaseCollections.usersV2]!['u1']!['onboardingV2'] = <String, dynamic>{'completed': true};
+      firestore.writeGate.complete();
+
+      await completeSignIn(
+        user: _User(),
+        displayName: 'User',
+        email: 'user@example.com',
+        photoUrl: '',
+        sourceTagPrefix: 'test',
+        messaging: _Messaging(),
+      );
+
+      expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isFalse);
+    });
+
+    test('signing in to a brand-new account keeps the guest first-wallpaper paywall flag armed', () async {
+      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      await FirstWallpaperPaywall.arm(settings);
+      getIt.registerSingleton<OnboardingV2Repository>(OnboardingV2RepositoryImpl(firestore, settings));
+      firestore.docs.clear();
+      firestore.writeGate.complete();
+
+      await completeSignIn(
+        user: _User(),
+        displayName: 'User',
+        email: 'user@example.com',
+        photoUrl: '',
+        sourceTagPrefix: 'test',
+        messaging: _Messaging(),
+      );
+
+      expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isTrue);
+    });
+
+    for (final bool isNew in <bool>[true, false]) {
+      test('${isNew ? 'a brand-new' : 'an earlier'} account ${isNew ? 'follows' : 'does not follow'} the starter '
+          'creators', () async {
+        final List<String> followed = <String>[];
+        StarterFollows.packOverride = () async => '[{"uid":"a","rank":1},{"uid":"b","rank":2},{"uid":"c","rank":3}]';
+        StarterFollows.followOverride = (String uid) async => followed.add(uid);
+        addTearDown(() {
+          StarterFollows.packOverride = null;
+          StarterFollows.followOverride = null;
+        });
+        getIt.registerSingleton<OnboardingV2Repository>(
+          OnboardingV2RepositoryImpl(firestore, getIt<SettingsLocalDataSource>()),
+        );
+        if (isNew) firestore.docs.clear();
+        firestore.writeGate.complete();
+
+        await completeSignIn(
+          user: _User(),
+          displayName: 'User',
+          email: 'user@example.com',
+          photoUrl: '',
+          sourceTagPrefix: 'test',
+          messaging: _Messaging(),
+        );
+        await pumpEventQueue();
+
+        expect(followed, isNew ? <String>['a', 'b', 'c'] : isEmpty);
+      });
+    }
+
+    test('sign-in does not wait for starter follows or fail when they fail', () async {
+      final Completer<String?> packGate = Completer<String?>();
+      StarterFollows.packOverride = () => packGate.future;
+      StarterFollows.followOverride = (_) async => throw StateError('boom');
+      addTearDown(() {
+        if (!packGate.isCompleted) packGate.complete(null);
+        StarterFollows.packOverride = null;
+        StarterFollows.followOverride = null;
+      });
+      getIt.registerSingleton<OnboardingV2Repository>(
+        OnboardingV2RepositoryImpl(firestore, getIt<SettingsLocalDataSource>()),
+      );
+      firestore.docs.clear();
+      firestore.writeGate.complete();
+
+      await completeSignIn(
+        user: _User(),
+        displayName: 'User',
+        email: 'user@example.com',
+        photoUrl: '',
+        sourceTagPrefix: 'test',
+        messaging: _Messaging(),
+      ).timeout(const Duration(seconds: 2));
+
+      expect(app_state.prismUser.loggedIn, isTrue);
+      packGate.completeError(StateError('remote config down'));
+      await pumpEventQueue();
+      expect(app_state.prismUser.loggedIn, isTrue);
     });
   });
 }

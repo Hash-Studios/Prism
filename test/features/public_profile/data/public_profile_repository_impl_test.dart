@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/debug/in_memory_log_sink.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
@@ -14,6 +15,7 @@ import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/public_profile/data/repositories/public_profile_repository_impl.dart';
 import 'package:Prism/features/public_profile/domain/entities/public_profile_entity.dart';
 import 'package:Prism/features/public_profile/domain/entities/user_relation_kind.dart';
@@ -108,6 +110,16 @@ class _WatchingClient extends FakeFirestoreClient {
     while (cancelledWatchers < count) {
       await _cancellationChanges.stream.first;
     }
+  }
+}
+
+class _GatedStore extends InMemoryLocalStore {
+  Completer<void>? gate;
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    await gate?.future;
+    await super.set(key, value);
   }
 }
 
@@ -748,6 +760,57 @@ void main() {
       expect(result.isSuccess, isTrue);
       expect(calls, <(String, bool)>[('them', false)]);
       expect(client.writes, isEmpty);
+    });
+
+    group('with open starter follows', () {
+      late _GatedStore store;
+      late SettingsLocalDataSource settings;
+
+      setUp(() async {
+        store = _GatedStore();
+        settings = SettingsLocalDataSource(store);
+        getIt.registerSingleton<SettingsLocalDataSource>(settings);
+        app_state.prismUser = profileUser(id: 'me');
+        await settings.set(StarterFollows.keyFor('me'), 'me|a|');
+      });
+
+      tearDown(() async {
+        await StarterFollows.clearForUser(settings, 'me');
+        await getIt.unregister<SettingsLocalDataSource>();
+      });
+
+      Future<Result<void>> send({required bool follow}) {
+        final followRepo = PublicProfileRepositoryImpl(client, blocks, setFollow: (_, _) async {});
+        return (follow ? followRepo.follow : followRepo.unfollow)(
+          currentUserId: 'me',
+          currentUserEmail: 'me@x.com',
+          targetUserId: ' them ',
+          targetUserEmail: 'them@x.com',
+        );
+      }
+
+      String record() => settings.get<String>(StarterFollows.keyFor('me'), defaultValue: '');
+
+      test('an unfollow is noted and a follow is not', () async {
+        expect((await send(follow: true)).isSuccess, isTrue);
+        await pumpEventQueue();
+        expect(record(), 'me|a|');
+
+        expect((await send(follow: false)).isSuccess, isTrue);
+        await pumpEventQueue();
+        expect(record(), 'me|a||them');
+      });
+
+      test('a slow or failed write of the note does not hold up or fail the unfollow', () async {
+        final Completer<void> write = store.gate = Completer<void>();
+        final Result<void> result = await send(follow: false).timeout(const Duration(seconds: 5));
+        expect(result.isSuccess, isTrue);
+        expect(record(), 'me|a|');
+
+        write.completeError(StateError('The device did not save the local data.'));
+        await pumpEventQueue();
+        expect(record(), 'me|a|');
+      });
     });
   });
 

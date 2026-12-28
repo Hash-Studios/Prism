@@ -118,6 +118,7 @@ void main() {
       () => fetchStarterPackUseCase(const NoParams()),
     ).thenAnswer((_) async => Result.success(<OnboardingStarterCreatorEntity>[]));
     when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer((_) async => null);
+    when(() => firstWallpaperService.starterWallpaper()).thenAnswer((_) async => null);
     when(() => saveInterestsUseCase(any())).thenAnswer((_) async => Result.success(null));
     when(() => tasteQuizRepository.loadPlan(any())).thenAnswer((_) async => null);
     when(
@@ -142,6 +143,7 @@ void main() {
     tasteQuizRepository,
     remoteConfig: remoteConfig,
     loadLocalizations: () async => AppLocalizationsEn(),
+    steps: OnboardingV2Step.values,
   );
 
   /// Signed-in user, loaded, with three interests picked on the interests step.

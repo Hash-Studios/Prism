@@ -12,6 +12,7 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -217,6 +218,7 @@ class _DownloadButtonState extends State<DownloadButton> {
   /// Temporary files the set of this tap made. The tap deletes them when it ends.
   Map<String, String> _setFiles = const <String, String>{};
   late _DownloadTap _activeTap;
+  _DownloadTap? _savedTapForPrompts;
   bool _attemptStarted = false;
   bool _resultTracked = false;
 
@@ -493,6 +495,16 @@ class _DownloadButtonState extends State<DownloadButton> {
       return;
     }
     if (playTapHaptic) PrismHaptics.tap();
+    _savedTapForPrompts = null;
+    await _runDownloadTap(l10n: l10n, link: link);
+    final _DownloadTap? savedTap = _savedTapForPrompts;
+    _savedTapForPrompts = null;
+    if (savedTap != null && mounted && _ownerStillMatches(savedTap)) {
+      await _runPostSavePrompts(savedTap);
+    }
+  }
+
+  Future<void> _runDownloadTap({required AppLocalizations l10n, required String link}) async {
     final DownloadSet? busySet = widget.set;
     final DownloadVariant? variant = widget.variant;
     final List<String> prepared = <String>[];
@@ -1449,9 +1461,17 @@ class _DownloadButtonState extends State<DownloadButton> {
     } catch (e, stackTrace) {
       logger.w('Download follow-up failed after media was saved', error: e, stackTrace: stackTrace);
     }
+    if (!setInterrupted) {
+      _savedTapForPrompts = tap;
+    }
+    return true;
+  }
+
+  Future<void> _runPostSavePrompts(_DownloadTap tap) async {
+    final DownloadSet? set = tap.set;
     // One save opens at most one sheet. The notification ask and the rate card already share one slot per session.
     bool guided = false;
-    if (mounted && set == null) {
+    if (mounted && _ownerStillMatches(tap) && set == null) {
       try {
         guided = await showIosSetWallpaperGuide(
           context,
@@ -1463,7 +1483,13 @@ class _DownloadButtonState extends State<DownloadButton> {
         logger.w('iOS wallpaper guide failed after media was saved', error: e, stackTrace: stackTrace);
       }
     }
-    if (mounted && !guided) {
+    // The guide only explains Photos, so it does not take the paywall's place.
+    if (mounted &&
+        _ownerStillMatches(tap) &&
+        await FirstWallpaperPaywall.maybeShow(context, source: 'first_wallpaper_save')) {
+      guided = true;
+    }
+    if (mounted && _ownerStillMatches(tap) && !guided && ModalRoute.of(context)?.isCurrent != false) {
       try {
         await NotificationPermissionPromptService.instance.maybePromptAfterValueAction(
           context,
@@ -1473,14 +1499,18 @@ class _DownloadButtonState extends State<DownloadButton> {
         logger.w('Notification permission prompt after download failed', error: e, stackTrace: stackTrace);
       }
     }
-    if (mounted) {
+    if (mounted && _ownerStillMatches(tap)) {
       try {
-        unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.download, ask: !guided));
+        unawaited(
+          RatePromptService.instance.maybePrompt(
+            RatePromptTrigger.download,
+            ask: !guided && ModalRoute.of(context)?.isCurrent != false,
+          ),
+        );
       } catch (e, stackTrace) {
         logger.w('Rate prompt after download failed', error: e, stackTrace: stackTrace);
       }
     }
-    return true;
   }
 
   /// Saves the granted desktop version of a set. On failure its grant stays open, so a retry in the grant's window does

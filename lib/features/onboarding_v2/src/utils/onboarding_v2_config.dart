@@ -11,8 +11,6 @@ class OnboardingV2Config {
   static const int minInterests = 3;
   static const int minFollows = 3;
 
-  static const String paywallPlacement = 'onboarding_completion';
-  static const String paywallSource = 'onboarding_v2_last_step';
   static const String remoteConfigStarterPackKey = 'onboarding_starter_pack_v1';
   static const String excludedCategory = 'Community';
   static const String termsUrl = 'https://prismwalls.com/terms';

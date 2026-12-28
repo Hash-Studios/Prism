@@ -8,6 +8,7 @@ import 'package:Prism/features/daily_flow/daily_moment_config.dart';
 import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/features/daily_flow/views/daily_moment_page.dart';
 import 'package:Prism/features/rewards/views/widgets/daily_claim_host.dart';
+import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -199,7 +200,15 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(DailyMomentContent), findsNothing);
     expect(store.get('dailyMoment.shown.${backend.userId}'), isNull);
+    // The notification question after onboarding has Home to itself that day.
+    final question = NotificationPermissionPromptService.instance.homeHeldOn..value = DateTime.now();
+    addTearDown(() => question.value = null);
     gate.launchIntentsReady = true;
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(DailyMomentContent), findsNothing);
+    question.value = null;
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));

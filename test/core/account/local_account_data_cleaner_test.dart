@@ -15,6 +15,7 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/favourite_walls/data/guest_favourites_store.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/ios_shortcuts/data/native_asset_paths_store.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
@@ -240,6 +241,19 @@ void main() {
     await settings.set('autoRotate.passRecord', jsonEncode(<String, Object?>{'ownerId': 'user-1', 'untilMs': 1}));
     await LocalAccountDataCleaner().clearForUser('user-1');
     expect(settings.get<String?>('autoRotate.passRecord'), isNull);
+  });
+
+  test('account deletion clears only its onboarding starter follows record', () async {
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+
+    await settings.set(StarterFollows.keyFor('user-2'), 'user-2|a,b,c|done');
+    await LocalAccountDataCleaner().clearForUser('user-1');
+    expect(settings.get<String>(StarterFollows.keyFor('user-2'), defaultValue: ''), 'user-2|a,b,c|done');
+
+    await settings.set(StarterFollows.keyFor('user-1'), 'user-1|a,b,c|done');
+    await LocalAccountDataCleaner().clearForUser('user-1');
+    expect(settings.get<String>(StarterFollows.keyFor('user-1'), defaultValue: ''), isEmpty);
   });
 
   test('account deletion clears the iOS folders snapshot and rotation folder of the deleted user', () async {

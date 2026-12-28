@@ -2,7 +2,15 @@ part of 'onboarding_v2_bloc.j.dart';
 
 enum OnboardingV2Step { auth, interests, tasteQuiz, starterPack, aiGenerate, firstWallpaper }
 
-enum OnboardingV2NavRequest { openPaywall, completeOnboarding, openDashboardAsGuest, exitApp }
+/// The steps of a new account, in order. The quiz, the creators and the AI step are not in it: a new person reaches Home
+/// first and finds them in the app. Add a step here to put it back in the flow.
+const List<OnboardingV2Step> onboardingSteps = <OnboardingV2Step>[
+  OnboardingV2Step.auth,
+  OnboardingV2Step.interests,
+  OnboardingV2Step.firstWallpaper,
+];
+
+enum OnboardingV2NavRequest { completeOnboarding, openDashboardAsGuest, exitApp }
 
 enum FirstWallpaperStatus { idle, loading, success, failure }
 
@@ -91,6 +99,10 @@ abstract class OnboardingV2State with _$OnboardingV2State {
 
     /// iOS guest path: the user browses without an account and only picks interests.
     required bool isGuest,
+    @Default(onboardingSteps) List<OnboardingV2Step> steps,
+
+    /// A wallpaper, profile or folder link waits for onboarding to end. It opens right after sign-in or guest entry.
+    @Default(false) bool linkWaiting,
     OnboardingV2NavRequest? navRequest,
 
     /// The "This or that" rounds, ready before the step shows. Null skips the step.
