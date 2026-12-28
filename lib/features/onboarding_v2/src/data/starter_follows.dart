@@ -16,11 +16,12 @@ import 'package:flutter/foundation.dart';
 
 /// Follows the top creators of the starter pack for a new account, without a page, so its Following feed has walls.
 ///
-/// The phone keeps `uid|followed ids|done`. An account that lost the connection continues on the next start, and a
-/// creator the person unfollowed in the meantime is not followed again.
+/// The phone keeps `uid|followed ids|done|unfollowed ids` for each account, without the last part when it is empty.
+/// An account that lost the connection continues on the next start, and a creator the person unfollowed in the meantime
+/// is not followed again.
 // ignore: avoid_classes_with_only_static_members
 abstract final class StarterFollows {
-  static const String stateKey = 'onboarding_v2_starter_follows';
+  static const String _stateKey = 'onboarding_v2_starter_follows';
   static const String analyticsSource = 'new_account_auto';
   static const Duration _packTimeout = Duration(seconds: 15);
 
@@ -37,18 +38,46 @@ abstract final class StarterFollows {
 
   static final Map<String, Object> _activeRuns = <String, Object>{};
   static final Map<String, int> _generations = <String, int>{};
+
+  /// The creators each account unfollowed in this session, for a run that is still going.
+  static final Map<String, Set<String>> _unfollowed = <String, Set<String>>{};
   static Future<void>? _writeQueue;
 
   static SettingsLocalDataSource? get _settings =>
       getIt.isRegistered<SettingsLocalDataSource>() ? getIt<SettingsLocalDataSource>() : null;
+
+  /// Each account has its own record, so another account on this phone does not end its follows.
+  static String keyFor(String uid) => '$_stateKey.$uid';
 
   static bool _isCurrentUser(String uid) => app_state.prismUser.loggedIn && app_state.prismUser.id == uid;
 
   /// True when this phone followed creators for [uid], so those follows say nothing about the person's own setup.
   static bool ranFor(SettingsLocalDataSource settings, String uid) {
     if (uid.isEmpty) return false;
-    final state = _read(settings);
-    return state != null && state.uid == uid && state.followed.isNotEmpty;
+    return _read(settings, uid)?.followed.isNotEmpty ?? false;
+  }
+
+  /// Call it when the person unfollows or blocks [creatorUid]. The answer to an earlier follow can be lost, and the next
+  /// start would then follow the creator again.
+  static Future<void> noteUnfollow(String creatorUid) async {
+    final SettingsLocalDataSource? settings = _settings;
+    final String uid = app_state.prismUser.loggedIn ? app_state.prismUser.id : '';
+    if (settings == null || uid.isEmpty || creatorUid.isEmpty) return;
+    final state = _read(settings, uid);
+    if (state == null || state.done) return;
+    (_unfollowed[uid] ??= <String>{}).add(creatorUid);
+    try {
+      await _serializeWrite(() async {
+        final now = _read(settings, uid);
+        if (now == null || now.done) return;
+        await settings.set(
+          keyFor(uid),
+          _encode(uid, now.followed, <String>{...now.unfollowed, creatorUid}, done: false),
+        );
+      });
+    } catch (error, stackTrace) {
+      logger.w('Could not store an unfollow.', tag: 'StarterFollows', error: error, stackTrace: stackTrace);
+    }
   }
 
   /// Clears the stored state for a deleted [userId] and cancels any in-flight run for it without touching another
@@ -58,9 +87,10 @@ abstract final class StarterFollows {
     if (owner.isEmpty) return;
     _generations[owner] = (_generations[owner] ?? 0) + 1;
     _activeRuns.remove(owner);
+    _unfollowed.remove(owner);
     await _serializeWrite(() async {
       if (!settings.isOpen) return;
-      if (_read(settings)?.uid == owner) await settings.delete(stateKey);
+      await settings.delete(keyFor(owner));
     });
   }
 
@@ -81,19 +111,28 @@ abstract final class StarterFollows {
     bool isActive() => _isCurrentUser(uid) && (_generations[uid] ?? 0) == generation;
     try {
       if (isNew) {
+        _unfollowed.remove(uid);
         final bool wrote = await _write(settings, uid, const <String>{}, done: false, shouldWrite: isActive);
         if (!wrote || !isActive()) return;
       }
-      final state = _read(settings);
-      if (state == null || state.uid != uid || state.done || !isActive()) return;
+      final state = _read(settings, uid);
+      if (state == null || state.done || !isActive()) return;
       final String? pack = await (packOverride ?? _loadPack)();
       if (pack == null || !isActive()) return;
       final List<String> creators = _creators(pack);
       if (creators.isEmpty) return;
       final Set<String> followed = <String>{...state.followed};
+      // A creator the person unfollowed is not replaced by the next one.
+      int skipped = 0;
+      bool isUnfollowed(String creator) =>
+          state.unfollowed.contains(creator) || (_unfollowed[uid]?.contains(creator) ?? false);
       for (final String creator in creators) {
-        if (followed.length >= OnboardingV2Config.minFollows) break;
+        if (followed.length + skipped >= OnboardingV2Config.minFollows) break;
         if (creator == uid || followed.contains(creator)) continue;
+        if (isUnfollowed(creator)) {
+          skipped++;
+          continue;
+        }
         if (!isActive()) return;
         // Persist before calling the server so a follow that lands can never be re-run if storage fails afterward.
         followed.add(creator);
@@ -102,9 +141,21 @@ abstract final class StarterFollows {
           uid,
           followed,
           done: false,
-          shouldWrite: () => isActive() && _read(settings)?.uid == uid,
+          shouldWrite: () => isActive() && _read(settings, uid) != null,
         );
-        if (!recorded || !isActive()) return;
+        if (!recorded) return;
+        if (!isActive()) {
+          // Nothing was sent, so the next start of this account tries this creator again.
+          followed.remove(creator);
+          await _rollbackCreator(settings, uid, followed, generation: generation);
+          return;
+        }
+        if (isUnfollowed(creator)) {
+          followed.remove(creator);
+          await _rollbackCreator(settings, uid, followed, generation: generation);
+          skipped++;
+          continue;
+        }
         try {
           await (followOverride ?? _callFollow)(creator);
         } on FirebaseFunctionsException catch (error) {
@@ -130,13 +181,7 @@ abstract final class StarterFollows {
         );
       }
       if (!isActive()) return;
-      await _write(
-        settings,
-        uid,
-        followed,
-        done: true,
-        shouldWrite: () => isActive() && _read(settings)?.uid == uid,
-      );
+      await _write(settings, uid, followed, done: true, shouldWrite: () => isActive() && _read(settings, uid) != null);
     } catch (error, stackTrace) {
       logger.w('Starter follows wait for the next start.', tag: 'StarterFollows', error: error, stackTrace: stackTrace);
     } finally {
@@ -144,8 +189,8 @@ abstract final class StarterFollows {
     }
   }
 
-  /// Removes a creator whose follow call failed so the next start can try it again, unless the account was deleted or
-  /// another account now owns the local record.
+  /// Removes a creator whose follow call failed so the next start can try it again, unless the account was deleted or the
+  /// person unfollowed the creator.
   static Future<void> _rollbackCreator(
     SettingsLocalDataSource settings,
     String uid,
@@ -158,22 +203,26 @@ abstract final class StarterFollows {
         uid,
         followed,
         done: false,
-        shouldWrite: () => (_generations[uid] ?? 0) == generation && _read(settings)?.uid == uid,
+        shouldWrite: () => (_generations[uid] ?? 0) == generation && _read(settings, uid) != null,
       );
     } catch (_) {
       // Keep the pre-written creator on disk rather than risking a duplicate follow if storage failed here too.
     }
   }
 
-  static ({String uid, Set<String> followed, bool done})? _read(SettingsLocalDataSource settings) {
+  static ({Set<String> followed, bool done, Set<String> unfollowed})? _read(
+    SettingsLocalDataSource settings,
+    String uid,
+  ) {
     if (!settings.isOpen) return null;
     try {
-      final List<String> parts = settings.get<String>(stateKey, defaultValue: '').split('|');
-      if (parts.length != 3 || parts[0].isEmpty) return null;
+      final List<String> parts = settings.get<String>(keyFor(uid), defaultValue: '').split('|');
+      if (parts.length < 3 || parts.length > 4 || parts[0] != uid) return null;
+      Set<String> ids(String part) => part.split(',').where((String id) => id.isNotEmpty).toSet();
       return (
-        uid: parts[0],
-        followed: parts[1].split(',').where((String id) => id.isNotEmpty).toSet(),
+        followed: ids(parts[1]),
         done: parts[2] == 'done',
+        unfollowed: parts.length == 4 ? ids(parts[3]) : const <String>{},
       );
     } catch (_) {
       return null;
@@ -188,9 +237,13 @@ abstract final class StarterFollows {
     required bool Function() shouldWrite,
   }) => _serializeWrite(() async {
     if (!settings.isOpen || !shouldWrite()) return false;
-    await settings.set(stateKey, '$uid|${followed.join(',')}|${done ? 'done' : ''}');
+    final Set<String> unfollowed = <String>{...?_read(settings, uid)?.unfollowed, ...?_unfollowed[uid]};
+    await settings.set(keyFor(uid), _encode(uid, followed, unfollowed, done: done));
     return true;
   });
+
+  static String _encode(String uid, Set<String> followed, Set<String> unfollowed, {required bool done}) =>
+      '$uid|${followed.join(',')}|${done ? 'done' : ''}${unfollowed.isEmpty ? '' : '|${unfollowed.join(',')}'}';
 
   static Future<T> _serializeWrite<T>(Future<T> Function() operation) {
     final Future<void>? pending = _writeQueue;
