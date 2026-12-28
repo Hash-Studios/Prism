@@ -19,6 +19,7 @@ class WallpaperHistoryStore {
 
   OwnedHistory<AppliedWallpaper>? _cache;
   int _revision = 0;
+  Future<void>? _writeTail;
 
   int get revision => _revision;
 
@@ -52,10 +53,20 @@ class WallpaperHistoryStore {
 
   Future<void> clear() => _save(const <AppliedWallpaper>[]);
 
-  Future<void> _save(List<AppliedWallpaper> next) async {
+  Future<void> _save(List<AppliedWallpaper> next) {
     final OwnedHistory<AppliedWallpaper> owned = _cache = OwnedHistory<AppliedWallpaper>(currentHistoryOwner(), next);
     _revision++;
-    await _settings.set(PersistenceKeys.wallpaperHistoryItems, owned.encode((item) => item.toJson()));
+    final String encoded = owned.encode((item) => item.toJson());
+    final Future<void>? previous = _writeTail;
+    final Future<void> result = previous == null
+        ? _settings.set(PersistenceKeys.wallpaperHistoryItems, encoded)
+        : previous.then((_) => _settings.set(PersistenceKeys.wallpaperHistoryItems, encoded));
+    late final Future<void> tail;
+    tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {}).whenComplete(() {
+      if (identical(_writeTail, tail)) _writeTail = null;
+    });
+    _writeTail = tail;
+    return result;
   }
 
   List<AppliedWallpaper> _load() => (_cache ??= _read()).itemsFor(currentHistoryOwner());

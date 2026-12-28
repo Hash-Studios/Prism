@@ -57,13 +57,14 @@ class _LocalHistoryList {
     return result;
   }
 
-  Future<void> clear({Future<void> Function()? afterClear}) {
+  Future<void> clear({String owner = '', Future<void> Function()? afterClear}) {
+    final OwnedHistory<HistoryWall> empty = OwnedHistory<HistoryWall>(owner, const <HistoryWall>[]);
     _clearVersion++;
     _revision++;
-    _cache = const OwnedHistory<HistoryWall>(null, <HistoryWall>[]);
+    _cache = empty;
     return serialize(() async {
       try {
-        await _settings.set(_key, '[]');
+        await _settings.set(_key, empty.encode((item) => item.toJson()));
       } finally {
         await afterClear?.call();
       }
@@ -75,12 +76,13 @@ class _LocalHistoryList {
     bool Function()? isCurrent,
   }) {
     final int version = _clearVersion;
+    final String owner = _ownerId();
     bool current() => version == _clearVersion && (isCurrent?.call() ?? true);
     return serialize(() async {
-      if (!current()) return null;
+      if (!current() || _ownerId() != owner) return null;
       final OwnedHistory<HistoryWall> next = OwnedHistory<HistoryWall>(
-        _ownerId(),
-        List<HistoryWall>.unmodifiable(transform(read())),
+        owner,
+        List<HistoryWall>.unmodifiable(transform(_stored.itemsFor(owner))),
       );
       await _settings.set(_key, next.encode((item) => item.toJson()));
       if (!current()) return null;
@@ -122,12 +124,12 @@ class RecentlyViewedStore extends ChangeNotifier {
   /// Moves [item] to the top. Does nothing while the setting is off.
   Future<void> record(HistoryWall item) async {
     if (!enabled) return;
-    await _list.update(
+    final List<HistoryWall>? next = await _list.update(
       (current) =>
           mergeHistory(<HistoryWall>[item.copyWith(action: HistoryAction.view)], current, cap: recentlyViewedLimit),
       isCurrent: () => enabled,
     );
-    notifyListeners();
+    if (next != null) notifyListeners();
   }
 
   Future<void> clear() async {
@@ -224,7 +226,7 @@ class SyncedHistoryStore extends ChangeNotifier {
     if (uid.isNotEmpty && !_current(uid, epoch)) return;
     _mutationVersion++;
     final Set<String> deleteKeys = <String>{...keys, ...items().map((item) => item.key)};
-    await _list.clear();
+    await _list.clear(owner: uid);
     notifyListeners();
     if (uid.isEmpty) return;
     _send(uid, epoch: epoch, deletes: deleteKeys, sourceTag: 'wallpaper_history.synced.clear');

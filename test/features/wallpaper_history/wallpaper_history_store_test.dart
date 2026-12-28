@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:Prism/auth/user_model.dart';
@@ -9,6 +10,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/in_memory_local_store.dart';
 import '../../support/profile_user_fixture.dart';
+
+class _GatedFirstSetStore extends InMemoryLocalStore {
+  final Completer<void> firstGate = Completer<void>();
+  int _sets = 0;
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    if (_sets++ == 0) await firstGate.future;
+    await super.set(key, value);
+  }
+}
 
 AppliedWallpaper _item(String url, {String target = 'home', required DateTime at}) => AppliedWallpaper(
   id: '${at.microsecondsSinceEpoch}',
@@ -181,6 +193,20 @@ void main() {
         jsonEncode(<Object?>[_item('old', at: t0).toJson()]),
       );
       expect(reopened().items().single.fullUrl, 'old');
+    });
+
+    test('a slower record cannot overwrite a later clear on disk', () async {
+      final _GatedFirstSetStore gated = _GatedFirstSetStore();
+      final WallpaperHistoryStore gatedStore = WallpaperHistoryStore(SettingsLocalDataSource(gated));
+      app_state.prismUser = profileUser(id: 'first');
+
+      final Future<String> recording = gatedStore.record(_item('a', at: t0));
+      final Future<void> clearing = gatedStore.clear();
+      await Future<void>.delayed(Duration.zero);
+      gated.firstGate.complete();
+      await Future.wait(<Future<Object?>>[recording, clearing]);
+
+      expect(WallpaperHistoryStore(SettingsLocalDataSource(gated)).items(), isEmpty);
     });
   });
 

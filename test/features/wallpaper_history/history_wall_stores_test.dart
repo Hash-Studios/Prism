@@ -121,6 +121,18 @@ class _GatedMarkerLocalStore extends InMemoryLocalStore {
   }
 }
 
+class _FailingDeleteMarkerLocalStore extends InMemoryLocalStore {
+  bool failMarkerDelete = false;
+
+  @override
+  Future<void> delete(String key) async {
+    if (failMarkerDelete && key == PersistenceKeys.settings(PersistenceKeys.syncedHistoryRestoredFor)) {
+      throw StateError('marker delete failed');
+    }
+    await super.delete(key);
+  }
+}
+
 HistoryWall _wall(String id, DateTime at, {HistoryAction action = HistoryAction.set}) => HistoryWall.tryCreate(
   id: id,
   source: WallpaperSource.wallhaven,
@@ -187,6 +199,67 @@ void main() {
       firestore.queries = 0;
       await store().restore('u1');
       expect(firestore.queries, 1);
+    });
+
+    test('the first account restores again when clearLocal could not delete the restore marker', () async {
+      final _FailingDeleteMarkerLocalStore local = _FailingDeleteMarkerLocalStore();
+      final SettingsLocalDataSource localSettings = SettingsLocalDataSource(local);
+      SyncedHistoryStore reopened() => SyncedHistoryStore(localSettings, firestore, ownerId: () => uid);
+      final SyncedHistoryStore store = reopened();
+      firestore.serverDocs = <Map<String, dynamic>>[_wall('a', _base).toDoc()];
+      firestore.serverIds = <String>['wallhaven_a'];
+
+      expect(await store.restore('u1'), 1);
+      local.failMarkerDelete = true;
+      await expectLater(store.clearLocal(), throwsStateError);
+      expect(store.items(), isEmpty);
+
+      local.failMarkerDelete = false;
+      firestore.queries = 0;
+      expect(await store.restore('u1'), 1);
+      expect(firestore.queries, 1);
+      expect(store.items().single.id, 'a');
+
+      // Also when the app restarts after syncedHistoryItems cleared and the marker stayed on disk.
+      local.failMarkerDelete = true;
+      await expectLater(store.clearLocal(), throwsStateError);
+      local.failMarkerDelete = false;
+      firestore.queries = 0;
+      final SyncedHistoryStore afterRestart = reopened();
+      expect(await afterRestart.restore('u1'), 1);
+      expect(firestore.queries, 1);
+      expect(afterRestart.items().single.id, 'a');
+    });
+
+    test('a queued record never stamps the previous account wall with the next owner', () async {
+      final _GatedSetLocalStore local = _GatedSetLocalStore(Completer<void>());
+      final SettingsLocalDataSource localSettings = SettingsLocalDataSource(local);
+      final SyncedHistoryStore synced = SyncedHistoryStore(localSettings, firestore, ownerId: () => uid);
+
+      final Future<void> first = synced.record(_wall('a', _base));
+      final Future<void> second = synced.record(_wall('b', _base.add(const Duration(minutes: 1))));
+      await Future<void>.delayed(Duration.zero);
+      uid = '';
+      local.gate!.complete();
+      await Future.wait(<Future<void>>[first, second]);
+
+      expect(synced.items(), isEmpty);
+      uid = 'u2';
+      expect(synced.items(), isEmpty);
+
+      final _GatedSetLocalStore viewedLocal = _GatedSetLocalStore(Completer<void>());
+      final RecentlyViewedStore viewed = RecentlyViewedStore(SettingsLocalDataSource(viewedLocal));
+      app_state.prismUser = profileUser(id: 'first');
+      final Future<void> firstView = viewed.record(_wall('v1', _base));
+      final Future<void> secondView = viewed.record(_wall('v2', _base.add(const Duration(minutes: 1))));
+      await Future<void>.delayed(Duration.zero);
+      app_state.prismUser = profileUser(id: '', loggedIn: false);
+      viewedLocal.gate!.complete();
+      await Future.wait(<Future<void>>[firstView, secondView]);
+
+      expect(viewed.items(), isEmpty);
+      app_state.prismUser = profileUser(id: 'second');
+      expect(viewed.items(), isEmpty);
     });
   });
 

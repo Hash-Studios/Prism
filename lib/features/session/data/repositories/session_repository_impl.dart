@@ -34,16 +34,29 @@ class SessionRepositoryImpl implements SessionRepository {
 
   int _change = 0;
   int _storedChange = 0;
+  Future<void>? _writeTail;
 
   /// Pages hear about the change also when the phone cannot store it. A sign-out must hide the account's files then too.
-  Future<void> _persistAndEmitCurrentUser() async {
+  Future<void> _persistAndEmitCurrentUser() {
     final int change = ++_change;
-    try {
-      await _sessionLocal.writeCurrentUser(_currentUser);
-      if (change == _change) _storedChange = change;
-    } finally {
-      _emitCurrentUser();
+    final PrismUsersV2 user = _currentUser;
+    Future<void> run() async {
+      try {
+        await _sessionLocal.writeCurrentUser(user);
+        if (change == _change) _storedChange = change;
+      } finally {
+        if (change == _change) _emitCurrentUser();
+      }
     }
+
+    final Future<void>? previous = _writeTail;
+    final Future<void> result = previous == null ? run() : previous.then((_) => run());
+    late final Future<void> tail;
+    tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {}).whenComplete(() {
+      if (identical(_writeTail, tail)) _writeTail = null;
+    });
+    _writeTail = tail;
+    return result;
   }
 
   void _emitCurrentUser() {
