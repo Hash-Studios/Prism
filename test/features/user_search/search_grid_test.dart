@@ -922,6 +922,84 @@ void main() {
     expect(opens, hasLength(2));
     expect(opens.last.timeToClickMs, 120);
   });
+
+  testWidgets('pulling down to refresh a compact search grid does not fetch page 2', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    when(
+      () => search.fetchPage(
+        any(),
+        any(),
+        refresh: any(named: 'refresh'),
+        filters: any(named: 'filters'),
+      ),
+    ).thenAnswer((_) async => <FeedItemEntity>[_wallpaper(99)]);
+
+    await tester.pumpWidget(
+      _compactGrid(
+        MaterialApp(
+          builder: favouriteTestBuilder,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SearchGrid(
+              query: 'landscape',
+              provider: SearchProviderValue.wallhaven,
+              initialResults: List<FeedItemEntity>.generate(24, _wallpaper),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 300));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    verify(() => search.fetchPage(any(), any(), refresh: true, filters: any(named: 'filters'))).called(1);
+    verifyNever(() => search.fetchPage(any(), any(), refresh: false, filters: any(named: 'filters')));
+  });
+
+  testWidgets('a result list too short to scroll still loads its next page on a drag', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    when(
+      () => search.fetchPage(
+        any(),
+        any(),
+        refresh: any(named: 'refresh'),
+        filters: any(named: 'filters'),
+      ),
+    ).thenAnswer((_) async => <FeedItemEntity>[_wallpaper(99)]);
+
+    await tester.pumpWidget(
+      _compactGrid(
+        MaterialApp(
+          builder: favouriteTestBuilder,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SearchGrid(
+              query: 'landscape',
+              provider: SearchProviderValue.pexels,
+              initialResults: List<FeedItemEntity>.generate(3, _wallpaper),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.state<ScrollableState>(find.byType(Scrollable).first).position.maxScrollExtent, 0);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -100));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    verify(() => search.fetchPage(any(), any(), refresh: false, filters: any(named: 'filters'))).called(greaterThan(0));
+  });
 }
 
 /// These cases were written for three columns, so they pin the Compact density.

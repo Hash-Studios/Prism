@@ -1,9 +1,10 @@
 import 'dart:async';
 import 'dart:io' show SocketException;
+import 'dart:math' as math;
 
-import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
@@ -2682,6 +2683,62 @@ void main() {
 
       expect(scrollable.position.pixels, 0);
       expect(tester.getRect(find.byType(PrismTopAppBar)).top, 0);
+    });
+
+    testWidgets('a steady fast scroll does not wait at the end for the next page', (tester) async {
+      int page = 0;
+      when(() => fetchUseCase(any())).thenAnswer((_) async {
+        final int current = page++;
+        // A page takes this long on a real phone.
+        if (current > 0) await Future<void>.delayed(const Duration(milliseconds: 1100));
+        return Result.success(_page(List<String>.generate(24, (i) => 'p$current-$i'), hasMore: true));
+      });
+      await pumpScreen(tester, viewSize: const Size(360, 800));
+      final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+      int waitedMs = 0;
+      // 1,500 pixels a second for 12,000 pixels.
+      for (double scrolled = 0; scrolled < 12000 && waitedMs < 20000;) {
+        final double next = math.min(position.pixels + 24, position.maxScrollExtent);
+        if (next > position.pixels) {
+          scrolled += next - position.pixels;
+          position.jumpTo(next);
+        } else {
+          waitedMs += 16;
+        }
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await _settle(tester);
+
+      expect(page, greaterThan(2));
+      expect(waitedMs, lessThan(100));
+    });
+
+    testWidgets('switching from a scrolled tab to a short tab at the top does not fetch page 2', (tester) async {
+      int latestCalls = 0;
+      when(() => prismRepository.hasMore).thenReturn(true);
+      when(() => prismRepository.fetchFeed(refresh: any(named: 'refresh'))).thenAnswer((_) async {
+        latestCalls++;
+        return Result.success(List<PrismWallpaper>.generate(12, (i) => _wall('late${latestCalls}_$i')));
+      });
+      when(
+        () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'wall$i'))));
+      await pumpScreen(tester, viewSize: const Size(600, 800), disableAnimations: true);
+
+      await tapTab(tester, 'Latest');
+      await _settle(tester);
+      expect(latestCalls, 1);
+
+      await tester.tap(tab('For you'));
+      await _settle(tester);
+      await scroll(tester, -700);
+      await scroll(tester, 80);
+
+      await tapTab(tester, 'Latest');
+      await _settle(tester);
+
+      expect(latestCalls, 1);
     });
   });
 }
