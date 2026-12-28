@@ -25,6 +25,7 @@ import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart
 import 'package:Prism/features/category_feed/domain/repositories/category_feed_repository.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/entities/onboarding_starter_creator_entity.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/usecases/complete_onboarding_v2_usecase.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/usecases/fetch_starter_pack_usecase.dart';
@@ -321,7 +322,8 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         statusResult.fold(
           onSuccess: (status) {
             skipInterests = status.hasInterests;
-            skipStarterPack = status.hasFollows;
+            // Prism's own follows for a new account do not mean that the person set up anything.
+            skipStarterPack = status.hasFollows && !StarterFollows.ranFor(_settingsLocal, userId);
             alreadyCompleted = status.completed;
           },
           onFailure: (_) {
