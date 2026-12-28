@@ -4,17 +4,21 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/auth/user_model.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/firestore/firestore_telemetry.dart';
 import 'package:Prism/core/firestore/firestore_tracked_client.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/user_blocks/blocked_creators_filter.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/data/content_reports/firebase_content_report_repository.dart';
 import 'package:Prism/data/user_blocks/firebase_user_block_repository.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -29,6 +33,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:rxdart/rxdart.dart';
 
 import '../../support/fake_firestore_client.dart';
+import '../../support/in_memory_local_store.dart';
 import '../../support/profile_user_fixture.dart';
 
 class _MockSession extends Mock implements SessionRepository {}
@@ -468,6 +473,25 @@ void main() {
     expect(repo.blockedCreators, isA<UnknownBlockedCreators>());
     client.snapshots.add(<FakeDocRow>[_blocked('server-blocked', '')]);
     expect(_uids(await repo.loadBlockedCreators()), <String>{'server-blocked', 'target'});
+  });
+
+  test('a block is noted for the starter follows, because the server ends the follow too', () async {
+    final settings = SettingsLocalDataSource(InMemoryLocalStore());
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    app_state.prismUser = profileUser(id: 'me');
+    addTearDown(() async {
+      await StarterFollows.clearForUser(settings, 'me');
+      await getIt.unregister<SettingsLocalDataSource>();
+      app_state.prismUser = profileUser(id: '', loggedIn: false);
+    });
+    await settings.set(StarterFollows.keyFor('me'), 'me|a|');
+    final repo = createRepository();
+    sessionUsers.add(profileUser(id: 'me'));
+
+    await repo.unblockUser(targetUserId: 'other');
+    await repo.blockUser(targetUserId: ' target ');
+
+    expect(settings.get<String>(StarterFollows.keyFor('me'), defaultValue: ''), 'me|a||target');
   });
 
   test('signing out clears the set', () async {
