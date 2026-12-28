@@ -69,6 +69,7 @@ abstract final class FirstWallpaperPaywall {
       bool canShow() =>
           context.mounted &&
           ModalRoute.of(context)?.isCurrent != false &&
+          TickerMode.getValuesNotifier(context).value.enabled &&
           app_state.prismUser.loggedIn &&
           app_state.prismUser.id == ownerId &&
           !app_state.prismUser.premium &&

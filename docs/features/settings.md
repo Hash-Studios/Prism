@@ -2,7 +2,7 @@
 
 ## Decisions
 
-- Rate prompt: Prism asks with the native Play and App Store card only (`in_app_review`), with no question first. Google and Apple policy forbid review gating and custom review prompts. The card comes 2 seconds after a good moment. Prism looks again after that wait and after the store answers. If the Pro page is open, another prompt has the startup slot, or a set or download failed, it does not ask. It then stores nothing and leaves the slot free, so a later moment can ask, also in the same session. When it asks, the card does not wait for storage or analytics, and an error in either does not stop it.
+- Rate prompt: Prism asks with the native Play and App Store card only (`in_app_review`), with no question first. Google and Apple policy forbid review gating and custom review prompts. The card comes 2 seconds after a good moment. Prism looks again after that wait and after the store answers. If the Pro page is open, another prompt has the startup slot, a set or download failed, or the store has no card, it does not ask. It then stores nothing and leaves the slot free, so a later moment can ask, also in the same session. When it asks, the card does not wait for storage or analytics, and an error in either does not stop it.
 - Rate prompt spacing is 90 days between asks, because Apple allows 3 asks per 365 days and Play has its own quota.
 - `rate_prompt.done` is still read and no longer written. Users who tapped "Yes" in the old flow have it.
 - Delete account: `DeleteAccountService` calls `deleteAccount` with a 300 s timeout, because the server deletes in batches.

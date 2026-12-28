@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
+import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -43,6 +44,7 @@ import 'package:mocktail/mocktail.dart';
 import '../../../../support/fake_app_analytics.dart';
 import '../../../../support/in_memory_local_store.dart';
 import '../../../../support/offline_asset_fixture.dart';
+import '../../../../support/paywall_probe.dart';
 
 final String _previewPath = File('assets/images/prism.webp').absolute.path;
 
@@ -50,9 +52,10 @@ class _Client implements WallpaperClient {
   @override
   Future<aw.LiveWallpaperScreens> getLiveWallpaperScreens() async => const aw.LiveWallpaperScreens();
 
-  _Client({this.capabilities = const aw.WallpaperCapabilities()});
+  _Client({this.capabilities = const aw.WallpaperCapabilities(), this.applyGate});
 
   final aw.WallpaperCapabilities capabilities;
+  final Completer<void>? applyGate;
   final List<aw.StaticWallpaperRequest> requests = <aw.StaticWallpaperRequest>[];
 
   @override
@@ -61,6 +64,7 @@ class _Client implements WallpaperClient {
   @override
   Future<aw.WallpaperOperationResult> applyWallpaper(aw.StaticWallpaperRequest request) async {
     requests.add(request);
+    if (applyGate != null) await applyGate!.future;
     return aw.WallpaperOperationResult(status: aw.WallpaperOperationStatus.applied, requestedTarget: request.target);
   }
 
@@ -322,7 +326,7 @@ void _mockSetChannels(WidgetTester tester) {
   });
 }
 
-Future<void> _pumpPreview(WidgetTester tester) async {
+Future<void> _pumpPreview(WidgetTester tester, {String? paywallSource}) async {
   await tester.pumpWidget(
     MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -330,7 +334,7 @@ Future<void> _pumpPreview(WidgetTester tester) async {
       home: Scaffold(
         body: Builder(
           builder: (context) => TextButton(
-            onPressed: () => pushClockPreview(context, link: _previewPath, file: true),
+            onPressed: () => pushClockPreview(context, link: _previewPath, file: true, paywallSource: paywallSource),
             child: const Text('open'),
           ),
         ),
@@ -2097,6 +2101,56 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
       expect(client.requests.length, 3);
       expect(client.requests.last.target, aw.WallpaperTarget.both);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('a first wallpaper set from the preview opens the paywall on top of it', (tester) async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'clock-preview-user'
+        ..loggedIn = true;
+      _mockSetChannels(tester);
+      aw.AsyncWallpaper.debugSetClient(_Client(capabilities: _allCapabilities));
+      final List<String> opened = await armPaywallProbe();
+      await _pumpPreview(tester, paywallSource: 'first_ai_set');
+
+      await tester.tap(find.byKey(_setKey));
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      expect(opened, <String>['first_ai_set']);
+      expect(find.byType(ClockOverlay), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('a plain preview without a paywall source does not open the paywall', (tester) async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'clock-preview-user'
+        ..loggedIn = true;
+      _mockSetChannels(tester);
+      aw.AsyncWallpaper.debugSetClient(_Client(capabilities: _allCapabilities));
+      final List<String> opened = await armPaywallProbe();
+      await _pumpPreview(tester);
+
+      await tester.tap(find.byKey(_setKey));
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      expect(opened, isEmpty);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('an owner round trip during a preview set does not open the paywall', (tester) async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'clock-preview-user'
+        ..loggedIn = true;
+      _mockSetChannels(tester);
+      final Completer<void> applyGate = Completer<void>();
+      aw.AsyncWallpaper.debugSetClient(_Client(capabilities: _allCapabilities, applyGate: applyGate));
+      final List<String> opened = await armPaywallProbe();
+      await _pumpPreview(tester, paywallSource: 'first_ai_set');
+
+      await tester.tap(find.byKey(_setKey));
+      await tester.pump();
+      CoinsService.instance.resetSession();
+      applyGate.complete();
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      expect(opened, isEmpty);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('a set result snack bar, with its Undo, shows on the preview and not under it', (tester) async {

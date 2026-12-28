@@ -175,6 +175,7 @@ class ClockOverlay extends StatefulWidget {
     this.livePhotoAction,
     this.duoReveal = false,
     this.allowDuo = false,
+    this.paywallSource,
   });
 
   final String link;
@@ -201,6 +202,9 @@ class ClockOverlay extends StatefulWidget {
   final void Function(BuildContext context, ImageProvider? preview)? livePhotoAction;
   final bool duoReveal;
   final bool allowDuo;
+
+  /// Opens the paywall after a first wallpaper set from this preview, see [SetWallpaperFlow.run].
+  final String? paywallSource;
 
   @override
   State<ClockOverlay> createState() => _ClockOverlayState();
@@ -850,6 +854,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
         entryPoint: 'wallpaper_preview',
         duoReveal: _duo,
         allowDuo: widget.allowDuo,
+        paywallSource: widget.paywallSource,
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1600,6 +1605,7 @@ Future<void> pushClockPreview(
   void Function(BuildContext context, ImageProvider? preview)? livePhotoAction,
   bool duoReveal = false,
   bool allowDuo = false,
+  String? paywallSource,
 }) {
   return Navigator.push<void>(
     context,
@@ -1617,6 +1623,7 @@ Future<void> pushClockPreview(
         livePhotoAction: livePhotoAction,
         duoReveal: duoReveal,
         allowDuo: allowDuo,
+        paywallSource: paywallSource,
       ),
     ),
   );
@@ -1630,6 +1637,7 @@ Future<void> showDuoPreview(
   String? wallpaperId,
   WallpaperSource? wallpaperSource,
   Widget Function(String label, List<ReadabilityFix> fixes)? saveAction,
+  String? paywallSource,
 }) => pushClockPreview(
   context,
   link: link,
@@ -1640,4 +1648,5 @@ Future<void> showDuoPreview(
   saveAction: saveAction,
   duoReveal: true,
   allowDuo: true,
+  paywallSource: paywallSource,
 );

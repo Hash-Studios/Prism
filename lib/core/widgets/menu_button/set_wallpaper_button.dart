@@ -5,6 +5,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
@@ -184,9 +185,11 @@ class SetWallpaperFlow {
       return null;
     }
     String owner = app_state.prismUser.id;
+    int ownerSession = CoinsService.instance.economySession;
+    bool sameOwner() => _isSignedInOwner(owner) && CoinsService.instance.economySession == ownerSession;
     void offerPro() {
-      if (paywallSource == null || !page.mounted || !_isSignedInOwner(owner)) return;
-      unawaited(FirstWallpaperPaywall.maybeShow(page, source: paywallSource));
+      if (paywallSource == null || !page.mounted || !sameOwner()) return;
+      unawaited(FirstWallpaperPaywall.maybeShow(page, source: paywallSource, canPresent: sameOwner));
     }
 
     void retried() {
@@ -241,7 +244,10 @@ class SetWallpaperFlow {
             (!_isSignedInOwner(owner) && (wasLoggedIn || !requiresSignIn))) {
           return null;
         }
-        owner = app_state.prismUser.id;
+        if (!wasLoggedIn && requiresSignIn) {
+          owner = app_state.prismUser.id;
+          ownerSession = CoinsService.instance.economySession;
+        }
         final String? authorized = await resolveOriginalWithConsent(
           context,
           url: url,

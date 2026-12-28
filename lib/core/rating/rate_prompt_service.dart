@@ -8,6 +8,7 @@ import 'package:Prism/core/persistence/data_sources/settings_local_data_source.d
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/session/data/app_session_tracker.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:in_app_review/in_app_review.dart';
@@ -53,6 +54,7 @@ class RatePromptService {
   static const Duration failureCooldown = Duration(days: 3);
   static const Duration minGapBetweenAsks = Duration(days: 90);
   static const Duration promptDelay = Duration(seconds: 2);
+  static const Duration reviewLimit = Duration(minutes: 1);
 
   static const String actionsKey = 'rate_prompt.actions';
   static const String lastAskAtKey = 'rate_prompt.last_ask_at';
@@ -87,15 +89,22 @@ class RatePromptService {
       final bool available = await _isReviewAvailable();
       // The Pro page, another prompt or a failed save can come during these waits. Nothing is stored and the slot stays
       // free then, so a later moment can still ask.
-      if (_isPageOpen() || !_canAsk(actions) || !_claimStartupSlot()) return;
+      if (_isPageOpen() || !_canAsk(actions)) return;
+      // Without a card nobody was asked, so the 90 days do not start.
+      if (!available) {
+        _report(const RatePromptResultEvent(result: 'unavailable'));
+        return;
+      }
+      if (!_claimStartupSlot()) return;
 
       // Nothing waits between the checks above and the request, or a page could open in that time.
       final Future<void> stored = _storeAsk();
       shownTracked = true;
       _report(RatePromptShownEvent(trigger: trigger.name, sessionNumber: _safeSessionNumber()));
 
-      if (available) await _requestReview();
-      _report(RatePromptResultEvent(result: available ? 'requested' : 'unavailable'));
+      // Play can stay silent. Without a limit no other prompt could open for the rest of the session.
+      await StartupModalSlot.holdWhile(() => _requestReview().timeout(reviewLimit, onTimeout: () {}), markShown: false);
+      _report(const RatePromptResultEvent(result: 'requested'));
       await stored;
     } catch (error, stackTrace) {
       if (shownTracked) _report(const RatePromptResultEvent(result: 'error'));
@@ -124,7 +133,8 @@ class RatePromptService {
     }
   }
 
-  static bool _defaultIsPageOpen() => StartupModalSlot.isHeld || PaywallOrchestrator.instance.presenting.value;
+  static bool _defaultIsPageOpen() =>
+      StartupModalSlot.isHeld || PaywallOrchestrator.instance.presenting.value || openPrismSheetCount > 0;
 
   int? _safeSessionNumber() {
     try {

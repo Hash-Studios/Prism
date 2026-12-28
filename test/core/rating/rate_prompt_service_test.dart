@@ -4,6 +4,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -44,7 +45,7 @@ class _Harness {
     );
   }
 
-  final bool available;
+  bool available;
   final bool slotFree;
   final bool requestThrows;
   final bool realSlot;
@@ -110,14 +111,19 @@ void main() {
     expect(h.requests, 1);
   });
 
-  test('does not request the card when the store says it is unavailable', () async {
+  test('a store without a card does not start the 90 days, so a later moment asks', () async {
     final h = _Harness(available: false);
 
     await h.actions(3);
 
     expect(h.requests, 0);
+    expect(h.claims, 0);
     expect(h.events.whereType<RatePromptResultEvent>().single.result, 'unavailable');
-    expect(h.events.whereType<RatePromptShownEvent>(), hasLength(1));
+    expect(h.events.whereType<RatePromptShownEvent>(), isEmpty);
+
+    h.available = true;
+    await h.service.maybePrompt(RatePromptTrigger.livePhotoSaved);
+    expect(h.requests, 1);
   });
 
   test('blocks a young install', () async {
@@ -438,5 +444,66 @@ void main() {
     );
 
     await service.recordFailure();
+  });
+
+  test('holds the startup modal slot while the review card is open, and frees it after', () async {
+    addTearDown(StartupModalSlot.reset);
+    for (final bool throwsError in <bool>[false, true]) {
+      StartupModalSlot.reset();
+      final Completer<void> card = Completer<void>();
+      final Map<String, Object?> store = <String, Object?>{
+        RatePromptService.actionsKey: RatePromptService.minActions - 1,
+      };
+      final service = RatePromptService(
+        read: <T>(String key, T defaultValue) => (store[key] as T?) ?? defaultValue,
+        write: (String key, Object? value) async => store[key] = value,
+        clock: () => DateTime.utc(2026, 3, 20),
+        firstLaunchAt: () => DateTime.utc(2026, 3),
+        sessionNumber: () => 4,
+        appVersion: () => '3.4.0',
+        isReviewAvailable: () async => true,
+        requestReview: () => card.future,
+        wait: (_) async {},
+        track: (_) async {},
+      );
+
+      final Future<void> prompt = service.maybePrompt(RatePromptTrigger.favourite);
+      await pumpEventQueue();
+      expect(StartupModalSlot.isHeld, isTrue, reason: 'no sheet or paywall may stack on the review card');
+
+      if (throwsError) {
+        card.completeError(StateError('store down'));
+      } else {
+        card.complete();
+      }
+      await prompt;
+      expect(StartupModalSlot.isHeld, isFalse);
+    }
+  });
+
+  test('frees the startup modal slot when the store never answers', () {
+    addTearDown(StartupModalSlot.reset);
+    StartupModalSlot.reset();
+    fakeAsync((FakeAsync async) {
+      final service = RatePromptService(
+        read: <T>(String key, T defaultValue) =>
+            (key == RatePromptService.actionsKey ? RatePromptService.minActions as T : defaultValue),
+        write: (_, _) async {},
+        clock: () => DateTime.utc(2026, 3, 20),
+        firstLaunchAt: () => DateTime.utc(2026, 3),
+        sessionNumber: () => 4,
+        appVersion: () => '3.4.0',
+        isReviewAvailable: () async => true,
+        requestReview: () => Completer<void>().future,
+        wait: (_) async {},
+        track: (_) async {},
+      );
+      unawaited(service.maybePrompt(RatePromptTrigger.favourite));
+      async.flushMicrotasks();
+      expect(StartupModalSlot.isHeld, isTrue);
+
+      async.elapse(RatePromptService.reviewLimit);
+      expect(StartupModalSlot.isHeld, isFalse);
+    });
   });
 }

@@ -160,6 +160,15 @@ void main() {
     expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isTrue);
   });
 
+  testWidgets('does not open when the caller page is hidden', (tester) async {
+    await FirstWallpaperPaywall.arm(settings);
+    await tester.pumpWidget(const TickerMode(enabled: false, child: SizedBox()));
+
+    expect(await FirstWallpaperPaywall.maybeShow(tester.element(find.byType(SizedBox)), source: 'test'), isFalse);
+    expect(shown, isEmpty);
+    expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isTrue);
+  });
+
   testWidgets('still reports shown if clearing the flag fails after the paywall opened', (tester) async {
     await FirstWallpaperPaywall.arm(settings);
     FirstWallpaperPaywall.presentOverride = (_, source) async {

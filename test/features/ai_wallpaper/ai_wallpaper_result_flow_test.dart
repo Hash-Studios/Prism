@@ -344,12 +344,14 @@ void main() {
     AnalyticsRuntime.instance = analytics;
     toastMessages.clear();
     IosWallpaperGuideSession.shown = false;
+    IosWallpaperGuideSession.duoShown = false;
   });
 
   tearDown(() async {
     AnalyticsRuntime.reset();
     OfflineAssetStore.testOverride = null;
     IosWallpaperGuideSession.shown = false;
+    IosWallpaperGuideSession.duoShown = false;
     await getIt.reset();
     app_state.prismUser = app_constants.createGuestPrismUser();
     tempDir.deleteSync(recursive: true);
@@ -924,7 +926,66 @@ void main() {
     });
   });
 
-  testWidgets('closing the AI Duo preview while saving on iOS does not open the paywall', (tester) async {
+  testWidgets('the AI Duo preview on Android sets with the AI paywall source', (tester) async {
+    await _onPlatform(TargetPlatform.android, () async {
+      OfflineAssetStore.testOverride = _FakeAssetStore(heroFile)
+        ..resolveGate = (Completer<File>()..complete(_InMemoryCopyFile(heroFile.path)));
+      await _pumpPage(tester, _CountingAiGenerationRepository(duo: true));
+      await _generate(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(tester.widget<ClockOverlay>(find.byType(ClockOverlay)).paywallSource, 'first_ai_set');
+    });
+  });
+
+  for (final bool closed in <bool>[false, true]) {
+    testWidgets('a first AI Duo save on iOS opens the paywall, preview ${closed ? 'closed' : 'open'}', (tester) async {
+      await _onPlatform(TargetPlatform.iOS, () async {
+        const BasicMessageChannel<Object?> downloadChannel = BasicMessageChannel<Object?>(
+          'dev.flutter.pigeon.Prism.PrismMediaHostApi.enqueueDownload',
+          PrismMediaHostApi.pigeonChannelCodec,
+        );
+        final Completer<OperationResult> saveDone = Completer<OperationResult>();
+        tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+          downloadChannel,
+          (_) async => <Object?>[await saveDone.future],
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(downloadChannel, null),
+        );
+        OfflineAssetStore.testOverride = _FakeAssetStore(heroFile);
+        await _pumpPage(tester, _CountingAiGenerationRepository(duo: true));
+        final List<String> paywalls = await armPaywallProbe();
+
+        await _generate(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(ClockOverlay), findsOneWidget);
+
+        await tester.tap(find.text(AppLocalizationsEn().wallpaperSaveToPhotos));
+        await tester.pump();
+        if (closed) {
+          Navigator.of(tester.element(find.byType(ClockOverlay))).pop();
+          await tester.pumpAndSettle();
+        }
+        expect(find.byType(ClockOverlay), closed ? findsNothing : findsOneWidget);
+
+        saveDone.complete(OperationResult(success: true));
+        await tester.pumpAndSettle();
+        expect(find.byType(IosWallpaperGuideSheet), findsOneWidget);
+        expect(paywalls, isEmpty, reason: 'the guide comes first');
+        Navigator.of(tester.element(find.byType(IosWallpaperGuideSheet))).pop();
+        await tester.pumpAndSettle();
+
+        expect(paywalls, <String>['first_ai_save']);
+        expect(find.byType(ClockOverlay), closed ? findsNothing : findsOneWidget);
+        await tester.pump(const Duration(seconds: 2));
+      });
+    });
+  }
+
+  testWidgets('another page pushed over the Duo preview during an iOS save blocks guide, paywall and rating', (
+    tester,
+  ) async {
     await _onPlatform(TargetPlatform.iOS, () async {
       const BasicMessageChannel<Object?> downloadChannel = BasicMessageChannel<Object?>(
         'dev.flutter.pigeon.Prism.PrismMediaHostApi.enqueueDownload',
@@ -940,24 +1001,213 @@ void main() {
       );
       OfflineAssetStore.testOverride = _FakeAssetStore(heroFile);
       await _pumpPage(tester, _CountingAiGenerationRepository(duo: true));
+      StartupModalSlot.reset();
+      addTearDown(StartupModalSlot.reset);
+      await settings.set(
+        AppSessionTracker.firstLaunchKey,
+        DateTime.now().subtract(const Duration(days: 5)).toUtc().toIso8601String(),
+      );
+      await settings.set(RatePromptService.actionsKey, RatePromptService.minActions - 1);
       final List<String> paywalls = await armPaywallProbe();
 
       await _generate(tester);
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.byType(ClockOverlay), findsOneWidget);
+      await tester.tap(find.text(AppLocalizationsEn().wallpaperSaveToPhotos));
+      await tester.pump();
 
+      unawaited(
+        Navigator.of(
+          tester.element(find.byType(ClockOverlay)),
+        ).push<void>(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('other page')))),
+      );
+      await tester.pumpAndSettle();
+
+      saveDone.complete(OperationResult(success: true));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(find.byType(IosWallpaperGuideSheet), findsNothing);
+      expect(IosWallpaperGuideSession.duoShown, isFalse);
+      expect(paywalls, isEmpty);
+      expect(analytics.events.whereType<RatePromptShownEvent>(), isEmpty);
+    });
+  });
+
+  testWidgets('hiding the AI page during an iOS Duo save blocks guide, paywall and rating', (tester) async {
+    await _onPlatform(TargetPlatform.iOS, () async {
+      const BasicMessageChannel<Object?> downloadChannel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.Prism.PrismMediaHostApi.enqueueDownload',
+        PrismMediaHostApi.pigeonChannelCodec,
+      );
+      final Completer<OperationResult> saveDone = Completer<OperationResult>();
+      tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+        downloadChannel,
+        (_) async => <Object?>[await saveDone.future],
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(downloadChannel, null),
+      );
+      OfflineAssetStore.testOverride = _FakeAssetStore(heroFile);
+      final ValueNotifier<bool> visible = ValueNotifier<bool>(true);
+      addTearDown(visible.dispose);
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await getIt.reset();
+      getIt.registerSingleton<ConnectivityService>(_FakeConnectivityService());
+      settings = SettingsLocalDataSource(InMemoryLocalStore());
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      functions.onCall = (name, parameters) async => _coinReply;
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'user-1'
+        ..coins = 100
+        ..loggedIn = true;
+      CoinsService.instance.balanceNotifier.value = 100;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ValueListenableBuilder<bool>(
+            valueListenable: visible,
+            builder: (context, enabled, _) => TickerMode(
+              enabled: enabled,
+              child: AiWallpaperTabPage(repository: _CountingAiGenerationRepository(duo: true)),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      StartupModalSlot.reset();
+      addTearDown(StartupModalSlot.reset);
+      await settings.set(
+        AppSessionTracker.firstLaunchKey,
+        DateTime.now().subtract(const Duration(days: 5)).toUtc().toIso8601String(),
+      );
+      await settings.set(RatePromptService.actionsKey, RatePromptService.minActions - 1);
+      final List<String> paywalls = await armPaywallProbe();
+
+      await _generate(tester);
+      await tester.pump(const Duration(milliseconds: 400));
       await tester.tap(find.text(AppLocalizationsEn().wallpaperSaveToPhotos));
       await tester.pump();
       Navigator.of(tester.element(find.byType(ClockOverlay))).pop();
       await tester.pumpAndSettle();
-      expect(find.byType(ClockOverlay), findsNothing);
+      visible.value = false;
+      await tester.pump();
 
       saveDone.complete(OperationResult(success: true));
       await tester.pumpAndSettle();
-      if (find.byType(IosWallpaperGuideSheet).evaluate().isNotEmpty) {
-        Navigator.of(tester.element(find.byType(IosWallpaperGuideSheet))).pop();
-        await tester.pumpAndSettle();
-      }
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(find.byType(IosWallpaperGuideSheet), findsNothing);
+      expect(IosWallpaperGuideSession.duoShown, isFalse);
+      expect(paywalls, isEmpty);
+      expect(analytics.events.whereType<RatePromptShownEvent>(), isEmpty);
+    });
+  });
+
+  testWidgets('hiding the AI page while plans load after Save does not stack the rating card', (tester) async {
+    await _onPlatform(TargetPlatform.android, () async {
+      const BasicMessageChannel<Object?> downloadChannel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.Prism.PrismMediaHostApi.enqueueDownload',
+        PrismMediaHostApi.pigeonChannelCodec,
+      );
+      tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+        downloadChannel,
+        (_) async => <Object?>[OperationResult(success: true)],
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(downloadChannel, null),
+      );
+      OfflineAssetStore.testOverride = _FakeAssetStore(heroFile);
+      final ValueNotifier<bool> visible = ValueNotifier<bool>(true);
+      addTearDown(visible.dispose);
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await getIt.reset();
+      getIt.registerSingleton<ConnectivityService>(_FakeConnectivityService());
+      settings = SettingsLocalDataSource(InMemoryLocalStore());
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      functions.onCall = (name, parameters) async => _coinReply;
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'user-1'
+        ..coins = 100
+        ..loggedIn = true;
+      CoinsService.instance.balanceNotifier.value = 100;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ValueListenableBuilder<bool>(
+            valueListenable: visible,
+            builder: (context, enabled, _) => TickerMode(
+              enabled: enabled,
+              child: AiWallpaperTabPage(repository: _CountingAiGenerationRepository()),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      StartupModalSlot.reset();
+      addTearDown(StartupModalSlot.reset);
+      await settings.set(
+        AppSessionTracker.firstLaunchKey,
+        DateTime.now().subtract(const Duration(days: 5)).toUtc().toIso8601String(),
+      );
+      await settings.set(RatePromptService.actionsKey, RatePromptService.minActions - 1);
+      await armPaywallProbe();
+      bool paywallLoading = false;
+      final Completer<PaywallResultValue> loading = Completer<PaywallResultValue>();
+      FirstWallpaperPaywall.presentOverride = (_, _) {
+        paywallLoading = true;
+        return loading.future;
+      };
+
+      await _generate(tester);
+      await tester.tap(find.byTooltip(AppLocalizationsEn().economyAiSave));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(paywallLoading, isTrue);
+
+      visible.value = false;
+      await tester.pump();
+      loading.complete(PaywallResultValue.notPresented);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(analytics.events.whereType<RatePromptShownEvent>(), isEmpty);
+    });
+  });
+
+  testWidgets('account change while the iOS Duo guide is open stops the paywall', (tester) async {
+    await _onPlatform(TargetPlatform.iOS, () async {
+      const BasicMessageChannel<Object?> downloadChannel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.Prism.PrismMediaHostApi.enqueueDownload',
+        PrismMediaHostApi.pigeonChannelCodec,
+      );
+      tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+        downloadChannel,
+        (_) async => <Object?>[OperationResult(success: true)],
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(downloadChannel, null),
+      );
+      OfflineAssetStore.testOverride = _FakeAssetStore(heroFile);
+      await _pumpPage(tester, _CountingAiGenerationRepository(duo: true));
+      final List<String> paywalls = await armPaywallProbe();
+
+      await _generate(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text(AppLocalizationsEn().wallpaperSaveToPhotos));
+      await tester.pumpAndSettle();
+      expect(find.byType(IosWallpaperGuideSheet), findsOneWidget);
+
+      CoinsService.instance.resetSession();
+      Navigator.of(tester.element(find.byType(IosWallpaperGuideSheet))).pop();
+      await tester.pumpAndSettle();
 
       expect(paywalls, isEmpty);
       await tester.pump(const Duration(seconds: 2));
