@@ -1,5 +1,13 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
+import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wall_desktop.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -9,9 +17,13 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../../support/coins_test_backend.dart';
 import '../../../../support/fake_app_analytics.dart';
+import '../../../../support/paywall_probe.dart';
+import '../../../../support/profile_user_fixture.dart';
 
 const WallDesktopVariant _desktop = WallDesktopVariant(
   version: '0123456789abcdef',
@@ -224,4 +236,83 @@ void main() {
     expect(find.text('Save desktop version'), findsOneWidget);
     expect(find.text('Set desktop version'), findsNothing);
   });
+
+  _onPlatform(
+    'a tablet save on iOS opens the paywall only when saving succeeds for the same account',
+    TargetPlatform.iOS,
+    (tester) async {
+      final CoinsTestBackend backend = CoinsTestBackend();
+      await backend.install();
+      addTearDown(() async {
+        app_state.prismUser = app_constants.createGuestPrismUser();
+        await getIt.reset();
+      });
+      backend.onCall = (name, input) async {
+        if (input['mode'] == 'quote') {
+          return <String, dynamic>{'status': 'quoted', 'requiredCoins': 0, 'currentBalance': 100};
+        }
+        return <String, dynamic>{
+          'status': 'granted',
+          'url': 'https://signed.test/desktop',
+          'expiresAt': DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+          'currentBalance': 100,
+        };
+      };
+      final Directory tempDir = Directory.systemTemp.createTempSync('desktop_sheet_test_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+      final File localFile = File('${tempDir.path}/desktop.jpg')..writeAsBytesSync(<int>[1, 2, 3]);
+      OfflineAssetStore.testOverride = _SingleFileAssetStore(localFile);
+      addTearDown(() => OfflineAssetStore.testOverride = null);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('PonnamKarthik/fluttertoast'),
+        (_) async => true,
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('PonnamKarthik/fluttertoast'),
+          null,
+        ),
+      );
+      const BasicMessageChannel<Object?> downloadChannel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.Prism.PrismMediaHostApi.enqueueDownload',
+        PrismMediaHostApi.pigeonChannelCodec,
+      );
+      Completer<OperationResult> saveDone = Completer<OperationResult>();
+      tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+        downloadChannel,
+        (_) async => <Object?>[await saveDone.future],
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(downloadChannel, null),
+      );
+
+      final List<String> opened = await armPaywallProbe();
+      await _openSheet(tester, _wall(), logical: const Size(1024, 1366));
+
+      // Switching accounts while the save runs must not open the paywall for the new account.
+      await tester.tap(find.text('Save desktop version'));
+      await tester.pump();
+      await tester.pump();
+      app_state.prismUser = profileUser(id: 'other-user');
+      saveDone.complete(OperationResult(success: true));
+      await tester.pumpAndSettle();
+      expect(opened, isEmpty);
+
+      // A successful save for the same account opens first_desktop_save.
+      saveDone = Completer<OperationResult>()..complete(OperationResult(success: true));
+      await tester.tap(find.text('Save desktop version'));
+      await tester.pumpAndSettle();
+      expect(opened, <String>['first_desktop_save']);
+      await tester.pump(const Duration(seconds: 2));
+    },
+  );
+}
+
+class _SingleFileAssetStore extends OfflineAssetStore {
+  _SingleFileAssetStore(this.file) : super(directory: file.parent);
+
+  final File file;
+
+  @override
+  Future<File> resolve(String source, {bool allowNetwork = true}) async => file;
 }

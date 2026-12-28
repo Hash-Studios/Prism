@@ -1169,7 +1169,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         wallpaperSource: WallpaperSource.downloaded,
         saveAction: (label, fixes) => PrismButton(
           label: label,
-          onPressed: () => _save(record, fixes: fixes),
+          onPressed: () => _save(record, fixes: fixes, offerPaywall: false),
         ),
       );
     } catch (error) {
@@ -1231,13 +1231,21 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   }
 
   /// One question at most after a save. The paywall can load for some seconds, so the save does not wait for it.
-  Future<void> _askAfterSave(bool Function() ownsSession, {required bool guided}) async {
-    final bool offered = mounted && await FirstWallpaperPaywall.maybeShow(context, source: 'first_ai_save');
+  Future<void> _askAfterSave(bool Function() ownsSession, {required bool guided, bool offerPaywall = true}) async {
+    final bool offered =
+        offerPaywall &&
+        mounted &&
+        await FirstWallpaperPaywall.maybeShow(context, source: 'first_ai_save', canPresent: ownsSession);
     if (!ownsSession()) return;
-    await RatePromptService.instance.maybePrompt(RatePromptTrigger.aiWallpaperSaved, ask: !guided && !offered);
+    final bool canAsk = !guided && !offered && mounted && ModalRoute.of(context)?.isCurrent != false;
+    await RatePromptService.instance.maybePrompt(RatePromptTrigger.aiWallpaperSaved, ask: canAsk);
   }
 
-  Future<void> _save(AiGenerationRecord record, {List<ReadabilityFix> fixes = const <ReadabilityFix>[]}) async {
+  Future<void> _save(
+    AiGenerationRecord record, {
+    List<ReadabilityFix> fixes = const <ReadabilityFix>[],
+    bool offerPaywall = true,
+  }) async {
     if (_saving || !_isLoggedIn || record.userId != app_state.prismUser.id) return;
     final int ownerSession = CoinsService.instance.economySession;
     bool ownsSession() =>
@@ -1278,7 +1286,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         }());
         toasts.success(wallpaperSavedMessage(l10n));
         final bool guided = mounted && await showIosSetWallpaperGuide(context, duoReveal: record.isDuoReveal);
-        if (ownsSession()) unawaited(_askAfterSave(ownsSession, guided: guided));
+        if (ownsSession()) unawaited(_askAfterSave(ownsSession, guided: guided, offerPaywall: offerPaywall));
       } else if (isPhotosPermissionDenied(result.errorCode)) {
         unawaited(analytics.track(const AiStudioActionEvent(action: 'save_result', detail: 'permission_denied')));
         if (mounted) showPhotosPermissionDenied(context);

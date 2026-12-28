@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -350,6 +353,27 @@ void main() {
 
       await closeGuide(tester);
       expect(opened, <String>['first_live_save']);
+      expect(requests, 0);
+    });
+
+    testWidgets('opening another sheet while the paywall loads does not stack the rating card', (tester) async {
+      app_state.prismUser = profileUser();
+      await armPaywallProbe();
+      final Completer<PaywallResultValue> loading = Completer<PaywallResultValue>();
+      FirstWallpaperPaywall.presentOverride = (_, _) => loading.future;
+      await openFlow(tester);
+      await startExport(tester);
+      await completeSaveToGuide(tester);
+      await closeGuide(tester);
+
+      final BuildContext hostContext = tester.element(find.text('open'));
+      unawaited(showPrismSheet<void>(hostContext, builder: (_) => const Text('other sheet')));
+      await tester.pumpAndSettle();
+      expect(find.text('other sheet'), findsOneWidget);
+
+      loading.complete(PaywallResultValue.notPresented);
+      await tester.pumpAndSettle();
+
       expect(requests, 0);
     });
 

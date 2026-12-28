@@ -149,6 +149,44 @@ void main() {
       });
     }
 
+    testWidgets('LiveSetButton does not open the paywall after switching accounts mid-apply', (tester) async {
+      final PrismUsersV2 previous = app_state.prismUser;
+      app_state.prismUser = profileUser(id: 'user-a');
+      addTearDown(() => app_state.prismUser = previous);
+      final Completer<LiveApplyOutcome> pending = Completer<LiveApplyOutcome>();
+      final List<String> opened = await armPaywallProbe();
+      await pumpWidget(
+        tester,
+        LiveSetButton(live: live, wallId: 'wall-1', download: (_) async => video, apply: (_) => pending.future),
+      );
+      await tester.tap(find.text(l10n.liveWallSetLive));
+      await tester.pump();
+      app_state.prismUser = profileUser(id: 'user-b');
+      pending.complete(const LiveApplyOutcome(LiveApplyStatus.applied));
+      await tester.pumpAndSettle();
+      expect(opened, isEmpty);
+    });
+
+    testWidgets('LiveSaveVideoButton does not open the paywall after switching accounts mid-save', (tester) async {
+      captureToasts(tester, <MethodCall>[]);
+      final PrismUsersV2 previous = app_state.prismUser;
+      app_state.prismUser = profileUser(id: 'user-a');
+      addTearDown(() => app_state.prismUser = previous);
+      final Completer<OperationResult> pending = Completer<OperationResult>();
+      final List<String> opened = await armPaywallProbe();
+      await pumpWidget(
+        tester,
+        LiveSaveVideoButton(live: live, download: (_) async => video, save: (_) => pending.future),
+      );
+      await tester.tap(find.text(l10n.liveWallSaveVideo));
+      await tester.pump();
+      app_state.prismUser = profileUser(id: 'user-b');
+      pending.complete(OperationResult(success: true));
+      await tester.pumpAndSettle();
+      expect(opened, isEmpty);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
     testWidgets('an apply already started records the original wall after the button is disposed', (tester) async {
       final Completer<LiveApplyOutcome> pending = Completer<LiveApplyOutcome>();
       int recorded = 0;
