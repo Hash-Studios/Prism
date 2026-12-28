@@ -45,7 +45,7 @@ function setup(t: Parameters<typeof installFakeDb>[0], observed?: Parameters<typ
     "ownedAssets/asset": {status: "ready", canonicalPath: "walls/canonical", incarnation: 1, incarnationNanos: 1_000_000,
       original, thumb, provenance: {kind: "owned", uid: "owner"}},
     [`r2ObjectRegistry/${originalId}`]: registry(original), [`r2ObjectRegistry/${thumbId}`]: registry(thumb),
-    "usersv2/user": {coins: 100}, "usersv2/user/private/economy": {graceDownloadsUsed: 100},
+    "usersv2/user": {coins: 100}, "usersv2/user/private/economy": {graceDownloadsUsed: 100, dailyFreeSaveDay: new Date().toISOString().slice(0, 10)},
   }, observed);
   const signatures: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {

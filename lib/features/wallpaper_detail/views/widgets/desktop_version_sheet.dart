@@ -7,6 +7,8 @@ import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/premium_wall_utils.dart';
 import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/wall_desktop.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -54,6 +56,7 @@ class DesktopVersionActions {
         label: hideSetWallpaperUi ? l10n.desktopVersionSaveOnTablet : l10n.desktopVersionSetOnTablet,
         desktop: true,
         desktopVersion: desktop.version,
+        premiumContent: isPremiumWall(app_state.premiumCollections, wall.collections ?? const <String>[]),
       );
       if (url == null || !context.mounted) return;
       final file = await WallpaperService.resolveToLocalFile(url);

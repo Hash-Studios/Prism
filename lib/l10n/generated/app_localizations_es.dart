@@ -60,6 +60,20 @@ class AppLocalizationsEs extends AppLocalizations {
       'Tu recompensa aún no está confirmada. Cuando lleguen las monedas, toca otra vez para terminar.';
 
   @override
+  String get economyDailySaveLeft => '1 gratis hoy';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return 'Hoy tienes 1 fondo estándar gratis y uno nuevo cada día. Después, cada uno cuesta $price monedas.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Mañana podrás guardar otro gratis.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'Además, cada día puedes guardar 1 fondo estándar gratis.';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

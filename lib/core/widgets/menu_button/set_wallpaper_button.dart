@@ -593,6 +593,7 @@ class SetWallpaperFlow {
           wallpaperSource: WallpaperSource.prism,
           action: OriginalAccessAction.set,
           label: l10n.coreSetWallpaper,
+          isPair: true,
           quoteProvider: () => OriginalAccessService.instance.quotePair(protectedAssets),
         );
         if (quote == null) return null;
@@ -1176,7 +1177,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
             isLoading: isLoading,
             cost: cost,
             note: switch (price?.freeLeft) {
-              final int left => context.l10n.economyFreeSavesLeft(left),
+              int() => freeSavesNote(context.l10n),
               // The saved default skips the Set screen, so the button names it.
               null when saved != null && widget.target == null => _shortTargetLabel(saved, context.l10n),
               null => null,

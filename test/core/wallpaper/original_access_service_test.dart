@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
@@ -779,6 +780,50 @@ void main() {
     basis = 'grace';
     await save('free');
     expect(CoinsService.instance.graceDownloadsLeft, CoinPolicy.graceDownloads - 2);
+  });
+
+  test('a price_changed reply refreshes a stale daily free save from the server', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final backend = CoinsTestBackend();
+    await backend.install();
+    addTearDown(() async {
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      CoinsService.instance.resetSession();
+      await getIt.reset();
+    });
+    final String today = economyDayKey(DateTime.now());
+    getIt.registerSingleton<FirestoreClient>(
+      CoinsTestFirestore()
+        ..userData = <String, dynamic>{'coins': 40}
+        ..docs['usersv2/${backend.userId}/private/economy'] = <String, dynamic>{
+          'rev': 1,
+          'graceDownloadsUsed': CoinPolicy.graceDownloads,
+          'dailyFreeSaveDay': today,
+        },
+    );
+    CoinsService.instance.setPassesForTest(Passes.empty);
+    CoinsService.instance.graceDownloadsUsedNotifier.value = CoinPolicy.graceDownloads;
+    CoinsService.instance.dailyFreeSaveDayNotifier.value = '';
+    expect(CoinsService.instance.freeSavesLeft, 1);
+
+    final service = OriginalAccessService(
+      now: () => now,
+      call: (_) async => {'status': 'price_changed', 'requiredCoins': 10, 'currentBalance': 40},
+    );
+    await expectLater(
+      service.resolve(
+        url: '',
+        wallpaperId: 'stale-daily',
+        wallpaperSource: WallpaperSource.prism,
+        action: OriginalAccessAction.set,
+        maxCoins: 0,
+      ),
+      throwsA(isA<OriginalAccessInsufficientBalance>()),
+    );
+    await pumpEventQueue(times: 50);
+
+    expect(CoinsService.instance.dailyFreeSaveDayNotifier.value, today);
+    expect(CoinsService.instance.freeSavesLeft, 0);
   });
 
   test('a free grant keeps a negative balance, a paid grant updates to 0, and insufficient keeps debt', () async {

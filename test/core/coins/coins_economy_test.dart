@@ -282,6 +282,71 @@ void main() {
       final CoinMutationResult result = await service.spend(CoinSpendAction.wallpaperDownload);
       expect(result.bypassed, isTrue);
       expect(service.graceDownloadsLeft, 1);
+      expect(service.freeSavesLeft, 2);
+    });
+
+    test('the daily free save is used once a day, and a replay of an old one does not give it back', () async {
+      final DateTime now = DateTime.now();
+      Future<void> spendDaily(DateTime day) async {
+        reply(
+          (_, _) => <String, Object?>{
+            'success': true,
+            'changed': false,
+            'bypassed': true,
+            'currentBalance': 100,
+            'reason': 'daily_free_download',
+            'dailyFreeSaveDay': economyDayKey(day),
+          },
+        );
+        await service.spend(CoinSpendAction.wallpaperDownload);
+      }
+
+      service.setPassesForTest(Passes.empty);
+      service.graceDownloadsUsedNotifier.value = CoinPolicy.graceDownloads;
+      await spendDaily(now.subtract(const Duration(days: 1)));
+      expect(service.freeSavesLeft, 1);
+      await spendDaily(now);
+      expect(service.freeSavesLeft, 0);
+      await spendDaily(now.subtract(const Duration(days: 1)));
+      expect(service.freeSavesLeft, 0);
+    });
+
+    test('a used day after the device day still counts as used, as on the server', () {
+      addTearDown(() => service.clock = DateTime.now);
+      service.clock = () => DateTime.utc(2026, 12, 28, 23, 59);
+      service.setPassesForTest(Passes.empty);
+      service.graceDownloadsUsedNotifier.value = CoinPolicy.graceDownloads;
+      service.dailyFreeSaveDayNotifier.value = '2026-12-29';
+      expect(service.freeSavesLeft, 0);
+
+      service.clock = () => DateTime.utc(2026, 12, 30);
+      expect(service.freeSavesLeft, 1);
+    });
+
+    test('the server switch turns the daily free save off', () {
+      addTearDown(EconomyConfig.resetForTest);
+      final int withDaily = service.freeSavesLeft;
+      EconomyConfig.current = EconomyConfig.fromMap(<String, dynamic>{
+        'flags': <String, dynamic>{'dailyFreeSave': false},
+      });
+      expect(service.freeSavesLeft, withDaily - 1);
+    });
+
+    test('sign-out and account switch do not leak dailyFreeSaveDay to another account', () {
+      final String today = economyDayKey(DateTime.now());
+      service.setPassesForTest(Passes.empty);
+      service.graceDownloadsUsedNotifier.value = CoinPolicy.graceDownloads;
+      service.dailyFreeSaveDayNotifier.value = today;
+      expect(service.freeSavesLeft, 0);
+
+      // Account switch without resetSession does not inherit the previous user's dailyFreeSaveDay.
+      app_state.prismUser.id = 'other-user';
+      expect(service.freeSavesLeft, CoinPolicy.graceDownloads + 1);
+
+      // Sign-out clears dailyFreeSaveDayNotifier.
+      app_state.prismUser.id = backend.userId;
+      service.resetSession();
+      expect(service.dailyFreeSaveDayNotifier.value, isEmpty);
     });
   });
 

@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {coinTransactionDoc, db, int, readDailyCount, CALLABLE_REGIONS, str, utcDateString} from "./common";
 import {
-  DEFAULT_ECONOMY, type EconomyConfig, grantXp, isPrice, loadEconomy, proPrice, type WheelSegment, weightedPick,
+  DEFAULT_ECONOMY, type EconomyConfig, grantXp, isPrice, loadEconomy, nextFreeSave, proPrice, type WheelSegment, weightedPick,
   xpReceipt, type XpReceipt,
 } from "./economy";
 import {applyQuestEvent, buildQuestState, type QuestState} from "./questCatalog";
@@ -919,7 +919,7 @@ export const spendCoins = onCall(spendCoinsOptions, async (request: CallableRequ
   const sourceTag = requiredText(request.data?.sourceTag, "sourceTag");
   const reason = optionalReason(request.data?.reason, action);
   const label = optionalLabel(request.data?.label);
-  for (const field of ["amount", "pricingVersion"] as const) {
+  for (const field of ["amount", "pricingVersion", "maxCoins"] as const) {
     const value = request.data?.[field];
     if (value !== undefined && (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0 ||
       (field === "pricingVersion" && value === 0))) {
@@ -957,6 +957,7 @@ export const spendCoins = onCall(spendCoinsOptions, async (request: CallableRequ
     reason: string;
     transactionId: string;
     graceDownloadsLeft?: number;
+    dailyFreeSaveDay?: string;
     passUntil?: number;
     styleId?: string;
     qualityTier?: AiTier;
@@ -987,7 +988,7 @@ export const spendCoins = onCall(spendCoinsOptions, async (request: CallableRequ
     const passes = coinState(privateData.passes);
     const liveStyles = coinState(passes.liveStyles);
     const previous = typeof data.coins === "number" ? Math.trunc(data.coins) : 0;
-    const free = (fields: {reason: string; graceDownloadsLeft?: number; passUntil?: number}) => {
+    const free = (fields: {reason: string; graceDownloadsLeft?: number; dailyFreeSaveDay?: string; passUntil?: number}) => {
       const replay = {...actionFields, ...fields};
       response = {...response, ...replay, success: true, bypassed: true, previousBalance: previous, currentBalance: previous};
       // A zero-delta receipt so a retried request replays the bypass instead of using grace or a pass again.
@@ -1044,13 +1045,19 @@ export const spendCoins = onCall(spendCoinsOptions, async (request: CallableRequ
       free({reason: "liveWallpaperStyle_already_unlocked", passUntil: int(liveStyles[styleId], 0)});
       return;
     }
-    const graceUsed = Math.max(0, int(privateData.graceDownloadsUsed, 0));
-    if (pricingV2 && action === "wallpaperDownload" && graceUsed < config.award.graceDownloads) {
-      writePrivate(tx, privateRef, privateData, {graceDownloadsUsed: graceUsed + 1});
-      free({reason: "grace_download", graceDownloadsLeft: config.award.graceDownloads - graceUsed - 1});
+    const freeSave = pricingV2 && action === "wallpaperDownload" ? nextFreeSave(privateData, config, nowMs) : null;
+    if (freeSave) {
+      writePrivate(tx, privateRef, privateData, freeSave.patch);
+      free(freeSave.basis === "grace" ?
+        {reason: "grace_download", graceDownloadsLeft: config.award.graceDownloads - freeSave.patch.graceDownloadsUsed} :
+        {reason: "daily_free_download", ...freeSave.patch});
       return;
     }
     const cost = config.proDiscountActions.includes(action) ? proPrice(basePrice, data.premium === true) : basePrice;
+    if (typeof request.data?.maxCoins === "number" && cost > request.data.maxCoins) {
+      response = {...response, previousBalance: previous, currentBalance: previous, reason: "price_changed"};
+      return;
+    }
     if (previous < cost) {
       response = {
         ...response,
