@@ -23,7 +23,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 /// Whether the user should land on onboarding instead of the dashboard.
 ///
 /// A guest (never signed in, but already onboarded) only counts as "signed
-/// in enough" to skip onboarding where guest browsing is allowed (iOS).
+/// in enough" to skip onboarding while guest browsing is allowed.
 /// Logout and account deletion reset [isOnboarded] to false, so a guest who
 /// signs out sees onboarding again. Extracted as a pure function so the
 /// routing decision is unit-testable without a widget tree.

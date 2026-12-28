@@ -5,6 +5,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
+import 'package:Prism/core/persistence/data_sources/session_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -16,7 +17,10 @@ import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.d
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/favourite_walls/domain/usecases/favourite_walls_usecases.dart';
 import 'package:Prism/features/library/views/pages/library_screen.dart';
+import 'package:Prism/features/session/data/repositories/session_repository_impl.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
+import 'package:Prism/features/wallpaper_detail/views/pages/download_screen.dart';
 import 'package:Prism/features/wallpaper_history/biz/bloc/wallpaper_history_bloc.j.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
@@ -153,10 +157,12 @@ void main() {
     await settle(tester);
   }
 
+  void signIn() => app_state.prismUser = app_constants.createGuestPrismUser()
+    ..id = 'test-user'
+    ..loggedIn = true;
+
   Future<({_LibraryRouter router, DeepLinkDispatcher dispatcher})> pumpDeepLinkHost(WidgetTester tester) async {
-    app_state.prismUser = app_constants.createGuestPrismUser()
-      ..id = 'test-user'
-      ..loggedIn = true;
+    signIn();
     final router = _LibraryRouter();
     final dispatcher = DeepLinkDispatcher(router: router, whenReady: () async => true);
     addTearDown(dispatcher.dispose);
@@ -253,7 +259,53 @@ void main() {
     });
   }
 
+  testWidgets('a guest sees a sign-in prompt, not the downloads of the last account', (tester) async {
+    await pumpLibrary(tester, initialTab: LibraryTab.downloads);
+    expect(find.text('Sign in to use Downloads'), findsOneWidget);
+    expect(find.byType(DownloadsBody), findsNothing);
+  });
+
+  testWidgets('a session that ends hides the downloads of an open Library', (tester) async {
+    getIt.registerSingleton<SessionRepository>(SessionRepositoryImpl(SessionLocalDataSource(InMemoryLocalStore())));
+    signIn();
+    await pumpLibrary(tester, initialTab: LibraryTab.downloads);
+    expect(find.byType(DownloadsBody), findsOneWidget);
+
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await settle(tester);
+
+    expect(find.byType(DownloadsBody), findsNothing);
+    expect(find.text('Sign in to use Downloads'), findsOneWidget);
+  });
+
+  testWidgets('a session that ends empties an open History tab', (tester) async {
+    getIt.registerSingleton<SessionRepository>(SessionRepositoryImpl(SessionLocalDataSource(InMemoryLocalStore())));
+    signIn();
+    await getIt<WallpaperHistoryStore>().record(
+      AppliedWallpaper(
+        id: '1',
+        source: 'prism',
+        wallpaperId: 'w1',
+        thumbnailUrl: '/nope.jpg',
+        fullUrl: 'https://example.com/w1.jpg',
+        target: 'home',
+        appliedAt: DateTime.now(),
+      ),
+    );
+    await pumpLibrary(tester, initialTab: LibraryTab.history);
+    expect(find.byType(AppliedWallpaperTile), findsOneWidget);
+
+    // Sign-out clears the stores first, then publishes the guest.
+    await getIt<WallpaperHistoryStore>().clear();
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await settle(tester);
+
+    expect(find.byType(AppliedWallpaperTile), findsNothing);
+    expect(find.text('No wallpapers yet'), findsOneWidget);
+  });
+
   testWidgets('opening tracks the initial tab once, and each later tab change is tracked', (tester) async {
+    signIn();
     await pumpLibrary(tester);
     expect(tabNames(), <String>['favourites']);
 
@@ -307,6 +359,7 @@ void main() {
   });
 
   testWidgets('initialTab opens that tab and tracks it as the viewed tab', (tester) async {
+    signIn();
     await pumpLibrary(tester, initialTab: LibraryTab.downloads);
 
     expect(find.text('No downloads yet'), findsOneWidget);
@@ -482,6 +535,7 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('unchanged route arguments preserve a user tab on widget updates', (tester) async {
+    signIn();
     final rebuild = ValueNotifier<int>(0);
     addTearDown(rebuild.dispose);
     await pumpLibrary(

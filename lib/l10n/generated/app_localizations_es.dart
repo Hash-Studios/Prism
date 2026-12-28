@@ -3387,9 +3387,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get coreSignInToFavouriteWallpaper => 'Inicia sesión para añadir este fondo a favoritos';
 
   @override
-  String get coreSignInToShareWallpaper => 'Inicia sesión para compartir este fondo';
-
-  @override
   String get coreSignInToEditWallpaper => 'Inicia sesión para editar este fondo';
 
   @override

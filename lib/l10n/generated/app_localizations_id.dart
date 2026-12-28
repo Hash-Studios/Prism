@@ -3361,9 +3361,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreSignInToFavouriteWallpaper => 'Masuk untuk menambahkan wallpaper ini ke favorit';
 
   @override
-  String get coreSignInToShareWallpaper => 'Masuk untuk membagikan wallpaper ini';
-
-  @override
   String get coreSignInToEditWallpaper => 'Masuk untuk mengedit wallpaper ini';
 
   @override

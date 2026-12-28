@@ -43,8 +43,15 @@ class _FoldersGridState extends State<FoldersGrid> {
   @override
   void initState() {
     super.initState();
-    if (context.read<FoldersBloc?>() != null) unawaited(ensureFoldersLoaded(context));
+    if (context.read<FoldersBloc?>() != null) _loadFolders();
     unawaited(_loadFollowed());
+  }
+
+  Future<void>? _folderLoad;
+
+  void _loadFolders() {
+    if (!mounted) return;
+    _folderLoad ??= ensureFoldersLoaded(context).whenComplete(() => _folderLoad = null);
   }
 
   /// The public folders the user follows. A failed read keeps the last list: the section is extra.
@@ -204,6 +211,8 @@ class _FoldersGridState extends State<FoldersGrid> {
         }
         // Until the bloc reloads for a new account, it still holds the last account's folders.
         final bool otherAccount = state.userId != app_state.prismUser.id;
+        // A guest who signs in on this tab has no folders loaded yet.
+        if (otherAccount) scheduleMicrotask(_loadFolders);
         final List<PublicFolderEntity> followed = _followedUserId == app_state.prismUser.id
             ? _followed
             : const <PublicFolderEntity>[];

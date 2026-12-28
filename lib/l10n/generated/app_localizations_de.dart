@@ -3394,9 +3394,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get coreSignInToFavouriteWallpaper => 'Melde dich an, um dieses Hintergrundbild zu den Favoriten hinzuzufügen';
 
   @override
-  String get coreSignInToShareWallpaper => 'Melde dich an, um dieses Hintergrundbild zu teilen';
-
-  @override
   String get coreSignInToEditWallpaper => 'Melde dich an, um dieses Hintergrundbild zu bearbeiten';
 
   @override

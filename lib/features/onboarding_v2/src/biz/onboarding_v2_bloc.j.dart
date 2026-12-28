@@ -16,6 +16,7 @@ import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/usecase/usecase.dart';
+import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/ai_wallpaper/data/repositories/ai_generation_repository_impl.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_charge_mode.dart';
@@ -48,6 +49,18 @@ part 'onboarding_v2_event.dart';
 part 'onboarding_v2_state.dart';
 
 const Duration _onboardingEnrichmentBudget = Duration(seconds: 3);
+
+/// How long a save in onboarding may take. Offline, Firestore keeps the write and answers only after it reconnects, so
+/// without a limit the step would wait forever.
+@visibleForTesting
+Duration onboardingWriteWait = const Duration(seconds: 8);
+
+const String _noAnswerCode = 'deadline-exceeded';
+
+Future<Result<void>> _withinWriteWait(Future<Result<void>> write, {Duration? wait}) => write.timeout(
+  wait ?? onboardingWriteWait,
+  onTimeout: () => Result.error(const ServerFailure('No answer from the server.', code: _noAnswerCode)),
+);
 
 @injectable
 class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
@@ -399,11 +412,20 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
   /// Ends onboarding from the current step when a link waits. False when there is none, onboarding already ends, or the
   /// person has to sign in again first.
-  Future<bool> _leaveForWaitingLink(Emitter<OnboardingV2State> emit) async {
+  Future<bool> _leaveForWaitingLink(Emitter<OnboardingV2State> emit, {Duration? writeWait}) async {
     if (!state.linkWaiting || state.sessionInvalid || _completionInFlight || _completionTracked) return false;
     _trackStepExited(_stepId(state.step), stepEnum: state.step, action: OnboardingStepActionValue.skip);
-    await (state.isGuest ? _finishGuest(emit) : _finishOnboarding(emit));
+    await (state.isGuest ? _finishGuest(emit) : _finishOnboarding(emit, writeWait: writeWait));
     return true;
+  }
+
+  /// After a save with no answer, a waiting link opens with no error and no second wait: the last write would get no
+  /// answer either. It is still sent.
+  Future<void> _stepSaveFailed(Emitter<OnboardingV2State> emit, Failure failure) async {
+    final Duration? writeWait = failure.code == _noAnswerCode ? Duration.zero : null;
+    if (writeWait != null && await _leaveForWaitingLink(emit, writeWait: writeWait)) return;
+    _emitSaveFailure(emit, failure);
+    await _leaveForWaitingLink(emit, writeWait: writeWait);
   }
 
   /// The server already has `onboardingV2.completed`: restore the local flag and open Home.
@@ -551,12 +573,11 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     final Future<TasteQuizPlan?> quizPlan = _tasteQuizOffered || !state.steps.contains(OnboardingV2Step.tasteQuiz)
         ? Future<TasteQuizPlan?>.value()
         : _tasteQuizRepository.loadPlan(selectedInterests);
-    final result = await _saveInterestsUseCase(SaveInterestsParams(interests: selectedInterests));
+    final result = await _withinWriteWait(_saveInterestsUseCase(SaveInterestsParams(interests: selectedInterests)));
     if (attemptId != _saveAttemptId) return;
 
     if (result.isFailure) {
-      _emitSaveFailure(emit, result.failure!);
-      await _leaveForWaitingLink(emit);
+      await _stepSaveFailed(emit, result.failure!);
       return;
     }
 
@@ -581,7 +602,10 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     final plan = await quizPlan;
     if (attemptId != _saveAttemptId || isClosed) return;
     final wallpaperData = OnboardingWallpaperData(
-      wallpaper: refreshedWallpaper ?? state.wallpaperData.wallpaper,
+      // A finished AI picture stays: the AI step still shows it and goes on with it.
+      wallpaper: state.aiData.status == AiGenerateStatus.success
+          ? state.wallpaperData.wallpaper
+          : refreshedWallpaper ?? state.wallpaperData.wallpaper,
       status: FirstWallpaperStatus.idle,
     );
 
@@ -700,12 +724,13 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         .where((c) => state.starterPackData.selectedEmails.contains(c.userId))
         .toList(growable: false);
 
-    final result = await _followStarterPackUseCase(FollowStarterPackParams(creators: selectedCreators));
+    final result = await _withinWriteWait(
+      _followStarterPackUseCase(FollowStarterPackParams(creators: selectedCreators)),
+    );
     if (attemptId != _saveAttemptId) return;
 
     if (result.isFailure) {
-      _emitSaveFailure(emit, result.failure!);
-      await _leaveForWaitingLink(emit);
+      await _stepSaveFailed(emit, result.failure!);
       return;
     }
 
@@ -908,7 +933,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     await _finishOnboarding(emit);
   }
 
-  Future<void> _finishOnboarding(Emitter<OnboardingV2State> emit) async {
+  Future<void> _finishOnboarding(Emitter<OnboardingV2State> emit, {Duration? writeWait}) async {
     if (_completionInFlight || _completionTracked) return;
     _completionInFlight = true;
     final attemptId = ++_completionAttemptId;
@@ -920,10 +945,12 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         navRequest: null,
       ),
     );
+    bool storedOnPhone = false;
     try {
       // The local flag goes first so a failed server write never traps the user in onboarding.
       try {
         await _settingsLocal.set(OnboardingV2Keys.onboardedNew, true);
+        storedOnPhone = true;
         // With a wallpaper from onboarding, the paywall already had its turn.
         if (!_firstWallpaperPaywallShown && state.wallpaperData.status != FirstWallpaperStatus.success) {
           await FirstWallpaperPaywall.arm(_settingsLocal);
@@ -937,7 +964,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         );
       }
       final totalMs = _onboardingStopwatch?.elapsedMilliseconds ?? 0;
-      final result = await _completeOnboardingUseCase(const NoParams());
+      final result = await _withinWriteWait(_completeOnboardingUseCase(const NoParams()), wait: writeWait);
       if (attemptId != _completionAttemptId || isClosed) return;
       result.fold(
         onSuccess: (_) {
@@ -950,7 +977,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
             ),
           );
         },
-        onFailure: (failure) => _emitSaveFailure(emit, failure, completionFailed: true),
+        onFailure: (failure) => _completionNotSaved(emit, failure, totalMs: totalMs, storedOnPhone: storedOnPhone),
       );
     } catch (error, stackTrace) {
       logger.w(
@@ -960,14 +987,47 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         stackTrace: stackTrace,
       );
       if (attemptId != _completionAttemptId || isClosed) return;
-      _emitSaveFailure(emit, ServerFailure(error.toString()), completionFailed: true);
+      _completionNotSaved(
+        emit,
+        ServerFailure(error.toString()),
+        totalMs: _onboardingStopwatch?.elapsedMilliseconds ?? 0,
+        storedOnPhone: storedOnPhone,
+      );
     } finally {
       if (attemptId == _completionAttemptId) _completionInFlight = false;
     }
   }
 
+  /// A waiting link does not depend on the server when this phone stored that onboarding ended. Without a link, or when
+  /// the person has to sign in again, the step offers a retry.
+  void _completionNotSaved(
+    Emitter<OnboardingV2State> emit,
+    Failure failure, {
+    required int totalMs,
+    required bool storedOnPhone,
+  }) {
+    if (!state.linkWaiting || !storedOnPhone || _isSessionInvalid(failure)) {
+      _emitSaveFailure(emit, failure, completionFailed: true);
+      return;
+    }
+    // No failure state first: the shell would show its error while the link opens.
+    logger.w('Onboarding ended without the server: ${failure.message}', tag: 'OnboardingV2Bloc');
+    _trackCompleted(totalMs: totalMs);
+    emit(
+      state.copyWith(
+        actionStatus: ActionStatus.success,
+        completionFailed: false,
+        navRequest: OnboardingV2NavRequest.completeOnboarding,
+      ),
+    );
+  }
+
   // Firestore codes for a write to the user's own doc that a retry cannot fix.
   static const Set<String> _sessionInvalidCodes = <String>{'permission-denied', 'not-found', 'unauthenticated'};
+
+  // A stored session can say loggedIn with no user id: every write then fails before it reaches Firestore.
+  static bool _isSessionInvalid(Failure failure) =>
+      _sessionInvalidCodes.contains(failure.code) || app_state.prismUser.id.isEmpty;
 
   void _emitSaveFailure(Emitter<OnboardingV2State> emit, Failure failure, {bool completionFailed = false}) {
     logger.w('Onboarding save failed: ${failure.message}', tag: 'OnboardingV2Bloc');
@@ -980,8 +1040,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     emit(
       state.copyWith(
         actionStatus: ActionStatus.failure,
-        // A stored session can say loggedIn with no user id: every write then fails before it reaches Firestore.
-        sessionInvalid: _sessionInvalidCodes.contains(failure.code) || app_state.prismUser.id.isEmpty,
+        sessionInvalid: _isSessionInvalid(failure),
         completionFailed: completionFailed,
         navRequest: null,
       ),

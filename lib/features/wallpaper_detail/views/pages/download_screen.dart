@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/content_load_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
@@ -19,7 +20,9 @@ import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/core/widgets/selection_action_bar.dart';
+import 'package:Prism/core/widgets/sign_in_prompt.dart';
 import 'package:Prism/features/library/views/widgets/library_toolbar.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
@@ -123,7 +126,30 @@ class DownloadScreen extends StatelessWidget {
   Widget build(BuildContext context) => PrismPage(
     title: context.l10n.wallpaperDownloadsTitle,
     maxContentWidth: double.infinity,
-    body: const DownloadsBody(),
+    body: const AccountDownloads(),
+  );
+}
+
+/// The downloads of the signed-in account. Sign-out leaves the files on the device, so a guest gets a sign-in prompt
+/// and never sees what the last account downloaded, also when the session ends while this is on screen.
+class AccountDownloads extends StatefulWidget {
+  const AccountDownloads({super.key});
+
+  @override
+  State<AccountDownloads> createState() => _AccountDownloadsState();
+}
+
+class _AccountDownloadsState extends State<AccountDownloads> {
+  final Stream<PrismUsersV2>? _session = getIt.isRegistered<SessionRepository>()
+      ? getIt<SessionRepository>().watchCurrentUser()
+      : null;
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<PrismUsersV2>(
+    stream: _session,
+    builder: (context, _) => app_state.prismUser.loggedIn
+        ? DownloadsBody(key: ValueKey<String>(app_state.prismUser.id))
+        : Center(child: SignInPrompt(feature: context.l10n.wallpaperDownloadsTitle)),
   );
 }
 

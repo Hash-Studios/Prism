@@ -3379,9 +3379,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get coreSignInToFavouriteWallpaper => 'यह वॉलपेपर पसंदीदा में जोड़ने के लिए साइन इन करें';
 
   @override
-  String get coreSignInToShareWallpaper => 'यह वॉलपेपर शेयर करने के लिए साइन इन करें';
-
-  @override
   String get coreSignInToEditWallpaper => 'यह वॉलपेपर एडिट करने के लिए साइन इन करें';
 
   @override

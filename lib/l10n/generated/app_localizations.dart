@@ -5757,12 +5757,6 @@ abstract class AppLocalizations {
   /// **'Sign in to add this wallpaper to favourites'**
   String get coreSignInToFavouriteWallpaper;
 
-  /// No description provided for @coreSignInToShareWallpaper.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign in to share this wallpaper'**
-  String get coreSignInToShareWallpaper;
-
   /// No description provided for @coreSignInToEditWallpaper.
   ///
   /// In en, this message translates to:

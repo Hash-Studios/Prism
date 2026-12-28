@@ -1668,6 +1668,40 @@ void main() {
       expect(bloc.state.wallpaperData.wallpaper?.aiStyle, AiStylePreset.anime);
     });
 
+    test('confirming the interests again after Back keeps the finished AI wallpaper for the last step', () async {
+      when(() => saveInterestsUseCase(any())).thenAnswer((_) async => Result.success(null));
+      final bloc = buildBloc();
+      addTearDown(bloc.close);
+      await reachAiGenerate(bloc);
+      bloc.add(const OnboardingV2Event.aiGenerationRequested(targetSize: '1080x1920'));
+      await bloc.stream.firstWhere((state) => state.aiData.status == AiGenerateStatus.success);
+      when(() => firstWallpaperService.recommendForOnboarding(any())).thenAnswer(
+        (_) => Future<OnboardingWallpaperVm?>.value(
+          const OnboardingWallpaperVm(
+            fullUrl: 'https://example.com/wall.jpg',
+            thumbnailUrl: 'https://example.com/thumb.jpg',
+            sourceCategory: 'Nature',
+          ),
+        ),
+      );
+
+      bloc.add(const OnboardingV2Event.stepBack());
+      await bloc.stream.firstWhere((state) => state.step == OnboardingV2Step.starterPack);
+      bloc.add(const OnboardingV2Event.stepBack());
+      await bloc.stream.firstWhere((state) => state.step == OnboardingV2Step.interests);
+      for (final interest in <String>['Nature', 'Anime', 'Minimal']) {
+        bloc.add(OnboardingV2Event.interestToggled(interest));
+      }
+      bloc.add(const OnboardingV2Event.interestsConfirmed());
+      await bloc.stream.firstWhere((state) => state.step == OnboardingV2Step.starterPack);
+      bloc.add(const OnboardingV2Event.starterPackSkipped());
+      await bloc.stream.firstWhere((state) => state.step == OnboardingV2Step.aiGenerate);
+      bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
+      final last = await bloc.stream.firstWhere((state) => state.step == OnboardingV2Step.firstWallpaper);
+
+      expect(last.wallpaperData.wallpaper?.fullUrl, '/tmp/generated-wallpaper.jpg');
+    });
+
     test('re-entry localization cannot replace a trial completed while the lookup was pending', () async {
       final pendingLocalizations = Completer<AppLocalizationsEn>();
       final localizationLoadStarted = Completer<void>();
@@ -2331,6 +2365,155 @@ void main() {
         verify: (bloc) => expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding),
       );
 
+      for (final (String code, bool opens) in <(String, bool)>[('unavailable', true), ('permission-denied', false)]) {
+        blocTest<OnboardingV2Bloc, OnboardingV2State>(
+          'with no server the link ${opens ? 'opens' : 'waits for sign-in'} ($code)',
+          setUp: () => when(
+            () => completeOnboardingUseCase(any()),
+          ).thenAnswer((_) async => Result.error(ServerFailure('no server', code: code))),
+          build: defaultBloc,
+          act: (bloc) async {
+            await openInterests(bloc);
+            bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+            await pumpEventQueue();
+          },
+          verify: (bloc) {
+            expect(bloc.state.navRequest, opens ? OnboardingV2NavRequest.completeOnboarding : isNull);
+            expect(bloc.state.sessionInvalid, !opens);
+            expect(bloc.state.completionFailed, !opens);
+            verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
+          },
+        );
+      }
+
+      test('a link that opens with no server shows no error first and counts one completion', () async {
+        when(
+          () => completeOnboardingUseCase(any()),
+        ).thenAnswer((_) async => Result.error(const ServerFailure('no server', code: 'unavailable')));
+        final bloc = defaultBloc();
+        addTearDown(bloc.close);
+        await openInterests(bloc);
+        final states = <OnboardingV2State>[];
+        final subscription = bloc.stream.listen(states.add);
+        addTearDown(subscription.cancel);
+        bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+        await pumpEventQueue();
+        expect(states.last.navRequest, OnboardingV2NavRequest.completeOnboarding);
+        // The shell shows an error toast for every state that failed.
+        expect(states.map((s) => s.actionStatus), isNot(contains(ActionStatus.failure)));
+        expect(trackedNames().where((name) => name == 'onboarding_v2_completed'), hasLength(1));
+      });
+
+      blocTest<OnboardingV2Bloc, OnboardingV2State>(
+        'a phone that could not store the end of onboarding offers a retry, not the link',
+        setUp: () {
+          when(() => settingsLocalDataSource.set('onboarded_v2_new', true)).thenThrow(StateError('disk full'));
+          when(
+            () => completeOnboardingUseCase(any()),
+          ).thenAnswer((_) async => Result.error(const ServerFailure('disk full')));
+        },
+        build: defaultBloc,
+        act: (bloc) async {
+          await openInterests(bloc);
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await pumpEventQueue();
+        },
+        verify: (bloc) {
+          expect(bloc.state.navRequest, isNull);
+          expect(bloc.state.completionFailed, isTrue);
+        },
+      );
+
+      for (final bool waiting in <bool>[true, false]) {
+        blocTest<OnboardingV2Bloc, OnboardingV2State>(
+          'offline, saving the interests ${waiting ? 'lets the link open' : 'ends in a retry with no link'}',
+          setUp: () => onboardingWriteWait = const Duration(milliseconds: 20),
+          tearDown: () => onboardingWriteWait = const Duration(seconds: 8),
+          build: defaultBloc,
+          act: (bloc) async {
+            when(() => saveInterestsUseCase(any())).thenAnswer((_) => Completer<Result<void>>().future);
+            when(() => completeOnboardingUseCase(any())).thenAnswer((_) => Completer<Result<void>>().future);
+            await confirmInterests(bloc);
+            await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.inProgress);
+            if (waiting) bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          },
+          wait: const Duration(milliseconds: 200),
+          verify: (bloc) {
+            expect(bloc.state.navRequest, waiting ? OnboardingV2NavRequest.completeOnboarding : isNull);
+            expect(bloc.state.actionStatus, waiting ? ActionStatus.success : ActionStatus.failure);
+            expect(bloc.state.step, OnboardingV2Step.interests);
+          },
+        );
+      }
+
+      for (final OnboardingV2Step step in <OnboardingV2Step>[
+        OnboardingV2Step.interests,
+        OnboardingV2Step.starterPack,
+      ]) {
+        testWidgets('offline, a link waits for one limit only and shows no error (${step.name})', (tester) async {
+          final bool follows = step == OnboardingV2Step.starterPack;
+          Future<Result<void>> noAnswer(Invocation _) => Completer<Result<void>>().future;
+          when(() => saveInterestsUseCase(any())).thenAnswer(noAnswer);
+          when(() => followStarterPackUseCase(any())).thenAnswer(noAnswer);
+          when(() => completeOnboardingUseCase(any())).thenAnswer(noAnswer);
+          when(
+            () => onboardingRepository.fetchUserCompletionStatus(userId: 'resume-user'),
+          ).thenAnswer((_) async => Result.success(OnboardingUserStatus(hasInterests: follows, hasFollows: false)));
+          when(() => fetchStarterPackUseCase(const NoParams())).thenAnswer(
+            (_) async => Result.success(<OnboardingStarterCreatorEntity>[_creator(0), _creator(1), _creator(2)]),
+          );
+          final bloc = buildBloc();
+          final states = <OnboardingV2State>[];
+          final subscription = bloc.stream.listen(states.add);
+          bloc.add(const OnboardingV2Event.started());
+          await tester.pump(const Duration(milliseconds: 1));
+          expect(bloc.state.step, step);
+          for (final interest in <String>['Nature', 'Anime', 'Minimal']) {
+            bloc.add(OnboardingV2Event.interestToggled(interest));
+          }
+          bloc.add(
+            follows ? const OnboardingV2Event.starterPackConfirmed() : const OnboardingV2Event.interestsConfirmed(),
+          );
+          bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+          await tester.pump(const Duration(seconds: 7));
+          expect(bloc.state.actionStatus, ActionStatus.inProgress);
+          expect(bloc.state.navRequest, isNull);
+
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump(const Duration(milliseconds: 1));
+          expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
+          expect(states.map((s) => s.actionStatus), isNot(contains(ActionStatus.failure)));
+          verify(() => completeOnboardingUseCase(any())).called(1);
+          expect(trackedNames().where((name) => name == 'onboarding_v2_completed'), hasLength(1));
+          unawaited(subscription.cancel());
+          unawaited(bloc.close());
+        });
+      }
+
+      for (final bool waiting in <bool>[true, false]) {
+        blocTest<OnboardingV2Bloc, OnboardingV2State>(
+          'offline, a write that never answers ${waiting ? 'lets the link open' : 'ends in a retry with no link'}',
+          setUp: () {
+            onboardingWriteWait = const Duration(milliseconds: 20);
+            when(() => completeOnboardingUseCase(any())).thenAnswer((_) => Completer<Result<void>>().future);
+          },
+          tearDown: () => onboardingWriteWait = const Duration(seconds: 8),
+          build: defaultBloc,
+          act: (bloc) async {
+            await openInterests(bloc);
+            bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
+            await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.inProgress);
+            // The link can also go away while the write runs.
+            if (!waiting) bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: false));
+          },
+          wait: const Duration(milliseconds: 200),
+          verify: (bloc) {
+            expect(bloc.state.navRequest, waiting ? OnboardingV2NavRequest.completeOnboarding : isNull);
+            expect(bloc.state.completionFailed, !waiting);
+          },
+        );
+      }
+
       blocTest<OnboardingV2Bloc, OnboardingV2State>(
         'a save that fails because the session ended asks for sign-in first, not the link',
         build: defaultBloc,
@@ -2817,103 +3000,91 @@ void main() {
     });
   });
 
-  group('guest path', () {
-    setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.iOS);
-    tearDown(() => debugDefaultTargetPlatformOverride = null);
+  for (final TargetPlatform platform in <TargetPlatform>[TargetPlatform.android, TargetPlatform.iOS]) {
+    group('guest path on ${platform.name}', () {
+      setUp(() => debugDefaultTargetPlatformOverride = platform);
+      tearDown(() => debugDefaultTargetPlatformOverride = null);
 
-    blocTest<OnboardingV2Bloc, OnboardingV2State>(
-      'Android rejects a direct guest event without writing completion or navigating',
-      setUp: () => debugDefaultTargetPlatformOverride = TargetPlatform.android,
-      build: buildBloc,
-      act: (bloc) => bloc.add(const OnboardingV2Event.guestBrowseStarted()),
-      expect: () => <OnboardingV2State>[],
-      verify: (bloc) {
-        expect(bloc.state.isGuest, isFalse);
-        expect(bloc.state.step, OnboardingV2Step.auth);
-        expect(bloc.state.navRequest, isNull);
-        verifyNever(() => settingsLocalDataSource.set(any(), any()));
-      },
-    );
-
-    Future<void> startAsGuest(OnboardingV2Bloc bloc) async {
-      bloc.add(const OnboardingV2Event.started());
-      await bloc.stream.firstWhere((s) => s.loadStatus == LoadStatus.success);
-      bloc.add(const OnboardingV2Event.guestBrowseStarted());
-      await bloc.stream.firstWhere((s) => s.isGuest);
-    }
-
-    void pickThree(OnboardingV2Bloc bloc) {
-      for (final interest in <String>['Nature', 'Anime', 'Minimal']) {
-        bloc.add(OnboardingV2Event.interestToggled(interest));
+      Future<void> startAsGuest(OnboardingV2Bloc bloc) async {
+        bloc.add(const OnboardingV2Event.started());
+        await bloc.stream.firstWhere((s) => s.loadStatus == LoadStatus.success);
+        bloc.add(const OnboardingV2Event.guestBrowseStarted());
+        await bloc.stream.firstWhere((s) => s.isGuest);
       }
-    }
 
-    test('browsing without an account opens the interests step', () async {
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
+      void pickThree(OnboardingV2Bloc bloc) {
+        for (final interest in <String>['Nature', 'Anime', 'Minimal']) {
+          bloc.add(OnboardingV2Event.interestToggled(interest));
+        }
+      }
 
-      await startAsGuest(bloc);
+      test('browsing without an account opens the interests step', () async {
+        final bloc = buildBloc();
+        addTearDown(bloc.close);
 
-      expect(bloc.state.step, OnboardingV2Step.interests);
-      expect(bloc.state.isGuest, isTrue);
+        await startAsGuest(bloc);
+
+        expect(bloc.state.step, OnboardingV2Step.interests);
+        expect(bloc.state.isGuest, isTrue);
+      });
+
+      test('confirming stores the picks on the device only and opens the dashboard', () async {
+        final bloc = buildBloc();
+        addTearDown(bloc.close);
+        await startAsGuest(bloc);
+
+        pickThree(bloc);
+        bloc.add(const OnboardingV2Event.interestsConfirmed());
+        final done = await bloc.stream.firstWhere((s) => s.navRequest != null);
+
+        expect(done.navRequest, OnboardingV2NavRequest.openDashboardAsGuest);
+        verify(() => settingsLocalDataSource.set('onboarding_v2_interests', 'Nature,Anime,Minimal')).called(1);
+        verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
+        verifyNever(() => saveInterestsUseCase(any()));
+        verifyNever(() => completeOnboardingUseCase(any()));
+        expect(trackedNames(), containsAll(<String>['onboarding_v2_interests_completed', 'onboarding_step_completed']));
+      });
+
+      test('skipping opens the dashboard without storing interests', () async {
+        final bloc = buildBloc();
+        addTearDown(bloc.close);
+        await startAsGuest(bloc);
+
+        bloc.add(const OnboardingV2Event.interestsSkipped());
+        final done = await bloc.stream.firstWhere((s) => s.navRequest != null);
+
+        expect(done.navRequest, OnboardingV2NavRequest.openDashboardAsGuest);
+        verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
+        verifyNever(() => settingsLocalDataSource.set('onboarding_v2_interests', any()));
+        verify(() => settingsLocalDataSource.set('first_wallpaper_paywall_due', true)).called(1);
+      });
+
+      test('a failed local write reports the failure and stays on the step', () async {
+        when(() => settingsLocalDataSource.set('onboarding_v2_interests', any())).thenThrow(StateError('disk full'));
+        final bloc = buildBloc();
+        addTearDown(bloc.close);
+        await startAsGuest(bloc);
+
+        pickThree(bloc);
+        bloc.add(const OnboardingV2Event.interestsConfirmed());
+        final failed = await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.failure);
+
+        expect(failed.step, OnboardingV2Step.interests);
+        expect(failed.navRequest, isNull);
+        verifyNever(() => settingsLocalDataSource.set('onboarded_v2_new', true));
+      });
+
+      test('back returns a guest to the sign-in step and ends the guest path', () async {
+        final bloc = buildBloc();
+        addTearDown(bloc.close);
+        await startAsGuest(bloc);
+
+        bloc.add(const OnboardingV2Event.stepBack());
+        final back = await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.auth);
+
+        expect(back.isGuest, isFalse);
+        expect(back.navRequest, isNull);
+      });
     });
-
-    test('confirming stores the picks on the device only and opens the dashboard', () async {
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
-      await startAsGuest(bloc);
-
-      pickThree(bloc);
-      bloc.add(const OnboardingV2Event.interestsConfirmed());
-      final done = await bloc.stream.firstWhere((s) => s.navRequest != null);
-
-      expect(done.navRequest, OnboardingV2NavRequest.openDashboardAsGuest);
-      verify(() => settingsLocalDataSource.set('onboarding_v2_interests', 'Nature,Anime,Minimal')).called(1);
-      verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
-      verifyNever(() => saveInterestsUseCase(any()));
-      verifyNever(() => completeOnboardingUseCase(any()));
-      expect(trackedNames(), containsAll(<String>['onboarding_v2_interests_completed', 'onboarding_step_completed']));
-    });
-
-    test('skipping opens the dashboard without storing interests', () async {
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
-      await startAsGuest(bloc);
-
-      bloc.add(const OnboardingV2Event.interestsSkipped());
-      final done = await bloc.stream.firstWhere((s) => s.navRequest != null);
-
-      expect(done.navRequest, OnboardingV2NavRequest.openDashboardAsGuest);
-      verify(() => settingsLocalDataSource.set('onboarded_v2_new', true)).called(1);
-      verifyNever(() => settingsLocalDataSource.set('onboarding_v2_interests', any()));
-      verify(() => settingsLocalDataSource.set('first_wallpaper_paywall_due', true)).called(1);
-    });
-
-    test('a failed local write reports the failure and stays on the step', () async {
-      when(() => settingsLocalDataSource.set('onboarding_v2_interests', any())).thenThrow(StateError('disk full'));
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
-      await startAsGuest(bloc);
-
-      pickThree(bloc);
-      bloc.add(const OnboardingV2Event.interestsConfirmed());
-      final failed = await bloc.stream.firstWhere((s) => s.actionStatus == ActionStatus.failure);
-
-      expect(failed.step, OnboardingV2Step.interests);
-      expect(failed.navRequest, isNull);
-      verifyNever(() => settingsLocalDataSource.set('onboarded_v2_new', true));
-    });
-
-    test('back returns a guest to the sign-in step and ends the guest path', () async {
-      final bloc = buildBloc();
-      addTearDown(bloc.close);
-      await startAsGuest(bloc);
-
-      bloc.add(const OnboardingV2Event.stepBack());
-      final back = await bloc.stream.firstWhere((s) => s.step == OnboardingV2Step.auth);
-
-      expect(back.isGuest, isFalse);
-      expect(back.navRequest, isNull);
-    });
-  });
+  }
 }

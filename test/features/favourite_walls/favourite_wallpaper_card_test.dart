@@ -336,6 +336,18 @@ void main() {
     expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
   });
 
+  testWidgets('a guest who taps the heart is asked to sign in to add a favourite', (tester) async {
+    app_state.prismUser = profileUser(id: '', loggedIn: false);
+    await pump(tester, _item(WallpaperSource.prism));
+
+    await tester.tap(find.byTooltip('Favourite'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('Sign in to add this wallpaper to favourites'), findsOneWidget);
+    expect(repository.toggles, 0);
+  });
+
   testWidgets('a Pexels heart toggles on and off and never shows a count', (tester) async {
     await pump(tester, _item(WallpaperSource.pexels));
     expect(find.text('1'), findsNothing);

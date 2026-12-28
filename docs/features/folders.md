@@ -7,7 +7,7 @@
 - Wallhaven and Pexels items stay private, because the client writes their thumbnails.
 - Making a folder private removes its followers. Making it public again starts at 0 followers. The Make public dialog tells the owner that shared links keep their preview.
 - A short link keeps the name and image it had when made. After the folder goes private or is deleted, the preview still shows them.
-- Android has no guests. On iOS a guest can open public folder links but must sign in to follow.
+- A guest can open public folder links but must sign in to follow.
 - Daily pushes: folder digest 13:00 local, follow digest 19:00, so one user never gets both at once. The folder digest has one image, because the daily gallery cap allows one gallery push a day and Wall of the Day or Drop owns it.
 - Reports: 3 different reporters with accounts older than 7 days hide the whole folder (`moderationHidden`). An open report removes a folder from discovery at the next job run but leaves it public.
 - Prism has no suspension state. A disabled Firebase Auth user counts as suspended at the next sync, follow or digest. No event starts a sync when Auth disables a user. A moderator can hide folders at once with `setFolderHidden`.

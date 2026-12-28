@@ -3422,9 +3422,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get coreSignInToFavouriteWallpaper => 'Entre para adicionar este papel de parede aos favoritos';
 
   @override
-  String get coreSignInToShareWallpaper => 'Entre para compartilhar este papel de parede';
-
-  @override
   String get coreSignInToEditWallpaper => 'Entre para editar este papel de parede';
 
   @override
@@ -20582,9 +20579,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get coreSignInToFavouriteWallpaper => 'Entre para adicionar este papel de parede aos favoritos';
-
-  @override
-  String get coreSignInToShareWallpaper => 'Entre para compartilhar este papel de parede';
 
   @override
   String get coreSignInToEditWallpaper => 'Entre para editar este papel de parede';

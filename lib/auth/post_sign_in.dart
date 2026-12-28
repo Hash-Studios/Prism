@@ -254,8 +254,9 @@ Future<void> completeSignIn({
 
   await app_state.persistPrismUser();
   operation.requireCurrent();
-  final Object? onboarding = existing?['onboardingV2'];
-  if (onboarding is Map && onboarding['completed'] == true && getIt.isRegistered<SettingsLocalDataSource>()) {
+  // Any account that was here before is a returning one. A guest who signs up from inside the app never finishes
+  // onboarding on the server, so `onboardingV2.completed` alone would miss that account the next time.
+  if (existing != null && getIt.isRegistered<SettingsLocalDataSource>()) {
     try {
       await FirstWallpaperPaywall.disarm(getIt<SettingsLocalDataSource>());
     } catch (error, stackTrace) {

@@ -114,21 +114,18 @@ void main() {
       store.set(PersistenceKeys.settings(PersistenceKeys.obsoleteAppVersion), version);
 
   for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
-    testWidgets('an onboarded guest follows the platform account policy after bootstrap on $platform', (tester) async {
+    testWidgets('an onboarded guest reaches the dashboard before and after bootstrap on $platform', (tester) async {
       app_state.prismUser = createGuestPrismUser();
       await storeOnboarded();
       await storeObsoleteVersion('1.0.0');
 
       await pumpApp(tester);
-      expect(find.text(DashboardRoute.name), platform == TargetPlatform.iOS ? findsOneWidget : findsNothing);
+      expect(find.text(DashboardRoute.name), findsOneWidget);
 
       await finishBootstrap(tester, Result.success(_config('1.0.0')));
 
-      expect(
-        find.text(OnboardingV2ShellRoute.name),
-        platform == TargetPlatform.android ? findsOneWidget : findsNothing,
-      );
-      expect(find.text(DashboardRoute.name), platform == TargetPlatform.iOS ? findsOneWidget : findsNothing);
+      expect(find.text(OnboardingV2ShellRoute.name), findsNothing);
+      expect(find.text(DashboardRoute.name), findsOneWidget);
     }, variant: TargetPlatformVariant({platform}));
   }
 

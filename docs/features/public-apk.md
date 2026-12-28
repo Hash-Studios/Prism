@@ -44,7 +44,7 @@ Until step 5, the APKs on older GitHub releases still contain the check. Only th
 
 ## Google Play services
 
-Play Billing, FCM and Google Sign-In need Google Play services. Without them a person cannot sign in, buy Premium or get notifications (#249). Android asks for sign-in before browsing, so Prism may not work at all on these phones. The download page says this.
+Play Billing, FCM and Google Sign-In need Google Play services. Without them a person cannot sign in, buy Premium or get notifications (#249). They can still browse without an account. Not tried on such a phone. The download page still says that Prism may not work there.
 
 ## Release step
 

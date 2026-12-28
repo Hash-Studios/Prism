@@ -97,7 +97,7 @@ abstract class OnboardingV2State with _$OnboardingV2State {
     required bool skipInterests,
     required bool skipStarterPack,
 
-    /// iOS guest path: the user browses without an account and only picks interests.
+    /// Guest path: the user browses without an account and only picks interests.
     required bool isGuest,
     @Default(onboardingSteps) List<OnboardingV2Step> steps,
 

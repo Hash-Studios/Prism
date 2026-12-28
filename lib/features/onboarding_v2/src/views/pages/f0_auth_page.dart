@@ -24,7 +24,8 @@ enum _Provider { apple, google }
 
 /// Step 0: the welcome art, the pitch and the sign-in buttons. The art sits behind this page, in the shell.
 ///
-/// Every button is live. Tapping one while the terms box is empty shakes the terms row and says why.
+/// The terms box comes before the buttons, so people meet it first. Every button is live. Tapping one while the box is
+/// empty shakes the terms row and says why.
 class F0AuthPage extends StatefulWidget {
   const F0AuthPage({
     super.key,
@@ -143,8 +144,23 @@ class _F0AuthPageState extends State<F0AuthPage> {
                               child: Text(context.l10n.onboardingWelcomeDescription, style: body),
                             ),
                             const SizedBox(height: PrismSpace.xl),
+                            if (recovery == null) ...<Widget>[
+                              WelcomeStaggeredFade(
+                                delay: PrismDurations.stagger * 3,
+                                child: ShakeOnce(
+                                  controller: _shake,
+                                  child: OnboardingTermsRow(
+                                    accepted: widget.termsAccepted,
+                                    onChanged: widget.onTermsChanged,
+                                    legalTap: widget.legalTap,
+                                    privacyTap: widget.privacyTap,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: PrismSpace.sm),
+                            ],
                             WelcomeStaggeredFade(
-                              delay: PrismDurations.stagger * 3,
+                              delay: PrismDurations.stagger * 4,
                               child: BlocBuilder<OnboardingV2Bloc, OnboardingV2State>(
                                 buildWhen: (prev, curr) =>
                                     prev.isAuthLoading != curr.isAuthLoading || prev.actionStatus != curr.actionStatus,
@@ -202,20 +218,6 @@ class _F0AuthPageState extends State<F0AuthPage> {
                                 },
                               ),
                             ),
-                            const SizedBox(height: PrismSpace.xs),
-                            if (recovery == null)
-                              WelcomeStaggeredFade(
-                                delay: PrismDurations.stagger * 4,
-                                child: ShakeOnce(
-                                  controller: _shake,
-                                  child: OnboardingTermsRow(
-                                    accepted: widget.termsAccepted,
-                                    onChanged: widget.onTermsChanged,
-                                    legalTap: widget.legalTap,
-                                    privacyTap: widget.privacyTap,
-                                  ),
-                                ),
-                              ),
                           ],
                         ),
                       ),

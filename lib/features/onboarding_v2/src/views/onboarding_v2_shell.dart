@@ -203,7 +203,13 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
         context.router.replaceAll([const DashboardRoute()]);
 
       case OnboardingV2NavRequest.exitApp:
-        SystemNavigator.pop();
+        // A guest who opened an account page gets this page on top of the one they came from.
+        final StackRouter? router = StackRouterScope.of(context)?.controller;
+        if (router != null && router.canPop()) {
+          router.pop();
+        } else {
+          SystemNavigator.pop();
+        }
     }
   }
 
@@ -410,8 +416,12 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
       _bloc.add(const OnboardingV2Event.completionRetried());
       return;
     }
-    if ((step == OnboardingV2Step.aiGenerate &&
-            (state.aiData.status == AiGenerateStatus.loading || state.aiData.status == AiGenerateStatus.success)) ||
+    if (step == OnboardingV2Step.aiGenerate && state.aiData.status == AiGenerateStatus.success) {
+      // Back from the next step: the picture is there already, so go on with it.
+      if (!(_aiHoldTimer?.isActive ?? false)) _bloc.add(const OnboardingV2Event.aiGenerationStepContinued());
+      return;
+    }
+    if ((step == OnboardingV2Step.aiGenerate && state.aiData.status == AiGenerateStatus.loading) ||
         (step == OnboardingV2Step.firstWallpaper && state.wallpaperData.status == FirstWallpaperStatus.loading)) {
       return;
     }
@@ -564,7 +574,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
               child: PopScope(
                 canPop: false,
                 onPopInvokedWithResult: (didPop, result) {
-                  if (_signingOut) return;
+                  if (didPop || _signingOut) return;
                   _bloc.add(const OnboardingV2Event.stepBack());
                 },
                 child: MediaQuery.withClampedTextScaling(

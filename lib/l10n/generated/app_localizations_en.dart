@@ -3352,9 +3352,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get coreSignInToFavouriteWallpaper => 'Sign in to add this wallpaper to favourites';
 
   @override
-  String get coreSignInToShareWallpaper => 'Sign in to share this wallpaper';
-
-  @override
   String get coreSignInToEditWallpaper => 'Sign in to edit this wallpaper';
 
   @override
