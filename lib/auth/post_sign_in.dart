@@ -16,6 +16,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/favourite_walls/data/favourites_sync_service.dart';
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/theme_mode/domain/repositories/theme_repository.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/logger/logger.dart';
@@ -306,6 +307,7 @@ Future<void> completeSignIn({
   unawaited(FcmTokenService.instance.syncToken(userId: user.uid, messaging: resolvedMessaging));
   FcmTokenService.instance.listenForTokenRefresh(userId: user.uid, messaging: resolvedMessaging);
   unawaited(ReviewLiveActivitySync.start());
+  unawaited(existing == null ? StarterFollows.startForNewAccount(user.uid) : StarterFollows.resume(user.uid));
   Future<void> runBootstrap() async {
     operation.requireCurrent();
     final Future<void> favourites = _startFavouritesSync(user.uid);

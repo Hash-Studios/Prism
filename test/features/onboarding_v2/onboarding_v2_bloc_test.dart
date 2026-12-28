@@ -22,6 +22,7 @@ import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart
 import 'package:Prism/features/category_feed/domain/repositories/category_feed_repository.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo.dart';
+import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/entities/onboarding_starter_creator_entity.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/usecases/complete_onboarding_v2_usecase.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/usecases/fetch_starter_pack_usecase.dart';
@@ -168,6 +169,7 @@ void main() {
     // Empty remote config and cache make PersonalizedInterestsCatalog fall back to the built-in
     // catalog, which is non-empty, so _onStarted never calls categoryFeedRepository.getCategories().
     when(() => remoteConfig.getString(any())).thenReturn('');
+    when(() => settingsLocalDataSource.isOpen).thenReturn(false);
     when(
       () => settingsLocalDataSource.get<String>(app_constants.personalizedInterestsLocalCacheKey, defaultValue: ''),
     ).thenReturn('');
@@ -1918,6 +1920,46 @@ void main() {
       final event = analytics.events.singleWhere((e) => e.eventName == 'onboarding_v2_completed');
       expect(event.toWireParameters()['did_purchase'], 0);
       verify(() => settingsLocalDataSource.set('first_wallpaper_paywall_due', true)).called(1);
+    },
+  );
+
+  blocTest<OnboardingV2Bloc, OnboardingV2State>(
+    'the creators that Prism followed for a new account do not end the setup',
+    setUp: () {
+      app_state.prismUser = _user(id: 'new-user', loggedIn: true);
+      when(() => settingsLocalDataSource.isOpen).thenReturn(true);
+      when(
+        () => settingsLocalDataSource.get<String>(StarterFollows.stateKey, defaultValue: ''),
+      ).thenReturn('new-user|a,b,c|done');
+      when(
+        () => onboardingRepository.fetchUserCompletionStatus(userId: 'new-user'),
+      ).thenAnswer((_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: true)));
+    },
+    build: () => buildBloc(steps: onboardingSteps),
+    act: (bloc) => bloc.add(const OnboardingV2Event.started()),
+    verify: (bloc) {
+      expect(bloc.state.step, OnboardingV2Step.firstWallpaper);
+      expect(bloc.state.navRequest, isNull);
+    },
+  );
+
+  blocTest<OnboardingV2Bloc, OnboardingV2State>(
+    'an empty starter follows record does not block completion for an account with real follows',
+    setUp: () {
+      app_state.prismUser = _user(id: 'new-user', loggedIn: true);
+      when(() => settingsLocalDataSource.isOpen).thenReturn(true);
+      when(
+        () => settingsLocalDataSource.get<String>(StarterFollows.stateKey, defaultValue: ''),
+      ).thenReturn('new-user||');
+      when(
+        () => onboardingRepository.fetchUserCompletionStatus(userId: 'new-user'),
+      ).thenAnswer((_) async => Result.success(const OnboardingUserStatus(hasInterests: true, hasFollows: true)));
+      when(() => completeOnboardingUseCase(any())).thenAnswer((_) async => Result.success(null));
+    },
+    build: () => buildBloc(steps: onboardingSteps),
+    act: (bloc) => bloc.add(const OnboardingV2Event.started()),
+    verify: (bloc) {
+      expect(bloc.state.navRequest, OnboardingV2NavRequest.completeOnboarding);
     },
   );
 
