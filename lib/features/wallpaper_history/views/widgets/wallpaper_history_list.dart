@@ -232,6 +232,7 @@ class _WallpaperHistoryListState extends State<WallpaperHistoryList> {
       thumbnailUrl: item.thumbnailUrl,
       forceScreen: true,
       entryPoint: 'wallpaper_history',
+      paywallSource: 'first_history_set',
       wallpaperId: item.wallpaperId,
       wallpaperSource: WallpaperSourceX.fromWire(item.source),
     );

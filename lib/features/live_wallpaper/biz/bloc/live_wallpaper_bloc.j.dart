@@ -302,10 +302,16 @@ class LiveWallpaperBloc extends Bloc<LiveWallpaperEvent, LiveWallpaperState> {
   Future<void> _onVideoApplied(Emitter<LiveWallpaperState> emit) async {
     final String? path = state.videoPath;
     if (state.applying || path == null) return;
+    final String? owner = _currentOwner;
+    final int sessionRevision = _sessionRevision;
     emit(state.copyWith(applying: true, pendingTag: null));
     final Stopwatch stopwatch = Stopwatch()..start();
     final LiveApplyOutcome applied = await _repository.applyVideo(path);
     stopwatch.stop();
+    if (owner != _currentOwner || sessionRevision != _sessionRevision) {
+      emit(state.copyWith(applying: false, outcome: null, pendingTag: null));
+      return;
+    }
     final LiveApplyOutcome outcome = LiveApplyOutcome(applied.status, failure: applied.failure);
     _trackApplied(LiveWallpaperStyleValue.video, outcome, durationMs: stopwatch.elapsedMilliseconds);
     emit(state.copyWith(applying: false, outcome: outcome));

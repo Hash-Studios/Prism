@@ -7,6 +7,7 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -41,9 +42,13 @@ Future<void> showLivePhotoSheet(
   RatePromptService? ratePrompt,
 }) async {
   final String owner = app_state.prismUser.id;
-  bool allowed(MotionStyle style) =>
+  final int ownerSession = CoinsService.instance.economySession;
+  bool sameOwner() =>
       app_state.prismUser.loggedIn &&
       app_state.prismUser.id == owner &&
+      CoinsService.instance.economySession == ownerSession;
+  bool allowed(MotionStyle style) =>
+      sameOwner() &&
       (canExport?.call() ?? true) &&
       !isLiveStyleLocked(
         style.name,
@@ -75,13 +80,13 @@ Future<void> showLivePhotoSheet(
   );
   if (saved != true || !context.mounted) return;
   await showLivePhotoGuide(context);
-  if (!context.mounted ||
-      !(ModalRoute.of(context)?.isCurrent ?? true) ||
-      !app_state.prismUser.loggedIn ||
-      app_state.prismUser.id != owner) {
+  if (!context.mounted || !(ModalRoute.of(context)?.isCurrent ?? true) || !sameOwner()) {
     return;
   }
-  unawaited((ratePrompt ?? RatePromptService.instance).maybePrompt(RatePromptTrigger.livePhotoSaved));
+  final bool offered = await FirstWallpaperPaywall.maybeShow(context, source: 'first_live_save', canPresent: sameOwner);
+  if (!sameOwner()) return;
+  final bool canAsk = !offered && context.mounted && (ModalRoute.of(context)?.isCurrent ?? true);
+  unawaited((ratePrompt ?? RatePromptService.instance).maybePrompt(RatePromptTrigger.livePhotoSaved, ask: canAsk));
 }
 
 class _LivePhotoAccessWatch extends StatefulWidget {

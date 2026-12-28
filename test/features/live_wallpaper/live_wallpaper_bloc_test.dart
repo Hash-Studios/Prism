@@ -279,6 +279,27 @@ void main() {
       expect(repository.videoApplies, isEmpty);
       await bloc.close();
     });
+
+    test('switching accounts while applying a video discards the outcome', () async {
+      final Completer<LiveApplyOutcome> pending = Completer<LiveApplyOutcome>();
+      repository.applyResult = pending;
+      final LiveWallpaperBloc bloc = build()
+        ..add(const LiveWallpaperEvent.started(isPro: false))
+        ..add(const LiveWallpaperEvent.videoPicked('/tmp/loop.mp4'))
+        ..add(const LiveWallpaperEvent.videoApplied());
+      await settle();
+      expect(bloc.state.applying, isTrue);
+
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'other'
+        ..loggedIn = true;
+      pending.complete(const LiveApplyOutcome(LiveApplyStatus.applied));
+      await settle();
+
+      expect(bloc.state.applying, isFalse);
+      expect(bloc.state.outcome, isNull);
+      await bloc.close();
+    });
   });
 
   test('a photo apply with no image URL does nothing', () async {

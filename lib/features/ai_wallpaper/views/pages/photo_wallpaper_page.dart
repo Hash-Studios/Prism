@@ -14,6 +14,7 @@ import 'package:Prism/core/platform/live_activity_channel.dart';
 import 'package:Prism/core/platform/pigeon/prism_live_activity_api.g.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/url_utils.dart';
@@ -505,6 +506,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
         wallpaperSource: WallpaperSource.downloaded,
         forceScreen: true,
         entryPoint: 'photo_wallpaper',
+        paywallSource: 'first_photo_set',
       );
     } finally {
       if (_isCurrent(revision)) setState(() => _acting = false);
@@ -525,6 +527,9 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
       if (result.success) {
         toasts.success(l10n.photoWallSaved);
         if (guide) await showIosSetWallpaperGuide(context);
+        if (mounted && _isCurrent(revision) && _canUse(done)) {
+          unawaited(FirstWallpaperPaywall.maybeShow(context, source: 'first_photo_save'));
+        }
       } else if (isPhotosPermissionDenied(result.errorCode)) {
         unawaited(analytics.track(const PhotoWallActionEvent(action: 'save_failed', reason: 'permission_denied')));
         showPhotosPermissionDenied(context);

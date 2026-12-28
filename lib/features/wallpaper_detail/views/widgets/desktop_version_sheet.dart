@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
+import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/premium_wall_utils.dart';
 import 'package:Prism/core/wallpaper/original_access_service.dart';
@@ -46,6 +48,7 @@ class DesktopVersionActions {
     final WallDesktopVariant? desktop = wall.desktop;
     if (desktop == null) return;
     final action = hideSetWallpaperUi ? OriginalAccessAction.download : OriginalAccessAction.set;
+    bool Function() sameOwner = () => true;
     try {
       final String? url = await resolveOriginalWithConsent(
         context,
@@ -58,15 +61,23 @@ class DesktopVersionActions {
         desktopVersion: desktop.version,
         premiumContent: isPremiumWall(app_state.premiumCollections, wall.collections ?? const <String>[]),
       );
-      if (url == null || !context.mounted) return;
+      if (url == null || !context.mounted || !app_state.prismUser.loggedIn) return;
+      final String owner = app_state.prismUser.id;
+      final int ownerSession = CoinsService.instance.economySession;
+      sameOwner = () =>
+          app_state.prismUser.loggedIn &&
+          app_state.prismUser.id == owner &&
+          CoinsService.instance.economySession == ownerSession;
       final file = await WallpaperService.resolveToLocalFile(url);
-      if (!context.mounted) return;
+      if (!context.mounted || !sameOwner()) return;
       if (hideSetWallpaperUi) {
         final OperationResult result = await PrismMediaHostApi().enqueueDownload(
           DownloadRequest(link: file.path, filenameWithoutExtension: 'prism_${wall.id}_desktop', isLocalFile: true),
         );
         if (!result.success) throw StateError('Save failed: ${result.errorCode}');
-        if (context.mounted) toasts.success(l10n.coreWallpaperSavedPhotos);
+        if (!context.mounted || !sameOwner()) return;
+        toasts.success(l10n.coreWallpaperSavedPhotos);
+        unawaited(FirstWallpaperPaywall.maybeShow(context, source: 'first_desktop_save', canPresent: sameOwner));
         return;
       }
       await SetWallpaperFlow.run(
@@ -74,10 +85,11 @@ class DesktopVersionActions {
         url: file.path,
         thumbnailUrl: desktop.thumbnailUrl,
         entryPoint: 'desktop_version_sheet',
+        paywallSource: 'first_desktop_set',
       );
     } catch (error, stackTrace) {
       logger.w('Desktop version could not be applied', error: error, stackTrace: stackTrace);
-      if (context.mounted) toasts.error(l10n.desktopVersionUnavailable);
+      if (context.mounted && sameOwner()) toasts.error(l10n.desktopVersionUnavailable);
     }
   }
 }

@@ -47,6 +47,7 @@ import '../../../support/coins_test_backend.dart';
 import '../../../support/fake_app_analytics.dart';
 import '../../../support/in_memory_local_store.dart';
 import '../../../support/offline_asset_fixture.dart';
+import '../../../support/paywall_probe.dart';
 import '../../../support/profile_user_fixture.dart';
 
 final AppLocalizationsEn l10n = AppLocalizationsEn();
@@ -1092,6 +1093,47 @@ void main() {
     expect(shown, <String>['first_wallpaper_set']);
     expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 1);
     expect(setCalls, 1, reason: 'the set worked, so its stats and coins count too');
+  });
+
+  testWidgets('a page that sets without the button opens the paywall with its own source, also by a retry', (
+    tester,
+  ) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    app_state.prismUser
+      ..loggedIn = true
+      ..id = 'flow-user';
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+    final _Client client = _Client(status: aw.WallpaperOperationStatus.failed);
+    aw.AsyncWallpaper.debugSetClient(client);
+    final List<String> opened = await armPaywallProbe();
+    String? source;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => SetWallpaperFlow.run(
+                context,
+                url: wallFilePath,
+                wallpaperSource: WallpaperSource.downloaded,
+                paywallSource: source,
+              ),
+              child: const Text('go'),
+            ),
+          ),
+        ),
+      ),
+    );
+    source = 'first_ai_set';
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+    expect(opened, isEmpty, reason: 'a failed set is not a wallpaper');
+    client.status = aw.WallpaperOperationStatus.applied;
+    await tester.tap(find.text(l10n.coreTryAgain));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(opened, <String>['first_ai_set']);
   });
 
   testWidgets('a Set in a selection bar still opens the first-wallpaper paywall when the bar goes away', (

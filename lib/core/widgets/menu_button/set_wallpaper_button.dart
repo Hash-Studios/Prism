@@ -5,6 +5,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
@@ -152,6 +153,9 @@ class SetWallpaperFlow {
   /// adds "Match accent" to the success snackbar. [previewTint] is the colour variation [prepareAuthorized] applies
   /// later, so the Set screen can show it now. [onRetrySuccess] runs when a retry from the snackbar worked, because
   /// this call has already returned the failure by then.
+  ///
+  /// [paywallSource] is for a page without a [SetWallpaperButton]: it opens the paywall after the first wallpaper, now or
+  /// by a retry. It does not wait for the paywall, so the page never looks busy behind it.
   static Future<WallpaperSetResult?> run(
     BuildContext context, {
     required String url,
@@ -173,11 +177,32 @@ class SetWallpaperFlow {
     bool premiumContent = false,
     bool owned = false,
     VoidCallback? onRetrySuccess,
+    String? paywallSource,
   }) async {
+    // The widget that called can be gone after the set, so the paywall uses the page.
+    final BuildContext page = ModalRoute.of(context)?.subtreeContext ?? context;
     if (!await requireSignedInAction(context, title: context.l10n.coreSignInToSetWallpaper) || !context.mounted) {
       return null;
     }
     String owner = app_state.prismUser.id;
+    int ownerSession = CoinsService.instance.economySession;
+    bool sameOwner() => _isSignedInOwner(owner) && CoinsService.instance.economySession == ownerSession;
+    void offerPro() {
+      if (paywallSource == null || !page.mounted || !sameOwner()) return;
+      unawaited(FirstWallpaperPaywall.maybeShow(page, source: paywallSource, canPresent: sameOwner));
+    }
+
+    void retried() {
+      onRetrySuccess?.call();
+      offerPro();
+    }
+
+    Future<WallpaperSetResult?> thenOfferPro(Future<WallpaperSetResult?> set) async {
+      final WallpaperSetResult? result = await set;
+      if (result?.isSuccess ?? false) offerPro();
+      return result;
+    }
+
     final String? historyOriginalIdentity =
         prepareAuthorized == null &&
             wallpaperSource == WallpaperSource.prism &&
@@ -219,7 +244,10 @@ class SetWallpaperFlow {
             (!_isSignedInOwner(owner) && (wasLoggedIn || !requiresSignIn))) {
           return null;
         }
-        owner = app_state.prismUser.id;
+        if (!wasLoggedIn && requiresSignIn) {
+          owner = app_state.prismUser.id;
+          ownerSession = CoinsService.instance.economySession;
+        }
         final String? authorized = await resolveOriginalWithConsent(
           context,
           url: url,
@@ -280,22 +308,24 @@ class SetWallpaperFlow {
       return null;
     }
     if (choice.kind == SetChoiceKind.pair) {
-      return _pair(
-        context,
-        url: url,
-        thumbnailUrl: thumbnailUrl,
-        recordHistory: recordHistory,
-        onBusy: onBusy,
-        entryPoint: entryPoint,
-        messenger: messenger,
-        onMatchAccent: onMatchAccent,
-        l10n: l10n,
-        wallpaperId: wallpaperId,
-        wallpaperSource: wallpaperSource,
-        prepareAuthorized: prepareAuthorized,
-        authorizedHomeUrl: authorizedOriginalUrl,
-        preparedHomeSource: authorizedUrl,
-        onRetrySuccess: onRetrySuccess,
+      return thenOfferPro(
+        _pair(
+          context,
+          url: url,
+          thumbnailUrl: thumbnailUrl,
+          recordHistory: recordHistory,
+          onBusy: onBusy,
+          entryPoint: entryPoint,
+          messenger: messenger,
+          onMatchAccent: onMatchAccent,
+          l10n: l10n,
+          wallpaperId: wallpaperId,
+          wallpaperSource: wallpaperSource,
+          prepareAuthorized: prepareAuthorized,
+          authorizedHomeUrl: authorizedOriginalUrl,
+          preparedHomeSource: authorizedUrl,
+          onRetrySuccess: retried,
+        ),
       );
     }
     final String? source = context.mounted ? await authorize(context) : null;
@@ -327,28 +357,30 @@ class SetWallpaperFlow {
         return null;
       }
     }
-    return apply(
-      context,
-      url: source,
-      choice: choice,
-      thumbnailUrl: thumbnailUrl,
-      recordHistory: recordHistory,
-      onBusy: onBusy,
-      entryPoint: entryPoint,
-      requestId: requestId,
-      usedDefault: usedDefault,
-      messenger: messenger,
-      onMatchAccent: onMatchAccent,
-      wallpaperId: wallpaperId,
-      wallpaperSource: wallpaperSource,
-      historySource: originalHistorySource,
-      historyOriginalIdentity:
-          originalHistorySource != null &&
-              wallpaperSource == WallpaperSource.prism &&
-              (wallpaperId?.isNotEmpty ?? false)
-          ? 'prism:$wallpaperId'
-          : historyOriginalIdentity,
-      onRetrySuccess: onRetrySuccess,
+    return thenOfferPro(
+      apply(
+        context,
+        url: source,
+        choice: choice,
+        thumbnailUrl: thumbnailUrl,
+        recordHistory: recordHistory,
+        onBusy: onBusy,
+        entryPoint: entryPoint,
+        requestId: requestId,
+        usedDefault: usedDefault,
+        messenger: messenger,
+        onMatchAccent: onMatchAccent,
+        wallpaperId: wallpaperId,
+        wallpaperSource: wallpaperSource,
+        historySource: originalHistorySource,
+        historyOriginalIdentity:
+            originalHistorySource != null &&
+                wallpaperSource == WallpaperSource.prism &&
+                (wallpaperId?.isNotEmpty ?? false)
+            ? 'prism:$wallpaperId'
+            : historyOriginalIdentity,
+        onRetrySuccess: retried,
+      ),
     );
   }
 

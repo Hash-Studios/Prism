@@ -4,6 +4,8 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
+import 'package:Prism/core/purchases/paywall_orchestrator.dart';
+import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -37,6 +39,9 @@ Future<bool> showIosSetWallpaperGuide(
   if (!hideSetWallpaperUi) return false;
   if (duoReveal ? IosWallpaperGuideSession.duoShown : IosWallpaperGuideSession.shown) return false;
   if (!context.mounted) return false;
+  if (ModalRoute.of(context)?.isCurrent == false) return false;
+  if (!TickerMode.getValuesNotifier(context).value.enabled) return false;
+  if (StartupModalSlot.isHeld || PaywallOrchestrator.instance.presenting.value) return false;
   if (duoReveal) {
     IosWallpaperGuideSession.duoShown = true;
   } else {
