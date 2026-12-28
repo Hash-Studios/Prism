@@ -78,7 +78,16 @@ const String defaultPersonalizedInterestsJson = '''
   {"name":"Music","query":"music vinyl","imageUrl":"https://images.pexels.com/photos/167636/pexels-photo-167636.jpeg?auto=compress&cs=tinysrgb&dpr=1&h=650&w=940","sources":["pexels","wallhaven"]}
 ]''';
 
-const List<String> defaultPremiumCollections = <String>['space', 'abstract', 'flat', 'mesh gradients', 'fluids'];
+/// The Pro collections until Remote Config answers. Keep it equal to `premiumCollections` there, or a first start marks
+/// free walls as Pro.
+const List<String> defaultPremiumCollections = <String>[
+  'mesh gradients',
+  'dreamy',
+  'renders',
+  'faces',
+  'layers',
+  'flow',
+];
 
 const Set<String> adminEmails = <String>{'akshaymaurya3006@gmail.com', 'maurya.abhay30@gmail.com'};
 
