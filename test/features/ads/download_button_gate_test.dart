@@ -8,6 +8,7 @@ import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
@@ -215,7 +216,7 @@ void main() {
   );
   const toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
 
-  /// Tells the service the server has [left] grace downloads, as a spend reply does.
+  /// Tells the service the server has [left] welcome saves and no daily one, as a spend reply does.
   Future<void> useGraceDownloads(int left) async {
     final prior = backend.onCall;
     backend.onCall = (name, parameters) async => <String, Object>{
@@ -224,6 +225,7 @@ void main() {
       'bypassed': true,
       'currentBalance': 100,
       'graceDownloadsLeft': left,
+      'dailyFreeSaveDay': economyDayKey(DateTime.now()),
       'reason': 'grace_download',
     };
     await CoinsService.instance.spend(CoinSpendAction.wallpaperDownload);
@@ -1176,6 +1178,7 @@ void main() {
         find.textContaining('You need ${CoinPolicy.wallpaperDownload - 2} more coins to save this wallpaper.'),
         findsOneWidget,
       );
+      expect(find.textContaining('Your next free save is tomorrow.'), findsOneWidget);
       expect(find.text(watchAdOptionLabel(AppLocalizationsEn())), findsOneWidget);
       expect(find.text('Upgrade to Pro'), findsOneWidget);
       expect(enqueued, isEmpty);
@@ -1205,6 +1208,29 @@ void main() {
 
       expect(find.textContaining('You need ${CoinPolicy.premiumWallpaperDownload} more coins'), findsOneWidget);
       expect(find.textContaining('Each ad adds ${CoinsService.instance.adsRewardNow}.'), findsOneWidget);
+      expect(find.textContaining('Your next free save is tomorrow.'), findsNothing);
+    });
+
+    testWidgets('a wall the server prices as premium never says next free save is tomorrow', (tester) async {
+      app_state.prismUser.coins = 5;
+      CoinsService.instance.balanceNotifier.value = 5;
+      backend.onCall = (name, parameters) async => <String, Object>{
+        'status': 'quoted',
+        'assetId': 'wall-premium-server',
+        'action': 'download',
+        'requiredCoins': CoinPolicy.premiumWallpaperDownload,
+        'currentBalance': 5,
+        'basis': 'coins',
+      };
+      await pump(tester, link: '', contentId: 'wall-premium-server', source: WallpaperSource.prism);
+      await tapSave(tester);
+
+      expect(find.text('Not enough coins'), findsOneWidget);
+      expect(
+        find.textContaining('You need ${CoinPolicy.premiumWallpaperDownload - 5} more coins to save this wallpaper.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Your next free save is tomorrow.'), findsNothing);
     });
 
     testWidgets('leaving the sheet reports a cancelled save', (tester) async {
@@ -3644,6 +3670,7 @@ void main() {
             'bypassed': true,
             'currentBalance': 100,
             'graceDownloadsLeft': serverGrace,
+            'dailyFreeSaveDay': economyDayKey(DateTime.now()),
             'reason': 'grace_download',
           };
         }

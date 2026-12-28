@@ -304,6 +304,33 @@ void main() {
     expect(find.text('No wallpapers yet'), findsOneWidget);
   });
 
+  testWidgets('a session change updates an open History tab even when stores were not cleared', (tester) async {
+    getIt.registerSingleton<SessionRepository>(SessionRepositoryImpl(SessionLocalDataSource(InMemoryLocalStore())));
+    signIn();
+    await getIt<WallpaperHistoryStore>().record(
+      AppliedWallpaper(
+        id: '1',
+        source: 'prism',
+        wallpaperId: 'w1',
+        thumbnailUrl: '/nope.jpg',
+        fullUrl: 'https://example.com/w1.jpg',
+        target: 'home',
+        appliedAt: DateTime.now(),
+      ),
+    );
+    await pumpLibrary(tester, initialTab: LibraryTab.history);
+    expect(find.byType(AppliedWallpaperTile), findsOneWidget);
+
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await settle(tester);
+    expect(find.byType(AppliedWallpaperTile), findsNothing);
+    expect(find.text('No wallpapers yet'), findsOneWidget);
+
+    signIn();
+    await settle(tester);
+    expect(find.byType(AppliedWallpaperTile), findsOneWidget);
+  });
+
   testWidgets('opening tracks the initial tab once, and each later tab change is tracked', (tester) async {
     signIn();
     await pumpLibrary(tester);

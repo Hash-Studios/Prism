@@ -59,6 +59,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your ad reward is still not confirmed. When the coins arrive, tap again to finish.';
 
   @override
+  String get economyDailySaveLeft => '1 free today';
+
+  @override
+  String economyGoalDailySave(int price) {
+    return '1 free standard wallpaper today, and a new one each day. After that, each costs $price coins.';
+  }
+
+  @override
+  String get economyDailySaveTomorrow => 'Your next free save is tomorrow.';
+
+  @override
+  String get economyDownloadsDailyInfo => 'You also get 1 free standard save each day.';
+
+  @override
   String economyFreeSavesLeft(int count) {
     String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count free left', one: '1 free left');
     return '$_temp0';

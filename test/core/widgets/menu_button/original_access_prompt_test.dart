@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_action.dart';
+import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
@@ -521,6 +522,7 @@ void main() {
             'bypassed': true,
             'currentBalance': serverBalance,
             'graceDownloadsLeft': serverGrace,
+            'dailyFreeSaveDay': economyDayKey(DateTime.now()),
             'reason': 'grace_download',
           };
         }
@@ -902,6 +904,66 @@ void main() {
       expect(result?.requiredCoins, 12);
       expect(result?.currentBalance, 30);
       expect(quoteCalls, 0);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a pair never says next free save is tomorrow, even with no free save left today', (tester) async {
+      CoinsService.instance.setPassesForTest(Passes.empty);
+      CoinsService.instance.graceDownloadsUsedNotifier.value = CoinPolicy.graceDownloads;
+      CoinsService.instance.dailyFreeSaveDayNotifier.value = economyDayKey(DateTime.now());
+      addTearDown(CoinsService.instance.resetSession);
+      await mount(
+        tester,
+        (context) => () async {
+          await quoteOriginalWithConsent(
+            context,
+            url: '',
+            wallpaperId: 'w1',
+            wallpaperSource: WallpaperSource.prism,
+            action: OriginalAccessAction.set,
+            label: 'Set wallpaper',
+            isPair: true,
+            quoteProvider: () async => OriginalAccessQuote(CoinPolicy.wallpaperDownload, 2),
+          );
+        },
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('Not enough coins'), findsOneWidget);
+      expect(find.textContaining('Your next free save is tomorrow.'), findsNothing);
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('a premium wall never says next free save is tomorrow even when priced like a standard wall', (
+      tester,
+    ) async {
+      addTearDown(EconomyConfig.resetForTest);
+      EconomyConfig.current = EconomyConfig.fromMap(<String, dynamic>{
+        'spend': <String, dynamic>{'wallpaperDownload': 10, 'premiumWallpaperDownload': 10},
+      });
+      await mount(
+        tester,
+        (context) => () async {
+          await quoteOriginalWithConsent(
+            context,
+            url: '',
+            wallpaperId: 'w1',
+            wallpaperSource: WallpaperSource.prism,
+            action: OriginalAccessAction.set,
+            label: 'Set wallpaper',
+            premiumContent: true,
+            initialQuote: const OriginalAccessQuote(10, 2),
+          );
+        },
+      );
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(find.text('Not enough coins'), findsOneWidget);
+      expect(find.textContaining('Your next free save is tomorrow.'), findsNothing);
       await tester.pump(const Duration(seconds: 1));
     });
   });

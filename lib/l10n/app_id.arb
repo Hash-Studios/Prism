@@ -23,6 +23,10 @@
   "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
   "economyAdConfirmingSlow": "Hadiah iklanmu belum dikonfirmasi. Saat koin masuk, ketuk lagi untuk menyelesaikan.",
   "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyDailySaveLeft": "1 gratis hari ini",
+  "economyGoalDailySave": "1 wallpaper standar gratis hari ini, dan satu lagi setiap hari. Setelah itu, masing-masing {price} koin.",
+  "economyDailySaveTomorrow": "Anda bisa menyimpan 1 lagi gratis besok.",
+  "economyDownloadsDailyInfo": "Anda juga bisa menyimpan 1 wallpaper standar gratis setiap hari.",
   "economyFreeSavesLeft": "{count, plural, one{Sisa 1 gratis} other{Sisa {count} gratis}}",
   "@economyFreeSavesLeft": {
     "description": "Under the Set label: free saves the user has left. Keep it very short.",

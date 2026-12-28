@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/coins/coin_action.dart';
+import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/economy_snapshot_store.dart';
@@ -495,5 +496,52 @@ void main() {
     expect(result.success, isTrue);
     expect(service.graceDownloadsLeft, 2);
     expect(snapshot?.data['graceDownloadsUsed'], 1);
+  });
+
+  test('a spend that omits free-save fields does not wipe cached dailyFreeSaveDay or graceDownloadsUsed', () async {
+    final String today = economyDayKey(DateTime.now());
+    final EconomySnapshotStore store = EconomySnapshotStore(
+      store: DurableJsonStore('integration', directory: directory),
+    );
+    await store.replace(backend.userId, 0, <String, dynamic>{
+      'graceDownloadsUsed': CoinPolicy.graceDownloads,
+      'dailyFreeSaveDay': today,
+    });
+    // Simulate a cold start where the snapshot has not been hydrated into memory yet.
+    service.resetSession();
+    backend.onCall = (_, _) async => <String, Object>{
+      'success': true,
+      'changed': true,
+      'bypassed': false,
+      'previousBalance': 100,
+      'currentBalance': 90,
+      'delta': -10,
+      'reason': 'wallpaperDownload',
+      'transactionId': 'spend_tx_1',
+    };
+
+    await service.spend(CoinSpendAction.wallpaperDownload);
+    final EconomySnapshot? afterPaid = await store.read(backend.userId);
+    expect(afterPaid?.data['graceDownloadsUsed'], CoinPolicy.graceDownloads);
+    expect(afterPaid?.data['dailyFreeSaveDay'], today);
+
+    // A daily-free-save reply omits graceDownloadsLeft and must keep the cached welcome count.
+    service.resetSession();
+    final String tomorrow = economyDayKey(DateTime.now().add(const Duration(days: 1)));
+    backend.onCall = (_, _) async => <String, Object>{
+      'success': true,
+      'changed': false,
+      'bypassed': true,
+      'previousBalance': 90,
+      'currentBalance': 90,
+      'delta': 0,
+      'reason': 'daily_free_download',
+      'dailyFreeSaveDay': tomorrow,
+    };
+
+    await service.spend(CoinSpendAction.wallpaperDownload);
+    final EconomySnapshot? afterDaily = await store.read(backend.userId);
+    expect(afterDaily?.data['graceDownloadsUsed'], CoinPolicy.graceDownloads);
+    expect(afterDaily?.data['dailyFreeSaveDay'], tomorrow);
   });
 }

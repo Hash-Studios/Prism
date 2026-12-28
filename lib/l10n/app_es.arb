@@ -23,6 +23,10 @@
   "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
   "economyAdConfirmingSlow": "Tu recompensa aún no está confirmada. Cuando lleguen las monedas, toca otra vez para terminar.",
   "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "economyDailySaveLeft": "1 gratis hoy",
+  "economyGoalDailySave": "Hoy tienes 1 fondo estándar gratis y uno nuevo cada día. Después, cada uno cuesta {price} monedas.",
+  "economyDailySaveTomorrow": "Mañana podrás guardar otro gratis.",
+  "economyDownloadsDailyInfo": "Además, cada día puedes guardar 1 fondo estándar gratis.",
   "economyFreeSavesLeft": "{count, plural, one{Queda 1 gratis} other{Quedan {count} gratis}}",
   "@economyFreeSavesLeft": {
     "description": "Under the Set label: free saves the user has left. Keep it very short.",

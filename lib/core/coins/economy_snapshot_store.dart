@@ -9,6 +9,7 @@ class EconomySnapshotStore {
     'drops',
     'passes',
     'graceDownloadsUsed',
+    'dailyFreeSaveDay',
     'spinWheel',
     'creator',
   ];

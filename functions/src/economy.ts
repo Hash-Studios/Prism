@@ -1,5 +1,5 @@
 import * as admin from "firebase-admin";
-import {db} from "./common";
+import {db, int} from "./common";
 import {type CoinEvent, parseCoinEvents, type WeeklyCoinEvent} from "./coinEvents";
 
 /** Where admins tune the economy. Clients read the same doc. */
@@ -90,6 +90,8 @@ export interface EconomyConfig {
     legacyPricingUntil: string;
     /** Server switch for creator premium walls. See docs/features/creator-premium-walls.md. */
     creatorWallsEnabled: boolean;
+    /** One free standard save each UTC day, after the welcome free saves. */
+    dailyFreeSave: boolean;
   };
   /** Per shop item price overrides, keyed by item id. */
   shopPrices: Record<string, number>;
@@ -218,6 +220,7 @@ export const DEFAULT_ECONOMY: EconomyConfig = {
     foundersUntil: "2026-11-30T00:00:00Z",
     legacyPricingUntil: "2027-01-31T00:00:00Z",
     creatorWallsEnabled: false,
+    dailyFreeSave: true,
   },
   shopPrices: {},
   events: [],
@@ -464,6 +467,19 @@ export async function loadCoinPacks(tx?: admin.firestore.Transaction): Promise<C
 /** UTC calendar day, `YYYY-MM-DD`. */
 export function dayKey(nowMs: number): string {
   return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+/** The free save a standard wallpaper can use now, and the private economy fields that using it writes. The welcome
+ * allowance goes first, then one each UTC day. Mirrored by `CoinsService.freeSavesLeft` in the app. */
+export function nextFreeSave(privateData: Record<string, unknown>, config: EconomyConfig, nowMs: number):
+  {basis: "grace"; patch: {graceDownloadsUsed: number}} | {basis: "daily"; patch: {dailyFreeSaveDay: string}} | null {
+  const used = Math.max(0, int(privateData.graceDownloadsUsed));
+  if (used < config.award.graceDownloads) return {basis: "grace", patch: {graceDownloadsUsed: used + 1}};
+  const today = dayKey(nowMs);
+  // A request that started before midnight can run after one that used the new day. The stored day never goes back.
+  const lastDay = typeof privateData.dailyFreeSaveDay === "string" ? privateData.dailyFreeSaveDay : "";
+  return config.flags.dailyFreeSave && lastDay < today ?
+    {basis: "daily", patch: {dailyFreeSaveDay: today}} : null;
 }
 
 /** Start of the ISO week (Monday 00:00 UTC) and the start of the next one. */

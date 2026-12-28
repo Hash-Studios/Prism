@@ -165,6 +165,30 @@ abstract class AppLocalizations {
   /// **'Your ad reward is still not confirmed. When the coins arrive, tap again to finish.'**
   String get economyAdConfirmingSlow;
 
+  /// Under the Set label when only today's free save is left. Keep it very short.
+  ///
+  /// In en, this message translates to:
+  /// **'1 free today'**
+  String get economyDailySaveLeft;
+
+  /// Rewards page: today's free save is left, and what a wallpaper costs after it.
+  ///
+  /// In en, this message translates to:
+  /// **'1 free standard wallpaper today, and a new one each day. After that, each costs {price} coins.'**
+  String economyGoalDailySave(int price);
+
+  /// Added after the message of the sheet that says the user has too few coins.
+  ///
+  /// In en, this message translates to:
+  /// **'Your next free save is tomorrow.'**
+  String get economyDailySaveTomorrow;
+
+  /// Added after economyDownloadsInfo on the Rewards page.
+  ///
+  /// In en, this message translates to:
+  /// **'You also get 1 free standard save each day.'**
+  String get economyDownloadsDailyInfo;
+
   /// Under the Set label: free saves the user has left. Keep it very short.
   ///
   /// In en, this message translates to:

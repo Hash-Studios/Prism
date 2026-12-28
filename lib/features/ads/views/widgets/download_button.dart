@@ -298,9 +298,9 @@ class _DownloadButtonState extends State<DownloadButton> {
     }
   }
 
-  /// Free for a signed-in user without Pro: an active pass on a premium wall, or a grace download on a standard one.
+  /// Free for a signed-in user without Pro: an active pass on a premium wall, or a free save on a standard one.
   bool _downloadIsFree(bool premiumContent) =>
-      premiumContent ? CoinsService.instance.premiumContentUnlocked : CoinsService.instance.graceDownloadsLeft > 0;
+      premiumContent ? CoinsService.instance.premiumContentUnlocked : CoinsService.instance.freeSavesLeft > 0;
 
   bool get _isGuest => !app_state.prismUser.premium && !app_state.prismUser.loggedIn;
 
@@ -361,7 +361,7 @@ class _DownloadButtonState extends State<DownloadButton> {
     if (label == null && !widget.primary) {
       final String download = context.l10n.economyDownload;
       final int? cost = _iconCost;
-      final int left = CoinsService.instance.graceDownloadsLeft;
+      final int left = CoinsService.instance.freeSavesLeft;
       return CircularMenuButton(
         label: cost != null
             ? context.l10n.economyDownloadCostSemantics(download, cost)
@@ -396,9 +396,9 @@ class _DownloadButtonState extends State<DownloadButton> {
       text = context.l10n.economyDownloadFreeFor(label);
       semantics = context.l10n.economyDownloadFreeOwnedSemantics(label);
     } else if (_downloadIsFree(widget.isPremiumContent) &&
-        (widget.isPremiumContent || CoinsService.instance.graceDownloadsLeft >= (widget.set?.paidItems ?? 1))) {
-      final int left = CoinsService.instance.graceDownloadsLeft;
-      if (!widget.isPremiumContent) note = context.l10n.economyFreeSavesLeft(left);
+        (widget.isPremiumContent || CoinsService.instance.freeSavesLeft >= (widget.set?.paidItems ?? 1))) {
+      final int left = CoinsService.instance.freeSavesLeft;
+      if (!widget.isPremiumContent) note = freeSavesNote(context.l10n);
       text = widget.isPremiumContent
           ? context.l10n.economyDownloadFreeFor(label)
           : widget.primary
@@ -794,7 +794,7 @@ class _DownloadButtonState extends State<DownloadButton> {
         _isGuest ||
         tap.owned ||
         (_downloadIsFree(tap.isPremiumContent) &&
-            (tap.isPremiumContent || CoinsService.instance.graceDownloadsLeft >= (tap.set?.paidItems ?? 1))) ||
+            (tap.isPremiumContent || CoinsService.instance.freeSavesLeft >= (tap.set?.paidItems ?? 1))) ||
         OriginalAccessService.isGrantFree(tap.link, tap.contentId, tap.wallpaperSource);
     final int cost = _tapSpendAction.cost() * (tap.set?.paidItems ?? 1);
     final _SavedChoice? choice = await showCoinGateSheet<_SavedChoice>(
@@ -917,11 +917,19 @@ class _DownloadButtonState extends State<DownloadButton> {
       onGetCoins: () => tappedGetCoins = true,
       message: (int sheetMissing) {
         final int adReward = CoinsService.instance.adsRewardNow;
-        return context.l10n.economyDownloadCoinsNeeded(
-          sheetMissing > 0 ? sheetMissing : missing,
-          adReward,
-          prompt.canWatchAd ? 'true' : 'false',
-          adState,
+        final int standardPrice = CoinSpendAction.wallpaperDownload.cost();
+        final bool standardCost =
+            standardPrice > 0 &&
+            (prompt.cost == standardPrice || (_tap.set?.desktop != null && prompt.cost == standardPrice * 2));
+        return withNextFreeSave(
+          context.l10n.economyDownloadCoinsNeeded(
+            sheetMissing > 0 ? sheetMissing : missing,
+            adReward,
+            prompt.canWatchAd ? 'true' : 'false',
+            adState,
+          ),
+          context.l10n,
+          usesFreeSaves: !_tap.isPremiumContent && standardCost,
         );
       },
       options: <CoinGateOption<CoinGateChoice>>[

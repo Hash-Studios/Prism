@@ -13,6 +13,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
+import 'package:Prism/core/persistence/data_sources/session_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -59,6 +60,8 @@ import 'package:Prism/features/prism_feed/biz/bloc/paged_feed_bloc.j.dart';
 import 'package:Prism/features/prism_feed/domain/repositories/prism_wallpaper_repository.dart';
 import 'package:Prism/features/public_profile/biz/bloc/public_profile_bloc.j.dart';
 import 'package:Prism/features/session/data/app_session_tracker.dart';
+import 'package:Prism/features/session/data/repositories/session_repository_impl.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/trending/biz/bloc/trending_bloc.j.dart';
 import 'package:Prism/features/trending/domain/usecases/fetch_trending_usecase.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
@@ -458,6 +461,46 @@ void main() {
     await viewed.setEnabled(false);
     await tester.pump();
     expect(find.byType(PickUpRow), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the pickup row hides when the session changes without clearing viewed history', (tester) async {
+    final settings = SettingsLocalDataSource(InMemoryLocalStore());
+    await settings.set(AppSessionTracker.sessionCountKey, 1);
+    getIt.registerSingleton<SessionRepository>(SessionRepositoryImpl(SessionLocalDataSource(InMemoryLocalStore())));
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    final viewed = RecentlyViewedStore(settings);
+    getIt.registerSingleton<RecentlyViewedStore>(viewed);
+    getIt.registerSingleton<SyncedHistoryStore>(SyncedHistoryStore(settings, FakeFirestoreClient()));
+    final sessionStart = DateTime(2026, 10, 29, 10);
+    final PrismUsersV2 account = app_constants.createGuestPrismUser()
+      ..id = 'first'
+      ..loggedIn = true;
+    app_state.prismUser = account;
+    for (var i = 0; i < 4; i++) {
+      await viewed.record(
+        HistoryWall.tryCreate(
+          id: 'pickup-$i',
+          source: WallpaperSource.prism,
+          thumbnailUrl: 'https://example.com/pickup-$i-thumb.jpg',
+          action: HistoryAction.view,
+          at: sessionStart.subtract(Duration(hours: i + 1)),
+        )!,
+      );
+    }
+
+    await pumpScreen(tester, sessionStartedAt: sessionStart);
+    expect(find.byType(PickUpRow), findsOneWidget);
+
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(PickUpRow), findsNothing);
+
+    app_state.prismUser = account;
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(PickUpRow), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -65,6 +65,7 @@ class CoinMutationResult {
     this.pendingDownloadTxId = '',
     this.adsRemaining,
     this.graceDownloadsLeft,
+    this.dailyFreeSaveDay,
     this.passUntil,
   });
 
@@ -88,8 +89,11 @@ class CoinMutationResult {
   /// Rewarded ads the user can still watch today. Only the `rewardedAd` award reply sets it.
   final int? adsRemaining;
 
-  /// Free downloads left after a spend reply that reports them.
+  /// Welcome free downloads left after a spend reply that reports them.
   final int? graceDownloadsLeft;
+
+  /// The UTC day whose free save this spend used.
+  final String? dailyFreeSaveDay;
 
   /// End of the pass a pass spend (auto-rotate, live wallpaper style) bought.
   final DateTime? passUntil;
@@ -108,6 +112,7 @@ class CoinMutationResult {
     pendingDownloadTxId: txId,
     adsRemaining: adsRemaining,
     graceDownloadsLeft: graceDownloadsLeft,
+    dailyFreeSaveDay: dailyFreeSaveDay,
     passUntil: passUntil,
   );
 
@@ -394,6 +399,8 @@ class CoinsService with WidgetsBindingObserver {
   bool _pendingRetryInFlight = false;
   Timer? _pendingRetryTimer;
   Timer? _downloadRecoveryTimer;
+  Timer? _dayBoundaryTimer;
+  int _dayBoundaryWatchers = 0;
   bool _downloadRecoveryInFlight = false;
 
   /// Ids of paid downloads whose tap still runs in this process. Recovery skips them, because the native save may
@@ -475,13 +482,21 @@ class CoinsService with WidgetsBindingObserver {
   int _economyMutationGeneration = 0;
   int _balanceMutationGeneration = 0;
 
-  /// Free saves the signed-in user has used. A price on a button listens to it.
+  /// Welcome free saves the signed-in user has used. A price on a button listens to it.
   final ValueNotifier<int> graceDownloadsUsedNotifier = ValueNotifier<int>(0);
   int get _graceDownloadsUsed => graceDownloadsUsedNotifier.value;
   set _graceDownloadsUsed(int used) => graceDownloadsUsedNotifier.value = used;
 
+  /// The last UTC day whose free save the signed-in user used. A price on a button listens to it.
+  final ValueNotifier<String> dailyFreeSaveDayNotifier = ValueNotifier<String>('');
+
   /// Bumps on sign-out, account switch and session updates so button prices rebuild even when counts stay equal.
   final ValueNotifier<int> sessionRevisionNotifier = ValueNotifier<int>(0);
+  String _observedUtcDay = economyDayKey(DateTime.now());
+
+  /// Current time for UTC day boundaries. Overridden only in tests.
+  @visibleForTesting
+  DateTime Function() clock = DateTime.now;
   String? _adsTodayDay;
   int _adsTodayCount = 0;
   final Map<String, String> _pendingEconomyRequests = <String, String>{};
@@ -493,9 +508,16 @@ class CoinsService with WidgetsBindingObserver {
   /// The cached economy state belongs to the signed-in user.
   bool get _ownsEconomyState => _canMutateCoins() && _economyUserId == app_state.prismUser.id;
 
-  /// Free downloads the user has left. Until the signed-in user's own count loads, a new account's allowance.
+  /// Welcome free downloads the user has left. Until the signed-in user's own count loads, a new account's allowance.
   int get graceDownloadsLeft =>
       _ownsEconomyState ? max(0, CoinPolicy.graceDownloads - _graceDownloadsUsed) : CoinPolicy.graceDownloads;
+
+  /// Standard wallpapers the user can save free right now: the welcome ones, plus today's. The server uses them in that
+  /// order (`nextFreeSave` in functions/src/economy.ts). A used day after today means the device clock is behind.
+  int get freeSavesLeft {
+    final bool usedToday = _ownsEconomyState && dailyFreeSaveDayNotifier.value.compareTo(_utcDayKey()) >= 0;
+    return graceDownloadsLeft + (EconomyConfig.current.flags.dailyFreeSave && !usedToday ? 1 : 0);
+  }
 
   /// The signed-in user's passes. Empty while the cached passes belong to someone else.
   Passes get currentPasses => _ownsEconomyState ? passesNotifier.value : Passes.empty;
@@ -557,6 +579,7 @@ class CoinsService with WidgetsBindingObserver {
     _adsRemainingOwner = '';
     _referralClaim = null;
     _resetEconomy('');
+    _observedUtcDay = _utcDayKey();
     sessionRevisionNotifier.value++;
   }
 
@@ -1262,10 +1285,12 @@ class CoinsService with WidgetsBindingObserver {
     return result;
   }
 
+  /// With [maxCoins], the server charges nothing and answers `price_changed` when the spend costs more than that.
   Future<CoinMutationResult> spend(
     CoinSpendAction action, {
     String sourceTag = 'coins.spend',
     int? amountOverride,
+    int? maxCoins,
     String? reason,
     String? label,
     String? pendingDownloadLink,
@@ -1287,6 +1312,7 @@ class CoinsService with WidgetsBindingObserver {
       result = await _spendOnce(
         action,
         amount: amount,
+        maxCoins: maxCoins,
         requestKey: replayed ? requestKey : null,
         sourceTag: sourceTag,
         reason: reason,
@@ -1303,6 +1329,7 @@ class CoinsService with WidgetsBindingObserver {
         action,
         sourceTag: sourceTag,
         amountOverride: amountOverride,
+        maxCoins: maxCoins,
         reason: reason,
         label: label,
         pendingDownloadLink: pendingDownloadLink,
@@ -1316,6 +1343,7 @@ class CoinsService with WidgetsBindingObserver {
   Future<CoinMutationResult> _spendOnce(
     CoinSpendAction action, {
     required int amount,
+    required int? maxCoins,
     required String? requestKey,
     required String sourceTag,
     required String? reason,
@@ -1389,7 +1417,7 @@ class CoinsService with WidgetsBindingObserver {
           allowPremiumBypass: true,
           label: label,
           requestId: requestId,
-          extra: <String, Object?>{if (styleId != null) 'styleId': styleId},
+          extra: <String, Object?>{if (styleId != null) 'styleId': styleId, if (maxCoins != null) 'maxCoins': maxCoins},
         );
         // A queued retry may already hold a snapshot of this refund.
         if (requestKey != null && mutation.success && mutation.changed) await _forgetPendingRefund(spendTxId);
@@ -1398,7 +1426,10 @@ class CoinsService with WidgetsBindingObserver {
 
       if (result.success &&
           _isCurrentOwner(userId, generation) &&
-          (result.changed || result.graceDownloadsLeft != null || result.passUntil != null)) {
+          (result.changed ||
+              result.graceDownloadsLeft != null ||
+              result.dailyFreeSaveDay != null ||
+              result.passUntil != null)) {
         _economyMutationGeneration++;
       }
       if (requestKey != null && result.unknownOutcomeTransactionId.isEmpty) {
@@ -1455,7 +1486,40 @@ class CoinsService with WidgetsBindingObserver {
     adsRemainingNotifier.value = remaining;
   }
 
-  String _utcDayKey() => _offsetDayKey(DateTime.now().toUtc(), 0);
+  String _utcDayKey() => economyDayKey(clock());
+
+  /// Bumps [sessionRevisionNotifier] when the UTC day has rolled over while the app stayed open.
+  void refreshDayBoundary() {
+    final String today = _utcDayKey();
+    if (_observedUtcDay == today) return;
+    _observedUtcDay = today;
+    sessionRevisionNotifier.value++;
+  }
+
+  /// Checks the UTC day again just after each midnight, so an open page shows the new day's free save with no tap.
+  /// The root app widget runs it. An app restart starts the new root before it disposes the old one, so the watch runs
+  /// until every start has its stop.
+  void startDayBoundaryWatch() {
+    _dayBoundaryWatchers++;
+    _armDayBoundaryTimer();
+  }
+
+  void _armDayBoundaryTimer() {
+    _dayBoundaryTimer?.cancel();
+    final DateTime now = clock().toUtc();
+    final Duration left = DateTime.utc(now.year, now.month, now.day + 1).difference(now);
+    _dayBoundaryTimer = Timer(left + const Duration(seconds: 1), () {
+      refreshDayBoundary();
+      _armDayBoundaryTimer();
+    });
+  }
+
+  void stopDayBoundaryWatch() {
+    _dayBoundaryWatchers = max(0, _dayBoundaryWatchers - 1);
+    if (_dayBoundaryWatchers > 0) return;
+    _dayBoundaryTimer?.cancel();
+    _dayBoundaryTimer = null;
+  }
 
   /// Refunds a debit, queuing it for the payer when [userId] is supplied and that account cannot confirm the refund.
   Future<CoinMutationResult> refundSpend(
@@ -1857,6 +1921,8 @@ class CoinsService with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
     refreshSpinWheelStatus();
+    refreshDayBoundary();
+    if (_dayBoundaryTimer != null) _armDayBoundaryTimer();
     unawaited(retryPendingRefunds());
     unawaited(EconomyConfig.refreshIfStale());
   }
@@ -2611,6 +2677,7 @@ class CoinsService with WidgetsBindingObserver {
     _economyRev = -1;
     _spinDay = SpinDay.none;
     _graceDownloadsUsed = 0;
+    dailyFreeSaveDayNotifier.value = '';
     _adsTodayDay = null;
     _adsTodayCount = 0;
     questsNotifier.value = null;
@@ -2681,6 +2748,7 @@ class CoinsService with WidgetsBindingObserver {
     dropsUnlockedNotifier.value = Map<String, DropUnlock>.unmodifiable(unlocked);
     passesNotifier.value = Passes.fromMap(data['passes']);
     _graceDownloadsUsed = max(0, parseIntOr(data['graceDownloadsUsed']));
+    dailyFreeSaveDayNotifier.value = _optionalString(data['dailyFreeSaveDay']) ?? '';
     refreshSpinWheelStatus();
   }
 
@@ -2886,7 +2954,7 @@ class CoinsService with WidgetsBindingObserver {
     _adsTodayDay = today;
   }
 
-  /// Local mirror of what a spend wrote on the server: grace downloads and passes.
+  /// Local mirror of what a spend wrote on the server: free saves and passes.
   Future<void> _applySpendState(
     String userId,
     CoinSpendAction action,
@@ -2895,32 +2963,38 @@ class CoinsService with WidgetsBindingObserver {
   }) async {
     if (!result.success) return;
     _ensureEconomyUser(userId);
+    final Map<String, dynamic> patch = <String, dynamic>{};
     final int? graceLeft = result.graceDownloadsLeft;
-    if (graceLeft != null) _graceDownloadsUsed = max(0, CoinPolicy.graceDownloads - graceLeft);
+    if (graceLeft != null) {
+      _graceDownloadsUsed = max(0, CoinPolicy.graceDownloads - graceLeft);
+      patch['graceDownloadsUsed'] = _graceDownloadsUsed;
+    }
+    // A replayed spend can name an earlier day.
+    final String freeDay = result.dailyFreeSaveDay ?? '';
+    if (freeDay.isNotEmpty) {
+      if (freeDay.compareTo(dailyFreeSaveDayNotifier.value) > 0) dailyFreeSaveDayNotifier.value = freeDay;
+      patch['dailyFreeSaveDay'] = dailyFreeSaveDayNotifier.value;
+    }
     final DateTime? until = result.passUntil;
-    if (until == null) {
-      await _persistEconomy(userId, <String, dynamic>{'graceDownloadsUsed': _graceDownloadsUsed});
-      return;
-    }
-    final Passes passes = passesNotifier.value;
-    if (action == CoinSpendAction.autoRotatePass7d) {
-      passesNotifier.value = passes.copyWith(autoRotatePassUntil: until);
-    } else if (action == CoinSpendAction.liveWallpaperStyle && styleId != null) {
-      passesNotifier.value = passes.copyWith(
-        liveStyles: Map<String, DateTime>.unmodifiable(<String, DateTime>{...passes.liveStyles, styleId: until}),
-      );
-    }
-    await _persistEconomy(userId, <String, dynamic>{
-      'passes': <String, Object?>{
+    if (until != null) {
+      final Passes passes = passesNotifier.value;
+      if (action == CoinSpendAction.autoRotatePass7d) {
+        passesNotifier.value = passes.copyWith(autoRotatePassUntil: until);
+      } else if (action == CoinSpendAction.liveWallpaperStyle && styleId != null) {
+        passesNotifier.value = passes.copyWith(
+          liveStyles: Map<String, DateTime>.unmodifiable(<String, DateTime>{...passes.liveStyles, styleId: until}),
+        );
+      }
+      patch['passes'] = <String, Object?>{
         'premiumPassUntil': passesNotifier.value.premiumPassUntil?.millisecondsSinceEpoch,
         'autoRotatePassUntil': passesNotifier.value.autoRotatePassUntil?.millisecondsSinceEpoch,
         'liveStyles': <String, int>{
           for (final MapEntry<String, DateTime> entry in passesNotifier.value.liveStyles.entries)
             entry.key: entry.value.millisecondsSinceEpoch,
         },
-      },
-      'graceDownloadsUsed': _graceDownloadsUsed,
-    });
+      };
+    }
+    if (patch.isNotEmpty) await _persistEconomy(userId, patch);
   }
 
   static DateTime? _msToUtc(Object? raw) {
@@ -3844,6 +3918,7 @@ class CoinsService with WidgetsBindingObserver {
           transactionId: data['transactionId']?.toString() ?? '',
           adsRemaining: data['adsRemaining'] is num ? parseIntOr(data['adsRemaining']) : null,
           graceDownloadsLeft: data['graceDownloadsLeft'] is num ? parseIntOr(data['graceDownloadsLeft']) : null,
+          dailyFreeSaveDay: _optionalString(data['dailyFreeSaveDay']),
           passUntil: _msToUtc(data['passUntil']),
         );
       } on FirebaseFunctionsException catch (error, stackTrace) {

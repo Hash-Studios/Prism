@@ -13,6 +13,7 @@ import 'package:Prism/features/library/views/widgets/offline_chip.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/download_screen.dart';
 import 'package:Prism/features/wallpaper_history/biz/bloc/wallpaper_history_bloc.j.dart';
+import 'package:Prism/features/wallpaper_history/data/history_owner.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
 import 'package:Prism/features/wallpaper_history/views/widgets/wallpaper_history_list.dart';
@@ -52,7 +53,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
   late final TabController _controller;
   WallpaperHistoryBloc? _history;
   bool _historyStarted = false;
-  (int, int, int)? _historyRevisions;
+  (String, int, int, int)? _historyRevisions;
   Object? _tabRequest;
   int _lastIndex = 0;
   StreamSubscription<PrismUsersV2>? _session;
@@ -132,13 +133,14 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
 
   LibraryTab get _currentTab => _tabs[_controller.index];
 
-  (int, int, int)? _readHistoryRevisions() {
+  (String, int, int, int)? _readHistoryRevisions() {
     if (!getIt.isRegistered<WallpaperHistoryStore>() ||
         !getIt.isRegistered<SyncedHistoryStore>() ||
         !getIt.isRegistered<RecentlyViewedStore>()) {
       return null;
     }
     return (
+      currentHistoryOwner(),
       getIt<WallpaperHistoryStore>().revision,
       getIt<SyncedHistoryStore>().revision,
       getIt<RecentlyViewedStore>().revision,
@@ -149,7 +151,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
 
   void _ensureHistoryStarted() {
     final WallpaperHistoryBloc bloc = _ensureHistoryBloc();
-    final (int, int, int)? revisions = _readHistoryRevisions();
+    final (String, int, int, int)? revisions = _readHistoryRevisions();
     if (_historyStarted && revisions != null && revisions == _historyRevisions) return;
     _historyStarted = true;
     _historyRevisions = revisions;
