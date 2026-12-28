@@ -175,7 +175,9 @@ PersonalizedFeedPage _page(
   bool isStale = false,
   Set<String> premium = const <String>{},
 }) => PersonalizedFeedPage(
-  items: ids.map((id) => _item(id, collections: premium.contains(id) ? const <String>['space'] : null)).toList(),
+  items: ids
+      .map((id) => _item(id, collections: premium.contains(id) ? const <String>['mesh gradients'] : null))
+      .toList(),
   hasMore: hasMore,
   isStale: isStale,
   usedKeys: ids,

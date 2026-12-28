@@ -144,7 +144,7 @@ void main() {
         <String, dynamic>{'dropWeek': '2026-10'},
         <String, dynamic>{'is_streak_exclusive': true},
         <String, dynamic>{
-          'collections': <String>['space'],
+          'collections': <String>['mesh gradients'],
         },
       ];
       for (final restriction in restrictions) {
