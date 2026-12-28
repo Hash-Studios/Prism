@@ -483,12 +483,12 @@ void main() {
     expect(firestore.freshCalls, 1);
   });
 
-  test('a refresh joining an in-flight prime retries when impressions invalidate the prime', () async {
+  test('a refresh that joined an in-flight prime keeps it when the screen reports saved walls as shown', () async {
     final firestore = _SequencedFirestore()
       ..firstFreshGate = Completer<void>()
       ..firstFreshStarted = Completer<void>();
     final env = _buildRepository(firestore: firestore);
-    final Future<PersonalizedFeedPage?> primed = env.repository.primeFirstPage();
+    unawaited(env.repository.primeFirstPage());
     await firestore.firstFreshStarted!.future;
 
     final Future<Result<PersonalizedFeedPage>> refresh = env.repository.fetch(
@@ -502,11 +502,10 @@ void main() {
     await env.impressions.recordShown(<String>['https://example.com/seen.jpg'], DateTime.now().toUtc());
     firestore.firstFreshGate!.complete();
 
-    expect(await primed, isNull);
     final Result<PersonalizedFeedPage> refreshResult = await refresh;
     expect(refreshResult.isSuccess, isTrue);
-    expect(refreshResult.data!.items.map((item) => item.id), <String>['primed-result']);
-    expect(firestore.freshCalls, 2);
+    expect(refreshResult.data!.items.map((item) => item.id), <String>['older-result']);
+    expect(firestore.freshCalls, 1);
   });
 
   test('hiding a wall during scrolled-past learning still cancels a prime', () async {

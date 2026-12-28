@@ -349,10 +349,12 @@ class _CountingFeedCache extends _MemoryFeedCache {
 }
 
 class _DelayedFeedCache extends _MemoryFeedCache {
+  final Completer<void> started = Completer<void>();
   final Completer<void> release = Completer<void>();
 
   @override
   Future<FeedSnapshot?> read({required String source, required String scope}) async {
+    if (!started.isCompleted) started.complete();
     await release.future;
     return super.read(source: source, scope: scope);
   }
@@ -1747,7 +1749,7 @@ void main() {
       payload: <String, Object?>{'filters': '100.100', 'items': items.map(encodeFeedItem).toList()},
     );
 
-    int gems(_GatedWallsFirestore f) => f.sourceTags.where((tag) => tag == 'personalized.gems').length;
+    int gems(_CountingWallsFirestore f) => f.sourceTags.where((tag) => tag == 'personalized.gems').length;
 
     test('a completed unknown-block prime is discarded and rebuilt once the list is known', () async {
       final _GatedWallsFirestore firestore = _GatedWallsFirestore()..gate.complete();
@@ -2279,6 +2281,158 @@ void main() {
       expect(result.isSuccess, isTrue);
       expect(result.data!.items, isNotEmpty);
       expect(firestore.sourceTags.where((tag) => tag == 'personalized.gems'), hasLength(2));
+    });
+
+    test('a prime that fell back offline does not stand in for the live refresh', () async {
+      app_state.prismUser = _signedInUser();
+      final firestore = _CountingWallsFirestore()..fail = true;
+      final repository = _repository(
+        firestore: firestore,
+        settings: SettingsLocalDataSource(InMemoryLocalStore()),
+        favourites: _CountingFavourites(),
+        wallhaven: _OfflineWallhaven(),
+        pexels: _OfflinePexels(),
+      );
+
+      final PersonalizedFeedPage? primed = await repository.primeFirstPage();
+      expect(primed!.items.every(BundledWallpapers.isStarter), isTrue);
+      firestore.fail = false;
+      final result = await repository.fetch(_firstPage);
+
+      expect(result.data!.fromCache, isFalse);
+      expect(result.data!.items.where(BundledWallpapers.isStarter), isEmpty);
+      expect(gems(firestore), 2);
+    });
+
+    test('each prime after an offline fallback loads once, and the first live one is kept', () async {
+      app_state.prismUser = _signedInUser();
+      final firestore = _CountingWallsFirestore()..fail = true;
+      final repository = _repository(
+        firestore: firestore,
+        settings: SettingsLocalDataSource(InMemoryLocalStore()),
+        favourites: _CountingFavourites(),
+        wallhaven: _OfflineWallhaven(),
+        pexels: _OfflinePexels(),
+      );
+
+      expect((await repository.primeFirstPage())!.fromCache, isTrue);
+      expect((await repository.primeFirstPage())!.fromCache, isTrue);
+      expect(gems(firestore), 2);
+      firestore.fail = false;
+      final PersonalizedFeedPage? live = await repository.primeFirstPage();
+
+      expect(live!.fromCache, isFalse);
+      expect(keys((await repository.fetch(_firstPage)).data), keys(live));
+      expect(gems(firestore), 3);
+    });
+
+    test('refreshes that join a prime which falls back share one new live load', () async {
+      app_state.prismUser = _signedInUser();
+      final firestore = _CountingWallsFirestore()..fail = true;
+      final cache = _DelayedFeedCache();
+      final repository = _repository(
+        firestore: firestore,
+        cache: cache,
+        settings: SettingsLocalDataSource(InMemoryLocalStore()),
+        favourites: _CountingFavourites(),
+        wallhaven: _OfflineWallhaven(),
+        pexels: _OfflinePexels(),
+      );
+
+      final prime = repository.primeFirstPage();
+      await cache.started.future;
+      firestore.fail = false;
+      final refreshes = <Future<Result<PersonalizedFeedPage>>>[
+        repository.fetch(_firstPage),
+        repository.fetch(_firstPage),
+      ];
+      cache.release.complete();
+
+      expect((await prime)!.fromCache, isTrue);
+      for (final result in await Future.wait(refreshes)) {
+        expect(result.data!.fromCache, isFalse);
+        expect(result.data!.items.where(BundledWallpapers.isStarter), isEmpty);
+      }
+      expect(gems(firestore), 2);
+    });
+
+    test('a refresh that joins an offline prime asks the sources once more, then serves the fallback', () async {
+      app_state.prismUser = _signedInUser();
+      final firestore = _CountingWallsFirestore()..fail = true;
+      final repository = _repository(
+        firestore: firestore,
+        settings: SettingsLocalDataSource(InMemoryLocalStore()),
+        favourites: _CountingFavourites(),
+        wallhaven: _OfflineWallhaven(),
+        pexels: _OfflinePexels(),
+      );
+
+      final prime = repository.primeFirstPage();
+      final results = await Future.wait(<Future<Result<PersonalizedFeedPage>>>[
+        repository.fetch(_firstPage),
+        repository.fetch(_firstPage),
+      ]);
+
+      expect(await prime, isNotNull);
+      expect(results.every((result) => result.data!.fromCache), isTrue);
+      expect(gems(firestore), 2);
+    });
+
+    test('concurrent offline refreshes share one load instead of asking the sources twice', () async {
+      app_state.prismUser = _signedInUser();
+      final firestore = _CountingWallsFirestore()..fail = true;
+      final cache = _DelayedFeedCache();
+      final repository = _repository(
+        firestore: firestore,
+        cache: cache,
+        settings: SettingsLocalDataSource(InMemoryLocalStore()),
+        favourites: _CountingFavourites(),
+        wallhaven: _OfflineWallhaven(),
+        pexels: _OfflinePexels(),
+      );
+
+      final Future<Result<PersonalizedFeedPage>> first = repository.fetch(_firstPage);
+      await cache.started.future;
+      final Future<Result<PersonalizedFeedPage>> second = repository.fetch(_firstPage);
+      cache.release.complete();
+
+      final results = await Future.wait(<Future<Result<PersonalizedFeedPage>>>[first, second]);
+      expect(results.every((result) => result.isSuccess && result.data!.fromCache), isTrue);
+      expect(gems(firestore), 1);
+    });
+
+    test('a refresh that falls through to a newer offline prime still asks the sources once more', () async {
+      app_state.prismUser = _signedInUser();
+      final firestore = _CountingWallsFirestore()..fail = true;
+      final settings = SettingsLocalDataSource(InMemoryLocalStore());
+      final cache = _DelayedFeedCache();
+      final repository = _repository(
+        firestore: firestore,
+        cache: cache,
+        settings: settings,
+        favourites: _CountingFavourites(),
+        wallhaven: _OfflineWallhaven(),
+        pexels: _OfflinePexels(),
+      );
+
+      // First prime fails offline and waits in cache fallback; Home refresh joins it.
+      final firstPrime = repository.primeFirstPage();
+      await cache.started.future;
+      final refresh = repository.fetch(_firstPage);
+      // Interests change and a second prime starts while still offline, then network comes back before Home retries.
+      await settings.set(OnboardingV2Keys.selectedInterests, 'Space');
+      final secondPrime = repository.primeFirstPage();
+      await Future<void>.delayed(Duration.zero);
+      firestore.fail = false;
+      cache.release.complete();
+
+      expect(await firstPrime, isNull);
+      expect((await secondPrime)!.fromCache, isTrue);
+      final Result<PersonalizedFeedPage> result = await refresh;
+      expect(result.isSuccess, isTrue);
+      expect(result.data!.fromCache, isFalse);
+      expect(result.data!.items.where(BundledWallpapers.isStarter), isEmpty);
+      expect(gems(firestore), 3);
     });
 
     test('readCached paints the disk page instead of waiting for a prime still in flight', () async {

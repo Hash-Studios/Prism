@@ -32,6 +32,7 @@ import 'package:Prism/features/onboarding_v2/src/domain/usecases/fetch_starter_p
 import 'package:Prism/features/onboarding_v2/src/domain/usecases/follow_starter_pack_usecase.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/usecases/save_interests_usecase.dart';
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
+import 'package:Prism/features/onboarding_v2/src/services/home_preload.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
 import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
@@ -80,12 +81,14 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     @ignoreParam AiGenerationRepositoryImpl? aiRepository,
     @ignoreParam Future<String> Function(String)? acquireGeneratedImage,
     @ignoreParam Future<AppLocalizations> Function()? loadLocalizations,
+    @ignoreParam Future<void> Function() preloadHome = preloadHome,
     @ignoreParam List<OnboardingV2Step> steps = onboardingSteps,
   }) : _aiRepositoryOverride = aiRepository,
        _acquireGeneratedImage = acquireGeneratedImage ?? _acquireGeneratedFile,
        _remoteConfigOverride = remoteConfig,
        _remoteConfigSettled = remoteConfigSettled,
        _loadLocalizations = loadLocalizations ?? loadDeviceAppLocalizations,
+       _preloadHome = preloadHome,
        super(OnboardingV2State.initial().copyWith(steps: steps)) {
     on<_Started>(_onStarted);
     on<_LoadRetried>(_onLoadRetried);
@@ -126,6 +129,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   final Future<AppLocalizations> Function() _loadLocalizations;
   FirebaseRemoteConfig? get _remoteConfig => _remoteConfigOverride ?? FirebaseInit.remoteConfigIfInitialized;
   final AiGenerationRepositoryImpl? _aiRepositoryOverride;
+  final Future<void> Function() _preloadHome;
   final Future<String> Function(String) _acquireGeneratedImage;
   static Future<String> _acquireGeneratedFile(String url) async =>
       (await WallpaperService.resolveToLocalFile(url)).path;
@@ -150,6 +154,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   bool _completionInFlight = false;
   bool _completionTracked = false;
   bool _authCompletionInFlight = false;
+  bool _guestBrowseInFlight = false;
   int _saveAttemptId = 0;
   int _completionAttemptId = 0;
   int _wallpaperActionAttemptId = 0;
@@ -207,6 +212,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   void _enterStep(OnboardingV2Step step, {bool? isGuest}) {
     if (_trackedStep == step && _stepDwell.isActive) return;
     _trackedStep = step;
+    if (step == OnboardingV2Step.aiGenerate || step == OnboardingV2Step.firstWallpaper) _prepareHome();
     _backgroundAbandoned = false;
     _stepDwell.start();
     if (!_appActive) _stepDwell.pause();
@@ -222,6 +228,14 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
         ),
       );
     }
+  }
+
+  /// Runs once the interests and the follows are saved, and again when onboarding ends, in case the last step changed
+  /// what Home shows. A page that is ready or still loading is not loaded twice. A failure only means that Home loads
+  /// its page itself.
+  void _prepareHome() {
+    if (state.isGuest || !app_state.prismUser.loggedIn || app_state.prismUser.id.trim().isEmpty) return;
+    Future<void>.sync(_preloadHome).ignore();
   }
 
   int _finishStepDwell() {
@@ -244,7 +258,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
   Future<void> _waitForRemoteConfig() async {
     final Future<void>? pending = _remoteConfigPending;
-    if (pending != null) await pending;
+    if (pending != null) await pending.then<void>((_) {}, onError: (Object _) {});
   }
 
   Future<void> _loadData(Emitter<OnboardingV2State> emit) async {
@@ -278,7 +292,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     }
 
     final wallpaperVm = await _recommendFirstWallpaper();
-    if (isClosed) return;
+    if (emit.isDone) return;
 
     final latest = state;
     final loadedWallpaper = latest.wallpaperData == wallpaperAtStart
@@ -319,7 +333,11 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   }
 
   Future<void> _onAuthCompleted(_AuthCompleted event, Emitter<OnboardingV2State> emit) async {
-    if (state.step != OnboardingV2Step.auth || _authCompletionInFlight || _completionInFlight || _completionTracked) {
+    if (state.step != OnboardingV2Step.auth ||
+        _authCompletionInFlight ||
+        _guestBrowseInFlight ||
+        _completionInFlight ||
+        _completionTracked) {
       return;
     }
     _authCompletionInFlight = true;
@@ -334,7 +352,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
 
       if (!OnboardingV2Config.debugForceOnboarding && userId.isNotEmpty) {
         final statusResult = await _onboardingRepository.fetchUserCompletionStatus(userId: userId);
-        if (isClosed) return;
+        if (emit.isDone) return;
         statusResult.fold(
           onSuccess: (status) {
             skipInterests = status.hasInterests;
@@ -473,6 +491,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   }
 
   void _onAuthLoadingChanged(_AuthLoadingChanged event, Emitter<OnboardingV2State> emit) {
+    if (_authCompletionInFlight || _guestBrowseInFlight) return;
     emit(state.copyWith(isAuthLoading: event.isLoading, navRequest: null));
   }
 
@@ -489,35 +508,46 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     if (!guestBrowsingAllowed ||
         state.step != OnboardingV2Step.auth ||
         state.isAuthLoading ||
+        _guestBrowseInFlight ||
         _authCompletionInFlight ||
         _completionInFlight ||
         _completionTracked) {
       return;
     }
-    if (_trackedStep == OnboardingV2Step.auth) {
-      _trackStepExited(_stepAuth, stepEnum: OnboardingV2Step.auth, action: OnboardingStepActionValue.skip);
+    _guestBrowseInFlight = true;
+    try {
+      if (_trackedStep == OnboardingV2Step.auth) {
+        _trackStepExited(_stepAuth, stepEnum: OnboardingV2Step.auth, action: OnboardingStepActionValue.skip);
+      }
+      if (_remoteConfigPending != null) {
+        emit(state.copyWith(isAuthLoading: true, navRequest: null));
+        await _waitForRemoteConfig();
+        if (emit.isDone ||
+            state.step != OnboardingV2Step.auth ||
+            _authCompletionInFlight ||
+            _completionInFlight ||
+            _completionTracked) {
+          return;
+        }
+      }
+      if (state.linkWaiting) {
+        emit(state.copyWith(isGuest: true, isAuthLoading: false, navRequest: null));
+        await _finishGuest(emit);
+        return;
+      }
+      emit(
+        state.copyWith(
+          isGuest: true,
+          step: OnboardingV2Step.interests,
+          actionStatus: ActionStatus.idle,
+          isAuthLoading: false,
+          navRequest: null,
+        ),
+      );
+      _enterStep(OnboardingV2Step.interests, isGuest: true);
+    } finally {
+      _guestBrowseInFlight = false;
     }
-    final Future<void>? remoteConfigPending = _remoteConfigPending;
-    if (remoteConfigPending != null) {
-      emit(state.copyWith(isAuthLoading: true, navRequest: null));
-      await remoteConfigPending;
-      if (emit.isDone) return;
-    }
-    if (state.linkWaiting) {
-      emit(state.copyWith(isGuest: true, isAuthLoading: false, navRequest: null));
-      await _finishGuest(emit);
-      return;
-    }
-    emit(
-      state.copyWith(
-        isGuest: true,
-        step: OnboardingV2Step.interests,
-        actionStatus: ActionStatus.idle,
-        isAuthLoading: false,
-        navRequest: null,
-      ),
-    );
-    _enterStep(OnboardingV2Step.interests, isGuest: true);
   }
 
   /// A guest has no account to save to, so the picks stay on the device. Signing in later sends them to the server.
@@ -961,6 +991,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
   Future<void> _finishOnboarding(Emitter<OnboardingV2State> emit, {Duration? writeWait}) async {
     if (_completionInFlight || _completionTracked) return;
     _completionInFlight = true;
+    _prepareHome();
     final attemptId = ++_completionAttemptId;
     emit(
       state.copyWith(

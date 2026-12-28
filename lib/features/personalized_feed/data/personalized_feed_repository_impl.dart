@@ -369,7 +369,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         final Result<PersonalizedFeedPage> result = await _fetchFresh(
           request,
           expectedPrimeKey: key,
-          expectedRefreshKey: refreshKey,
+          expectedRefreshKey: () => entry.refreshKey,
           onPrimeKeyChanged: (updatedKey) => entry.key = updatedKey,
           onUnknownBlocks: () => entry.builtWithUnknownBlocks = true,
           operationGeneration: generation,
@@ -378,7 +378,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         entry.completed = true;
         if (identical(_inFlightPageOne, entry)) _inFlightPageOne = null;
         completer.complete(result);
-        if (result.isFailure && identical(_primed, entry)) _primed = null;
+        // An offline fallback is not a live page, so the next refresh asks the sources again.
+        if ((result.isFailure || result.data!.fromCache) && identical(_primed, entry)) _primed = null;
       } catch (error, stackTrace) {
         entry.completed = true;
         if (identical(_inFlightPageOne, entry)) _inFlightPageOne = null;
@@ -395,9 +396,12 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       final String key = _primeKey();
       final _PrimedPage? shared = _matchingPageOne(key);
       if (shared != null) {
+        final bool isPrime = shared.refreshKey == null;
         shared.claimed = true;
+        shared.refreshKey ??= _refreshKey();
         final Result<PersonalizedFeedPage> resolved = await _resolvePageOne(shared);
-        if (resolved.isSuccess) {
+        // A joined prime that fell back may have started before the network came back, so ask the sources once more.
+        if (resolved.isSuccess && (!isPrime || !resolved.data!.fromCache)) {
           // Page 2 reloads the follows and interests, which the starter pack changes after the quiz.
           _bootstrapScope = null;
           return resolved;
@@ -406,9 +410,11 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       final String retryKey = _primeKey();
       final _PrimedPage? newerPage = _matchingPageOne(retryKey);
       if (newerPage != null) {
+        final bool isPrime = newerPage.refreshKey == null;
         newerPage.claimed = true;
+        newerPage.refreshKey ??= _refreshKey();
         final Result<PersonalizedFeedPage> resolved = await _resolvePageOne(newerPage);
-        if (resolved.isSuccess) {
+        if (resolved.isSuccess && (!isPrime || !resolved.data!.fromCache)) {
           _bootstrapScope = null;
           return resolved;
         }
@@ -432,7 +438,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   Future<Result<PersonalizedFeedPage>> _fetchFresh(
     FetchPersonalizedFeedRequest request, {
     String? expectedPrimeKey,
-    String? expectedRefreshKey,
+    String? Function()? expectedRefreshKey,
     void Function(String updatedKey)? onPrimeKeyChanged,
     void Function()? onUnknownBlocks,
     int? operationGeneration,
@@ -449,13 +455,18 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         _impressions.revision == impressionRevision;
     String? primeKey = expectedPrimeKey;
     final String primeContext = _primeContextKey();
-    final String refreshKey = expectedRefreshKey ?? _refreshKey();
+    final String refreshKey = expectedRefreshKey?.call() ?? _refreshKey();
     // Only a first page is dropped when the user hides a wall. The next pages stay useful.
     bool contextChanged() =>
         expectedPrimeKey == null ? primeContext != _primeContextKey() : refreshKey != _refreshKey();
-    bool isCurrentPrime() => expectedRefreshKey != null
-        ? expectedRefreshKey == _refreshKey()
-        : primeKey == null || (primeContext == _primeContextKey() && primeKey == _primeKey());
+    bool isCurrentPrime() {
+      // Read each time: Home can join a prime while it loads.
+      final String? joinedKey = expectedRefreshKey?.call();
+      return joinedKey != null
+          ? joinedKey == _refreshKey()
+          : primeKey == null || (primeContext == _primeContextKey() && primeKey == _primeKey());
+    }
+
     bool isCurrentGeneration() => generation == _feedGeneration;
     final bool isGuest = userId.isEmpty;
     final String cacheScope = isGuest ? 'guest' : userId.toLowerCase();
@@ -882,7 +893,9 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
             _ => null,
           },
       ];
-      await _tasteSignals.recordAll(signals);
+      if (signals.isNotEmpty) {
+        await _tasteSignals.recordAll(signals, expectedRevision: expectedRevision);
+      }
       if (_tasteSignals.revision == expectedRevision && app_state.prismUser.id.trim() == userId) {
         await _tasteSignals.markSeeded();
       }
@@ -1427,8 +1440,9 @@ class _PrimedPage {
 
   String key;
 
-  /// Set when a refresh of the screen started this page, not a prime. See `_refreshKey`.
-  final String? refreshKey;
+  /// Set once a refresh of the screen started or joined this page. Null for a prime that nobody uses yet. See
+  /// `_refreshKey`.
+  String? refreshKey;
   final DateTime at;
   final Future<Result<PersonalizedFeedPage>> page;
   final int generation;

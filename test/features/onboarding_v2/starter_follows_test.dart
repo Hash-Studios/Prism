@@ -11,6 +11,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
+import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -146,6 +147,29 @@ void main() {
     // Once valid creators are cached, no extra fetch runs.
     expect(await StarterFollows.loadPackFromRemoteConfig(remoteConfig), realPack);
     expect(remoteConfig.fetchCalls, 1);
+  });
+
+  test('waits for startup bootstrap before reading Remote Config so it avoids a duplicate fetch', () async {
+    final String realPack = _pack(<(String, int)>[('a', 1), ('b', 2), ('c', 3)]);
+    final _FakeRemoteConfig remoteConfig = _FakeRemoteConfig(
+      initialValue: defaultOnboardingStarterPack,
+      fetchedValue: realPack,
+    );
+    final Completer<void> bootstrap = Completer<void>();
+    StartupRepositoryImpl.bootstrapping = bootstrap.future;
+    addTearDown(() => StartupRepositoryImpl.bootstrapping = null);
+
+    final Future<String?> load = StarterFollows.loadPackFromRemoteConfig(remoteConfig);
+    await pumpEventQueue();
+    expect(remoteConfig.fetchCalls, 0);
+
+    // Bootstrap activates the pack before completing.
+    remoteConfig._fetched = true;
+    StartupRepositoryImpl.bootstrapping = null;
+    bootstrap.complete();
+
+    expect(await load, realPack);
+    expect(remoteConfig.fetchCalls, 0);
   });
 
   for (final String emptyOrBroken in <String>['', '[]', '{"not":"a list"}', 'not json', '[{"name":"no uid"}]']) {
