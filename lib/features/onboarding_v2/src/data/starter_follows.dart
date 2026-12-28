@@ -130,13 +130,7 @@ abstract final class StarterFollows {
         );
       }
       if (!isActive()) return;
-      await _write(
-        settings,
-        uid,
-        followed,
-        done: true,
-        shouldWrite: () => isActive() && _read(settings)?.uid == uid,
-      );
+      await _write(settings, uid, followed, done: true, shouldWrite: () => isActive() && _read(settings)?.uid == uid);
     } catch (error, stackTrace) {
       logger.w('Starter follows wait for the next start.', tag: 'StarterFollows', error: error, stackTrace: stackTrace);
     } finally {
