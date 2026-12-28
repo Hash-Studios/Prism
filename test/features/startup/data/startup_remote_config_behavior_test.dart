@@ -29,6 +29,9 @@ class _Config extends FirebaseRemoteConfigPlatform {
   /// A slow first start: the defaults never land, and every read gives the plugin's empty answer.
   bool slowDefaults = false;
   int rollout = 150;
+  Map<String, String> stringOverrides = <String, String>{};
+  Map<String, bool> boolOverrides = <String, bool>{};
+  Map<String, int> intOverrides = <String, int>{};
 
   @override
   FirebaseRemoteConfigPlatform delegateFor({required FirebaseApp app}) => this;
@@ -58,6 +61,8 @@ class _Config extends FirebaseRemoteConfigPlatform {
   String getString(String key) {
     if (slowDefaults) return '';
     if (failRead) throw StateError('corrupt config');
+    final String? override = stringOverrides[key];
+    if (override != null) return override;
     return switch (key) {
       'obsoleteVersion' => ' 9.1.0 ',
       'verifiedUsers' => '["creator-a", "creator-b",]',
@@ -68,9 +73,17 @@ class _Config extends FirebaseRemoteConfigPlatform {
   }
 
   @override
-  bool getBool(String key) => !slowDefaults && key != 'ai_submit_enabled';
+  bool getBool(String key) {
+    if (slowDefaults) return false;
+    return boolOverrides[key] ?? key != 'ai_submit_enabled';
+  }
+
   @override
-  int getInt(String key) => slowDefaults ? 0 : rollout;
+  int getInt(String key) {
+    if (slowDefaults) return 0;
+    return intOverrides[key] ?? rollout;
+  }
+
   @override
   double getDouble(String key) => 0;
 }
@@ -93,7 +106,10 @@ void main() {
       ..failPreparation = false
       ..failRead = false
       ..slowDefaults = false
-      ..rollout = 150;
+      ..rollout = 150
+      ..stringOverrides = <String, String>{}
+      ..boolOverrides = <String, bool>{}
+      ..intOverrides = <String, int>{};
     settings = SettingsLocalDataSource(InMemoryLocalStore());
     getIt.registerSingleton<SettingsLocalDataSource>(settings);
     getIt.registerSingleton<FirestoreClient>(FakeFirestoreClient());
@@ -148,9 +164,62 @@ void main() {
       expect(value.premiumCollections, defaultPremiumCollections);
       expect(value.verifiedUsers, defaultVerifiedUsers);
       expect(value.topImageLink, defaultTopImageLink);
+      expect(value.bannerTextOn, defaultBannerTextOn);
       expect(value.bannerUrl, defaultBannerUrl);
+      expect(value.obsoleteAppVersion, defaultObsoleteAppVersion);
+      expect(settings.get<String>(PersistenceKeys.obsoleteAppVersion, defaultValue: ''), isEmpty);
       expect(RankingRules.current, same(RankingRules.x2026));
     });
+  });
+
+  test('remote false, 0 and empty values still win over built-in fallbacks', () async {
+    config
+      ..boolOverrides = <String, bool>{
+        'ai_enabled': false,
+        'ai_submit_enabled': false,
+        'ai_variations_enabled': false,
+        'use_rc_paywalls': false,
+        'onboarding_v2_enabled': false,
+        RankingRules.remoteConfigKey: false,
+      }
+      ..intOverrides = <String, int>{'ai_rollout_percent': 0}
+      ..stringOverrides = <String, String>{
+        'topImageLink': '',
+        'bannerURL': '',
+        'bannerTextOn': 'false',
+        'premiumCollections': '',
+        'verifiedUsers': '[]',
+        'obsoleteVersion': '   ',
+      };
+
+    final StartupConfigEntity value = (await StartupRepositoryImpl().bootstrap()).data!;
+
+    expect(value.aiEnabled, isFalse);
+    expect(value.aiRolloutPercent, 0);
+    expect(value.aiSubmitEnabled, isFalse);
+    expect(value.aiVariationsEnabled, isFalse);
+    expect(value.useRcPaywalls, isFalse);
+    expect(value.onboardingV2Enabled, isFalse);
+    expect(value.topImageLink, '');
+    expect(value.bannerUrl, '');
+    expect(value.bannerTextOn, isFalse);
+    expect(value.premiumCollections, isEmpty);
+    expect(value.verifiedUsers, isEmpty);
+    expect(value.obsoleteAppVersion, defaultObsoleteAppVersion);
+    expect(settings.get<String>(PersistenceKeys.obsoleteAppVersion, defaultValue: ''), isEmpty);
+    expect(RankingRules.current, same(RankingRules.legacy));
+  });
+
+  test('list parser reads quoted lists without a trailing comma', () async {
+    config.stringOverrides = <String, String>{
+      'verifiedUsers': '["creator-a", "creator-b"]',
+      'premiumCollections': '["space", "mesh gradients"]',
+    };
+
+    final StartupConfigEntity value = (await StartupRepositoryImpl().bootstrap()).data!;
+
+    expect(value.verifiedUsers, <String>['creator-a', 'creator-b']);
+    expect(value.premiumCollections, <String>['space', 'mesh gradients']);
   });
 
   test('unreadable config returns a failure without replacing the current config', () async {

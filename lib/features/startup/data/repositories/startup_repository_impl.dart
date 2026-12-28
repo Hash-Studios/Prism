@@ -17,8 +17,8 @@ import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/data/notifications/notifications.dart';
 import 'package:Prism/features/ads/data/ad_experiment_config.dart';
 import 'package:Prism/features/ads/data/ad_experiment_service.dart';
-import 'package:Prism/features/creator_walls/domain/creator_walls_flag.dart';
 import 'package:Prism/features/coin_packs/domain/coin_packs_flag.dart';
+import 'package:Prism/features/creator_walls/domain/creator_walls_flag.dart';
 import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notifications_bloc.j.dart';
 import 'package:Prism/features/ios_shortcuts/data/ios_shortcuts_support.dart';
@@ -191,7 +191,8 @@ class StartupRepositoryImpl implements StartupRepository {
           : null;
       final String cachedObsolete =
           settings?.get<String>(PersistenceKeys.obsoleteAppVersion, defaultValue: '').trim() ?? '';
-      final obsoleteVersion = resolveObsoleteVersion(remoteConfig?.getString('obsoleteVersion'), cachedObsolete);
+      final String remoteObsolete = remoteConfig.stringOr('obsoleteVersion', '').trim();
+      final obsoleteVersion = resolveObsoleteVersion(remoteObsolete, cachedObsolete);
       final verifiedUsers = _parseStringList(remoteConfig.stringOr('verifiedUsers', defaultVerifiedUsers.toString()));
       final premiumCollections = _parseStringList(
         remoteConfig.stringOr('premiumCollections', defaultPremiumCollections.toString()),
@@ -227,7 +228,7 @@ class StartupRepositoryImpl implements StartupRepository {
       );
 
       _currentConfig = entity;
-      if (remoteConfig != null && settings != null) {
+      if (remoteObsolete.isNotEmpty && settings != null) {
         unawaited(settings.set(PersistenceKeys.obsoleteAppVersion, obsoleteVersion));
       }
 
