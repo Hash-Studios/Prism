@@ -50,6 +50,7 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
 import '../../support/paywall_probe.dart';
+import '../../support/store_review_mock.dart';
 import '../../support/wait_for_real_io.dart';
 
 const String _heroPngBase64 =
@@ -874,6 +875,52 @@ void main() {
     });
   });
 
+  testWidgets('a save asks for a rating when the paywall did not open and the AI page stays on top', (tester) async {
+    await _onPlatform(TargetPlatform.android, () async {
+      const BasicMessageChannel<Object?> downloadChannel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.Prism.PrismMediaHostApi.enqueueDownload',
+        PrismMediaHostApi.pigeonChannelCodec,
+      );
+      tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(
+        downloadChannel,
+        (_) async => <Object?>[OperationResult(success: true)],
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(downloadChannel, null),
+      );
+      final repository = _CountingAiGenerationRepository();
+      OfflineAssetStore.testOverride = _FakeAssetStore(heroFile);
+      await _pumpPage(tester, repository);
+      StartupModalSlot.reset();
+      addTearDown(StartupModalSlot.reset);
+      await settings.set(
+        AppSessionTracker.firstLaunchKey,
+        DateTime.now().subtract(const Duration(days: 5)).toUtc().toIso8601String(),
+      );
+      await settings.set(RatePromptService.actionsKey, RatePromptService.minActions - 1);
+      final List<String> reviews = mockStoreReview(tester);
+      await armPaywallProbe();
+      bool paywallLoading = false;
+      final Completer<PaywallResultValue> loading = Completer<PaywallResultValue>();
+      FirstWallpaperPaywall.presentOverride = (_, _) {
+        paywallLoading = true;
+        return loading.future;
+      };
+
+      await _generate(tester);
+      await tester.tap(find.byTooltip(AppLocalizationsEn().economyAiSave));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(paywallLoading, isTrue);
+
+      loading.complete(PaywallResultValue.notPresented);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+
+      expect(reviews, <String>['isAvailable', 'requestReview']);
+    });
+  });
+
   testWidgets('opening another page while the paywall loads after Save does not stack the rating card', (tester) async {
     await _onPlatform(TargetPlatform.android, () async {
       const BasicMessageChannel<Object?> downloadChannel = BasicMessageChannel<Object?>(
@@ -897,6 +944,7 @@ void main() {
         DateTime.now().subtract(const Duration(days: 5)).toUtc().toIso8601String(),
       );
       await settings.set(RatePromptService.actionsKey, RatePromptService.minActions - 1);
+      final List<String> reviews = mockStoreReview(tester);
       await armPaywallProbe();
       bool paywallLoading = false;
       final Completer<PaywallResultValue> loading = Completer<PaywallResultValue>();
@@ -922,7 +970,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 3));
 
-      expect(analytics.events.whereType<RatePromptShownEvent>(), isEmpty);
+      expect(reviews, isEmpty);
     });
   });
 
@@ -1008,6 +1056,7 @@ void main() {
         DateTime.now().subtract(const Duration(days: 5)).toUtc().toIso8601String(),
       );
       await settings.set(RatePromptService.actionsKey, RatePromptService.minActions - 1);
+      final List<String> reviews = mockStoreReview(tester);
       final List<String> paywalls = await armPaywallProbe();
 
       await _generate(tester);
@@ -1029,7 +1078,7 @@ void main() {
       expect(find.byType(IosWallpaperGuideSheet), findsNothing);
       expect(IosWallpaperGuideSession.duoShown, isFalse);
       expect(paywalls, isEmpty);
-      expect(analytics.events.whereType<RatePromptShownEvent>(), isEmpty);
+      expect(reviews, isEmpty);
     });
   });
 
@@ -1085,6 +1134,7 @@ void main() {
         DateTime.now().subtract(const Duration(days: 5)).toUtc().toIso8601String(),
       );
       await settings.set(RatePromptService.actionsKey, RatePromptService.minActions - 1);
+      final List<String> reviews = mockStoreReview(tester);
       final List<String> paywalls = await armPaywallProbe();
 
       await _generate(tester);
@@ -1103,7 +1153,7 @@ void main() {
       expect(find.byType(IosWallpaperGuideSheet), findsNothing);
       expect(IosWallpaperGuideSession.duoShown, isFalse);
       expect(paywalls, isEmpty);
-      expect(analytics.events.whereType<RatePromptShownEvent>(), isEmpty);
+      expect(reviews, isEmpty);
     });
   });
 
@@ -1158,6 +1208,7 @@ void main() {
         DateTime.now().subtract(const Duration(days: 5)).toUtc().toIso8601String(),
       );
       await settings.set(RatePromptService.actionsKey, RatePromptService.minActions - 1);
+      final List<String> reviews = mockStoreReview(tester);
       await armPaywallProbe();
       bool paywallLoading = false;
       final Completer<PaywallResultValue> loading = Completer<PaywallResultValue>();
@@ -1178,7 +1229,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 3));
 
-      expect(analytics.events.whereType<RatePromptShownEvent>(), isEmpty);
+      expect(reviews, isEmpty);
     });
   });
 
