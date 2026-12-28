@@ -1,9 +1,26 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/wallpaper_history/wallpaper_history.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/in_memory_local_store.dart';
+import '../../support/profile_user_fixture.dart';
+
+class _GatedFirstSetStore extends InMemoryLocalStore {
+  final Completer<void> firstGate = Completer<void>();
+  int _sets = 0;
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    if (_sets++ == 0) await firstGate.future;
+    await super.set(key, value);
+  }
+}
 
 AppliedWallpaper _item(String url, {String target = 'home', required DateTime at}) => AppliedWallpaper(
   id: '${at.microsecondsSinceEpoch}',
@@ -135,6 +152,62 @@ void main() {
     await store.clear();
     expect(store.items(), isEmpty);
     expect(WallpaperHistoryStore(SettingsLocalDataSource(backing)).items(), isEmpty);
+  });
+
+  group('a list belongs to the account that made it', () {
+    final PrismUsersV2 previous = app_state.prismUser;
+    tearDown(() => app_state.prismUser = previous);
+    WallpaperHistoryStore reopened() => WallpaperHistoryStore(SettingsLocalDataSource(backing));
+
+    test('a guest or another account never sees it when sign-out could not clear it', () async {
+      app_state.prismUser = profileUser(id: 'first');
+      await store.record(_item('a', at: t0));
+
+      app_state.prismUser = profileUser(id: '', loggedIn: false);
+      expect(store.items(), isEmpty);
+      expect(reopened().items(), isEmpty);
+      app_state.prismUser = profileUser(id: 'second');
+      expect(reopened().items(), isEmpty);
+      app_state.prismUser = profileUser(id: 'first');
+      expect(reopened().items(), hasLength(1));
+    });
+
+    test('a new wallpaper replaces the list of the last account', () async {
+      app_state.prismUser = profileUser(id: 'first');
+      await store.record(_item('a', at: t0));
+      app_state.prismUser = profileUser(id: 'second');
+      await store.record(_item('b', at: t0.add(const Duration(minutes: 5))));
+      expect(reopened().items().single.fullUrl, 'b');
+      app_state.prismUser = profileUser(id: 'first');
+      expect(reopened().items(), isEmpty);
+    });
+
+    test("a guest's list goes along to the account, and a list from an older version stays", () async {
+      app_state.prismUser = profileUser(id: '', loggedIn: false);
+      await store.record(_item('a', at: t0));
+      app_state.prismUser = profileUser(id: 'first');
+      expect(reopened().items(), hasLength(1));
+
+      await backing.set(
+        PersistenceKeys.settings(PersistenceKeys.wallpaperHistoryItems),
+        jsonEncode(<Object?>[_item('old', at: t0).toJson()]),
+      );
+      expect(reopened().items().single.fullUrl, 'old');
+    });
+
+    test('a slower record cannot overwrite a later clear on disk', () async {
+      final _GatedFirstSetStore gated = _GatedFirstSetStore();
+      final WallpaperHistoryStore gatedStore = WallpaperHistoryStore(SettingsLocalDataSource(gated));
+      app_state.prismUser = profileUser(id: 'first');
+
+      final Future<String> recording = gatedStore.record(_item('a', at: t0));
+      final Future<void> clearing = gatedStore.clear();
+      await Future<void>.delayed(Duration.zero);
+      gated.firstGate.complete();
+      await Future.wait(<Future<Object?>>[recording, clearing]);
+
+      expect(WallpaperHistoryStore(SettingsLocalDataSource(gated)).items(), isEmpty);
+    });
   });
 
   test('ignores corrupt stored data', () async {

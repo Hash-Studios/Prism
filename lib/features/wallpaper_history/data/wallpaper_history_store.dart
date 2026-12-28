@@ -1,8 +1,7 @@
-import 'dart:convert';
-
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/features/wallpaper_history/data/history_owner.dart';
 import 'package:Prism/features/wallpaper_history/domain/entities/applied_wallpaper.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:injectable/injectable.dart';
@@ -18,8 +17,9 @@ class WallpaperHistoryStore {
 
   static WallpaperHistoryStore get instance => getIt<WallpaperHistoryStore>();
 
-  List<AppliedWallpaper>? _cache;
+  OwnedHistory<AppliedWallpaper>? _cache;
   int _revision = 0;
+  Future<void>? _writeTail;
 
   int get revision => _revision;
 
@@ -53,33 +53,33 @@ class WallpaperHistoryStore {
 
   Future<void> clear() => _save(const <AppliedWallpaper>[]);
 
-  Future<void> _save(List<AppliedWallpaper> next) async {
-    _cache = next;
+  Future<void> _save(List<AppliedWallpaper> next) {
+    final OwnedHistory<AppliedWallpaper> owned = _cache = OwnedHistory<AppliedWallpaper>(currentHistoryOwner(), next);
     _revision++;
-    await _settings.set(
-      PersistenceKeys.wallpaperHistoryItems,
-      jsonEncode(next.map((item) => item.toJson()).toList(growable: false)),
-    );
+    final String encoded = owned.encode((item) => item.toJson());
+    final Future<void>? previous = _writeTail;
+    final Future<void> result = previous == null
+        ? _settings.set(PersistenceKeys.wallpaperHistoryItems, encoded)
+        : previous.then((_) => _settings.set(PersistenceKeys.wallpaperHistoryItems, encoded));
+    late final Future<void> tail;
+    tail = result.then<void>((_) {}, onError: (Object _, StackTrace _) {}).whenComplete(() {
+      if (identical(_writeTail, tail)) _writeTail = null;
+    });
+    _writeTail = tail;
+    return result;
   }
 
-  List<AppliedWallpaper> _load() {
-    final List<AppliedWallpaper>? cached = _cache;
-    if (cached != null) return cached;
-    final List<AppliedWallpaper> loaded = _read();
-    _cache = loaded;
-    return loaded;
-  }
+  List<AppliedWallpaper> _load() => (_cache ??= _read()).itemsFor(currentHistoryOwner());
 
-  List<AppliedWallpaper> _read() {
+  OwnedHistory<AppliedWallpaper> _read() {
     try {
-      final String raw = _settings.get<String>(PersistenceKeys.wallpaperHistoryItems, defaultValue: '');
-      if (raw.isEmpty) return <AppliedWallpaper>[];
-      final Object? decoded = jsonDecode(raw);
-      if (decoded is! List<Object?>) return <AppliedWallpaper>[];
-      return decoded.map(AppliedWallpaper.tryFromJson).whereType<AppliedWallpaper>().toList();
+      return OwnedHistory.decode(
+        _settings.get<String>(PersistenceKeys.wallpaperHistoryItems, defaultValue: ''),
+        AppliedWallpaper.tryFromJson,
+      );
     } catch (error, stackTrace) {
       logger.w('WallpaperHistoryStore: could not read history', error: error, stackTrace: stackTrace);
-      return <AppliedWallpaper>[];
+      return const OwnedHistory<AppliedWallpaper>(null, <AppliedWallpaper>[]);
     }
   }
 }
