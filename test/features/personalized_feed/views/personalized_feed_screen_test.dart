@@ -693,6 +693,97 @@ void main() {
     expect(pageTwoCalls, 2);
   });
 
+  testWidgets('a first start with no connection loads, then offers Try again below the bundled starters', (
+    tester,
+  ) async {
+    final PersonalizedFeedPage starters = _page(<String>['starter-sunset', 'starter-prism']);
+    Completer<Result<PersonalizedFeedPage>> load = Completer<Result<PersonalizedFeedPage>>();
+    when(() => feedRepository.readCached()).thenAnswer((_) async => starters);
+    when(() => fetchUseCase(any())).thenAnswer((_) => load.future);
+    await pumpScreen(tester);
+    final Finder tryAgain = find.widgetWithText(PrismButton, 'Try again');
+    expect(find.byType(LoadingCards), findsOneWidget);
+    expect(tryAgain, findsNothing);
+
+    load.complete(Result.error(const NetworkFailure('offline')));
+    await _settle(tester);
+    expect(find.byType(LoadingCards), findsNothing);
+    expect(tryAgain, findsOneWidget);
+
+    // With no source at all the repository answers with the starters again, and no more pages.
+    load = Completer<Result<PersonalizedFeedPage>>();
+    await tester.tap(tryAgain);
+    await tester.pump();
+    load.complete(Result.success(PersonalizedFeedPage(items: starters.items, hasMore: false, fromCache: true)));
+    await _settle(tester);
+    expect(find.text(AppLocalizationsEn().wallpaperFeedCaughtUpTitle), findsNothing);
+    expect(tryAgain, findsOneWidget);
+
+    load = Completer<Result<PersonalizedFeedPage>>()
+      ..complete(Result.success(_page(<String>['w1', 'w2', 'w3', 'w4', 'w5', 'w6'])));
+    await tester.tap(tryAgain);
+    await _settle(tester);
+    expect(tryAgain, findsNothing);
+    expect(find.byType(WallpaperTile), findsWidgets);
+  });
+
+  testWidgets('scrolling the starter-only error screen does not auto-page, and fetching more shows loading', (
+    tester,
+  ) async {
+    final PersonalizedFeedPage starters = _page(<String>['starter-sunset', 'starter-prism']);
+    int calls = 0;
+    final Completer<Result<PersonalizedFeedPage>> secondCall = Completer<Result<PersonalizedFeedPage>>();
+    when(() => feedRepository.readCached()).thenAnswer((_) async => starters);
+    when(() => fetchUseCase(any())).thenAnswer((_) {
+      calls++;
+      if (calls == 1) return Future<Result<PersonalizedFeedPage>>.value(Result.error(const NetworkFailure('offline')));
+      return secondCall.future;
+    });
+    await pumpScreen(tester, viewSize: const Size(400, 600), disableAnimations: true);
+
+    final Finder tryAgain = find.widgetWithText(PrismButton, 'Try again');
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -300));
+    await _settle(tester);
+    expect(tryAgain, findsOneWidget);
+    expect(calls, 1, reason: 'scrolling the offline starter error must not ask for page 2');
+
+    feedBloc(tester).add(const PersonalizedFeedEvent.fetchMoreRequested());
+    await _settle(tester);
+    expect(find.byType(LoadingCards), findsOneWidget);
+    expect(tryAgain, findsNothing);
+
+    secondCall.complete(Result.error(const NetworkFailure('offline')));
+    await _settle(tester);
+  });
+
+  testWidgets('hiding AI walls beside starters does not report a connection error', (tester) async {
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    await settings.set('showAiWallpapers', false);
+    when(() => fetchUseCase(any())).thenAnswer(
+      (_) async => Result.success(
+        PersonalizedFeedPage(
+          items: <FeedItemEntity>[_item('starter-sunset'), _item('starter-prism'), _item('ai-1', isAiGenerated: true)],
+          hasMore: false,
+        ),
+      ),
+    );
+    await pumpScreen(tester);
+
+    expect(find.widgetWithText(PrismButton, 'Try again'), findsNothing);
+    expect(find.text(AppLocalizationsEn().wallpaperFeedLoadError), findsNothing);
+  });
+
+  testWidgets('Try again stays clear of the bottom bar on a small phone', (tester) async {
+    when(() => feedRepository.readCached()).thenAnswer((_) async => _page(<String>['starter-sunset', 'starter-prism']));
+    when(() => fetchUseCase(any())).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
+    await pumpScreen(tester, viewSize: const Size(360, 800), statusBar: 24);
+    await _settle(tester);
+
+    // The bar and the gesture area take about 100 of the 800 on the phone where the bar covered the button.
+    expect(tester.getRect(find.widgetWithText(PrismButton, 'Try again')).bottom, lessThan(700));
+  });
+
   testWidgets('Latest continues past an AI-only page by itself when AI is hidden', (tester) async {
     final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
     getIt.registerSingleton<SettingsLocalDataSource>(settings);
