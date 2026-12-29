@@ -16964,6 +16964,9 @@ class AppLocalizationsEs extends AppLocalizations {
       'No pudimos añadir monedas por esta compra. Si la tienda te cobró, contacta con soporte en Ajustes.';
 
   @override
+  String get coinPacksTestPurchase => 'Fue una compra de prueba. No se te cobró nada y no se añadieron monedas.';
+
+  @override
   String get coinPacksDone => 'Listo';
 
   @override

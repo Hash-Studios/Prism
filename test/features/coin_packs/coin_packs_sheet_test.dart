@@ -271,6 +271,19 @@ void main() {
     expect(_rowEnabled(tester, 'prism_coins_700'), isTrue);
   });
 
+  testWidgets('a refused test purchase says that nothing was charged', (WidgetTester tester) async {
+    final _FakeGateway gateway = _FakeGateway();
+    await _pumpSheet(tester, gateway);
+
+    await _tapPack(tester, 'prism_coins_700');
+    gateway.finish(const CoinPackFailed('refused_sandbox_not_allowed'));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text(_l10n.coinPacksTestPurchase), findsOneWidget);
+    expect(find.text(_l10n.coinPacksFailed), findsNothing);
+  });
+
   testWidgets('a screen reader can buy a pack through the row tap action', (WidgetTester tester) async {
     final SemanticsHandle semantics = tester.ensureSemantics();
     bool semanticsDisposed = false;

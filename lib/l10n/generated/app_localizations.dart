@@ -26461,6 +26461,12 @@ abstract class AppLocalizations {
   /// **'We could not add coins for this purchase. If the store charged you, contact support in Settings.'**
   String get coinPacksFailed;
 
+  /// A TestFlight or Play test purchase. The store took no money and the user gets no coins.
+  ///
+  /// In en, this message translates to:
+  /// **'This was a test purchase. You were not charged, and no coins were added.'**
+  String get coinPacksTestPurchase;
+
   /// Button that closes the coin pack sheet.
   ///
   /// In en, this message translates to:

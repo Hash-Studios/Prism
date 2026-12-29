@@ -16846,6 +16846,8 @@
   "@coinPacksPending": {"description": "The store has not confirmed the purchase yet."},
   "coinPacksFailed": "We could not add coins for this purchase. If the store charged you, contact support in Settings.",
   "@coinPacksFailed": {"description": "Coins could not be added for a purchase."},
+  "coinPacksTestPurchase": "This was a test purchase. You were not charged, and no coins were added.",
+  "@coinPacksTestPurchase": {"description": "A TestFlight or Play test purchase. The store took no money and the user gets no coins."},
   "coinPacksDone": "Done",
   "@coinPacksDone": {"description": "Button that closes the coin pack sheet."},
   "coinPacksBuyCoins": "Buy coins",

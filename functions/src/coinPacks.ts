@@ -3,6 +3,7 @@ import {createHmac, timingSafeEqual} from "node:crypto";
 import {defineBoolean, defineSecret} from "firebase-functions/params";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, onRequest, type CallableRequest} from "firebase-functions/v2/https";
+import {isAdminCaller} from "./adminConfig";
 import {coinTransactionDoc, db, US_REGION} from "./common";
 import {type CoinPackDef, loadCoinPacks} from "./economy";
 
@@ -142,6 +143,7 @@ export async function grantPurchase(
   uid: string,
   purchase: StorePurchase,
   via: "callable" | "webhook",
+  sandboxAllowed: boolean,
 ): Promise<GrantResult> {
   const userRef = db.collection(USERS).doc(uid);
   const receiptRef = db.collection(RECEIPTS).doc(purchase.transactionId);
@@ -161,7 +163,7 @@ export async function grantPurchase(
       if (receipt.userId !== uid) return {status: "refused", reason: "other_user"};
       return {status: "already_granted", coins: Number(receipt.coins) || 0, balance};
     }
-    const decision = decideGrant(purchase, await readPacks(tx), allowSandbox.value());
+    const decision = decideGrant(purchase, await readPacks(tx), sandboxAllowed);
     if ("reason" in decision) return {status: "refused", reason: decision.reason};
     const {coins} = decision;
     const now = admin.firestore.Timestamp.now();
@@ -258,13 +260,14 @@ export async function verifyAndGrant(
   uid: string,
   transactionId: string,
   via: "callable" | "webhook",
+  sandboxAllowed: boolean,
   eventMatch?: {productId: string; store: string; environment: "sandbox" | "production"},
 ): Promise<GrantResult> {
   const terminal = await readReceiptStatus(uid, transactionId, true);
   if (terminal) return terminal;
   const customer = await readCustomer(uid);
   let purchase = findStorePurchase(customer, transactionId);
-  if (purchase?.transactionId !== transactionId && allowSandbox.value()) {
+  if (purchase?.transactionId !== transactionId && sandboxAllowed) {
     purchase = findStorePurchase(customer, transactionId, await readCustomer(uid, true));
   }
   if (!purchase || (eventMatch && purchase.transactionId !== transactionId)) return {status: "not_found"};
@@ -274,7 +277,7 @@ export async function verifyAndGrant(
     (purchase.sandbox ? "sandbox" : "production") !== eventMatch.environment)) {
     return {status: "refused", reason: "event_mismatch"};
   }
-  return grantPurchase(uid, purchase, via);
+  return grantPurchase(uid, purchase, via, sandboxAllowed);
 }
 
 async function readPacks(tx?: admin.firestore.Transaction): Promise<CoinPackDef[]> {
@@ -354,7 +357,9 @@ export const verifyCoinPurchase = onCall(
     if (!await claimVerifyCall(uid, Date.now())) {
       throw new HttpsError("resource-exhausted", "Too many checks. Try again in a few minutes.");
     }
-    return verifyAndGrant(uid, transactionId, "callable");
+    // TestFlight and Play test purchases cost nothing, so in production only admins get coins for them.
+    const sandboxAllowed = allowSandbox.value() || await isAdminCaller(request.auth);
+    return verifyAndGrant(uid, transactionId, "callable", sandboxAllowed);
   },
 );
 
@@ -435,7 +440,7 @@ export async function handleWebhookEvent(event: WebhookEvent): Promise<number> {
   }
   let result: GrantResult;
   try {
-    result = await verifyAndGrant(uid, transactionId, "webhook", {productId, store, environment});
+    result = await verifyAndGrant(uid, transactionId, "webhook", allowSandbox.value(), {productId, store, environment});
   } catch (error) {
     if (error instanceof HttpsError && (error.code === "not-found" || error.code === "failed-precondition")) return 200;
     throw error;

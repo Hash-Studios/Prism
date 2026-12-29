@@ -34,7 +34,9 @@
 ## Sandbox risk
 
 - Sandbox purchases grant only when `COIN_PACKS_ALLOW_SANDBOX=true`. `make functions-env` always writes `false`. Only `make functions-deploy COIN_PACKS_ALLOW_SANDBOX=true` on the command line writes `true`. The local emulator sets it in `functions/.env.local`.
-- With sandbox on, a lookup that misses reads RevenueCat once more with `X-Is-Sandbox: true`. RevenueCat shows Xcode StoreKit purchases only to that read. With sandbox off, the server never sends this header.
+- Admins are the exception. `verifyCoinPurchase` grants a sandbox purchase to an admin caller (`isAdminCaller`) even when the flag is `false`, so the owner can test the full purchase in TestFlight. The webhook never does this.
+- Everyone else sees "This was a test purchase. You were not charged, and no coins were added."
+- With sandbox on, or for an admin, a lookup that misses reads RevenueCat once more with `X-Is-Sandbox: true`. RevenueCat shows Xcode StoreKit purchases only to that read. For everyone else, the server never sends this header.
 - A refund ignores the flag. A sandbox receipt stays refundable after sandbox goes off.
 - Apple App Review buys with sandbox accounts against the production backend. With sandbox off, a reviewer gets no coins.
 - Before you submit the consumables for review, either keep the flag off for the review build (the reviewer then cannot find the packs, and Apple may ask for them), or turn sandbox on in production only for the review window. The ledger row keeps `environment`, so sandbox grants are easy to find and remove.
@@ -94,7 +96,7 @@ Run this before `coin_packs_enabled` goes on.
 | RevenueCat | Offering `coins` has the 4 packages on iOS and Android. Webhook URL, Authorization header and HMAC signing are set. Sandbox testing access is back to its old value. |
 | Secrets | `REVENUECAT_SECRET_KEY`, `REVENUECAT_WEBHOOK_AUTH`, `REVENUECAT_WEBHOOK_SIGNING_SECRET` are in Doppler `prd` and Firebase. |
 | Functions | `verifyCoinPurchase` and `revenueCatWebhook` are live in `us-central1`, deployed from PR #959. |
-| Sandbox | `false` in production. It was `true` only for the proof. |
+| Sandbox | `false` in production, except for admins once this change is deployed. It was `true` only for the proof. |
 | Proof | Steps 1 to 5 passed on the iOS Simulator with an Xcode StoreKit file. Android is not verified. |
 | Flag | `coin_packs_enabled` default is `true` (template v103). The old conditions for Android and for iOS 3.36.1 and later also give `true`. 3.36.0 (381) and later read the flag. |
 | Sales | No real purchases from 2026-12-12 to 2026-12-24. `coinPackReceipts` has only the 2 sandbox proof receipts. |

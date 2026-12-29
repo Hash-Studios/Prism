@@ -17029,6 +17029,10 @@ class AppLocalizationsDe extends AppLocalizations {
       'Für diesen Kauf konnten wir keine Münzen gutschreiben. Wenn der Store dir etwas berechnet hat, wende dich in den Einstellungen an den Support.';
 
   @override
+  String get coinPacksTestPurchase =>
+      'Das war ein Testkauf. Dir wurde nichts berechnet und es wurden keine Münzen gutgeschrieben.';
+
+  @override
   String get coinPacksDone => 'Fertig';
 
   @override

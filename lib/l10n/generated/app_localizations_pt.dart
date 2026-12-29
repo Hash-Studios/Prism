@@ -17164,6 +17164,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não conseguimos adicionar moedas desta compra. Se a loja cobrou você, fale com o suporte em Configurações.';
 
   @override
+  String get coinPacksTestPurchase =>
+      'Esta foi uma compra de teste. Você não foi cobrado e nenhuma moeda foi adicionada.';
+
+  @override
   String get coinPacksDone => 'Concluir';
 
   @override
@@ -34335,6 +34339,10 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get coinPacksFailed =>
       'Não conseguimos adicionar moedas desta compra. Se a loja cobrou você, fale com o suporte em Configurações.';
+
+  @override
+  String get coinPacksTestPurchase =>
+      'Esta foi uma compra de teste. Você não foi cobrado e nenhuma moeda foi adicionada.';
 
   @override
   String get coinPacksDone => 'Concluir';

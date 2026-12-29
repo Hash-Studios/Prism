@@ -16912,6 +16912,9 @@ class AppLocalizationsHi extends AppLocalizations {
       'इस खरीद के सिक्के हम नहीं जोड़ पाए। अगर स्टोर ने पैसे लिए हैं, तो सेटिंग्स में सपोर्ट से संपर्क करें।';
 
   @override
+  String get coinPacksTestPurchase => 'यह एक टेस्ट खरीद थी। आपसे पैसे नहीं लिए गए और कोई सिक्के नहीं जोड़े गए।';
+
+  @override
   String get coinPacksDone => 'हो गया';
 
   @override

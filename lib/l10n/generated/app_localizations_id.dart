@@ -16798,6 +16798,9 @@ class AppLocalizationsId extends AppLocalizations {
       'Kami tidak dapat menambahkan koin untuk pembelian ini. Jika toko menagih Anda, hubungi dukungan di Setelan.';
 
   @override
+  String get coinPacksTestPurchase => 'Ini pembelian uji coba. Anda tidak ditagih dan tidak ada koin yang ditambahkan.';
+
+  @override
   String get coinPacksDone => 'Selesai';
 
   @override
