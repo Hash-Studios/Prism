@@ -1,8 +1,7 @@
 import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
-import {verifiedUidForEmail} from "./authoredContentUid";
-import {coinTransactionDoc, db, int, CALLABLE_REGIONS, str} from "./common";
+import {coinTransactionDoc, db, int, CALLABLE_REGIONS} from "./common";
 import {grantXp, loadEconomy, xpReceipt} from "./economy";
 import {placeIo} from "./place";
 import {inventoryOwned, rankRewardsFor} from "./rankRewards";
@@ -110,24 +109,16 @@ async function countPlacePixels(uid: string): Promise<number> {
   return countUpTo(db.collection("placeUsers").where("uid", "==", uid), 1);
 }
 
-/** Anyone can sign up with an email they do not own, so a wall counts only for the owner that Auth confirms. */
-async function countApprovedWalls(uid: string, email: string): Promise<number> {
-  if (!email || email.includes("/")) return 0;
-  for (const address of new Set([email, email.toLowerCase()])) {
-    const count = await countUpTo(db.collection("walls").where("email", "==", address).where("review", "==", true), 1);
-    if (count > 0) return await verifiedUidForEmail(address) === uid ? count : 0;
-  }
-  return 0;
-}
-
 async function gatherFacts(
-  uid: string, data: admin.firestore.DocumentData, owned: Set<string>, nowMs: number, email: string,
+  uid: string, data: admin.firestore.DocumentData, owned: Set<string>, nowMs: number,
 ): Promise<BadgeFacts> {
   const need = (...ids: string[]) => ids.some((id) => !owned.has(id));
   const state = data.coinState && typeof data.coinState === "object" ? data.coinState : {};
   const streakBest = Math.max(int(state.streakBest, 0), int(state.streakCount, 0));
   const [approvedWalls, aiSpends, favourites, createdMs, placePixels] = await Promise.all([
-    need("creator") ? countApprovedWalls(uid, email) : 0,
+    // Only the server sets creatorUid. An email is no proof of ownership: anyone can sign up with one they do not own.
+    need("creator") ?
+      countUpTo(db.collection("walls").where("creatorUid", "==", uid).where("review", "==", true), 1) : 0,
     need("ai_artist") ? countSettledAiSpends(uid, nowMs) : 0,
     need("collector", "art_curator") ? countUpTo(db.collection(`${USERS}/${uid}/images`), 50) : 0,
     need("prism_veteran") && streakBest >= 7 ? badgeIo.accountCreatedMs(uid) : nowMs,
@@ -155,7 +146,6 @@ export const checkBadges = onCall(
   async (request: CallableRequest<unknown>) => {
     const uid = request.auth?.uid?.trim() ?? "";
     if (!uid) throw new HttpsError("unauthenticated", "Sign in to earn badges.");
-    const email = str(request.auth?.token.email);
     const userRef = db.collection(USERS).doc(uid);
     const rateRef = db.collection("badgeCheckRate").doc(uid);
     const nowMs = Date.now();
@@ -178,7 +168,7 @@ export const checkBadges = onCall(
     });
     if (isCooling) return skip();
 
-    const facts = await gatherFacts(uid, existing, ownedIds(existing.badges), nowMs, email);
+    const facts = await gatherFacts(uid, existing, ownedIds(existing.badges), nowMs);
     const lateCreatedMs = facts.streakBest < 7 && !ownedIds(existing.badges).has("prism_veteran") ?
       badgeIo.accountCreatedMs(uid).catch((error) => {
         logger.warn("badges: account creation lookup failed", {uid, error});

@@ -76,16 +76,6 @@ function fakeStore(t: TestContext, seed: Record<string, Doc>, walls: Doc[] = [])
   });
   const realCollection = db.collection.bind(db);
   t.mock.method(db, "collection", (name: string) => {
-    if (name === "legacyCreatorUids") {
-      return {
-        doc: (id: string) => {
-          if (id.includes("/") && id.split("/").length % 2 === 0) {
-            throw new Error(`Value for argument "documentPath" must point to a document: ${name}/${id}`);
-          }
-          return {get: async () => snap(`${name}/${id}`)};
-        },
-      };
-    }
     if (name !== "walls" && name !== "githubUploads") return realCollection(name);
     return {
       where: (field: string, _op: string, value: unknown) => {
@@ -156,11 +146,6 @@ function inviterHistory(inviterUid: string, createdAt: number[]): Record<string,
 const NOW = Date.now();
 const DAY = 86_400_000;
 const iso = (ms: number) => new Date(ms).toISOString();
-/** Auth says who owns an email. */
-function mockEmailOwner(t: TestContext, uid: string, emailVerified = true) {
-  t.mock.method(admin.auth(), "getUserByEmail", async () => ({uid, emailVerified} as admin.auth.UserRecord));
-}
-
 function withWallsRepo(t: TestContext) {
   const priorRepo = process.env.GH_REPO_WALLS;
   const priorOwner = process.env.GH_USERNAME;
@@ -531,11 +516,6 @@ test("awardCoins firstWallpaperUpload: skips when the caller has no wall", async
 
 test("awardCoins firstWallpaperUpload: pays 50 when a wall by the caller exists", async (t) => {
   withWallsRepo(t);
-  let authLookups = 0;
-  t.mock.method(admin.auth(), "getUserByEmail", async () => {
-    authLookups += 1;
-    return {uid: "u", emailVerified: false} as admin.auth.UserRecord;
-  });
   const store = fakeStore(t, {
     "usersv2/u": {coins: 0},
     "githubUploads/thumb-sha": {uid: "u", repo: "walls", path: "thumb_a.jpg"},
@@ -546,7 +526,6 @@ test("awardCoins firstWallpaperUpload: pays 50 when a wall by the caller exists"
   const paid = await run(awardCoins, req);
   assert.equal(paid.delta, 50);
   assert.equal(store.get("usersv2/u")?.coins, 50);
-  assert.equal(authLookups, 0);
 });
 
 test("awardCoins firstWallpaperUpload: rejects a forged wall row without caller upload evidence", async (t) => {
@@ -582,122 +561,23 @@ test("awardCoins firstWallpaperUpload: accepts an approved legacy wall without a
     if (priorRepo !== undefined) process.env.GH_REPO_WALLS = priorRepo;
     if (priorOwner !== undefined) process.env.GH_USERNAME = priorOwner;
   });
-  mockEmailOwner(t, "u");
-  const store = fakeStore(t, {"usersv2/u": {coins: 0}}, [{email: "a@b.c", review: true}]);
+  const store = fakeStore(t, {"usersv2/u": {coins: 0}}, [{email: "a@b.c", creatorUid: "u", review: true}]);
   const req = {auth: {uid: "u", token: {email: "a@b.c"}}, data: {action: "firstWallpaperUpload", sourceTag: "t"}};
   assert.equal((await run(awardCoins, req)).delta, 50);
   assert.equal(store.get("usersv2/u")?.coins, 50);
 });
 
-for (const [name, owner, verified, legacy] of [
-  ["an unverified email", "u", false, {}],
-  ["an email that another account owns", "someone-else", true, {}],
-  ["the email of an old creator that an admin mapped", "u", true, {"legacyCreatorUids/a@b.c": {uid: "old-creator"}}],
-] as [string, string, boolean, Record<string, Doc>][]) {
-  test(`awardCoins firstWallpaperUpload: pays nothing for ${name}`, async (t) => {
-    mockEmailOwner(t, owner, verified);
-    const store = fakeStore(t, {"usersv2/u": {coins: 0}, ...legacy}, [{email: "a@b.c", review: true}]);
-    const req = {auth: {uid: "u", token: {email: "a@b.c"}}, data: {action: "firstWallpaperUpload", sourceTag: "t"}};
-    assert.equal((await run(awardCoins, req)).reason, "first_upload_no_wall");
-    assert.equal(store.get("usersv2/u")?.coins, 0);
-  });
-}
-
-test("awardCoins firstWallpaperUpload: pays an admin-mapped legacy creator without an Auth user", async (t) => {
-  t.mock.method(admin.auth(), "getUserByEmail", async () => {
-    throw Object.assign(new Error("not found"), {code: "auth/user-not-found"});
-  });
-  const store = fakeStore(
-    t,
-    {"usersv2/old-creator": {coins: 0}, "legacyCreatorUids/a@b.c": {uid: "old-creator"}},
-    [{email: "a@b.c", review: true}],
-  );
-  const req = {auth: {uid: "old-creator", token: {email: "a@b.c"}}, data: {action: "firstWallpaperUpload", sourceTag: "t"}};
-  assert.equal((await run(awardCoins, req)).delta, 50);
-  assert.equal(store.get("usersv2/old-creator")?.coins, 50);
-});
-
-test("awardCoins firstWallpaperUpload: caches one Auth lookup across many walls and two email spellings", async (t) => {
-  let authLookups = 0;
-  t.mock.method(admin.auth(), "getUserByEmail", async () => {
-    authLookups += 1;
-    return {uid: "u", emailVerified: false} as admin.auth.UserRecord;
-  });
-  const store = fakeStore(t, {"usersv2/u": {coins: 0}}, [
-    {email: "Artist@Example.com", review: true},
-    {email: "Artist@Example.com", review: true},
-    {email: "artist@example.com", review: true},
-    {email: "artist@example.com", review: true},
-  ]);
-  const req = {
-    auth: {uid: "u", token: {email: "Artist@Example.com"}},
-    data: {action: "firstWallpaperUpload", sourceTag: "t"},
-  };
-  assert.equal((await run(awardCoins, req)).reason, "first_upload_no_wall");
-  assert.equal(store.get("usersv2/u")?.coins, 0);
-  assert.equal(authLookups, 1);
-});
-
-test("awardCoins firstWallpaperUpload: keeps paying after an email change via server-set creatorUid", async (t) => {
-  for (const tokenEmail of ["new@example.com", "old@example.com", ""]) {
+test("awardCoins firstWallpaperUpload: an approved wall pays its owner after an email change, and nobody else", async (t) => {
+  withWallsRepo(t);
+  const award = async (wall: Doc, token: Doc) => {
     t.mock.reset();
-    let authLookups = 0;
-    t.mock.method(admin.auth(), "getUserByEmail", async () => {
-      authLookups += 1;
-      throw Object.assign(new Error("not found"), {code: "auth/user-not-found"});
-    });
-    const store = fakeStore(t, {"usersv2/u": {coins: 0}}, [
-      {email: "old@example.com", creatorUid: "u", review: true},
-    ]);
-    const req = {
-      auth: {uid: "u", token: tokenEmail ? {email: tokenEmail} : {}},
-      data: {action: "firstWallpaperUpload", sourceTag: "t"},
-    };
-    assert.equal((await run(awardCoins, req)).delta, 50, `tokenEmail=${tokenEmail}`);
-    assert.equal(store.get("usersv2/u")?.coins, 50);
-    assert.equal(authLookups, 0);
-  }
-});
-
-test("awardCoins firstWallpaperUpload: pays nothing when wall creatorUid belongs to another account", async (t) => {
-  mockEmailOwner(t, "u", true);
-  const store = fakeStore(t, {"usersv2/u": {coins: 0}}, [
-    {email: "a@b.c", creatorUid: "old-owner", review: true},
-  ]);
-  const req = {auth: {uid: "u", token: {email: "a@b.c"}}, data: {action: "firstWallpaperUpload", sourceTag: "t"}};
-  assert.equal((await run(awardCoins, req)).reason, "first_upload_no_wall");
-  assert.equal(store.get("usersv2/u")?.coins, 0);
-});
-
-test("awardCoins firstWallpaperUpload: an email with a slash does not crash legacyCreatorUids lookup", async (t) => {
-  let authLookups = 0;
-  t.mock.method(admin.auth(), "getUserByEmail", async () => {
-    authLookups += 1;
-    return {uid: "u", emailVerified: true} as admin.auth.UserRecord;
-  });
-  const store = fakeStore(t, {"usersv2/u": {coins: 0}}, [{email: "a/b@example.com", review: true}]);
-  const req = {auth: {uid: "u", token: {email: "a/b@example.com"}}, data: {action: "firstWallpaperUpload", sourceTag: "t"}};
-  assert.equal((await run(awardCoins, req)).reason, "first_upload_no_wall");
-  assert.equal(store.get("usersv2/u")?.coins, 0);
-  assert.equal(authLookups, 0);
-});
-
-test("awardCoins firstWallpaperUpload: missing Auth user skips cleanly and transient Auth error rejects", async (t) => {
-  t.mock.method(admin.auth(), "getUserByEmail", async () => {
-    throw Object.assign(new Error("not found"), {code: "auth/user-not-found"});
-  });
-  const missingStore = fakeStore(t, {"usersv2/u": {coins: 0}}, [{email: "a@b.c", review: true}]);
-  const req = {auth: {uid: "u", token: {email: "a@b.c"}}, data: {action: "firstWallpaperUpload", sourceTag: "t"}};
-  assert.equal((await run(awardCoins, req)).reason, "first_upload_no_wall");
-  assert.equal(missingStore.get("usersv2/u")?.coins, 0);
-
-  t.mock.reset();
-  t.mock.method(admin.auth(), "getUserByEmail", async () => {
-    throw new Error("Auth unavailable");
-  });
-  const errStore = fakeStore(t, {"usersv2/u": {coins: 0}}, [{email: "a@b.c", review: true}]);
-  await assert.rejects(() => run(awardCoins, req), /Auth unavailable/);
-  assert.equal(errStore.get("usersv2/u")?.coins, 0);
+    const store = fakeStore(t, {"usersv2/u": {coins: 0}}, [{email: "a@b.c", review: true, ...wall}]);
+    await run(awardCoins, {auth: {uid: "u", token}, data: {action: "firstWallpaperUpload", sourceTag: "t"}});
+    return store.get("usersv2/u")?.coins;
+  };
+  assert.equal(await award({creatorUid: "u"}, {email: "new@b.c"}), 50);
+  assert.equal(await award({creatorUid: "someone-else"}, {email: "a@b.c", email_verified: true}), 0);
+  assert.equal(await award({}, {email: "a@b.c", email_verified: false}), 0);
 });
 
 const completeProfile = {

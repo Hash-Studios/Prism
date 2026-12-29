@@ -566,11 +566,6 @@ const awardRequest = (data: Record<string, unknown>) => ({
 
 const userDoc = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({coins: 0, coinState: {}, ...extra});
 
-function mockCallerOwnsEmail(t: test.TestContext) {
-  t.mock.method(admin.auth(), "getUserByEmail",
-    async () => ({uid: "user-1", emailVerified: true} as admin.auth.UserRecord));
-}
-
 const firstUploadRequest = (email: string) => ({
   auth: {uid: "user-1", token: {email}},
   data: {sourceTag: "test", action: "firstWallpaperUpload"},
@@ -606,11 +601,10 @@ test("awardCoins firstWallpaperUpload: a Studio provenance read failure awards n
 test("awardCoins firstWallpaperUpload: an approved community wall qualifies", async (t) => {
   const store: Store = new Map([
     ["usersv2/user-1", userDoc()],
-    ["walls/COMMUNITY1", {email: "artist@example.com", review: true}],
+    ["walls/COMMUNITY1", {email: "artist@example.com", creatorUid: "user-1", review: true}],
   ]);
   mockStore(t, store, {wallEvidence: true});
 
-  mockCallerOwnsEmail(t);
   const result = await awardCoins.run(firstUploadRequest("artist@example.com"));
   assert.equal(result.success, true);
   assert.equal(result.delta, 50);
@@ -620,13 +614,12 @@ test("awardCoins firstWallpaperUpload: an approved community wall qualifies", as
 test("awardCoins firstWallpaperUpload: an unverified origin-studio claim qualifies as a community wall", async (t) => {
   const store: Store = new Map([
     ["usersv2/user-1", userDoc()],
-    ["walls/SPOOFED1234", {email: "artist@example.com", review: true, origin: "studio",
+    ["walls/SPOOFED1234", {email: "artist@example.com", creatorUid: "user-1", review: true, origin: "studio",
       studioRunId: "d20261012", studioCandidateId: "d20261012-0"}],
     ["studioRuns/d20261012/candidates/d20261012-0", {wallId: "OTHERWALL1"}],
   ]);
   mockStore(t, store, {wallEvidence: true});
 
-  mockCallerOwnsEmail(t);
   const result = await awardCoins.run(firstUploadRequest("artist@example.com"));
   assert.equal(result.success, true);
   assert.equal(result.delta, 50);
@@ -895,7 +888,7 @@ test("awardCoins profileCompletion and firstWallpaperUpload: a claimed flag bloc
   const store: Store = new Map([["usersv2/user-1", userDoc({
     coinState: {profileCompletionRewarded: true, firstWallpaperUploadRewarded: true},
   })]]);
-  mockStore(t, store, {wallEvidence: true});
+  mockStore(t, store);
   const profile = await awardCoins.run(awardRequest({action: "profileCompletion"}));
   assert.equal(profile.success, false);
   assert.equal(profile.reason, "profile_reward_already_claimed");
@@ -1668,13 +1661,12 @@ test("routine one-time XP ignores coin prices, Pro and legacy conversion, preser
         resetEconomyCache();
         const now = Date.parse("2026-10-18T12:00:00Z");
         clock(sub, now);
-        mockCallerOwnsEmail(sub);
         const store = installFakeDb(sub, {
           [USER]: {coins: 100, premium, xp: 490, username: "artist", bio: "bio", links: {site: "https://test"},
             profilePhoto: "photo", xpWeek: {weekKey: weekKey(now), xp: 10}},
           [PRIVATE]: {rev: 2, inventory: {owned: {theme_rose: 123}}},
           [ECONOMY_CONFIG_DOC]: {award: {firstWallpaperUpload: coins, profileCompletion: coins}, xp: {perCoinEarned: 10}},
-          "walls/approved": {email: "artist@example.com", review: true},
+          "walls/approved": {email: "artist@example.com", creatorUid: "user-1", review: true},
         });
         const profile = await awardCoins.run(awardRequest({action: "profileCompletion"}));
         assert.equal(profile.delta, coins);
