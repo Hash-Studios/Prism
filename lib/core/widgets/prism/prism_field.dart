@@ -28,6 +28,7 @@ class PrismTextField extends StatelessWidget {
     this.enabled = true,
     this.autocorrect = true,
     this.enableSuggestions = true,
+    this.obscureText = false,
   });
 
   final TextEditingController? controller;
@@ -57,6 +58,9 @@ class PrismTextField extends StatelessWidget {
   final bool autocorrect;
   final bool enableSuggestions;
 
+  /// Hides the typed text, for a password.
+  final bool obscureText;
+
   @override
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
@@ -67,6 +71,7 @@ class PrismTextField extends StatelessWidget {
       enabled: enabled,
       autocorrect: autocorrect,
       enableSuggestions: enableSuggestions,
+      obscureText: obscureText,
       maxLines: maxLines,
       minLines: minLines,
       maxLength: maxLength,

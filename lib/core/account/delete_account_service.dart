@@ -50,6 +50,11 @@ class DeleteAccountService {
   /// True from the Google or Apple prompt until this device is cleared.
   bool isDeleting(String userId) => _deleting.contains(userId);
 
+  /// True for the Google Play reviewer: the deletion then starts with no Google or Apple prompt.
+  static bool get signedInWithPassword =>
+      FirebaseInit.hasDefaultApp &&
+      (_currentFirebaseUser()?.providerData.any((info) => info.providerId == EmailAuthProvider.PROVIDER_ID) ?? false);
+
   /// True when the server's answer was lost, so the account may be gone. iOS reports a dropped connection as `unknown`.
   static bool isUnconfirmed(Object error) =>
       error is FirebaseFunctionsException &&
@@ -126,6 +131,9 @@ class DeleteAccountService {
 
   static Future<void> _reauthenticateWithProvider() async {
     final Set<String> providerIds = await signedInProviderIds();
+    // Only the Google Play reviewer has a password. A Google prompt would ask to add that account to the phone, which
+    // Play refuses. The server still refuses a sign-in older than 5 minutes.
+    if (providerIds.contains(EmailAuthProvider.PROVIDER_ID)) return;
     if (providerIds.contains('apple.com')) {
       await globalAppleAuth.reauthenticateCurrentUser();
     } else {

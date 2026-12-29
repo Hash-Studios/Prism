@@ -22,13 +22,14 @@ void main() {
   int google = 0;
   int apple = 0;
   int browse = 0;
+  int reviewer = 0;
   bool? terms;
 
   setUp(() {
     bloc = _MockOnboardingBloc();
     legalTap = TapGestureRecognizer();
     privacyTap = TapGestureRecognizer();
-    google = apple = browse = 0;
+    google = apple = browse = reviewer = 0;
     terms = null;
     when(() => bloc.state).thenReturn(OnboardingV2State.initial());
   });
@@ -63,6 +64,7 @@ void main() {
                   onGoogle: () => google++,
                   onApple: () => apple++,
                   onBrowse: () => browse++,
+                  onReviewer: () => reviewer++,
                 ),
               );
             },
@@ -108,6 +110,23 @@ void main() {
     await tester.tap(find.text('Continue with Google'));
 
     expect(google, 1);
+  });
+
+  testWidgets('only a hold on the headline opens the reviewer sign-in, after the terms', (tester) async {
+    const String headline = 'Your screen, reimagined.';
+    await pumpWelcome(tester, accepted: false);
+    await tester.longPress(find.text(headline));
+    expect(reviewer, 0);
+    expect(find.textContaining('eviewer'), findsNothing);
+    await tester.pump(const Duration(seconds: 8));
+
+    await pumpWelcome(tester, accepted: true);
+    await tester.tap(find.text(headline));
+    await tester.tap(find.text('Continue with Google'));
+    expect((reviewer, google), (0, 1));
+
+    await tester.longPress(find.text(headline));
+    expect((reviewer, google), (1, 1));
   });
 
   testWidgets('tapping the terms row toggles the box', (tester) async {

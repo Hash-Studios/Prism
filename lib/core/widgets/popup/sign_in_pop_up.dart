@@ -9,6 +9,7 @@ import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/state/auth_runtime.dart';
+import 'package:Prism/core/widgets/popup/reviewer_sign_in_sheet.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/session/data/report_problem_service.dart' show supportEmail;
 import 'package:Prism/l10n/l10n.dart';
@@ -65,7 +66,7 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func, {String?
 
   void runSignIn(
     Future<SignInOutcome> Function() signIn, {
-    required AuthMethodValue method,
+    AuthMethodValue? method,
     String Function(Object)? errorMessage,
   }) {
     started = true;
@@ -119,6 +120,15 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func, {String?
         });
   }
 
+  Future<void> signInAsReviewer() async {
+    final ReviewerCredentials? credentials = await showReviewerSignInSheet(navigator.context);
+    if (credentials == null || !navigator.mounted || signedIn.isCompleted) return;
+    runSignIn(
+      () => globalGoogleAuth.signInAsReviewer(email: credentials.email, password: credentials.password),
+      errorMessage: (error) => reviewerSignInErrorMessage(error, l10n),
+    );
+  }
+
   showPrismSheet<void>(
     context,
     routeName: 'sign_in_sheet',
@@ -158,10 +168,16 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func, {String?
       ],
       child: defaultTargetPlatform == TargetPlatform.android
           ? Builder(
-              builder: (context) => Text(
-                l10n.coreAppleAccountOnAndroid(supportEmail),
-                textAlign: TextAlign.center,
-                style: PrismTextStyles.caption(context),
+              // Touch and hold opens the Google Play reviewer sign-in. Nothing on the screen shows it.
+              builder: (context) => GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                onLongPress: () => unawaited(signInAsReviewer()),
+                child: Text(
+                  l10n.coreAppleAccountOnAndroid(supportEmail),
+                  textAlign: TextAlign.center,
+                  style: PrismTextStyles.caption(context),
+                ),
               ),
             )
           : null,

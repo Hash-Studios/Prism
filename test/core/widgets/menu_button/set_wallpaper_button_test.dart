@@ -361,6 +361,7 @@ void main() {
       DateTime fakeNow = DateTime.utc(2026, 12, 28, 23, 59);
       CoinsService.instance.clock = () => fakeNow;
       addTearDown(() => CoinsService.instance.clock = DateTime.now);
+      CoinsService.instance.refreshDayBoundary();
 
       await pumpPriced(tester, freeUsed: CoinPolicy.graceDownloads);
       CoinsService.instance.dailyFreeSaveDayNotifier.value = economyDayKey(fakeNow);

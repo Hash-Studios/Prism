@@ -137,6 +137,14 @@ class _Auth extends Fake implements FirebaseAuth {
   Completer<UserCredential>? webGate;
   final webStarted = Completer<void>();
   final List<String> calls = <String>[];
+  FirebaseAuthException? passwordError;
+
+  @override
+  Future<UserCredential> signInWithEmailAndPassword({required String email, required String password}) async {
+    calls.add('auth.signInWithEmailAndPassword:$email:$password');
+    if (passwordError case final error?) throw error;
+    return _Credential(user!);
+  }
 
   @override
   User? get currentUser => user;
@@ -410,6 +418,64 @@ void main() {
     expect(app_state.prismUser.loggedIn, isTrue);
     expect(app_state.prismUser.name, 'Web Name');
     expect(app_state.prismUser.profilePhoto, 'https://lh3.googleusercontent.com/a/web=s400-c');
+  });
+
+  group('reviewer sign-in', () {
+    const String email = 'reviewer@example.com';
+    Future<SignInOutcome> signIn(_Auth firebase, _GoogleSignIn google) => GoogleAuth(
+      auth: firebase,
+      googleSignIn: google,
+      messaging: _Messaging(),
+    ).signInAsReviewer(email: email, password: 'typed');
+
+    test('sets up the same session as Google sign-in and never opens Google', () async {
+      firestore.docs[FirebaseCollections.usersV2]!['u1'] = profileUser(username: 'PlayReview').toJson();
+      firestore.writeGate.complete();
+      final analytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = analytics;
+      final firebase = _Auth();
+      final google = _GoogleSignIn();
+
+      expect(await signIn(firebase, google), SignInOutcome.signedIn);
+
+      expect(firebase.calls, <String>['auth.signInWithEmailAndPassword:$email:typed']);
+      expect(google.authenticationStarted.isCompleted, isFalse);
+      expect(app_state.prismUser.id, 'u1');
+      expect(app_state.prismUser.loggedIn, isTrue);
+      expect(app_state.prismUser.username, 'PlayReview');
+      expect(firestore.docs[FirebaseCollections.usersV2]!['u1']!['loggedIn'], isTrue);
+      expect(analytics.userIds, <String>['u1']);
+      // The purchases bootstrap reads the account's Pro grant from RevenueCat.
+      await customerInfoStarted.future;
+    });
+
+    test('a refused password leaves the guest as it was', () async {
+      final error = FirebaseAuthException(code: 'invalid-credential');
+      final firebase = _Auth()
+        ..user = null
+        ..passwordError = error;
+      final guest = app_state.prismUser;
+
+      await expectLater(signIn(firebase, _GoogleSignIn()), throwsA(same(error)));
+
+      expect(app_state.prismUser, same(guest));
+      expect(firestore.readTags, isEmpty);
+      expect(firebase.calls, isNot(contains('auth.signOut')));
+    });
+
+    test('a setup that fails after the password signs Firebase out again', () async {
+      firestore.docs.clear();
+      firestore.writeGate.complete();
+      UsernameService.instance = UsernameService(
+        request: (_) async => throw FirebaseFunctionsException(code: 'failed-precondition', message: 'closed'),
+      );
+      final firebase = _Auth();
+
+      await expectLater(signIn(firebase, _GoogleSignIn()), throwsA(isA<FirebaseFunctionsException>()));
+
+      expect(firebase.calls, contains('auth.signOut'));
+      expect(app_state.prismUser.loggedIn, isFalse);
+    });
   });
 
   group('Google web sign-in ownership', () {

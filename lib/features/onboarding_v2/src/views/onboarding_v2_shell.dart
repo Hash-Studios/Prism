@@ -23,6 +23,7 @@ import 'package:Prism/core/utils/ai_target_size.dart';
 import 'package:Prism/core/utils/edge_to_edge_overlay_style.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/widgets/popup/reviewer_sign_in_sheet.dart';
 import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/ai_wallpaper/views/ai_wallpaper_helpers.dart';
@@ -339,6 +340,17 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
   Future<void> _handleAppleSignIn() =>
       _runSignIn(globalAppleAuth.signInWithApple, (Object error) => appleSignInErrorMessage(error, context.l10n));
 
+  Future<void> _handleReviewerSignIn() async {
+    bool busy() => _bloc.state.isAuthLoading || _bloc.state.actionStatus == ActionStatus.inProgress;
+    if (busy()) return;
+    final ReviewerCredentials? credentials = await showReviewerSignInSheet(context);
+    if (credentials == null || !mounted || busy()) return;
+    await _runSignIn(
+      () => globalGoogleAuth.signInAsReviewer(email: credentials.email, password: credentials.password),
+      (Object error) => reviewerSignInErrorMessage(error, context.l10n),
+    );
+  }
+
   Future<void> _runSignIn(Future<SignInOutcome> Function() signIn, String Function(Object error) errorMessage) async {
     _bloc.add(const OnboardingV2Event.authLoadingChanged(isLoading: true));
     try {
@@ -470,6 +482,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
           onGoogle: _handleGoogleSignIn,
           onApple: _handleAppleSignIn,
           onBrowse: _handleBrowseWithoutAccount,
+          onReviewer: defaultTargetPlatform == TargetPlatform.android ? _handleReviewerSignIn : null,
         ),
       ),
     ),

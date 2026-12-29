@@ -11,6 +11,7 @@ class TestFirebaseAuth extends FirebaseAuthPlatform {
   final StreamController<UserPlatform?> _changes = StreamController<UserPlatform?>.broadcast(sync: true);
   String? uid;
   bool anonymous = false;
+  List<String> providerIds = const <String>[];
 
   /// When the account was made. Null, as after every [install], is an unknown age.
   DateTime? createdAt;
@@ -24,6 +25,7 @@ class TestFirebaseAuth extends FirebaseAuthPlatform {
     }
     uid = userId;
     anonymous = false;
+    providerIds = const <String>[];
     createdAt = null;
     restoration = null;
   }
@@ -52,7 +54,10 @@ class TestFirebaseAuth extends FirebaseAuthPlatform {
               isEmailVerified: true,
               creationTimestamp: createdAt?.millisecondsSinceEpoch,
             ),
-            providerData: const <Map<Object?, Object?>?>[],
+            providerData: <Map<Object?, Object?>?>[
+              for (final String id in providerIds)
+                <Object?, Object?>{'providerId': id, 'uid': uid, 'isAnonymous': false, 'isEmailVerified': true},
+            ],
           ),
         );
 

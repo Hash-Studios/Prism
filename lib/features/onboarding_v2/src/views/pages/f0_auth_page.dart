@@ -36,6 +36,7 @@ class F0AuthPage extends StatefulWidget {
     required this.onGoogle,
     required this.onApple,
     required this.onBrowse,
+    this.onReviewer,
   });
 
   final bool termsAccepted;
@@ -46,6 +47,9 @@ class F0AuthPage extends StatefulWidget {
   final VoidCallback onApple;
 
   final VoidCallback onBrowse;
+
+  /// Touch and hold on the headline: the Google Play reviewer sign-in. Nothing on the screen shows it.
+  final VoidCallback? onReviewer;
 
   @override
   State<F0AuthPage> createState() => _F0AuthPageState();
@@ -135,7 +139,14 @@ class _F0AuthPageState extends State<F0AuthPage> {
                               delay: PrismDurations.stagger,
                               child: Semantics(
                                 header: true,
-                                child: Text(context.l10n.onboardingWelcomeHeadline, style: headline),
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  excludeFromSemantics: true,
+                                  onLongPress: widget.onReviewer == null || recovery != null
+                                      ? null
+                                      : () => _gated(context, widget.onReviewer!),
+                                  child: Text(context.l10n.onboardingWelcomeHeadline, style: headline),
+                                ),
                               ),
                             ),
                             const SizedBox(height: PrismSpace.sm),
