@@ -1,5 +1,10 @@
 ## Changelog
 
+### v3.43.1
+- Creators can earn their creator badge after an email change
+- Upload rewards always go to the creator who owns the wallpaper
+- Security and stability fixes
+
 ### v3.43.0
 - One free standard wallpaper save every day, after your welcome saves
 - Look around on Android before you sign in
