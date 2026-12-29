@@ -116,6 +116,8 @@ void main() {
     await tester.enterText(find.byType(TextField).first, ' reviewer@example.com ');
     await tester.enterText(find.byType(TextField).last, ' typed ');
     expect(tester.widget<TextField>(find.byType(TextField).last).obscureText, isTrue);
+    // Off makes Android ignore the email keyboard, and its first page then has no @ key.
+    expect(tester.widget<TextField>(find.byType(TextField).first).enableSuggestions, isTrue);
     await tester.pump();
     await tester.tap(find.widgetWithText(PrismButton, 'Sign in'));
     await settle(tester);

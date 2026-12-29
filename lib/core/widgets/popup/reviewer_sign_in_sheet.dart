@@ -55,8 +55,8 @@ class _ReviewerSignInSheetState extends State<_ReviewerSignInSheet> {
             label: _email,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.next,
+            // enableSuggestions stays on: off makes Android show a keyboard with no @ key.
             autocorrect: false,
-            enableSuggestions: false,
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: PrismSpace.md),
@@ -64,7 +64,6 @@ class _ReviewerSignInSheetState extends State<_ReviewerSignInSheet> {
             controller: _passwordController,
             label: _password,
             obscureText: true,
-            keyboardType: TextInputType.visiblePassword,
             textInputAction: TextInputAction.done,
             autocorrect: false,
             enableSuggestions: false,
