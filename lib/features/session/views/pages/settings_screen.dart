@@ -1232,11 +1232,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
         child: Column(
           children: <Widget>[
-            Text(
-              sheetContext.l10n.accountDeleteAccountReauthNote,
-              textAlign: TextAlign.center,
-              style: PrismTextStyles.body(sheetContext).copyWith(height: 1.4),
-            ),
+            if (!DeleteAccountService.signedInWithPassword)
+              Text(
+                sheetContext.l10n.accountDeleteAccountReauthNote,
+                textAlign: TextAlign.center,
+                style: PrismTextStyles.body(sheetContext).copyWith(height: 1.4),
+              ),
             if (premium) ...<Widget>[
               const SizedBox(height: PrismSpace.sm),
               Text(

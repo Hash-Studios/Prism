@@ -1,3 +1,5 @@
+// ignore_for_file: depend_on_referenced_packages
+
 import 'dart:async';
 import 'dart:io';
 
@@ -20,6 +22,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
@@ -48,6 +51,23 @@ class _ProviderInfo extends Fake implements UserInfo {
 
   @override
   final String providerId;
+}
+
+class _CancelledGoogle extends GoogleSignInPlatform {
+  int prompts = 0;
+
+  @override
+  Future<void> init(InitParameters params) async {}
+  @override
+  bool supportsAuthenticate() => true;
+  @override
+  Future<AuthenticationResults> authenticate(AuthenticateParameters params) {
+    prompts++;
+    return Future<AuthenticationResults>.error(const GoogleSignInException(code: GoogleSignInExceptionCode.canceled));
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _User extends Fake implements User {
@@ -439,9 +459,14 @@ void main() {
 
   test('a Google account still confirms with Google before the deletion', () async {
     TestFirebaseAuth.instance.providerIds = <String>['google.com'];
+    final GoogleSignInPlatform original = GoogleSignInPlatform.instance;
+    final google = _CancelledGoogle();
+    GoogleSignInPlatform.instance = google;
+    addTearDown(() => GoogleSignInPlatform.instance = original);
     final service = DeleteAccountService(deleteOnServer: () async => calls.add('server'), signOut: () async => true);
 
-    await expectLater(service.deleteAccount(), throwsA(anything));
+    await expectLater(service.deleteAccount(), throwsA(isA<GoogleSignInException>()));
+    expect(google.prompts, 1);
     expect(calls, isEmpty);
   });
 

@@ -803,6 +803,15 @@ void main() {
       expect(find.textContaining('This action cannot be undone.'), findsOneWidget);
     });
 
+    testWidgets('an account with a password is not told that a Google or Apple prompt follows', (tester) async {
+      await pumpSettings(tester);
+      TestFirebaseAuth.instance.providerIds = <String>['google.com', 'password'];
+      await openDeleteDialog(tester);
+
+      expect(find.textContaining('This action cannot be undone.'), findsOneWidget);
+      expect(find.textContaining('Google or Apple'), findsNothing);
+    });
+
     testWidgets('closing the Google or Apple prompt is silent and keeps the account', (tester) async {
       final calls = <String>[];
       DeleteAccountService.instance = DeleteAccountService(
