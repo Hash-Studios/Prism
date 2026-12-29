@@ -35,7 +35,10 @@
 
 - Sandbox purchases grant only when `COIN_PACKS_ALLOW_SANDBOX=true`. `make functions-env` always writes `false`. Only `make functions-deploy COIN_PACKS_ALLOW_SANDBOX=true` on the command line writes `true`. The local emulator sets it in `functions/.env.local`.
 - Admins are the exception. `verifyCoinPurchase` grants a sandbox purchase to an admin caller (`isAdminCaller`) even when the flag is `false`, so the owner can test the full purchase in TestFlight. The webhook never does this.
-- Everyone else sees "This was a test purchase. You were not charged, and no coins were added."
+  - An admin is a caller with the `admin` claim, or with a verified email that is in `admin_users` or in `config/adminNotifications`. Every email in those two lists can get free coins this way, so keep both lists short.
+  - The coins are real production coins. The ledger row and the receipt say `environment: sandbox`. Remove them after the test.
+  - The webhook is no backup for an admin's sandbox purchase. If the app shows "pending" and the coins never come, buy again.
+- Everyone else gets `refused/sandbox_not_allowed`. App builds with the test purchase message show "This was a test purchase. You were not charged, and no coins were added." Older builds show the general "could not add coins" message. App Review buyers see this message too.
 - With sandbox on, or for an admin, a lookup that misses reads RevenueCat once more with `X-Is-Sandbox: true`. RevenueCat shows Xcode StoreKit purchases only to that read. For everyone else, the server never sends this header.
 - A refund ignores the flag. A sandbox receipt stays refundable after sandbox goes off.
 - Apple App Review buys with sandbox accounts against the production backend. With sandbox off, a reviewer gets no coins.
