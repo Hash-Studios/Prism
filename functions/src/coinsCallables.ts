@@ -1,5 +1,6 @@
 import * as admin from "firebase-admin";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {verifiedUidForEmail} from "./authoredContentUid";
 import {coinTransactionDoc, db, int, readDailyCount, CALLABLE_REGIONS, str, utcDateString} from "./common";
 import {
   DEFAULT_ECONOMY, type EconomyConfig, grantXp, isPrice, loadEconomy, nextFreeSave, proPrice, type WheelSegment, weightedPick,
@@ -286,8 +287,8 @@ function thumbnailUploadPath(rawUrl: unknown, owner: string, repo: string): stri
 async function hasSubmittedWall(callerUid: string, emails: string[]): Promise<boolean> {
   const owner = str(process.env.GH_USERNAME);
   const repo = str(process.env.GH_REPO_WALLS);
-  for (const email of emails) {
-    const walls = await db.collection(WALLS).where("email", "==", email).get();
+  const ownsEmail = new Map<string, boolean>();
+  const matches = async (walls: admin.firestore.QuerySnapshot, email: string | null): Promise<boolean> => {
     for (const wall of walls.docs) {
       const data = wall.data();
       if (await isStudioWall(wall.id, data)) continue;
@@ -301,7 +302,22 @@ async function hasSubmittedWall(callerUid: string, emails: string[]): Promise<bo
         if (await verifiedUploadOwner(candidate) === callerUid) return true;
         continue;
       }
-      if (data.review === true) return true;
+      // Anyone can sign up with an email they do not own. Without an upload receipt, an approved wall counts only for
+      // its server-assigned creatorUid or the owner that Auth confirms.
+      if (data.review === true) {
+        const wallOwner = str(data.creatorUid);
+        if (wallOwner !== "") {
+          if (wallOwner === callerUid) return true;
+        } else if (email !== null && !email.includes("/")) {
+          const key = email.toLowerCase();
+          let confirmed = ownsEmail.get(key);
+          if (confirmed === undefined) {
+            confirmed = await verifiedUidForEmail(email) === callerUid;
+            ownsEmail.set(key, confirmed);
+          }
+          if (confirmed) return true;
+        }
+      }
       const path = owner !== "" && repo !== "" ? thumbnailUploadPath(data.wallpaper_thumb, owner, repo) : null;
       if (path === null) continue;
       const uploads = await db.collection(UPLOADS).where("path", "==", path).get();
@@ -310,6 +326,11 @@ async function hasSubmittedWall(callerUid: string, emails: string[]): Promise<bo
         return evidence.uid === callerUid && evidence.repo === repo;
       })) return true;
     }
+    return false;
+  };
+  if (await matches(await db.collection(WALLS).where("creatorUid", "==", callerUid).get(), null)) return true;
+  for (const email of emails) {
+    if (await matches(await db.collection(WALLS).where("email", "==", email).get(), email)) return true;
   }
   return false;
 }
@@ -429,7 +450,7 @@ export const awardCoins = onCall(CALLABLE_OPTIONS, async (request: CallableReque
   let hasWall = false;
   if (action === "firstWallpaperUpload") {
     const email = str(request.auth?.token?.email);
-    hasWall = email !== "" && await hasSubmittedWall(callerUid, [...new Set([email, email.toLowerCase()])]);
+    hasWall = await hasSubmittedWall(callerUid, email !== "" ? [...new Set([email, email.toLowerCase()])] : []);
   }
   // The worker's answer for an AI refund, asked once even when the transaction retries. Undefined: not asked yet.
   let aiChargeStatus: AiChargeStatus | null | undefined;

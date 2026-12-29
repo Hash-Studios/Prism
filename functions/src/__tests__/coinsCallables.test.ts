@@ -531,8 +531,8 @@ function mockStore(t: test.TestContext, store: Store, options: {wallEvidence?: b
   });
   t.mock.method(db, "collection", (name: string) => {
     if (options.wallEvidence && name === "walls") {
-      return {where: (_field: string, _operator: string, email: string) => ({get: async () => ({docs: [...store]
-        .filter(([path, wall]) => path.startsWith("walls/") && wall.email === email)
+      return {where: (field: string, _operator: string, value: unknown) => ({get: async () => ({docs: [...store]
+        .filter(([path, wall]) => path.startsWith("walls/") && wall[field] === value)
         .map(([path, wall]) => ({id: path.split("/").pop(), data: () => wall}))})})};
     }
     if (options.wallEvidence && name === "studioRuns") {
@@ -565,6 +565,11 @@ const awardRequest = (data: Record<string, unknown>) => ({
 }) as unknown as Parameters<typeof awardCoins.run>[0];
 
 const userDoc = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({coins: 0, coinState: {}, ...extra});
+
+function mockCallerOwnsEmail(t: test.TestContext) {
+  t.mock.method(admin.auth(), "getUserByEmail",
+    async () => ({uid: "user-1", emailVerified: true} as admin.auth.UserRecord));
+}
 
 const firstUploadRequest = (email: string) => ({
   auth: {uid: "user-1", token: {email}},
@@ -605,6 +610,7 @@ test("awardCoins firstWallpaperUpload: an approved community wall qualifies", as
   ]);
   mockStore(t, store, {wallEvidence: true});
 
+  mockCallerOwnsEmail(t);
   const result = await awardCoins.run(firstUploadRequest("artist@example.com"));
   assert.equal(result.success, true);
   assert.equal(result.delta, 50);
@@ -620,6 +626,7 @@ test("awardCoins firstWallpaperUpload: an unverified origin-studio claim qualifi
   ]);
   mockStore(t, store, {wallEvidence: true});
 
+  mockCallerOwnsEmail(t);
   const result = await awardCoins.run(firstUploadRequest("artist@example.com"));
   assert.equal(result.success, true);
   assert.equal(result.delta, 50);
@@ -888,7 +895,7 @@ test("awardCoins profileCompletion and firstWallpaperUpload: a claimed flag bloc
   const store: Store = new Map([["usersv2/user-1", userDoc({
     coinState: {profileCompletionRewarded: true, firstWallpaperUploadRewarded: true},
   })]]);
-  mockStore(t, store);
+  mockStore(t, store, {wallEvidence: true});
   const profile = await awardCoins.run(awardRequest({action: "profileCompletion"}));
   assert.equal(profile.success, false);
   assert.equal(profile.reason, "profile_reward_already_claimed");
@@ -1661,6 +1668,7 @@ test("routine one-time XP ignores coin prices, Pro and legacy conversion, preser
         resetEconomyCache();
         const now = Date.parse("2026-10-18T12:00:00Z");
         clock(sub, now);
+        mockCallerOwnsEmail(sub);
         const store = installFakeDb(sub, {
           [USER]: {coins: 100, premium, xp: 490, username: "artist", bio: "bio", links: {site: "https://test"},
             profilePhoto: "photo", xpWeek: {weekKey: weekKey(now), xp: 10}},

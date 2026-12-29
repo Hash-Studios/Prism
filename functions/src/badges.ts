@@ -1,7 +1,8 @@
 import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
-import {coinTransactionDoc, db, int, CALLABLE_REGIONS} from "./common";
+import {verifiedUidForEmail} from "./authoredContentUid";
+import {coinTransactionDoc, db, int, CALLABLE_REGIONS, str} from "./common";
 import {grantXp, loadEconomy, xpReceipt} from "./economy";
 import {placeIo} from "./place";
 import {inventoryOwned, rankRewardsFor} from "./rankRewards";
@@ -109,6 +110,16 @@ async function countPlacePixels(uid: string): Promise<number> {
   return countUpTo(db.collection("placeUsers").where("uid", "==", uid), 1);
 }
 
+/** Anyone can sign up with an email they do not own, so a wall counts only for the owner that Auth confirms. */
+async function countApprovedWalls(uid: string, email: string): Promise<number> {
+  if (!email || email.includes("/")) return 0;
+  for (const address of new Set([email, email.toLowerCase()])) {
+    const count = await countUpTo(db.collection("walls").where("email", "==", address).where("review", "==", true), 1);
+    if (count > 0) return await verifiedUidForEmail(address) === uid ? count : 0;
+  }
+  return 0;
+}
+
 async function gatherFacts(
   uid: string, data: admin.firestore.DocumentData, owned: Set<string>, nowMs: number, email: string,
 ): Promise<BadgeFacts> {
@@ -116,8 +127,7 @@ async function gatherFacts(
   const state = data.coinState && typeof data.coinState === "object" ? data.coinState : {};
   const streakBest = Math.max(int(state.streakBest, 0), int(state.streakCount, 0));
   const [approvedWalls, aiSpends, favourites, createdMs, placePixels] = await Promise.all([
-    need("creator") && email ?
-      countUpTo(db.collection("walls").where("email", "==", email).where("review", "==", true), 1) : 0,
+    need("creator") ? countApprovedWalls(uid, email) : 0,
     need("ai_artist") ? countSettledAiSpends(uid, nowMs) : 0,
     need("collector", "art_curator") ? countUpTo(db.collection(`${USERS}/${uid}/images`), 50) : 0,
     need("prism_veteran") && streakBest >= 7 ? badgeIo.accountCreatedMs(uid) : nowMs,
@@ -145,7 +155,7 @@ export const checkBadges = onCall(
   async (request: CallableRequest<unknown>) => {
     const uid = request.auth?.uid?.trim() ?? "";
     if (!uid) throw new HttpsError("unauthenticated", "Sign in to earn badges.");
-    const email = typeof request.auth?.token.email === "string" ? request.auth.token.email : "";
+    const email = str(request.auth?.token.email);
     const userRef = db.collection(USERS).doc(uid);
     const rateRef = db.collection("badgeCheckRate").doc(uid);
     const nowMs = Date.now();

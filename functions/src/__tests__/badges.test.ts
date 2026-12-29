@@ -86,6 +86,7 @@ interface Store {
   privateEconomy?: Record<string, unknown>;
   rate: Record<string, unknown> | undefined;
   ledger: Record<string, Record<string, unknown>>;
+  legacyCreators?: Record<string, Record<string, unknown>>;
 }
 
 function fakeDb(
@@ -94,16 +95,24 @@ function fakeDb(
   onTransactionRetry?: () => void,
   onCountQuery?: (collection: string, filters: [string, unknown][], limit: number | undefined) => void,
   onGetQuery?: (collection: string, limit: number | undefined) => void,
+  onDocGet?: (path: string) => void,
 ) {
   interface Ref {path: string; get: () => Promise<{exists: boolean; data: () => Record<string, unknown> | undefined}>;
     collection: (name: string) => {doc: (id: string) => Ref}}
   const docRef = (path: string): Ref => ({
-    path, get: async () => snapOf(path), collection: (name) => ({doc: (id) => docRef(`${path}/${name}/${id}`)}),
+    path,
+    get: async () => {
+      onDocGet?.(path);
+      return snapOf(path);
+    },
+    collection: (name) => ({doc: (id) => docRef(`${path}/${name}/${id}`)}),
   });
   t.mock.method(db, "doc", (path: string) => docRef(path));
   const snapOf = (path: string) => {
     const data = path.endsWith("/private/economy") ? store.privateEconomy :
-      path.startsWith("usersv2/") ? store.user : path.startsWith("badgeCheckRate/") ? store.rate : undefined;
+      path.startsWith("usersv2/") ? store.user :
+        path.startsWith("badgeCheckRate/") ? store.rate :
+          path.startsWith("legacyCreatorUids/") ? store.legacyCreators?.[path.slice("legacyCreatorUids/".length)] : undefined;
     const snapshot = data === undefined ? undefined : structuredClone(data);
     return {exists: snapshot !== undefined, data: () => snapshot};
   };
@@ -111,7 +120,12 @@ function fakeDb(
     const filters: [string, unknown][] = [];
     let queryLimit: number | undefined;
     const query: Record<string, unknown> = {
-      doc: (id: string) => docRef(`${name}/${id}`),
+      doc: (id: string) => {
+        if (id.includes("/") && id.split("/").length % 2 === 0) {
+          throw new Error(`Value for argument "documentPath" must point to a document: ${name}/${id}`);
+        }
+        return docRef(`${name}/${id}`);
+      },
       where: (field: string, _op: string, value: unknown) => {
         filters.push([field, value]);
         return query;
@@ -177,6 +191,11 @@ function fakeDb(
       release();
     }
   });
+}
+
+/** Auth says who owns an email. */
+function mockEmailOwner(t: test.TestContext, uid: string, emailVerified = true) {
+  t.mock.method(admin.auth(), "getUserByEmail", async () => ({uid, emailVerified} as admin.auth.UserRecord));
 }
 
 const call = (uid = "u1", email = "a@b.c") =>
@@ -249,6 +268,114 @@ test("checkBadges: creator coins cannot be farmed with a forged profile email", 
   assert.deepEqual(store.ledger, {});
 });
 
+for (const [name, owner, verified] of [
+  ["an unverified email", "u1", false], ["an email that another account owns", "someone-else", true],
+] as [string, string, boolean][]) {
+  test(`checkBadges: no creator badge or coins for ${name}`, async (t) => {
+    const store = baseStore();
+    store.user.coinState = {};
+    fakeDb(t, store, {walls: 1});
+    mockEmailOwner(t, owner, verified);
+
+    assert.deepEqual((await call()).newBadges, []);
+    assert.equal(store.user.coins, 10);
+    assert.deepEqual(store.ledger, {});
+  });
+}
+
+test("checkBadges: creator honours legacyCreatorUids mapping and blocks other accounts", async (t) => {
+  const blocked = baseStore();
+  blocked.user.coinState = {};
+  blocked.legacyCreators = {"a@b.c": {uid: "old-creator"}};
+  fakeDb(t, blocked, {walls: 1});
+  mockEmailOwner(t, "u1", true);
+  assert.deepEqual((await call("u1", "a@b.c")).newBadges, []);
+  assert.equal(blocked.user.coins, 10);
+
+  const mapped = baseStore();
+  mapped.user.coinState = {};
+  mapped.legacyCreators = {"a@b.c": {uid: "old-creator"}};
+  fakeDb(t, mapped, {walls: 1});
+  t.mock.method(admin.auth(), "getUserByEmail", async () => {
+    throw Object.assign(new Error("not found"), {code: "auth/user-not-found"});
+  });
+  assert.deepEqual((await call("old-creator", "a@b.c")).newBadges, [{id: "creator", coins: 50}]);
+  assert.equal(mapped.user.coins, 60);
+});
+
+test("checkBadges: mixed-case token email still finds a lowercase approved wall", async (t) => {
+  const store = baseStore();
+  store.user.coinState = {};
+  let authLookups = 0;
+  t.mock.method(admin.auth(), "getUserByEmail", async () => {
+    authLookups += 1;
+    return {uid: "u1", emailVerified: true} as admin.auth.UserRecord;
+  });
+  fakeDb(t, store, {
+    walls: (filters) => filters.some(([field, value]) => field === "email" && value === "artist@example.com") ? 1 : 0,
+  });
+
+  const result = await call("u1", "Artist@Example.com");
+  assert.deepEqual(result.newBadges, [{id: "creator", coins: 50}]);
+  assert.equal(store.user.coins, 60);
+  assert.equal(authLookups, 1);
+});
+
+test("checkBadges: an email with a slash does not crash or query legacyCreatorUids", async (t) => {
+  const store = baseStore();
+  store.user.coinState = {};
+  const docReads: string[] = [];
+  let authLookups = 0;
+  t.mock.method(admin.auth(), "getUserByEmail", async () => {
+    authLookups += 1;
+    return {uid: "u1", emailVerified: true} as admin.auth.UserRecord;
+  });
+  fakeDb(t, store, {walls: 1}, undefined, undefined, undefined, (path) => docReads.push(path));
+
+  assert.deepEqual((await call("u1", "a/b@example.com")).newBadges, []);
+  assert.equal(store.user.coins, 10);
+  assert.equal(authLookups, 0);
+  assert.ok(!docReads.some((path) => path.startsWith("legacyCreatorUids/")));
+});
+
+test("checkBadges: no Auth or legacyCreatorUids lookup when user has no approved walls", async (t) => {
+  const store = baseStore();
+  store.user.coinState = {};
+  const docReads: string[] = [];
+  let authLookups = 0;
+  t.mock.method(admin.auth(), "getUserByEmail", async () => {
+    authLookups += 1;
+    return {uid: "u1", emailVerified: true} as admin.auth.UserRecord;
+  });
+  fakeDb(t, store, {walls: 0}, undefined, undefined, undefined, (path) => docReads.push(path));
+
+  assert.deepEqual((await call()).newBadges, []);
+  assert.equal(authLookups, 0);
+  assert.ok(!docReads.some((path) => path.startsWith("legacyCreatorUids/")));
+});
+
+test("checkBadges: missing Auth user skips creator only, transient Auth error rejects", async (t) => {
+  const missingStore = baseStore();
+  missingStore.user.coinState = {streakBest: 7};
+  fakeDb(t, missingStore, {walls: 1});
+  t.mock.method(admin.auth(), "getUserByEmail", async () => {
+    throw Object.assign(new Error("not found"), {code: "auth/user-not-found"});
+  });
+  assert.deepEqual((await call()).newBadges, [{id: "week_warrior", coins: 25}]);
+  assert.equal(missingStore.user.coins, 35);
+
+  const errorStore = baseStore();
+  errorStore.user.coinState = {streakBest: 7};
+  fakeDb(t, errorStore, {walls: 1});
+  t.mock.method(admin.auth(), "getUserByEmail", async () => {
+    throw new Error("Auth unavailable");
+  });
+  await assert.rejects(() => call(), /Auth unavailable/);
+  assert.deepEqual(errorStore.user.badges, []);
+  assert.equal(errorStore.user.coins, 10);
+  assert.deepEqual(errorStore.ledger, {});
+});
+
 test("checkBadges: creator keeps its coins, grants no XP or new cosmetics, preserves historical ownership", async (t) => {
   const now = 1_700_000_000_000;
   t.mock.method(Date, "now", () => now);
@@ -258,6 +385,7 @@ test("checkBadges: creator keeps its coins, grants no XP or new cosmetics, prese
   store.user.xpWeek = {weekKey: weekKey(now), xp: 500};
   store.privateEconomy = {rev: 4, inventory: {owned: {theme_rose: 123}}};
   fakeDb(t, store, {walls: 1});
+  mockEmailOwner(t, "u1");
   const result = await call();
   assert.deepEqual(result.newBadges, [{id: "creator", coins: 50}]);
   assert.equal(result.currentBalance, 60);
@@ -400,6 +528,7 @@ test("checkBadges: failed early Auth lookup skips only veteran and a later check
     if (authLookups === 1) throw new Error("Auth unavailable");
     return now - 40 * 86_400_000;
   });
+  mockEmailOwner(t, "u1");
   fakeDb(t, store, {walls: 1}, () => {
     store.user.coinState = {streakBest: 7};
   });
@@ -578,6 +707,7 @@ test("checkBadges: aggregate counts are capped at each badge threshold", async (
   t.mock.method(badgeIo, "accountCreatedMs", async () => now);
   const limits: [string, number | undefined][] = [];
   const gets: [string, number | undefined][] = [];
+  mockEmailOwner(t, "u1");
   fakeDb(t, store, {"walls": 40, "coinTransactions": 40, "usersv2/u1/images": 100}, undefined,
     (collection, _filters, limit) => limits.push([collection, limit]),
     (collection, limit) => gets.push([collection, limit]));
