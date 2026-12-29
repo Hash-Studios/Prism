@@ -40,10 +40,10 @@ final class _LoadFailed extends _Phase {
 }
 
 final class _Ready extends _Phase {
-  const _Ready(this.packs, {this.failed = false});
+  const _Ready(this.packs, {this.failure});
 
   final List<CoinPack> packs;
-  final bool failed;
+  final CoinPackFailed? failure;
 }
 
 final class _Purchasing extends _Phase {
@@ -186,7 +186,7 @@ class _CoinPacksSheetState extends State<CoinPacksSheet> {
         final CoinPackGranted granted => _Granted(granted),
         CoinPackPending() => const _Pending(),
         CoinPackCancelled() => _Ready(packs),
-        CoinPackFailed() => _Ready(packs, failed: true),
+        final CoinPackFailed failure => _Ready(packs, failure: failure),
       };
     });
     if (result is CoinPackGranted) PrismHaptics.success();
@@ -213,15 +213,15 @@ class _CoinPacksSheetState extends State<CoinPacksSheet> {
         child: Text(l10n.coinPacksLoadFailed, textAlign: TextAlign.center, style: PrismTextStyles.body(context)),
         actions: <Widget>[PrismButton(label: l10n.coinPacksRetry, expand: true, onPressed: _retry)],
       ),
-      _Ready(:final List<CoinPack> packs, :final bool failed) => _body(
+      _Ready(:final List<CoinPack> packs, :final CoinPackFailed? failure) => _body(
         context,
         message: intro,
         child: _packView(
           context,
           packs: packs,
-          failedText: failed
+          failedText: failure != null
               ? Text(
-                  l10n.coinPacksFailed,
+                  failure.isTestPurchase ? l10n.coinPacksTestPurchase : l10n.coinPacksFailed,
                   textAlign: TextAlign.center,
                   style: PrismTextStyles.caption(context).copyWith(color: scheme.error),
                 )

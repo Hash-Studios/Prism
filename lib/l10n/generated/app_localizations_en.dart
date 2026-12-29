@@ -16742,6 +16742,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'We could not add coins for this purchase. If the store charged you, contact support in Settings.';
 
   @override
+  String get coinPacksTestPurchase => 'This was a test purchase. You were not charged, and no coins were added.';
+
+  @override
   String get coinPacksDone => 'Done';
 
   @override

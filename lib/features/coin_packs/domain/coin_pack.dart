@@ -59,6 +59,9 @@ final class CoinPackFailed extends CoinPackPurchaseResult {
 
   final String reason;
 
+  /// A TestFlight or Play test purchase. The store charged nothing, and the server adds no coins for it.
+  bool get isTestPurchase => reason == 'refused_sandbox_not_allowed';
+
   @override
   String get outcome => 'failed';
 }

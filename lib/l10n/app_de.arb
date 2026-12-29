@@ -15867,6 +15867,7 @@
   "@coinPacksSuccess": {"description": "Coins were added after a purchase.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "balance": {"type": "int", "format": "decimalPattern"}}},
   "coinPacksPending": "Dein Kauf ist ausstehend. Deine Münzen kommen, sobald der Store ihn bestätigt.",
   "coinPacksFailed": "Für diesen Kauf konnten wir keine Münzen gutschreiben. Wenn der Store dir etwas berechnet hat, wende dich in den Einstellungen an den Support.",
+  "coinPacksTestPurchase": "Das war ein Testkauf. Dir wurde nichts berechnet und es wurden keine Münzen gutgeschrieben.",
   "coinPacksDone": "Fertig",
   "coinPacksBuyCoins": "Münzen kaufen",
   "coinPacksEarnInRewards": "Verdiene Münzen kostenlos unter Belohnungen",

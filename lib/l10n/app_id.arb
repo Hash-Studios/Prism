@@ -16057,6 +16057,7 @@
   "@coinPacksSuccess": {"description": "Coins were added after a purchase.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "balance": {"type": "int", "format": "decimalPattern"}}},
   "coinPacksPending": "Pembelian Anda tertunda. Koin masuk setelah toko mengonfirmasinya.",
   "coinPacksFailed": "Kami tidak dapat menambahkan koin untuk pembelian ini. Jika toko menagih Anda, hubungi dukungan di Setelan.",
+  "coinPacksTestPurchase": "Ini pembelian uji coba. Anda tidak ditagih dan tidak ada koin yang ditambahkan.",
   "coinPacksDone": "Selesai",
   "coinPacksBuyCoins": "Beli koin",
   "coinPacksEarnInRewards": "Dapatkan koin gratis di Hadiah",

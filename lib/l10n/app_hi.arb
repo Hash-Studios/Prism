@@ -16847,6 +16847,8 @@
   "@coinPacksPending": {"description": "The store has not confirmed the purchase yet."},
   "coinPacksFailed": "इस खरीद के सिक्के हम नहीं जोड़ पाए। अगर स्टोर ने पैसे लिए हैं, तो सेटिंग्स में सपोर्ट से संपर्क करें।",
   "@coinPacksFailed": {"description": "Coins could not be added for a purchase."},
+  "coinPacksTestPurchase": "यह एक टेस्ट खरीद थी। आपसे पैसे नहीं लिए गए और कोई सिक्के नहीं जोड़े गए।",
+  "@coinPacksTestPurchase": {"description": "A TestFlight or Play test purchase. The store took no money and the user gets no coins."},
   "coinPacksDone": "हो गया",
   "@coinPacksDone": {"description": "Button that closes the coin pack sheet."},
   "coinPacksBuyCoins": "सिक्के खरीदें",

@@ -5022,6 +5022,7 @@
   "@coinPacksSuccess": {"description": "Coins were added after a purchase.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "balance": {"type": "int", "format": "decimalPattern"}}},
   "coinPacksPending": "Tu compra está pendiente. Tus monedas llegan cuando la tienda la confirme.",
   "coinPacksFailed": "No pudimos añadir monedas por esta compra. Si la tienda te cobró, contacta con soporte en Ajustes.",
+  "coinPacksTestPurchase": "Fue una compra de prueba. No se te cobró nada y no se añadieron monedas.",
   "coinPacksDone": "Listo",
   "coinPacksBuyCoins": "Comprar monedas",
   "coinPacksEarnInRewards": "Gana monedas gratis en Recompensas",
