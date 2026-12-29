@@ -126,6 +126,9 @@ class DeleteAccountService {
 
   static Future<void> _reauthenticateWithProvider() async {
     final Set<String> providerIds = await signedInProviderIds();
+    // Only the Google Play reviewer has a password. A Google prompt would ask to add that account to the phone, which
+    // Play refuses. The server still refuses a sign-in older than 5 minutes.
+    if (providerIds.contains(EmailAuthProvider.PROVIDER_ID)) return;
     if (providerIds.contains('apple.com')) {
       await globalAppleAuth.reauthenticateCurrentUser();
     } else {

@@ -424,6 +424,27 @@ void main() {
     expect(await providers, <String>{'apple.com'});
   });
 
+  test('the reviewer account is deleted without a Google prompt', () async {
+    // No Google or Apple plugin is set up here, so a prompt would throw.
+    TestFirebaseAuth.instance.providerIds = <String>['google.com', 'password'];
+    final service = DeleteAccountService(
+      deleteOnServer: () async => calls.add('server'),
+      signOut: () async => true,
+      clearLocalData: (_) async {},
+    );
+
+    expect(await service.deleteAccount(), isTrue);
+    expect(calls, <String>['server']);
+  });
+
+  test('a Google account still confirms with Google before the deletion', () async {
+    TestFirebaseAuth.instance.providerIds = <String>['google.com'];
+    final service = DeleteAccountService(deleteOnServer: () async => calls.add('server'), signOut: () async => true);
+
+    await expectLater(service.deleteAccount(), throwsA(anything));
+    expect(calls, isEmpty);
+  });
+
   test('a Firebase startup that never finishes stops before any reauthentication', () async {
     await expectLater(
       DeleteAccountService.signedInProviderIds(firebaseReady: () async => false, currentUser: () => null),

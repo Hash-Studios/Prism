@@ -110,6 +110,14 @@ String googleSignInErrorMessage(Object error, AppLocalizations l10n, {TargetPlat
   return genericSignInErrorMessage(l10n);
 }
 
+/// The toast text for a reviewer sign-in error. English, like the reviewer sheet.
+String reviewerSignInErrorMessage(Object error, AppLocalizations l10n) {
+  const Set<String> refused = <String>{'invalid-credential', 'wrong-password', 'user-not-found', 'invalid-email'};
+  if (error is FirebaseAuthException && refused.contains(error.code)) return 'Wrong email or password.';
+  if (_isConnectionError(error)) return 'Sign-in failed. Check your connection and try again.';
+  return genericSignInErrorMessage(l10n);
+}
+
 typedef _GoogleSignInResult = ({UserCredential credential, String? name, String? photoUrl});
 
 class GoogleAuth {
@@ -248,6 +256,37 @@ class GoogleAuth {
         );
       }
       logger.e('signInWithGoogle failed', tag: 'GoogleAuth', error: e, stackTrace: st);
+      rethrow;
+    }
+  }
+
+  /// For Google Play review only. An email and password need no Google account on the reviewer's phone, which Play
+  /// refuses. It never creates an account, and after the password it runs the same setup as [signInWithGoogle].
+  Future<SignInOutcome> signInAsReviewer({required String email, required String password}) async {
+    final SignInSession session = SignInSession();
+    if (await _authOrWait() == null) throw const FirebaseUnavailableException();
+    session.bindAuthenticatedUid(() => _auth.currentUser?.uid);
+    bool firebaseSignedIn = false;
+    try {
+      final UserCredential credential = await _auth.signInWithEmailAndPassword(email: email, password: password);
+      firebaseSignedIn = true;
+      final User? user = credential.user;
+      if (user == null) throw StateError('Firebase user missing after reviewer sign-in.');
+      session.acceptCredential(user);
+      await completeSignIn(
+        user: user,
+        displayName: _resolvedDisplayName(null, user),
+        email: _resolvedEmail(user),
+        photoUrl: photoOrPlaceholder(user.photoURL),
+        sourceTagPrefix: 'auth.reviewer_signin',
+        messaging: _messaging,
+        session: session,
+      );
+      session.requireCurrent();
+      return SignInOutcome.signedIn;
+    } catch (error, stackTrace) {
+      if (firebaseSignedIn) await _rollbackSignIn(session);
+      logger.w('signInAsReviewer failed', tag: 'GoogleAuth', error: error, stackTrace: stackTrace);
       rethrow;
     }
   }
