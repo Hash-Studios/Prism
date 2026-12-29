@@ -531,8 +531,8 @@ function mockStore(t: test.TestContext, store: Store, options: {wallEvidence?: b
   });
   t.mock.method(db, "collection", (name: string) => {
     if (options.wallEvidence && name === "walls") {
-      return {where: (_field: string, _operator: string, email: string) => ({get: async () => ({docs: [...store]
-        .filter(([path, wall]) => path.startsWith("walls/") && wall.email === email)
+      return {where: (field: string, _operator: string, value: unknown) => ({get: async () => ({docs: [...store]
+        .filter(([path, wall]) => path.startsWith("walls/") && wall[field] === value)
         .map(([path, wall]) => ({id: path.split("/").pop(), data: () => wall}))})})};
     }
     if (options.wallEvidence && name === "studioRuns") {
@@ -601,7 +601,7 @@ test("awardCoins firstWallpaperUpload: a Studio provenance read failure awards n
 test("awardCoins firstWallpaperUpload: an approved community wall qualifies", async (t) => {
   const store: Store = new Map([
     ["usersv2/user-1", userDoc()],
-    ["walls/COMMUNITY1", {email: "artist@example.com", review: true}],
+    ["walls/COMMUNITY1", {email: "artist@example.com", creatorUid: "user-1", review: true}],
   ]);
   mockStore(t, store, {wallEvidence: true});
 
@@ -614,7 +614,7 @@ test("awardCoins firstWallpaperUpload: an approved community wall qualifies", as
 test("awardCoins firstWallpaperUpload: an unverified origin-studio claim qualifies as a community wall", async (t) => {
   const store: Store = new Map([
     ["usersv2/user-1", userDoc()],
-    ["walls/SPOOFED1234", {email: "artist@example.com", review: true, origin: "studio",
+    ["walls/SPOOFED1234", {email: "artist@example.com", creatorUid: "user-1", review: true, origin: "studio",
       studioRunId: "d20261012", studioCandidateId: "d20261012-0"}],
     ["studioRuns/d20261012/candidates/d20261012-0", {wallId: "OTHERWALL1"}],
   ]);
@@ -1666,7 +1666,7 @@ test("routine one-time XP ignores coin prices, Pro and legacy conversion, preser
             profilePhoto: "photo", xpWeek: {weekKey: weekKey(now), xp: 10}},
           [PRIVATE]: {rev: 2, inventory: {owned: {theme_rose: 123}}},
           [ECONOMY_CONFIG_DOC]: {award: {firstWallpaperUpload: coins, profileCompletion: coins}, xp: {perCoinEarned: 10}},
-          "walls/approved": {email: "artist@example.com", review: true},
+          "walls/approved": {email: "artist@example.com", creatorUid: "user-1", review: true},
         });
         const profile = await awardCoins.run(awardRequest({action: "profileCompletion"}));
         assert.equal(profile.delta, coins);

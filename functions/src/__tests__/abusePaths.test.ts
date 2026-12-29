@@ -561,10 +561,23 @@ test("awardCoins firstWallpaperUpload: accepts an approved legacy wall without a
     if (priorRepo !== undefined) process.env.GH_REPO_WALLS = priorRepo;
     if (priorOwner !== undefined) process.env.GH_USERNAME = priorOwner;
   });
-  const store = fakeStore(t, {"usersv2/u": {coins: 0}}, [{email: "a@b.c", review: true}]);
+  const store = fakeStore(t, {"usersv2/u": {coins: 0}}, [{email: "a@b.c", creatorUid: "u", review: true}]);
   const req = {auth: {uid: "u", token: {email: "a@b.c"}}, data: {action: "firstWallpaperUpload", sourceTag: "t"}};
   assert.equal((await run(awardCoins, req)).delta, 50);
   assert.equal(store.get("usersv2/u")?.coins, 50);
+});
+
+test("awardCoins firstWallpaperUpload: an approved wall pays its owner after an email change, and nobody else", async (t) => {
+  withWallsRepo(t);
+  const award = async (wall: Doc, token: Doc) => {
+    t.mock.reset();
+    const store = fakeStore(t, {"usersv2/u": {coins: 0}}, [{email: "a@b.c", review: true, ...wall}]);
+    await run(awardCoins, {auth: {uid: "u", token}, data: {action: "firstWallpaperUpload", sourceTag: "t"}});
+    return store.get("usersv2/u")?.coins;
+  };
+  assert.equal(await award({creatorUid: "u"}, {email: "new@b.c"}), 50);
+  assert.equal(await award({creatorUid: "someone-else"}, {email: "a@b.c", email_verified: true}), 0);
+  assert.equal(await award({}, {email: "a@b.c", email_verified: false}), 0);
 });
 
 const completeProfile = {

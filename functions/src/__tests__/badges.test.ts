@@ -234,15 +234,15 @@ test("checkBadges: awards coin badges once, credits coins and writes the ledger"
   assert.equal(Object.keys(store.ledger).length, 3);
 });
 
-test("checkBadges: creator coins cannot be farmed with a forged profile email", async (t) => {
+test("checkBadges: the creator badge needs a wall with the caller's creatorUid, whatever the emails say", async (t) => {
   const store = baseStore();
   store.user.coinState = {};
   store.user.email = "creator@example.com";
   t.mock.method(Date, "now", () => 1_700_000_000_000);
-  fakeDb(t, store, {walls: (filters) => filters.some(([field, value]) =>
-    field === "email" && value === "attacker@example.com") ? 0 : 1});
+  // The wall has this email and another owner.
+  fakeDb(t, store, {walls: (filters) => filters.some(([field, value]) => field === "creatorUid" && value === "u1") ? 0 : 1});
 
-  const result = await call("u1", "attacker@example.com");
+  const result = await call("u1", "creator@example.com");
 
   assert.deepEqual(result.newBadges, []);
   assert.equal(store.user.coins, 10);

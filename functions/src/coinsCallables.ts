@@ -286,8 +286,8 @@ function thumbnailUploadPath(rawUrl: unknown, owner: string, repo: string): stri
 async function hasSubmittedWall(callerUid: string, emails: string[]): Promise<boolean> {
   const owner = str(process.env.GH_USERNAME);
   const repo = str(process.env.GH_REPO_WALLS);
-  for (const email of emails) {
-    const walls = await db.collection(WALLS).where("email", "==", email).get();
+  for (const [field, value] of [["creatorUid", callerUid], ...emails.map((email) => ["email", email])]) {
+    const walls = await db.collection(WALLS).where(field, "==", value).get();
     for (const wall of walls.docs) {
       const data = wall.data();
       if (await isStudioWall(wall.id, data)) continue;
@@ -301,7 +301,8 @@ async function hasSubmittedWall(callerUid: string, emails: string[]): Promise<bo
         if (await verifiedUploadOwner(candidate) === callerUid) return true;
         continue;
       }
-      if (data.review === true) return true;
+      // Only the server sets creatorUid. An email is no proof of ownership: anyone can sign up with one they do not own.
+      if (data.review === true && data.creatorUid === callerUid) return true;
       const path = owner !== "" && repo !== "" ? thumbnailUploadPath(data.wallpaper_thumb, owner, repo) : null;
       if (path === null) continue;
       const uploads = await db.collection(UPLOADS).where("path", "==", path).get();
