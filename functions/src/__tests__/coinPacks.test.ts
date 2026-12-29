@@ -86,9 +86,9 @@ function setup(t: TestContext, options: SetupOptions = {}) {
   return {store, fetches, sandboxHeaders};
 }
 
-const callVerify = (uid: string, transactionId: unknown) =>
+const callVerify = (uid: string, transactionId: unknown, token: Doc = {}) =>
   verifyCoinPurchase.run({
-    auth: {uid, token: {firebase: {sign_in_provider: "google.com"}}},
+    auth: {uid, token: {firebase: {sign_in_provider: "google.com"}, ...token}},
     data: {transactionId},
   } as never);
 
@@ -221,6 +221,20 @@ test("verifyCoinPurchase: a sandbox purchase is refused in production", async (t
   assert.deepEqual(await callVerify("u", "1000000111"), {status: "refused", reason: "sandbox_not_allowed"});
   assert.equal(coinsOf(store, "u"), 50);
   assert.equal(store.has("coinPackReceipts/1000000111"), false);
+});
+
+test("verifyCoinPurchase: an admin's sandbox purchase grants in production, once, and is logged as sandbox", async (t) => {
+  const {store} = setup(t, {
+    seed: {"admin_users/admin@example.com": {}},
+    customer: customerWith("prism_coins_300", [entry({is_sandbox: true})]),
+  });
+  const unverified = {email: "admin@example.com", email_verified: false};
+  assert.deepEqual(await callVerify("u", "1000000111", unverified), {status: "refused", reason: "sandbox_not_allowed"});
+  const admin = {email: "admin@example.com", email_verified: true};
+  assert.deepEqual(await callVerify("u", "1000000111", admin), {status: "granted", coins: 330, balance: 380});
+  assert.deepEqual(await callVerify("u", "1000000111", admin), {status: "already_granted", coins: 330, balance: 380});
+  assert.equal(store.get("coinPackReceipts/1000000111")?.environment, "sandbox");
+  assert.equal(store.get("coinTransactions/ctx_coinpack_1000000111")?.environment, "sandbox");
 });
 
 test("verifyCoinPurchase: a sandbox purchase grants in dev and is logged as sandbox", async (t) => {
