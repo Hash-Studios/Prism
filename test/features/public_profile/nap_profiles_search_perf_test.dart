@@ -251,7 +251,11 @@ void main() {
       };
 
       final Future<PublicProfileEntity?> pending = repo.watchProfile('OldHandle').first;
-      await pumpEventQueue();
+      // The saved profile is read from disk first. The gate holds a sequential second query back, so it never reaches 2.
+      final Stopwatch waited = Stopwatch()..start();
+      while (client.maxConcurrentQueries < 2 && waited.elapsed < const Duration(seconds: 5)) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
       expect(client.maxConcurrentQueries, 2);
       gate.complete();
 

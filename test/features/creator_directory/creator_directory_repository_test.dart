@@ -382,10 +382,14 @@ void main() {
         );
         final CreatorPage staleImmediate = await swrRepo.fetchPage(limit: 2);
         expect(staleImmediate.creators.map((c) => c.uid).toList(), <String>['a', 'b']);
-        await pumpEventQueue();
-        await Future<void>.delayed(const Duration(milliseconds: 20));
 
-        final CreatorPage afterRevalidate = await swrRepo.fetchPage(limit: 2);
+        // The background refresh writes real files, so its length depends on the machine.
+        CreatorPage afterRevalidate = await swrRepo.fetchPage(limit: 2);
+        final Stopwatch waited = Stopwatch()..start();
+        while (afterRevalidate.creators.first.uid != 'c' && waited.elapsed < const Duration(seconds: 5)) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+          afterRevalidate = await swrRepo.fetchPage(limit: 2);
+        }
         expect(afterRevalidate.creators.map((c) => c.uid).toList(), <String>['c']);
       },
     );
