@@ -8,6 +8,7 @@ import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/platform/system_color_schemes.dart';
 import 'package:Prism/core/platform/wallpaper_error_messages.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/features/wallpaper_history/wallpaper_history.dart';
@@ -189,6 +190,45 @@ class WallpaperService {
 
   /// Turns a local file into a content URI. The Android system cropper cannot read a file path.
   static const MethodChannel _cropChannel = MethodChannel('prism/wallpaper_crop');
+
+  /// Lets Android prepare the picture that [setWallpaper] will use, so the set takes less time.
+  ///
+  /// It uses only a file that is already on the phone. For a Prism wall that needs a grant, that is the original this
+  /// account has. It never downloads and never reports an error, because a set without it still works.
+  static Future<void> prewarm(String source, {String? wallpaperId, WallpaperSource? wallpaperSource}) async {
+    if (defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final File? file;
+      if (OriginalAccessService.requiresGrant(source, wallpaperId, wallpaperSource)) {
+        if (wallpaperId == null || wallpaperId.isEmpty) return;
+        final File? downloaded = getIt.isRegistered<DownloadedWallIndex>()
+            ? await getIt<DownloadedWallIndex>().localFileForIdentity(id: wallpaperId, source: WallpaperSource.prism)
+            : null;
+        file = downloaded ?? await OfflineAssetStore.instance.lookup('${WallpaperSource.prism.wireValue}:$wallpaperId');
+      } else {
+        file = await resolveToLocalFile(
+          source,
+          allowNetwork: false,
+          wallpaperId: wallpaperId,
+          wallpaperSource: wallpaperSource,
+        );
+      }
+      if (file == null) return;
+      // The target does not change the prepared picture. The scale mode does, so it must match [WallpaperFit.fill].
+      await aw.AsyncWallpaper.prewarmWallpaper(
+        aw.StaticWallpaperRequest(
+          source: aw.WallpaperSource.filePath(file.path),
+          target: aw.WallpaperTarget.both,
+          scaleMode: aw.WallpaperScaleMode.centerCrop,
+          strategy: aw.WallpaperApplyStrategy.direct,
+        ),
+      );
+    } on OfflineAssetUnavailableException {
+      // The picture is not on the phone yet. The set downloads it.
+    } catch (error, stackTrace) {
+      logger.w('WallpaperService: could not prepare the image', error: error, stackTrace: stackTrace);
+    }
+  }
 
   /// Sets [source] on [target].
   ///

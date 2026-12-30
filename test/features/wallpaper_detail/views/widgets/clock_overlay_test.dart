@@ -2070,6 +2070,16 @@ void main() {
       expect(find.byKey(const ValueKey<String>('my-icons')), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+    testWidgets('a plain preview of a local file prepares it for Set', (tester) async {
+      final List<String?> prepared = <String?>[];
+      aw.AsyncWallpaper.debugSetPrewarmHandler((request) async {
+        prepared.add(request.source.filePath);
+        return true;
+      });
+      await _pumpPreview(tester);
+      expect(prepared, <String>[_previewPath]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
     testWidgets('Android plain preview sets lock, home and both through the Set button', (tester) async {
       app_state.prismUser = app_constants.createGuestPrismUser()
         ..id = 'clock-preview-user'

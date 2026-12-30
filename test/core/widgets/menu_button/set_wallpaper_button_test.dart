@@ -949,6 +949,41 @@ void main() {
     await tester.pumpAndSettle(const Duration(seconds: 2));
   });
 
+  testWidgets('opening the Set screen prepares the picture, except when Set will use a rendered copy', (tester) async {
+    final List<String?> prepared = <String?>[];
+    aw.AsyncWallpaper.debugSetClient(_Client());
+    aw.AsyncWallpaper.debugSetPrewarmHandler((request) async {
+      prepared.add(request.source.filePath);
+      return true;
+    });
+    await pumpButton(tester);
+    await openSetScreen(tester);
+    expect(prepared, <String>[wallFilePath]);
+    await setOn(tester, WallpaperTarget.home);
+    expect(prepared, hasLength(1));
+
+    prepared.clear();
+    await pumpButton(tester, prepareAuthorized: (source) async => source);
+    await openSetScreen(tester);
+    expect(setScreen, findsOneWidget);
+    expect(prepared, isEmpty);
+  });
+
+  testWidgets('a set without the Set screen does not prepare the picture first', (tester) async {
+    final List<aw.StaticWallpaperRequest> prepared = <aw.StaticWallpaperRequest>[];
+    final _Client client = _Client();
+    aw.AsyncWallpaper.debugSetClient(client);
+    aw.AsyncWallpaper.debugSetPrewarmHandler((request) async {
+      prepared.add(request);
+      return true;
+    });
+    await pumpButton(tester, target: WallpaperTarget.lock);
+    await tester.tap(find.bySemanticsLabel(RegExp('^${l10n.coreSetWallpaper}')));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(client.requests, hasLength(1));
+    expect(prepared, isEmpty);
+  });
+
   const List<(WallpaperTarget, aw.WallpaperTarget)> targetCases = <(WallpaperTarget, aw.WallpaperTarget)>[
     (WallpaperTarget.home, aw.WallpaperTarget.home),
     (WallpaperTarget.lock, aw.WallpaperTarget.lock),

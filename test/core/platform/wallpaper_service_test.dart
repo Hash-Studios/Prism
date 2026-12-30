@@ -236,6 +236,63 @@ void main() {
     expect(client.requests, isEmpty);
   });
 
+  group('prewarm', () {
+    late List<aw.StaticWallpaperRequest> prepared;
+
+    late _FakeClient client;
+
+    setUp(() {
+      prepared = <aw.StaticWallpaperRequest>[];
+      client = _FakeClient(<aw.WallpaperOperationStatus>[aw.WallpaperOperationStatus.applied]);
+      aw.AsyncWallpaper.debugSetClient(client);
+      aw.AsyncWallpaper.debugSetPrewarmHandler((request) async {
+        prepared.add(request);
+        return true;
+      });
+    });
+    tearDown(aw.AsyncWallpaper.debugResetClient);
+
+    test('prepares the same file and crop that the set uses', () async {
+      final File image = await assets.createImage('prewarm.png');
+
+      await WallpaperService.prewarm(image.uri.toString());
+      await WallpaperService.setWallpaper(image.uri.toString(), WallpaperTarget.home, recordHistory: false);
+
+      expect(prepared.single.source.filePath, client.requests.single.source.filePath);
+      expect(prepared.single.scaleMode, client.requests.single.scaleMode);
+      expect(prepared.single.strategy, client.requests.single.strategy);
+    });
+
+    test('does nothing for a picture that is not on the phone, and never downloads it', () async {
+      const String source = 'https://example.test/not-saved.jpg';
+      when(() => assets.cacheManager.getFileFromCache(source)).thenAnswer((_) async => null);
+
+      await WallpaperService.prewarm(source, wallpaperId: 'web', wallpaperSource: WallpaperSource.wallhaven);
+
+      expect(prepared, isEmpty);
+      verifyNever(() => assets.cacheManager.getSingleFile(any()));
+    });
+
+    test('uses the kept original of a Prism wall, never the cached picture of its link', () async {
+      const String link = 'https://example.test/prism-preview.jpg';
+      // The link itself is cached, as after a preview. Only the kept original may be prepared.
+      when(() => assets.cacheManager.getFileFromCache('prism:wall-prewarm')).thenAnswer((_) async => null);
+      await WallpaperService.prewarm(link, wallpaperId: 'wall-prewarm', wallpaperSource: WallpaperSource.prism);
+      expect(prepared, isEmpty);
+
+      final File image = await assets.createImage('prism-original.png');
+      final File kept = await OfflineAssetStore.instance.retain('prism:wall-prewarm', file: image);
+      await WallpaperService.prewarm(link, wallpaperId: 'wall-prewarm', wallpaperSource: WallpaperSource.prism);
+      expect(prepared.single.source.filePath, kept.path);
+    });
+
+    test('a failure stays silent', () async {
+      final File image = await assets.createImage('prewarm-fails.png');
+      aw.AsyncWallpaper.debugSetPrewarmHandler((_) => throw StateError('no codec'));
+      await WallpaperService.prewarm(image.path);
+    });
+  });
+
   test('resolves stale cached originals locally without requesting the network', () async {
     final Directory root = Directory.systemTemp.createTempSync('wallpaper-resolver-test-');
     const MethodChannel pathProvider = MethodChannel('plugins.flutter.io/path_provider');
