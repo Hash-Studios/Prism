@@ -151,6 +151,26 @@ class _UndeletableQueueStore extends _MemoryDurableStore {
   }
 }
 
+/// Holds every delete of a queued request until [release], as a slow disk does.
+class _HeldQueueDeleteStore extends _MemoryDurableStore {
+  final Completer<void> release = Completer<void>();
+
+  @override
+  Future<void> delete(String key) async {
+    if (key.startsWith('queued_job/')) await release.future;
+    await super.delete(key);
+  }
+}
+
+/// Cannot store the request that replaces a refunded one.
+class _NoReplacementQueueStore extends _MemoryDurableStore {
+  @override
+  Future<void> write(String key, Map<String, Object?> value) async {
+    if (key.startsWith('queued_job/') && key.endsWith('-r1')) throw const FileSystemException('disk is full');
+    await super.write(key, value);
+  }
+}
+
 class _UnwritablePendingStore extends _MemoryDurableStore {
   @override
   Future<void> write(String key, Map<String, Object?> value) async {
@@ -1630,6 +1650,69 @@ void main() {
       expect(refunds, <Object?>['spend_user-1_queued-aaa']);
       expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
       expect(find.byType(AiResultView), findsOneWidget);
+    });
+
+    testWidgets('a request that is being cancelled is not sent by a reconnect', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final List<String> posts = <String>[];
+      final _HeldQueueDeleteStore store = _HeldQueueDeleteStore();
+      final AiGenerationRepositoryImpl repo = echoRepo(store, posts);
+      await repo.enqueueGeneration(queuedItem('queued-aaa'));
+      final List<Object?> spends = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: lossySpend(answers: () => true, spends: spends, refunds: <Object?>[]),
+      );
+
+      await tester.ensureVisible(find.text('Cancel'));
+      await tester.tap(find.text('Cancel'));
+      await tester.pump();
+      // The delete is still waiting for the disk when the connection comes back.
+      connectivity.setOnline(true);
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      store.release.complete();
+      await reconnect(tester, connectivity);
+
+      expect(spends, isEmpty, reason: 'a cancelled request is never charged');
+      expect(posts, isEmpty);
+      expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
+    });
+
+    testWidgets('a refunded request that cannot be queued again tells the user', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient(
+          (http.Request request) async => http.Response(jsonEncode(<String, Object?>{'error': 'charge_invalid'}), 402),
+        ),
+        auth: _FakeAuth(),
+        localStore: _NoReplacementQueueStore(),
+      );
+      await repo.enqueueGeneration(queuedItem('queued-aaa').withChargeStarted());
+      final List<Object?> refunds = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: lossySpend(answers: () => true, spends: <Object?>[], refunds: refunds),
+      );
+      final List<String> errors = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (MethodCall call) async {
+        final Object? arguments = call.arguments;
+        if (arguments is Map && arguments['msg'] != null) errors.add('${arguments['msg']}');
+        return true;
+      });
+
+      await reconnect(tester, connectivity);
+
+      expect(refunds, <Object?>['spend_user-1_queued-aaa']);
+      expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
+      expect(errors, isNotEmpty, reason: 'the request is gone, so the user must hear of it');
     });
 
     testWidgets('leaving the page just before a queued request is sent keeps it on the same charge', (tester) async {

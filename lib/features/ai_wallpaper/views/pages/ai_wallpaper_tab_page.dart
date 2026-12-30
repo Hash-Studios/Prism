@@ -170,6 +170,10 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   bool _reconcilingOfflineWork = false;
   String? _submittingQueuedId;
 
+  /// The requests that a cancel takes or took off the queue. A queue pass can still hold a copy that it read from the
+  /// disk before the cancel was written, and it must not send that copy.
+  final Set<String> _cancelledQueuedIds = <String>{};
+
   /// The balance that was too low for the next queued generation. The queue waits until the balance changes.
   int? _queueBlockedAtBalance;
 
@@ -584,8 +588,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     return true;
   }
 
-  static List<QueuedAiGeneration> _visibleQueue(List<QueuedAiGeneration> queue) =>
-      queue.where((QueuedAiGeneration item) => !item.cancelled).toList();
+  List<QueuedAiGeneration> _visibleQueue(List<QueuedAiGeneration> queue) =>
+      queue.where((QueuedAiGeneration item) => !item.cancelled && !_cancelledQueuedIds.contains(item.id)).toList();
 
   /// Gives back the charge of every cancelled request, and forgets the request once the server has answered for good.
   Future<void> _settleCancelledRequests(String ownerId, {required bool Function() ownsSession}) async {
@@ -611,10 +615,11 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
 
   /// Keeps [queued] for a later try after its charge was given back. A refunded charge cannot pay for a new try, so
   /// the request gets a new charge id. The old request can stay on disk when the app closes or the delete fails: the
-  /// next try then writes the same new id again, never a second copy that would be charged too.
-  Future<void> _requeueWithNewCharge(QueuedAiGeneration queued) async {
+  /// next try then writes the same new id again, never a second copy that would be charged too. False when the new
+  /// request is not on disk.
+  Future<bool> _requeueWithNewCharge(QueuedAiGeneration queued) async {
     final QueuedAiGeneration next = queued.withId(queued.nextChargeId);
-    if (!await _safeEnqueueGeneration(next)) return;
+    if (!await _safeEnqueueGeneration(next)) return false;
     if (mounted && app_state.prismUser.id == queued.userId) {
       setState(
         () => _queuedGenerations = <QueuedAiGeneration>[
@@ -624,6 +629,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       );
     }
     await _removeQueued(queued);
+    return true;
   }
 
   Future<void> _safeRetryPendingHistorySync(String userId) async {
@@ -819,17 +825,26 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   }
 
   Future<void> _cancelQueuedGeneration(QueuedAiGeneration queued) async {
-    final List<QueuedAiGeneration> stored = await _safeLoadQueuedGenerations(queued.userId);
-    if (!mounted || queued.id == _submittingQueuedId) return;
-    final QueuedAiGeneration current = stored.where((item) => item.id == queued.id).firstOrNull ?? queued;
-    if (!current.chargeStarted) {
-      await _removeQueued(queued);
-      return;
+    // From here on no queue pass sends it, also while the disk is still busy with the cancel.
+    if (queued.id == _submittingQueuedId || !_cancelledQueuedIds.add(queued.id)) return;
+    bool cancelled = false;
+    try {
+      final List<QueuedAiGeneration> stored = await _safeLoadQueuedGenerations(queued.userId);
+      if (!mounted) return;
+      final QueuedAiGeneration current = stored.where((item) => item.id == queued.id).firstOrNull ?? queued;
+      if (!current.chargeStarted) {
+        cancelled = await _removeQueued(queued);
+        return;
+      }
+      // The coins may be spent, and this entry is the only trace of that charge.
+      cancelled = await _safeEnqueueGeneration(current.asCancelled());
+      if (!cancelled || !mounted) return;
+      setState(() => _queuedGenerations = _queuedGenerations.where((item) => item.id != queued.id).toList());
+      unawaited(_reconcileOfflineWork());
+    } finally {
+      // A cancel that did not reach the disk leaves the request in the queue.
+      if (!cancelled) _cancelledQueuedIds.remove(queued.id);
     }
-    // The coins may be spent, and this entry is the only trace of that charge.
-    if (!await _safeEnqueueGeneration(current.asCancelled()) || !mounted) return;
-    setState(() => _queuedGenerations = _queuedGenerations.where((item) => item.id != queued.id).toList());
-    unawaited(_reconcileOfflineWork());
   }
 
   bool get _isRolloutEligible => aiRolloutEligible(
@@ -1721,10 +1736,9 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         ),
       );
       final bool refunded = refundOutcome == 'refunded' || refundOutcome == 'already_refunded';
-      if (queued != null && queued.chargeStarted && refunded && ownsSession()) {
-        // The server takes a charge for 15 minutes only, so a repeat of an older one fails without a try. Its coins are
-        // back, and the request gets one more try on a new charge.
-        await _requeueWithNewCharge(queued);
+      // The server takes a charge for 15 minutes only, so a repeat of an older one fails without a try. Its coins are
+      // back, and the request gets one more try on a new charge. When it cannot be stored, the failure shows.
+      if (queued != null && queued.chargeStarted && refunded && ownsSession() && await _requeueWithNewCharge(queued)) {
         generationFailed = false;
         return true;
       }
