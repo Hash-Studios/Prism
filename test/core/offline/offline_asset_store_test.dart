@@ -3,11 +3,13 @@ import 'dart:io';
 
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
+import 'package:Prism/features/ios_shortcuts/data/native_asset_paths_store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/file.dart' as cache_file;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _MockCacheManager extends Mock implements BaseCacheManager {}
 
@@ -540,6 +542,40 @@ void main() {
 
       expect(await a.exists(), isTrue);
       expect(await b.exists(), isFalse);
+    });
+
+    group('a published day and night wall', () {
+      late File wall;
+
+      setUp(() async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 3);
+        wall = await store.retain('https://example.test/day.jpg', file: image('day'));
+        await store.retain('b', file: image('b'));
+        await store.retain('c', file: image('c'));
+        await NativeAssetPathsStore.replaceGroup('daynight', <String, String>{
+          'https://example.test/day.jpg': wall.path.substring(assets.path.length + 1),
+        });
+      });
+
+      test('is not evicted to make room, and a store with no other file refuses the new one', () async {
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 3);
+        await store.retain('d', file: image('d'));
+        expect((await store.localPaths()).keys, unorderedEquals(<String>['https://example.test/day.jpg', 'c', 'd']));
+
+        final full = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+        await expectLater(full.retain('e', file: image('e')), throwsA(isA<OfflineAssetStoreLimitException>()));
+        expect(await wall.exists(), isTrue);
+      });
+
+      test('is not evicted by the startup sweep, and can be evicted once it is unpublished', () async {
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+        expect((await store.localPaths()).keys, <String>['https://example.test/day.jpg']);
+
+        await NativeAssetPathsStore.replaceGroup('daynight', const <String, String>{});
+        await store.retain('e', file: image('e'));
+        expect(await wall.exists(), isFalse);
+      });
     });
   });
 }

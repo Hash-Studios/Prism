@@ -286,4 +286,31 @@ void main() {
       expect(await resolver().resolve('abc'), isA<ShortLinkFailed>());
     });
   }
+
+  test('a link saved before the clock moved back is checked again, from memory and from disk', () async {
+    final Directory tempDir = await Directory.systemTemp.createTemp('prism-short-links-clock-');
+    addTearDown(() async {
+      ShortLinkResolver.clearCacheForTesting();
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    final DurableJsonStore disk = DurableJsonStore('short_links', directory: tempDir);
+    DateTime now = DateTime(2026, 12, 30, 12);
+    int calls = 0;
+    bool online = true;
+    final MockClient client = MockClient((_) async {
+      calls++;
+      if (!online) throw const SocketException('offline');
+      return http.Response(jsonEncode(<String, String>{'canonical_url': 'https://prismwalls.com/user/akshay'}), 200);
+    });
+    ShortLinkResolver resolver() => ShortLinkResolver(client: client, diskStore: disk, clock: () => now);
+    await resolver().resolve('abc');
+
+    now = now.subtract(const Duration(days: 1));
+    online = false;
+    expect(await resolver().resolve('abc'), isA<ShortLinkResolved>());
+    expect(calls, 2);
+    ShortLinkResolver.clearCacheForTesting();
+    expect(await resolver().resolve('abc'), isA<ShortLinkResolved>());
+    expect(calls, 3);
+  });
 }

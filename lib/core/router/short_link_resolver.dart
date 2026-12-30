@@ -77,6 +77,12 @@ class ShortLinkResolver {
 
   DateTime _now() => _clock?.call() ?? DateTime.now();
 
+  /// An entry from the future was saved before the clock moved back, so its age is unknown.
+  bool _isFresh(_ResolvedShortLink entry) {
+    final Duration age = _now().difference(entry.cachedAt);
+    return !age.isNegative && age <= cacheTtl;
+  }
+
   Future<ShortLinkResult> resolve(String code) {
     final String shortCode = code.trim();
     if (shortCode.isEmpty) {
@@ -85,9 +91,8 @@ class ShortLinkResolver {
 
     final http.Client client = _client ?? PrismHttpClient.client;
     final _ShortLinkResolveStore store = _storeFor(client);
-    final DateTime now = _now();
     final _ResolvedShortLink? memEntry = store.peek(shortCode);
-    if (memEntry != null && now.difference(memEntry.cachedAt) <= cacheTtl) {
+    if (memEntry != null && _isFresh(memEntry)) {
       store.touch(shortCode);
       return Future<ShortLinkResult>.value(ShortLinkResolved(memEntry.action));
     }
@@ -124,7 +129,7 @@ class ShortLinkResolver {
     if (staleEntry == null && disk != null) {
       final _ResolvedShortLink? diskEntry = await _readDiskEntry(disk, shortCode);
       if (diskEntry != null) {
-        if (_now().difference(diskEntry.cachedAt) <= cacheTtl) {
+        if (_isFresh(diskEntry)) {
           store.writeEntry(shortCode, diskEntry, maxEntries: maxCacheEntries);
           return ShortLinkResolved(diskEntry.action);
         }

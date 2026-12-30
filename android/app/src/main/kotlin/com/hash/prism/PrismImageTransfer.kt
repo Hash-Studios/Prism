@@ -125,10 +125,14 @@ internal object PrismImageTransfer {
         return lastModified?.takeIf { it.isNotEmpty() }
     }
 
-    /** Whether a 206 is still the version that [kept] names, because a server can send a range without checking `If-Range`. */
-    private fun isSameVersion(kept: String, served: String?): Boolean =
-        // An ETag and a date cannot be compared.
-        served == null || served == kept || served.startsWith('"') != kept.startsWith('"')
+    /**
+     * Whether a 206 is still the version that [kept] names, because a server can send a range without checking `If-Range`.
+     * An ETag is compared with the ETag and a date with the date. A server may leave the header out of a 206.
+     */
+    private fun isSameVersion(kept: String, connection: HttpURLConnection): Boolean {
+        val served = connection.getHeaderField(if (kept.startsWith('"')) "ETag" else "Last-Modified")?.trim()
+        return served.isNullOrEmpty() || served == kept
+    }
 
     /** The full image size from a `Content-Range` that starts at [expectedStart], or null when it does not prove one. */
     private fun contentRangeTotal(header: String?, expectedStart: Long): Long? {
@@ -159,10 +163,9 @@ internal object PrismImageTransfer {
         }
         val connection = openConnection(link, headers)
         try {
-            val served = extractValidator(connection)
-            served?.let(onValidator)
+            extractValidator(connection)?.let(onValidator)
             val isPartial = resumeValidator != null && connection.responseCode == HttpURLConnection.HTTP_PARTIAL
-            if (isPartial && !isSameVersion(resumeValidator, served)) {
+            if (isPartial && !isSameVersion(resumeValidator, connection)) {
                 throw ResumeFailedException("The image changed since the kept bytes")
             }
             val expected = connection.contentLengthLong

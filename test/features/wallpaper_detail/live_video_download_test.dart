@@ -495,5 +495,37 @@ void main() {
       await pumpEventQueue();
       expect(cancelled, isTrue);
     });
+
+    test('a changed date is noticed when the retry also adds an ETag', () async {
+      int attempt = 0;
+      final MockClient client = MockClient.streaming((_, _) async {
+        attempt++;
+        return switch (attempt) {
+          1 => http.StreamedResponse(
+            dropped(),
+            200,
+            contentLength: body.length,
+            headers: const <String, String>{'last-modified': 'Tue, 29 Dec 2026 10:00:00 GMT'},
+          ),
+          2 => http.StreamedResponse(
+            Stream<List<int>>.value(List<int>.filled(60, 7)),
+            206,
+            contentLength: 60,
+            headers: const <String, String>{
+              'content-range': 'bytes 40-99/100',
+              'etag': '"v2"',
+              'last-modified': 'Wed, 30 Dec 2026 10:00:00 GMT',
+            },
+          ),
+          _ => complete(),
+        };
+      });
+
+      await http.runWithClient(() async {
+        await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+        expect(await (await downloadLiveVideo(url)).readAsBytes(), body);
+      }, () => client);
+      expect(attempt, 3);
+    });
   });
 }

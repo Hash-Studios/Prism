@@ -12,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class OfflineAssetStore {
   OfflineAssetStore({
@@ -31,6 +32,10 @@ class OfflineAssetStore {
 
   static const int defaultMaxRetainedBytes = 512 * 1024 * 1024;
   static const int defaultMaxRetainedAssets = 500;
+
+  /// The published day and night walls, as `NativeAssetPathsStore` saves them. iOS Shortcuts reads these files while the
+  /// app is closed and has no other source for them, so they are never evicted.
+  static const String _publishedDayNightKey = 'offline.native_asset_paths.daynight';
   static final OfflineAssetStore _defaultInstance = OfflineAssetStore();
   static OfflineAssetStore instance = _defaultInstance;
   static OfflineAssetStore? _testOverride;
@@ -390,15 +395,38 @@ class OfflineAssetStore {
 
   /// Evicts least-recently-used entries until [incomingBytes] for [source] fit, in O(evicted) with the running counters.
   Future<void> _makeRoom(DurableJsonStore manifest, String source, int incomingBytes) async {
+    Set<String>? published;
     while (true) {
       final _RetainedEntry? replaced = _entries[source];
       final int others = _entries.length - (replaced == null ? 0 : 1);
       if (others < maxRetainedAssets && _trackedBytes - (replaced?.bytes ?? 0) + incomingBytes <= maxRetainedBytes) {
         return;
       }
-      final String? victim = _entries.keys.where((String key) => key != source).firstOrNull;
-      if (victim == null) return;
+      final Set<String> kept = published ??= await _publishedFiles();
+      final String? victim = _leastRecentlyUsed(except: source, kept: kept);
+      if (victim == null) {
+        _trackLimitHit('bytes', maxRetainedBytes);
+        throw OfflineAssetStoreLimitException(maxRetainedBytes);
+      }
       await _evictEntry(manifest, victim);
+    }
+  }
+
+  String? _leastRecentlyUsed({required Set<String> kept, String? except}) {
+    for (final MapEntry<String, _RetainedEntry> entry in _entries.entries) {
+      if (entry.key != except && !kept.contains(path.basename(entry.value.file.path))) return entry.key;
+    }
+    return null;
+  }
+
+  /// The names of the retained files that the published day and night walls use.
+  static Future<Set<String>> _publishedFiles() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final Object? decoded = jsonDecode(prefs.getString(_publishedDayNightKey) ?? '{}');
+      return decoded is Map ? decoded.values.whereType<String>().map(path.basename).toSet() : const <String>{};
+    } catch (_) {
+      return const <String>{};
     }
   }
 
@@ -588,9 +616,11 @@ class OfflineAssetStore {
       _entries[entry.key] = entry.value;
       _trackedBytes += entry.value.bytes;
     }
+    Set<String>? published;
     while (_entries.length > maxRetainedAssets || _trackedBytes > maxRetainedBytes) {
-      if (_entries.isEmpty) break;
-      final String oldestKey = _entries.keys.first;
+      final Set<String> kept = published ??= await _publishedFiles();
+      final String? oldestKey = _leastRecentlyUsed(kept: kept);
+      if (oldestKey == null) break;
       final _RetainedEntry? victim = _entries[oldestKey];
       await _evictEntry(manifest, oldestKey);
       if (victim != null) liveFiles.remove(path.normalize(victim.file.path));

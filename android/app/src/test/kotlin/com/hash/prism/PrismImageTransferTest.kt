@@ -311,4 +311,24 @@ internal class PrismImageTransferTest {
 
         assertEquals(false, File(file.parentFile, "${file.name}.part").exists())
     }
+
+    @Test
+    fun `a changed date is noticed when the retry also adds an ETag`() {
+        val first = "Last-Modified: Tue, 29 Dec 2026 10:00:00 GMT"
+        val changed = "Last-Modified: Wed, 30 Dec 2026 10:00:00 GMT"
+        val link = serve { attempt, output ->
+            if (attempt == 2) {
+                output.head("206 Partial Content", 3096, "ETag: \"wall-v2\"", changed, "Content-Range: bytes 1000-4095/4096")
+                output.write(ByteArray(3096))
+            } else {
+                output.head("200 OK", body.size, first)
+                output.write(if (attempt == 1) body.copyOf(1000) else body)
+            }
+        }
+
+        PrismImageTransfer.download(link, file)
+
+        assertEquals(3, requests.get())
+        assertArrayEquals(body, file.readBytes())
+    }
 }

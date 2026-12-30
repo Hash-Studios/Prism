@@ -87,10 +87,10 @@ String? _extractIfRangeValidator(Map<String, String> headers) {
 }
 
 /// Whether a 206 is still the version that [kept] names, because a server can send a range without checking `If-Range`.
+/// An ETag is compared with the ETag and a date with the date. A server may leave the header out of a 206.
 bool _isSameVersion(String kept, Map<String, String> headers) {
-  final String? served = _extractIfRangeValidator(headers);
-  // An ETag and a date cannot be compared.
-  return served == null || served == kept || served.startsWith('"') != kept.startsWith('"');
+  final String served = headers[kept.startsWith('"') ? 'etag' : 'last-modified']?.trim() ?? '';
+  return served.isEmpty || served == kept;
 }
 
 ({int start, int end, int? total})? _parseContentRange(String? header) {
