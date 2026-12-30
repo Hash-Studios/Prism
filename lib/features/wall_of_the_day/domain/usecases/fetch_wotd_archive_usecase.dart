@@ -11,7 +11,8 @@ class FetchWotdArchiveUseCase implements UseCase<List<WotdPastPick>, NoParams> {
   final WallOfTheDayRepository _repository;
 
   @override
-  Future<Result<List<WotdPastPick>>> call(NoParams params) => _repository.fetchRecent();
+  Future<Result<List<WotdPastPick>>> call(NoParams params, {bool forceRefresh = false}) =>
+      _repository.fetchRecent(forceRefresh: forceRefresh);
 
   Future<List<WotdPastPick>?> readCached() => _repository.readCachedRecent();
 }

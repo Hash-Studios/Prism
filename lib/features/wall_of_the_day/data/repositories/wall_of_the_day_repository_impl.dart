@@ -235,9 +235,8 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
               sourceTag: 'wotd.past_picks',
               orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'date', descending: true)],
               limit: limit,
-              cachePolicy: forceRefresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.diskFirst,
-              dedupeWindowMs: forceRefresh ? 0 : 30000,
-              allowPartialDiskPage: true,
+              // The answer is saved as the archive for 24 hours, so an incomplete SDK disk cache must not give it.
+              cachePolicy: FirestoreCachePolicy.serverOnly,
             ),
             (data, docId) => (docId: docId, data: data),
           )
@@ -255,7 +254,8 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
         final List<WotdPastPick>? cached = await _readArchive();
         final List<WotdPastPick>? reconciled = cached == null ? null : _reconcileArchiveRows(rows, resolved, cached);
         if (reconciled != null && _userBlockRepository.blockedCreators == blocked) {
-          await _writeArchive(reconciled);
+          // Some walls did not load, so the next open asks again.
+          await _writeArchive(reconciled, ttlHours: 0);
         }
         if (failures.every(_isTransientFailure)) {
           if (reconciled != null) {
@@ -433,13 +433,13 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
     return cachedPicks;
   }
 
-  Future<void> _writeArchive(List<WotdPastPick> picks) async {
+  Future<void> _writeArchive(List<WotdPastPick> picks, {int ttlHours = 24}) async {
     try {
       final List<Map<String, Object?>> cachedPicks = selectArchiveEntriesWithinBudget(picks);
       await _feedCacheLocal.write(
         source: 'wotd',
         scope: 'archive',
-        ttlHours: 24,
+        ttlHours: ttlHours,
         payload: <String, Object?>{'picks': cachedPicks},
       );
     } catch (error) {
@@ -505,8 +505,8 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
                 FirestoreFilter(field: firestoreDocumentIdField, op: FirestoreFilterOp.whereIn, value: batch),
               ],
               limit: batch.length,
-              cachePolicy: FirestoreCachePolicy.diskFirst,
-              allowPartialDiskPage: true,
+              // A wall that is not in the answer leaves the archive, so an incomplete SDK disk cache must not give it.
+              cachePolicy: FirestoreCachePolicy.serverOnly,
             ),
             (data, docId) => PrismWallDocDto.fromJson(data).toDomain(docId: docId),
           );

@@ -56,19 +56,7 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
       if (generation != _feedGeneration) return Result.success(const <PrismWallpaper>[]);
       // Every Prism wall has a creator, so an unknown block list would hide them all and page through the whole feed.
-      // When offline and a previously verified cached snapshot already exists, serve it instead of failing.
-      if (blocked is UnknownBlockedCreators) {
-        if (refresh) {
-          final ({List<PrismWallpaper> items, bool isStale})? cached = await _readCachedSnapshot(
-            generation: generation,
-            allowOnUnknownBlocks: true,
-          );
-          if (cached != null && cached.items.isNotEmpty) {
-            return Result.success(cached.items, fromCache: true, isStale: true);
-          }
-        }
-        return Result.error(const ServerFailure(wallpaperLoadFailureMessage));
-      }
+      if (blocked is UnknownBlockedCreators) return Result.error(const ServerFailure(wallpaperLoadFailureMessage));
       final List<_PrismRow> traversedRows = <_PrismRow>[];
       final List<PrismWallpaper> visibleWalls = <PrismWallpaper>[];
       String? nextCursor = refresh ? null : _lastDocId;
@@ -86,9 +74,8 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
                 orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
                 startAfterDocId: nextCursor,
                 limit: _pageSize,
-                dedupeWindowMs: 1000,
-                cachePolicy: FirestoreCachePolicy.diskFirst,
-                allowPartialDiskPage: true,
+                // Offline, an incomplete SDK disk cache would replace the saved page or end the list early.
+                cachePolicy: FirestoreCachePolicy.serverOnly,
               ),
               (data, docId) => (docId: docId, doc: PrismWallDocDto.fromJson(data)),
             )
@@ -179,8 +166,7 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
               startAfterDocId: startAfterDocId,
               limit: limit,
               dedupeWindowMs: 1000,
-              cachePolicy: FirestoreCachePolicy.diskFirst,
-              allowPartialDiskPage: true,
+              cachePolicy: FirestoreCachePolicy.memoryFirst,
             ),
             (data, docId) => (docId: docId, doc: PrismWallDocDto.fromJson(data)),
           )
@@ -226,8 +212,7 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
                 startAfterDocId: cursor,
                 limit: limit,
                 dedupeWindowMs: 1000,
-                cachePolicy: FirestoreCachePolicy.diskFirst,
-                allowPartialDiskPage: true,
+                cachePolicy: FirestoreCachePolicy.memoryFirst,
               ),
               (data, docId) => (docId: docId, doc: PrismWallDocDto.fromJson(data)),
             )
@@ -266,8 +251,6 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
           ],
           limit: 50,
           dedupeWindowMs: 1000,
-          cachePolicy: FirestoreCachePolicy.diskFirst,
-          allowPartialDiskPage: true,
         ),
         (data, docId) => (docId: docId, doc: PrismWallDocDto.fromJson(data)),
       );
@@ -327,9 +310,9 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
 
   /// Loads canonical reviewed walls for [wallIds] in `whereIn(30)` batches.
   ///
-  /// Uses [FirestoreCachePolicy.diskFirst] with `allowPartialDiskPage: true` so repeated sessions
-  /// reuse Firestore's local disk cache and revalidate in the background. Hides blocked creators
-  /// and omits any wall id whose identity is ambiguous (multiple docs sharing one `id`).
+  /// Uses [FirestoreCachePolicy.serverOnly] like [fetchCanonicalById], so an SDK disk cache that holds
+  /// only some of the walls never reports the others as missing. Hides blocked creators and omits any
+  /// wall id whose identity is ambiguous (multiple docs sharing one `id`).
   Future<Result<Map<String, PrismWallpaper>>> fetchCanonicalByIds(Iterable<String> wallIds) async {
     final List<String> uniqueIds = wallIds
         .map((String id) => id.trim())
@@ -363,9 +346,7 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
                     FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: batch),
                     const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
                   ],
-                  cachePolicy: FirestoreCachePolicy.diskFirst,
-                  dedupeWindowMs: 30000,
-                  allowPartialDiskPage: true,
+                  cachePolicy: FirestoreCachePolicy.serverOnly,
                 ),
                 (data, docId) => (docId: docId, doc: PrismWallDocDto.fromJson(data)),
               )
@@ -546,13 +527,7 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
     }
   }
 
-  Future<List<PrismWallpaper>?> _readCached({required int generation}) async =>
-      (await _readCachedSnapshot(generation: generation))?.items;
-
-  Future<({List<PrismWallpaper> items, bool isStale})?> _readCachedSnapshot({
-    required int generation,
-    bool allowOnUnknownBlocks = false,
-  }) async {
+  Future<List<PrismWallpaper>?> _readCached({required int generation}) async {
     final snapshot = await _feedCacheLocal.read(source: 'prism', scope: 'main');
     if (generation != _feedGeneration || snapshot == null) return null;
     final payload = toJsonMap(snapshot.payload);
@@ -574,19 +549,17 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
     }
 
     final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
-    if (generation != _feedGeneration) return null;
-    if (blocked is UnknownBlockedCreators && !allowOnUnknownBlocks) return null;
+    if (generation != _feedGeneration || blocked is UnknownBlockedCreators) return null;
     _hasMore = payload['hasMore'] == true;
     final String? cachedLastDocId = payload['lastDocId']?.toString();
     if (cachedLastDocId != null && cachedLastDocId.isNotEmpty) {
       _lastDocId = cachedLastDocId;
     }
 
-    final List<PrismWallpaper> walls = mappedRows.map((row) => row.doc.toDomain(docId: row.docId)).toList();
-    final List<PrismWallpaper> visible = blocked is KnownBlockedCreators
-        ? walls.where((w) => !BlockedCreatorsFilter.hidesCreatorUid(w.core.authorUid, blocked)).toList(growable: false)
-        : walls;
-    return (items: visible, isStale: snapshot.isStale);
+    return mappedRows
+        .map((row) => row.doc.toDomain(docId: row.docId))
+        .where((w) => !BlockedCreatorsFilter.hidesCreatorUid(w.core.authorUid, blocked))
+        .toList(growable: false);
   }
 }
 

@@ -67,6 +67,16 @@ class _ScriptedFeedBloc extends PagedFeedBloc {
   }
 }
 
+/// The saved page arrives when [saved] completes.
+class _SavedPageBloc extends _ScriptedFeedBloc {
+  _SavedPageBloc(super.pages);
+
+  final Completer<PersonalizedFeedPage?> saved = Completer<PersonalizedFeedPage?>();
+
+  @override
+  Future<PersonalizedFeedPage?> readCachedPage() => saved.future;
+}
+
 PersonalizedFeedPage _mixedPage(List<String> ids, {bool hasMore = true}) => PersonalizedFeedPage(
   items: ids
       .map(
@@ -92,6 +102,24 @@ void main() {
     AnalyticsRuntime.instance = analytics;
   });
   tearDown(AnalyticsRuntime.reset);
+
+  test('a saved page that arrives after a refresh does not replace the refreshed page', () async {
+    final bloc = _SavedPageBloc(<int, PersonalizedFeedPage>{
+      1: _mixedPage(<String>['new'], hasMore: false),
+    });
+    addTearDown(bloc.close);
+
+    bloc.add(const PagedFeedEvent.started());
+    await pumpEventQueue();
+    bloc.add(const PagedFeedEvent.refreshRequested());
+    await pumpEventQueue();
+    expect(bloc.state.items.single.id, 'new');
+    bloc.saved.complete(_mixedPage(<String>['old']));
+    await pumpEventQueue();
+
+    expect(bloc.state.items.single.id, 'new');
+    expect(bloc.requested, <int>[1]);
+  });
 
   group('LatestFeedBloc', () {
     late _MockPrismRepository repository;

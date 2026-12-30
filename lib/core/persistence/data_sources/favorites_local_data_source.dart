@@ -4,8 +4,10 @@ import 'package:Prism/core/firestore/dtos/wall_doc_dto.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/local_store.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
-import 'package:Prism/core/wallpaper/wallpaper_core.dart';
+import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
+import 'package:Prism/features/category_feed/data/feed_item_cache_codec.dart';
+import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/logger/logger.dart';
@@ -128,57 +130,20 @@ class FavoritesLocalDataSource {
     final dto = FavouriteWallDocDto.fromJson(data);
     final FavouriteWallEntity mapped = mapFavouriteWallDoc(dto, dto.id);
     if (mapped is! PrismFavouriteWall) return mapped;
-    final bool review = data['review'] == true;
-    final String canonicalDocId = data['firestoreDocumentId']?.toString().trim() ?? '';
     final DateTime? hydratedAt = DateTime.tryParse(data['hydratedAtUtc']?.toString() ?? '')?.toUtc();
-    if (!review ||
-        canonicalDocId.isEmpty ||
-        canonicalDocId == mapped.id ||
-        dto.thumb.isEmpty ||
-        hydratedAt == null ||
-        DateTime.now().toUtc().difference(hydratedAt) > canonicalHydrationTtl) {
-      return mapped;
-    }
-    (_hydratedAtByScope[scope] ??= <String, DateTime>{})[mapped.key] = hydratedAt;
-    final String? authorUid = data['creatorUid']?.toString().trim();
-    final List<String>? tags = data['tags'] is List
-        ? (data['tags']! as List<Object?>).map((e) => e?.toString().trim() ?? '').where((e) => e.isNotEmpty).toList()
-        : null;
-    final PrismWallpaper current = mapped.wallpaper;
-    final WallpaperCore core = current.core;
-    return PrismFavouriteWall(
+    if (hydratedAt == null || DateTime.now().toUtc().difference(hydratedAt) > canonicalHydrationTtl) return mapped;
+    final FeedItemEntity? saved = decodeFeedItem(toJsonMap(data['canonical']));
+    if (saved is! PrismFeedItem || saved.wallpaper.id != mapped.id) return mapped;
+    final hydrated = PrismFavouriteWall(
       id: mapped.id,
       favouritedAt: mapped.favouritedAt,
       pinnedAt: mapped.pinnedAt,
       syncStatus: mapped.syncStatus,
-      wallpaper: PrismWallpaper(
-        core: WallpaperCore(
-          id: core.id,
-          source: core.source,
-          fullUrl: core.fullUrl,
-          thumbnailUrl: core.thumbnailUrl,
-          resolution: core.resolution,
-          sizeBytes: core.sizeBytes,
-          authorName: core.authorName,
-          authorEmail: core.authorEmail,
-          authorUid: (authorUid != null && authorUid.isNotEmpty) ? authorUid : core.authorUid,
-          authorPhoto: core.authorPhoto,
-          authorId: core.authorId,
-          category: core.category,
-          createdAt: core.createdAt,
-          width: core.width,
-          height: core.height,
-          favourites: core.favourites,
-        ),
-        collections: current.collections,
-        tags: (tags != null && tags.isNotEmpty) ? tags : current.tags,
-        review: true,
-        firestoreDocumentId: canonicalDocId,
-        depthTier: current.depthTier,
-        spatial: current.spatial,
-        live: current.live,
-      ),
+      wallpaper: saved.wallpaper,
     );
+    if (!_hasCanonicalPrismFields(hydrated)) return mapped;
+    (_hydratedAtByScope[scope] ??= <String, DateTime>{})[mapped.key] = hydratedAt;
+    return hydrated;
   }
 
   Future<List<FavouriteWallEntity>> _readRawWallSnapshot(String scope) async {
@@ -553,15 +518,8 @@ class FavoritesLocalDataSource {
         wall.key,
         () => DateTime.now().toUtc(),
       );
-      base['firestoreDocumentId'] = wall.wallpaper.firestoreDocumentId;
-      base['review'] = true;
       base['hydratedAtUtc'] = hydratedAt.toIso8601String();
-      if (wall.wallpaper.core.authorUid != null && wall.wallpaper.core.authorUid!.isNotEmpty) {
-        base['creatorUid'] = wall.wallpaper.core.authorUid;
-      }
-      if (wall.wallpaper.tags != null && wall.wallpaper.tags!.isNotEmpty) {
-        base['tags'] = wall.wallpaper.tags;
-      }
+      base['canonical'] = toJsonSafe(encodeFeedItem(PrismFeedItem(id: wall.id, wallpaper: wall.wallpaper)));
     }
     return base;
   }

@@ -209,6 +209,39 @@ void main() {
     expect(canonical.calls, isEmpty, reason: 'offline catch path must pass fetchMissing: false to avoid 8s hang');
   });
 
+  test('the saved copy of a hydrated wall keeps its price, streak lock and AI mark', () async {
+    firestore.walls = <FavouriteWallEntity>[prismFav('paid')];
+    canonical.lookup = (id) async => Result.success(
+      PrismWallpaper(
+        core: _current(id, 'premium').core,
+        collections: const <String>['premium'],
+        title: 'Dunes',
+        review: true,
+        firestoreDocumentId: 'canonical-doc',
+        isStreakExclusive: true,
+        requiredStreakDays: 7,
+        streakShopCoinCost: 50,
+        creatorPrice: 40,
+        isAiGenerated: true,
+        variantGroupId: 'group',
+      ),
+    );
+    await FavouriteWallsRepositoryImpl(firestore, local, unusedGuestStore(), canonical).fetchFavourites(userId: 'user');
+    await pumpEventQueue();
+
+    final restarted = FavouriteWallsRepositoryImpl(firestore, local, unusedGuestStore(), canonical);
+    final wall = (await restarted.fetchFavourites(userId: 'user')).data!.single as PrismFavouriteWall;
+
+    expect(canonical.calls, <String>['paid'], reason: 'the saved copy answers the second open');
+    expect(wall.wallpaper.creatorPrice, 40);
+    expect(wall.wallpaper.isStreakExclusive, isTrue);
+    expect(wall.wallpaper.requiredStreakDays, 7);
+    expect(wall.wallpaper.streakShopCoinCost, 50);
+    expect(wall.wallpaper.isAiGenerated, isTrue);
+    expect(wall.wallpaper.title, 'Dunes');
+    expect(wall.wallpaper.variantGroupId, 'group');
+  });
+
   test('persisted canonical hydration skips already-hydrated walls on cold start and hydrates only deltas', () async {
     final saved = PrismWallpaper(
       core: const WallpaperCore(
@@ -324,8 +357,7 @@ void main() {
     }
     expect(batchFirestore.querySpecs, hasLength(3));
     for (final spec in batchFirestore.querySpecs) {
-      expect(spec.cachePolicy, FirestoreCachePolicy.diskFirst);
-      expect(spec.allowPartialDiskPage, isTrue);
+      expect(spec.cachePolicy, FirestoreCachePolicy.serverOnly);
       final idFilter = spec.filters.singleWhere((f) => f.field == 'id');
       expect(idFilter.op, FirestoreFilterOp.whereIn);
       expect((idFilter.value! as List<Object?>).length, lessThanOrEqualTo(30));

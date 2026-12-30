@@ -115,13 +115,14 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
 
   Future<void> _onStarted(_Started event, Emitter<PagedFeedState> emit) async {
     if (state.status == LoadStatus.initial) {
+      final int loadVersion = _loadVersion;
       PersonalizedFeedPage? cached;
       try {
         cached = await readCachedPage();
       } catch (_) {
         cached = null;
       }
-      if (_isClosing || emit.isDone) return;
+      if (loadVersion != _loadVersion || _isClosing || emit.isDone) return;
       if (cached != null && cached.items.isNotEmpty) {
         final List<FeedItemEntity> unique = _uniqueItems(cached.items);
         final int shown = _visibleCount(unique);

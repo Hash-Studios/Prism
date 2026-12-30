@@ -118,14 +118,9 @@ Future<List<FavouriteWallEntity>> hydratePrismFavourites(
         if (result != null && result.isSuccess) {
           final Map<String, PrismWallpaper> canonicalById = result.data ?? const <String, PrismWallpaper>{};
           final bool commit = cache != null && (canCommitCache == null || canCommitCache());
-          // When diskFirst returns empty for a non-empty batch (e.g. offline cold SDK cache), never cache permanent
-          // misses so a subsequent online pass can retry.
-          final bool allowMissCaching = canonicalById.isNotEmpty;
           for (final MapEntry<String, List<int>> entry in missingIndicesById.entries) {
             final PrismWallpaper? canonical = canonicalById[entry.key];
-            if (commit && (canonical != null || allowMissCaching)) {
-              cache.putIfAbsent(entry.key, canonical);
-            }
+            if (commit) cache.putIfAbsent(entry.key, canonical);
             if (canonical != null && canonical.id == entry.key) {
               for (final int index in entry.value) {
                 hydrated[index] = _withCanonical(walls[index] as PrismFavouriteWall, canonical);
