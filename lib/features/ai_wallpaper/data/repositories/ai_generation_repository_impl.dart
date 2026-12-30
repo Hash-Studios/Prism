@@ -93,6 +93,10 @@ class AiGenerationRepositoryImpl {
   /// Counts the saves of each history record, so a slower write of an older copy never replaces a newer one.
   final Map<String, int> _historyRevisions = <String, int>{};
 
+  /// The history records with a save that has not finished. Until it does, the copy on disk and the copy on the server
+  /// can both be older than the one being saved, so a retry or a fetch must not write either of them.
+  final Map<String, int> _historySavesRunning = <String, int>{};
+
   Duration get _effectiveHistoryTimeout =>
       _requestTimeout < _remoteHistoryTimeout ? _requestTimeout : _remoteHistoryTimeout;
 
@@ -540,22 +544,32 @@ class AiGenerationRepositoryImpl {
   Future<void> _saveHistoryRecord(AiGenerationRecord record, int generation) async {
     final String key = _historyKey(record.userId, record.id);
     final int revision = _historyRevisions[key] = _historyRevision(key) + 1;
-    await _serializeOwnerWrite(record.userId, generation, () async {
-      await _localStore.write(key, _recordJson(record, pending: true));
+    _historySavesRunning[key] = (_historySavesRunning[key] ?? 0) + 1;
+    try {
+      await _serializeOwnerWrite(record.userId, generation, () async {
+        await _localStore.write(key, _recordJson(record, pending: true));
+        if (!_isCurrentGeneration(record.userId, generation)) return;
+        await _trimLocalHistory(record.userId);
+      });
       if (!_isCurrentGeneration(record.userId, generation)) return;
-      await _trimLocalHistory(record.userId);
-    });
-    if (!_isCurrentGeneration(record.userId, generation)) return;
-    await firestoreClient
-        .setDoc(
-          FirebaseCollections.aiGenerations,
-          record.reportTargetFirestoreDocId,
-          record.toJson(),
-          merge: true,
-          sourceTag: 'ai.history.save',
-        )
-        .timeout(_requestTimeout);
-    await _markHistorySynced(record, generation, revision);
+      await firestoreClient
+          .setDoc(
+            FirebaseCollections.aiGenerations,
+            record.reportTargetFirestoreDocId,
+            record.toJson(),
+            merge: true,
+            sourceTag: 'ai.history.save',
+          )
+          .timeout(_requestTimeout);
+      await _markHistorySynced(record, generation, revision);
+    } finally {
+      final int running = (_historySavesRunning[key] ?? 1) - 1;
+      if (running <= 0) {
+        _historySavesRunning.remove(key);
+      } else {
+        _historySavesRunning[key] = running;
+      }
+    }
   }
 
   /// Retries local history writes still marked `_syncState: 'pending'` (for example after an offline generation
@@ -571,6 +585,8 @@ class AiGenerationRepositoryImpl {
       try {
         // An earlier write in this loop can take seconds. Send what is stored now, not the copy read before it.
         final String key = _historyKey(userId, captured.id);
+        // A save in flight sends its own copy. It can still be waiting for the disk, so the stored copy may be older.
+        if (_historySavesRunning.containsKey(key)) continue;
         final int revision = _historyRevision(key);
         final Map<String, Object?>? stored = await _localStore.read(key);
         if (!_isCurrentGeneration(userId, generation)) break;
@@ -609,7 +625,10 @@ class AiGenerationRepositoryImpl {
   }) async {
     final int generation = _generationFor(userId);
     final Map<String, int> revisionsBefore = Map<String, int>.of(_historyRevisions);
-    bool changedSinceStart(String key) => (revisionsBefore[key] ?? 0) != _historyRevision(key);
+    final Set<String> savingAtStart = _historySavesRunning.keys.toSet();
+    // A save that was still running at the start counts too: the server can answer with the copy from before it.
+    bool changedSinceStart(String key) =>
+        savingAtStart.contains(key) || (revisionsBefore[key] ?? 0) != _historyRevision(key);
     final ({List<AiGenerationRecord> synced, List<AiGenerationRecord> pending}) localSplit =
         await _readLocalHistorySplit(userId: userId, limit: limit);
     if (!_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
@@ -671,14 +690,20 @@ class AiGenerationRepositoryImpl {
       }
     }
     if (!_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
-    final List<AiGenerationRecord> remainingPending = await _fetchPendingHistory(userId: userId, limit: limit);
+    final ({List<AiGenerationRecord> synced, List<AiGenerationRecord> pending}) localNow = await _readLocalHistorySplit(
+      userId: userId,
+      limit: limit,
+    );
     if (!_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
     final Map<String, AiGenerationRecord> combined = <String, AiGenerationRecord>{
       if (cursor != null)
         for (final AiGenerationRecord record in localSplit.synced) record.id: record,
       for (final AiGenerationRecord record in justSynced) record.id: record,
       for (final AiGenerationRecord record in remote) record.id: record,
-      for (final AiGenerationRecord record in remainingPending) record.id: record,
+      // A record saved during this fetch is newer on disk than in the answer above.
+      for (final AiGenerationRecord record in localNow.synced)
+        if (changedSinceStart(_historyKey(userId, record.id))) record.id: record,
+      for (final AiGenerationRecord record in localNow.pending) record.id: record,
     };
     final List<AiGenerationRecord> result = combined.values.toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));

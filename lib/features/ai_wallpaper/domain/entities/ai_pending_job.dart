@@ -131,6 +131,13 @@ class QueuedAiGeneration {
 
   bool get isDuoReveal => format == 'duo-reveal';
 
+  /// The id of the request that replaces this one after its charge was refunded. It is always the same for one
+  /// [id], so a replacement written twice is still one request and one charge.
+  String get nextChargeId {
+    final RegExpMatch? retry = RegExp(r'^(.*)-r(\d+)$').firstMatch(id);
+    return retry == null ? '$id-r1' : '${retry.group(1)}-r${int.parse(retry.group(2)!) + 1}';
+  }
+
   /// The same request under a new charge, for when the charge of [id] was refunded.
   QueuedAiGeneration withId(String id) => QueuedAiGeneration(
     id: id,

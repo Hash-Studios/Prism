@@ -189,6 +189,64 @@ class _SlowQueryFirestore extends FakeFirestoreClient {
   }
 }
 
+/// Holds the next history write until [release] completes, like a slow disk.
+class _HeldHistoryWriteStore extends _MemoryDurableStore {
+  Completer<void>? release;
+  final Completer<void> held = Completer<void>();
+
+  @override
+  Future<void> write(String key, Map<String, Object?> value) async {
+    final Completer<void>? gate = release;
+    if (gate != null && key.startsWith('history/')) {
+      release = null;
+      held.complete();
+      await gate.future;
+    }
+    await super.write(key, value);
+  }
+}
+
+/// Fails the first delete of a queued request, then works.
+class _FlakyDeleteQueueStore extends _MemoryDurableStore {
+  bool failed = false;
+
+  @override
+  Future<void> delete(String key) async {
+    if (key.startsWith('queued_job/') && !failed) {
+      failed = true;
+      throw const FileSystemException('delete failed once');
+    }
+    await super.delete(key);
+  }
+}
+
+/// Answers a query with the rows the server had when the query arrived, after [release] completes.
+class _HeldQueryFirestore extends FakeFirestoreClient {
+  final Completer<void> release = Completer<void>();
+  final Completer<void> started = Completer<void>();
+  bool failSubmittedWrites = false;
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    final List<T> rows = await super.query(spec, map);
+    if (!started.isCompleted) started.complete();
+    await release.future;
+    return rows;
+  }
+
+  @override
+  Future<void> setDoc(
+    String collection,
+    String id,
+    Map<String, dynamic> data, {
+    bool merge = false,
+    required String sourceTag,
+  }) async {
+    if (failSubmittedWrites && data['status'] == 'submitted') throw const SocketException('connection lost');
+    await super.setDoc(collection, id, data, merge: merge, sourceTag: sourceTag);
+  }
+}
+
 final Map<String, Object?> _workerSuccessPayload = <String, Object?>{
   'generationId': 'gen-recovered-1',
   'provider': 'fal',
@@ -605,6 +663,68 @@ void main() {
       expect(store.records['history/user-1/gen-b']?['status'], 'submitted');
       expect(store.records['history/user-1/gen-b']?['_syncState'], 'synced');
       expect(store.records['history/user-1/gen-a']?['_syncState'], 'synced');
+    });
+
+    test('a retry leaves a record alone while a newer save of it is still being written', () async {
+      final _HeldHistoryWriteStore store = _HeldHistoryWriteStore();
+      final AiGenerationRecord b = _sampleRecord(id: 'gen-b');
+      await store.write('history/user-1/gen-b', <String, Object?>{
+        ...b.toJson(),
+        'createdAt': b.createdAt.toIso8601String(),
+        '_syncState': 'pending',
+      });
+      final _HeldQueryFirestore firestore = _HeldQueryFirestore()..failSubmittedWrites = true;
+      getIt.registerSingleton<FirestoreClient>(firestore);
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient((_) async => http.Response('{}', 200)),
+        auth: _FakeAuth(),
+        localStore: store,
+      );
+
+      final Completer<void> disk = store.release = Completer<void>();
+      final Future<void> save = repo.saveHistoryRecord(b.copyWith(status: 'submitted'));
+      final Future<void> saveFailed = expectLater(save, throwsA(isA<SocketException>()));
+      await store.held.future;
+      final Future<List<AiGenerationRecord>> retry = repo.retryPendingHistorySync(userId: 'user-1');
+      await pumpEventQueue();
+      disk.complete();
+      await saveFailed;
+      await retry;
+
+      expect(firestore.writes, isEmpty, reason: 'the copy on disk was older than the save in flight');
+      expect(store.records['history/user-1/gen-b']?['status'], 'submitted');
+      expect(store.records['history/user-1/gen-b']?['_syncState'], 'pending');
+    });
+
+    test('a fetch never puts an older server copy over a record that was being saved when it began', () async {
+      final _HeldHistoryWriteStore store = _HeldHistoryWriteStore();
+      final AiGenerationRecord a = _sampleRecord(id: 'gen-a');
+      await store.write('history/user-1/gen-a', <String, Object?>{
+        ...a.toJson(),
+        'createdAt': a.createdAt.toIso8601String(),
+        '_syncState': 'synced',
+      });
+      final _HeldQueryFirestore firestore = _HeldQueryFirestore()
+        ..onQuery = (_) => <FakeDocRow>[(id: a.id, data: a.toJson())];
+      getIt.registerSingleton<FirestoreClient>(firestore);
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient((_) async => http.Response('{}', 200)),
+        auth: _FakeAuth(),
+        localStore: store,
+      );
+
+      final Completer<void> disk = store.release = Completer<void>();
+      final Future<void> save = repo.saveHistoryRecord(a.copyWith(status: 'submitted'));
+      await store.held.future;
+      final Future<List<AiGenerationRecord>> fetch = repo.fetchFullHistory(userId: 'user-1');
+      await firestore.started.future;
+      disk.complete();
+      await save;
+      firestore.release.complete();
+      final List<AiGenerationRecord> result = await fetch;
+
+      expect(store.records['history/user-1/gen-a']?['status'], 'submitted');
+      expect(result.single.status, 'submitted');
     });
 
     test('a generation saved after a failed first fetch does not hide older server records', () async {
@@ -1150,6 +1270,93 @@ void main() {
 
       expect(requestIds, <Object?>{'queued-aaa'});
       expect(posts.toSet(), <String>{'spend_user-1_queued-aaa'});
+    });
+
+    testWidgets('a request whose refunded charge could not leave the queue is still made only once', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final List<String> posts = <String>[];
+      final AiGenerationRepositoryImpl repo = echoRepo(_FlakyDeleteQueueStore(), posts);
+      await repo.enqueueGeneration(queuedItem('queued-aaa'));
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async {
+          if (name != 'spendCoins' || (parameters as Map)['requestId'] != 'queued-aaa') return charged(parameters);
+          return <String, Object>{
+            'success': false,
+            'changed': false,
+            'currentBalance': 100,
+            'delta': 0,
+            'reason': 'spend_refunded',
+            'transactionId': 'spend_user-1_queued-aaa',
+          };
+        },
+      );
+
+      for (int reconnect = 0; reconnect < 4; reconnect++) {
+        connectivity.setOnline(true);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+      }
+
+      expect(posts.toSet(), hasLength(1), reason: 'one request, one charge, one wallpaper');
+      expect(posts.single, isNot('spend_user-1_queued-aaa'));
+      expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
+    });
+
+    testWidgets('a failing server never leaves a queued request charged without its refund', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient(
+          (_) async => http.Response(jsonEncode(<String, Object?>{'error': 'provider_error', 'message': 'down'}), 502),
+        ),
+        auth: _FakeAuth(),
+        localStore: _MemoryDurableStore(),
+        providerRetryDelays: const <Duration>[],
+        chargePollDelays: const <Duration>[],
+      );
+      for (int index = 1; index <= 7; index++) {
+        await repo.enqueueGeneration(queuedItem('queued-00$index', createdAtMs: index));
+      }
+      final List<Object?> charges = <Object?>[];
+      final List<Object?> refunds = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async {
+          if (name == 'spendCoins') {
+            charges.add('spend_user-1_${(parameters as Map)['requestId']}');
+            return charged(parameters);
+          }
+          // The server gives back five failed charges a day (REFUND_MAX_PER_DAY in functions/src/coinsCallables.ts).
+          if (name != 'awardCoins') return <String, Object>{};
+          if (refunds.length >= 5) {
+            return <String, Object>{
+              'success': true,
+              'changed': false,
+              'currentBalance': 90,
+              'delta': 0,
+              'reason': 'refund_daily_limit',
+            };
+          }
+          refunds.add((parameters as Map)['transactionId']);
+          return <String, Object>{'success': true, 'changed': true, 'currentBalance': 100, 'delta': 10};
+        },
+      );
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(charges, <Object?>['spend_user-1_queued-001'], reason: 'the queue waits after a failure');
+      expect(refunds, charges, reason: 'every charge of a failed generation came back');
+      expect(await repo.loadQueuedGenerations(userId: 'user-1'), hasLength(6));
     });
 
     testWidgets('a queued request without a saved recovery record stays queued while the server works', (tester) async {

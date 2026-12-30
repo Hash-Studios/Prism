@@ -571,12 +571,18 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   }
 
   /// Keeps [queued] for a later try after its charge was given back. A refunded charge cannot pay for a new try, so
-  /// the request gets a new charge id.
+  /// the request gets a new charge id. The old request can stay on disk when the app closes or the delete fails: the
+  /// next try then writes the same new id again, never a second copy that would be charged too.
   Future<void> _requeueWithNewCharge(QueuedAiGeneration queued) async {
-    final QueuedAiGeneration next = queued.withId(AnalyticsCorrelation.newId());
+    final QueuedAiGeneration next = queued.withId(queued.nextChargeId);
     if (!await _safeEnqueueGeneration(next)) return;
     if (mounted && app_state.prismUser.id == queued.userId) {
-      setState(() => _queuedGenerations = <QueuedAiGeneration>[..._queuedGenerations, next]);
+      setState(
+        () => _queuedGenerations = <QueuedAiGeneration>[
+          ..._queuedGenerations.where((QueuedAiGeneration item) => item.id != next.id),
+          next,
+        ],
+      );
     }
     await _removeQueued(queued);
   }
@@ -716,7 +722,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     }
   }
 
-  /// Submits [queued]. False when it could not start and stays in the queue.
+  /// Submits [queued]. False when the queue must wait: it could not start and stays queued, or its generation failed.
   Future<bool> _submitQueuedGeneration(QueuedAiGeneration queued) async {
     if (!mounted || _loadingGeneration || _confirmingFollowUp || !_isLoggedIn || !_isRolloutEligible) return false;
     if (_queueBlockedAtBalance == app_state.prismUser.coins) return false;
@@ -1159,7 +1165,9 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   }
 
   /// Runs one generation from the coin charge to the result. [queued] is the offline request it comes from: its remix
-  /// and challenge count, not the ones on the page now. False when [queued] could not start and stays in the queue.
+  /// and challenge count, not the ones on the page now. False when [queued] could not start and stays in the queue,
+  /// and when the generation failed. The queue stops then: the server gives back only a few failed charges a day, so
+  /// the other queued requests must not all be charged into the same failure.
   Future<bool> _runGeneration({
     required String prompt,
     required AiStylePreset style,
@@ -1358,6 +1366,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     }
 
     bool generationSucceeded = false;
+    bool generationFailed = false;
     AiGenerationActivity? liveActivity;
     PendingAiJob? pendingJob;
     Future<void>? pendingJobCleared;
@@ -1611,6 +1620,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         return true;
       }
       if (!ownsSession()) return true;
+      generationFailed = true;
       if (pendingJob != null) {
         pendingJobCleared = _safeClearPendingJob(ownerId, pendingJob.chargeTxId);
       }
@@ -1670,7 +1680,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         if (queued == null && _queuedGenerations.isNotEmpty) unawaited(_reconcileOfflineWork());
       }
     }
-    return true;
+    return !generationFailed;
   }
 
   Future<void> _openDuo(AiGenerationRecord record) async {
