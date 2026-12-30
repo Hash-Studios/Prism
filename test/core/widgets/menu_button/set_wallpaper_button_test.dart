@@ -123,6 +123,20 @@ class _Client implements WallpaperClient {
       throw UnimplementedError();
 }
 
+/// Holds every set until [gate] completes.
+class _GatedClient extends _Client {
+  _GatedClient(this.gate);
+
+  final Future<void> gate;
+
+  @override
+  Future<aw.WallpaperOperationResult> applyWallpaper(aw.StaticWallpaperRequest request) async {
+    requests.add(request);
+    await gate;
+    return aw.WallpaperOperationResult(status: aw.WallpaperOperationStatus.applied, requestedTarget: request.target);
+  }
+}
+
 class _Connectivity extends Fake implements ConnectivityService {
   _Connectivity(this.online);
 
@@ -855,6 +869,45 @@ void main() {
       );
     });
 
+    testWidgets('Adjust then Pair keeps the paid home original when the button goes away under the picker', (
+      tester,
+    ) async {
+      await asGuest(tester, signsIn: true);
+      assets.mapSource('https://signed.test/protected-wall', File(wallFilePath));
+      assets.mapSource('https://signed.test/protected-lock', File(lockFilePath));
+      final client = _Client();
+      aw.AsyncWallpaper.debugSetClient(client);
+      final ValueNotifier<bool> shown = ValueNotifier<bool>(true);
+      addTearDown(shown.dispose);
+      final Completer<PairPick?> picked = Completer<PairPick?>();
+      SetWallpaperFlow.studioOpener = (_, {required url, thumbnailUrl, entryPoint}) async => null;
+      SetWallpaperFlow.pairPicker = (context, {excludeUrl}) => picked.future;
+      await pumpButton(tester, source: WallpaperSource.prism, wallpaperId: 'protected-wall', url: '', selecting: shown);
+
+      await openSetScreen(tester);
+      await tester.tap(find.byKey(const ValueKey<String>('set-screen-adjust')));
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+      expect(calls.map((call) => call['assetId']), <String>['protected-wall']);
+      await tester.tap(find.byKey(const ValueKey<String>('set-screen-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.setScreenPairLock));
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      shown.value = false;
+      await tester.pump();
+      expect(find.byType(SetWallpaperButton), findsNothing);
+      picked.complete(protectedPick());
+      await tester.pumpAndSettle(const Duration(seconds: 2));
+
+      expect(
+        client.requests.map((request) => (request.target, request.source.filePath)),
+        <(aw.WallpaperTarget, String)>[
+          (aw.WallpaperTarget.home, wallFilePath),
+          (aw.WallpaperTarget.lock, lockFilePath),
+        ],
+      );
+    });
+
     testWidgets('a protected lock screen pick asks a guest to sign in and sets nothing when they leave', (
       tester,
     ) async {
@@ -1253,6 +1306,30 @@ void main() {
 
     expect(pageIsThere, <bool>[true]);
     expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: true), isFalse);
+    expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 1);
+  });
+
+  testWidgets('a set that finishes after its button went away still tells the page', (tester) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    final ValueNotifier<bool> shown = ValueNotifier<bool>(true);
+    addTearDown(shown.dispose);
+    final Completer<void> applying = Completer<void>();
+    final _GatedClient client = _GatedClient(applying.future);
+    aw.AsyncWallpaper.debugSetClient(client);
+    int sets = 0;
+    await pumpButton(tester, label: 'Set', onSet: () => sets++, selecting: shown);
+
+    await tester.tap(find.text(l10n.coreSet));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(client.requests, hasLength(1));
+    shown.value = false;
+    await tester.pump();
+    expect(find.byType(SetWallpaperButton), findsNothing);
+    applying.complete();
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    expect(sets, 1);
     expect(settings.get<int>(RatePromptService.actionsKey, defaultValue: 0), 1);
   });
 

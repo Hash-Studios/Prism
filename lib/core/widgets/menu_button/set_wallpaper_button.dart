@@ -319,8 +319,9 @@ class SetWallpaperFlow {
       await choice?.placed?.discard();
       return null;
     }
-    // A refresh can replace the button after the original is paid for, so what is left uses the page.
-    final BuildContext host = context.mounted ? context : page;
+    // A refresh can replace the button after the original is paid for, also under the pair picker, so what is left uses
+    // the page. Before that, [stillActive] stops a set whose button is gone.
+    final BuildContext host = page.mounted ? page : context;
     if (choice.kind == SetChoiceKind.pair) {
       if (!host.mounted) return null;
       return thenOfferPro(
@@ -1112,6 +1113,8 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
     WallpaperSetResult? result;
     if (!_isSignedInOwner(owner)) return;
     final OriginalTapPrice? price = _price;
+    // A paid set finishes after a refresh replaced this button, so what follows the set uses the page.
+    final BuildContext page = ModalRoute.of(context)?.subtreeContext ?? context;
     _flowActive = true;
     try {
       result = await SetWallpaperFlow.run(
@@ -1136,7 +1139,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
         onBusy: (busy) {
           if (mounted) setState(() => isLoading = busy);
         },
-        onRetrySuccess: () => unawaited(_afterSet(tap, owner)),
+        onRetrySuccess: () => unawaited(_afterSet(tap, owner, page)),
       );
     } catch (e, st) {
       logger.e('Set wallpaper failed', error: e, stackTrace: st);
@@ -1150,15 +1153,18 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
       unawaited(RatePromptService.instance.recordFailure());
     }
     if (result?.isSuccess ?? false) {
-      await _afterSet(tap, owner);
+      // _afterSet checks the page before it uses it.
+      // ignore: use_build_context_synchronously
+      await _afterSet(tap, owner, page);
     }
   }
 
   /// Reports a wallpaper that was set, now or by a retry, and opens at most one question.
-  Future<void> _afterSet(SetWallpaperButton tap, String owner) async {
-    if (!mounted) return;
-    // [SetWallpaperButton.onSet] can remove this button, as it does in a selection bar, so the questions use the page.
-    final BuildContext page = ModalRoute.of(context)?.subtreeContext ?? context;
+  ///
+  /// [SetWallpaperButton.onSet] can remove this button, as it does in a selection bar, and a refresh can replace it
+  /// before the set ends, so this needs only [page].
+  Future<void> _afterSet(SetWallpaperButton tap, String owner, BuildContext page) async {
+    if (!page.mounted) return;
     tap.onSet?.call();
     if (!page.mounted || !_isSignedInOwner(owner)) return;
     if (await FirstWallpaperPaywall.maybeShow(page, source: 'first_wallpaper_set')) {

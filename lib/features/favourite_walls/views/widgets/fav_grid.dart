@@ -129,8 +129,9 @@ class _FavouriteGridState extends State<FavouriteGrid> {
   }
 
   void _exitSelection() {
+    if (!mounted) return;
     _selectionNotifier.value = const <String>{};
-    if (!mounted || !_selecting) return;
+    if (!_selecting) return;
     setState(() => _selecting = false);
   }
 
