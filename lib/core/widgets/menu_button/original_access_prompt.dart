@@ -373,7 +373,7 @@ Future<String?> resolveOriginalWithConsent(
         desktopVersion: desktopVersion,
         isActive: () => context.mounted && active(),
       );
-      return context.mounted && active() ? resolved : null;
+      return context.mounted && _isSignedInOwner(owner) ? resolved : null;
     } on OriginalAccessCancelled {
       return null;
     } on OriginalAccessInsufficientBalance catch (error) {
@@ -410,7 +410,7 @@ Future<String?> resolveOriginalWithConsent(
         desktopVersion: desktopVersion,
         isActive: () => context.mounted && active(),
       );
-      return context.mounted && active() ? resolved : null;
+      return context.mounted && _isSignedInOwner(owner) ? resolved : null;
     } on OriginalAccessCancelled {
       return null;
     } on OriginalAccessInsufficientBalance {

@@ -188,7 +188,10 @@ class SetWallpaperFlow {
     String owner = app_state.prismUser.id;
     int ownerSession = CoinsService.instance.economySession;
     bool sameOwner() => _isSignedInOwner(owner) && CoinsService.instance.economySession == ownerSession;
-    bool stillActive() => _isSignedInOwner(owner) && (isActive?.call() ?? true);
+    String? authorizedUrl;
+    String? authorizedOriginalUrl;
+    // Before the original is paid for, another wallpaper under the button stops the set. After that it always finishes.
+    bool stillActive() => _isSignedInOwner(owner) && (authorizedOriginalUrl != null || (isActive?.call() ?? true));
     if (!stillActive()) return null;
     void offerPro() {
       if (paywallSource == null || !page.mounted || !sameOwner()) return;
@@ -225,8 +228,6 @@ class SetWallpaperFlow {
       usedDefault = target == null;
     }
     if (!context.mounted || !stillActive()) return null;
-    String? authorizedUrl;
-    String? authorizedOriginalUrl;
     // Consent and the colour variation run once, on Adjust or on Set, whichever comes first.
     Future<String?>? authorization;
     WallpaperSetResult? authorizationFailure;
@@ -264,7 +265,7 @@ class SetWallpaperFlow {
           owned: owned,
           isActive: stillActive,
         );
-        if (!context.mounted || !stillActive()) return null;
+        if (!context.mounted || !_isSignedInOwner(owner)) return null;
         authorizedOriginalUrl = authorized;
         if (authorized == null || prepareAuthorized == null) return authorizedUrl = authorized;
         return authorizedUrl = await runPrepareSource(() => prepareAuthorized(authorized), l10n: l10n);
