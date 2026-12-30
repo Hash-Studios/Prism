@@ -93,8 +93,13 @@ class _MemoryDurableStore extends DurableJsonStore {
 }
 
 class _Connectivity extends Fake implements ConnectivityService {
+  int hasConnectionCalls = 0;
+
   @override
-  Future<bool> hasConnection() async => true;
+  Future<bool> hasConnection() async {
+    hasConnectionCalls++;
+    return true;
+  }
 
   @override
   Stream<bool> get onConnectionChange => const Stream<bool>.empty();
@@ -120,6 +125,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late FakeFirestoreClient client;
+  late _Connectivity connectivity;
   late _Sync sync;
   late _FavouritesBloc favourites;
   late _WotdBloc wotd;
@@ -164,6 +170,7 @@ void main() {
     quickActionCalls.clear();
     client = FakeFirestoreClient();
     final store = InMemoryLocalStore();
+    connectivity = _Connectivity();
     sync = _Sync();
     favourites = _FavouritesBloc();
     wotd = _WotdBloc();
@@ -188,7 +195,7 @@ void main() {
       ..registerSingleton<FavouritesSyncService>(sync)
       ..registerSingleton<SettingsLocalDataSource>(settings)
       ..registerSingleton<NotificationsLocalDataSource>(localInbox)
-      ..registerSingleton<ConnectivityService>(_Connectivity())
+      ..registerSingleton<ConnectivityService>(connectivity)
       ..registerSingleton<PersonalizedFeedBloc>(feed)
       ..registerSingleton<TrendingBloc>(trending)
       ..registerSingleton<MoodsCubit>(MoodsCubit(const EmptyMoodRepository()))
@@ -470,11 +477,18 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android}));
 
-  testWidgets('a signed-in user starts the favourites sync and a sync update reaches the favourites bloc', (
+  testWidgets('a signed-in user defers favourites sync 3s post-first-paint and skips mount hasConnection probe', (
     tester,
   ) async {
     await mount(tester);
 
+    expect(connectivity.hasConnectionCalls, 0);
+    expect(sync.started, isEmpty);
+
+    await tester.pump(const Duration(seconds: 2));
+    expect(sync.started, isEmpty);
+
+    await tester.pump(const Duration(seconds: 1));
     expect(sync.started, <String>['u1']);
 
     sync.updates.add(const FavouritesSyncUpdate(userId: 'u1', items: []));

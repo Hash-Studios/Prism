@@ -57,7 +57,7 @@ class PurchasesService {
       _onCustomerInfo = TrialReminder.instance.apply,
       _resetTrialState = TrialReminder.instance.clear,
       _syncPurchases = Purchases.syncPurchases,
-      _tagAttribution = _tagAdAttribution;
+      _tagAttributionOverride = null;
 
   @visibleForTesting
   PurchasesService.forTesting({
@@ -86,7 +86,7 @@ class PurchasesService {
        _onCustomerInfo = onCustomerInfo ?? _ignoreCustomerInfo,
        _resetTrialState = resetTrialState ?? _ignoreTrialStateReset,
        _syncPurchases = syncPurchases,
-       _tagAttribution = tagAttribution ?? _noAttribution;
+       _tagAttributionOverride = tagAttribution ?? _noAttribution;
 
   static Future<void> _noAttribution() async {}
   static Future<void> _ignoreCustomerInfo(CustomerInfo info, {required String userId}) async {}
@@ -124,7 +124,7 @@ class PurchasesService {
   final Future<void> Function()? _syncPurchases;
 
   /// Tags the current RevenueCat customer for ad attribution. Runs after configure and after each account switch.
-  final Future<void> Function() _tagAttribution;
+  final Future<void> Function()? _tagAttributionOverride;
   Future<void> _setupQueue = Future<void>.value();
   bool _configured = false;
   bool _customerInfoListenerRegistered = false;
@@ -144,6 +144,8 @@ class PurchasesService {
   static const Duration _subscriptionPersistThrottle = Duration(minutes: 5);
   static const Duration _subscriptionResyncAfter = Duration(hours: 24);
   static const String _lastSyncedKeyPrefix = 'lastSyncedSubscription.';
+  static const String _firebaseInstanceIdTaggedPrefix = 'purchases.firebaseInstanceIdTagged.';
+  static const String _guestHasEntitlementKey = 'purchases.guestHasEntitlement';
   bool? _lastPersistedPremium;
   String? _lastPersistedUserId;
   String? _lastPersistedTier;
@@ -198,8 +200,11 @@ class PurchasesService {
 
   /// Attribution is best effort: a failure must never block purchases.
   void _startAttributionTagging() {
+    final String ownerKey = _configuredUserId;
+    final Future<void> Function() tagCall =
+        _tagAttributionOverride ?? () => _tagAdAttribution(ownerKey: ownerKey, settings: _settings);
     unawaited(
-      Future<void>(_tagAttribution).catchError((Object error, StackTrace stackTrace) {
+      Future<void>(tagCall).catchError((Object error, StackTrace stackTrace) {
         logger.w('RevenueCat attribution tagging failed.', error: error, stackTrace: stackTrace);
       }),
     );
@@ -209,19 +214,22 @@ class PurchasesService {
   /// campaign and keyword. Standard attribution needs no ATT answer, so this does not wait for one. The SDK posts the
   /// token once for each customer, so an account switch gets it too. The Firebase app instance id lets RevenueCat's
   /// Google Analytics events join this install's Firebase events. Meta tagging waits for its own gate and never throws.
-  static Future<void> _tagAdAttribution() {
-    unawaited(MetaAttribution.instance.tagCustomer());
+  static Future<void> _tagAdAttribution({required String ownerKey, SettingsLocalDataSource? settings}) {
+    unawaited(MetaAttribution.instance.tagCustomer(userId: ownerKey));
     return tagAdAttribution(
       isIOS: Platform.isIOS,
       enableAdServices: Purchases.enableAdServicesAttributionTokenCollection,
       firebaseReady: () => FirebaseInit.readyFuture,
       appInstanceId: FirebaseAnalyticsProvider.appInstanceId,
       setFirebaseAppInstanceId: Purchases.setFirebaseAppInstanceId,
+      settings: settings,
+      ownerKey: ownerKey,
     );
   }
 
   /// Startup configures RevenueCat after the first frame while Firebase may still be starting, so the instance id
-  /// waits for Firebase. Reading it earlier throws, and this customer would never get it.
+  /// waits for Firebase. Reading it earlier throws, and this customer would never get it. Persists the last tagged
+  /// instance id per user so cold starts skip redundant subscriber-attribute POSTs.
   @visibleForTesting
   static Future<void> tagAdAttribution({
     required bool isIOS,
@@ -229,11 +237,22 @@ class PurchasesService {
     required Future<bool> Function() firebaseReady,
     required Future<String?> Function() appInstanceId,
     required Future<void> Function(String id) setFirebaseAppInstanceId,
+    SettingsLocalDataSource? settings,
+    String ownerKey = '',
   }) async {
     if (isIOS) await enableAdServices();
     if (!await firebaseReady()) return;
     final String instanceId = (await appInstanceId())?.trim() ?? '';
-    if (instanceId.isNotEmpty) await setFirebaseAppInstanceId(instanceId);
+    if (instanceId.isEmpty) return;
+    final String normalizedOwner = ownerKey.trim().isEmpty ? 'guest' : ownerKey.trim();
+    final String storageKey = '$_firebaseInstanceIdTaggedPrefix$normalizedOwner';
+    if (settings != null && settings.isOpen && settings.get<String>(storageKey, defaultValue: '') == instanceId) {
+      return;
+    }
+    await setFirebaseAppInstanceId(instanceId);
+    if (settings != null && settings.isOpen) {
+      unawaited(settings.set(storageKey, instanceId).catchError((Object _) {}));
+    }
   }
 
   Future<T> _serializeSetup<T>(Future<T> Function() action) {
@@ -276,8 +295,13 @@ class PurchasesService {
     });
   }
 
+  /// True when this install previously saw an active store entitlement while anonymous (iOS 5.1.1(v)),
+  /// so cold start still restores it automatically instead of waiting for a paywall/restore tap.
+  bool hasKnownGuestEntitlement() => _settings?.get<bool>(_guestHasEntitlementKey, defaultValue: false) ?? false;
+
   /// Configures RevenueCat after the first frame so startup is not blocked.
-  /// No-op if already configured or if API key is empty.
+  /// No-op if already configured, if API key is empty, or for an anonymous guest with no known store entitlement
+  /// (deferred until paywall/restore/purchase tap to save cold-start wire bytes).
   ///
   /// A saved account configures as itself. An anonymous ID can take the account's subscription when the SDK posts
   /// store transactions before `logIn`, and only a store restore brings it back (#526).
@@ -285,6 +309,9 @@ class PurchasesService {
     if (kDebugMode && Env.localQa) return;
     if (_apiKey().isEmpty) return;
     final String savedUserId = app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+    if (savedUserId.isEmpty && !app_state.prismUser.premium && !hasKnownGuestEntitlement()) {
+      return;
+    }
     try {
       await PerformanceProbe.measure(
         'startup',
@@ -624,6 +651,16 @@ class PurchasesService {
     app_state.prismUser.premium = isPremium;
     app_state.prismUser.subscriptionTier = tier.name;
     app_state.persistPrismUser();
+    if (!loggedIn && userId.isEmpty) {
+      final SettingsLocalDataSource? settings = _settings;
+      if (settings != null) {
+        if (isPremium) {
+          unawaited(settings.set(_guestHasEntitlementKey, true).catchError((Object _) {}));
+        } else if (settings.get<bool>(_guestHasEntitlementKey, defaultValue: false)) {
+          unawaited(settings.delete(_guestHasEntitlementKey).catchError((Object _) {}));
+        }
+      }
+    }
     activeTrial.value = nextTrial;
     activePlan.value = nextPlan;
     if (loggedIn && userId.isNotEmpty) {

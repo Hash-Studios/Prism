@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/purchases/meta_ads_flag.dart';
 import 'package:Prism/core/purchases/meta_attribution.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/in_memory_local_store.dart';
 
 class _Fake {
   _Fake({
@@ -211,6 +214,75 @@ void main() {
     expect(await eea.meta.gate, MetaGate.consentRequired);
     expect(eea.metaCalls, isEmpty);
     expect(eea.rcCalls, <String>[_cleared]);
+  });
+
+  test('persisted attribution-cleared marker skips redundant RevenueCat clear POSTs per user', () async {
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    final List<String> clears = <String>[];
+    bool failClear = true;
+
+    MetaAttribution makeRefused() => MetaAttribution(
+      flagEnabled: () async => true,
+      configured: () => true,
+      tracking: () async => false,
+      adIdAllowed: () async => true,
+      consentNotRequired: () async => true,
+      activateSdk: () async => 'anon',
+      logAppOpen: () async {},
+      setFBAnonymousID: (String _) async {},
+      setAttributes: (Map<String, String> attrs) async {
+        clears.add(attrs.keys.join(','));
+        if (failClear) throw PlatformException(code: 'offline');
+      },
+      collectDeviceIdentifiers: () async {},
+      settings: () => settings,
+    );
+
+    // Failed clear must not persist the marker so a later launch retries.
+    final MetaAttribution failedRun = makeRefused();
+    await failedRun.start();
+    await failedRun.tagCustomer(userId: 'u1');
+    expect(clears, hasLength(1));
+
+    // Successful clear persists the marker for u1.
+    failClear = false;
+    final MetaAttribution firstSuccess = makeRefused();
+    await firstSuccess.start();
+    await firstSuccess.tagCustomer(userId: 'u1');
+    expect(clears, hasLength(2));
+
+    // Subsequent cold launch for u1 skips redundant RevenueCat setAttributes POST.
+    final MetaAttribution nextLaunch = makeRefused();
+    await nextLaunch.start();
+    await nextLaunch.tagCustomer(userId: 'u1');
+    expect(clears, hasLength(2));
+
+    // A different account still gets cleared once.
+    await nextLaunch.tagCustomer(userId: 'u2');
+    await nextLaunch.tagCustomer(userId: 'u2');
+    expect(clears, hasLength(3));
+
+    // If tracking is later allowed for u1, the cleared marker resets so a future refusal clears again.
+    final MetaAttribution allowedRun = MetaAttribution(
+      flagEnabled: () async => true,
+      configured: () => true,
+      tracking: () async => true,
+      adIdAllowed: () async => true,
+      consentNotRequired: () async => true,
+      activateSdk: () async => 'anon-2',
+      logAppOpen: () async {},
+      setFBAnonymousID: (String _) async {},
+      setAttributes: (Map<String, String> _) async {},
+      collectDeviceIdentifiers: () async {},
+      settings: () => settings,
+    );
+    await allowedRun.start();
+    await allowedRun.tagCustomer(userId: 'u1');
+
+    final MetaAttribution refusedAgain = makeRefused();
+    await refusedAgain.start();
+    await refusedAgain.tagCustomer(userId: 'u1');
+    expect(clears, hasLength(4));
   });
 
   test('a failed clear never escapes', () async {

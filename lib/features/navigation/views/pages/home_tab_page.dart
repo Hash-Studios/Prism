@@ -124,6 +124,8 @@ class HomeTabTickerMode extends StatelessWidget {
 }
 
 class _HomeTabPageState extends State<HomeTabPage> {
+  static const Duration _favouritesSyncDelay = Duration(seconds: 3);
+
   final DateTime _sessionStartedAt = _appSessionStartedAt;
   final SettingsLocalDataSource _settingsLocal = getIt<SettingsLocalDataSource>();
   bool _isOnline = true;
@@ -131,6 +133,7 @@ class _HomeTabPageState extends State<HomeTabPage> {
   bool _shortcutUpdateInFlight = false;
   bool _openingWallOfTheDay = false;
   String? _shortcutLocale;
+  Timer? _favouritesSyncTimer;
   StreamSubscription<String>? _fcmTokenSubscription;
   StreamSubscription<bool>? _connectivitySubscription;
   StreamSubscription<FavouritesSyncUpdate>? _favouritesSubscription;
@@ -266,12 +269,6 @@ class _HomeTabPageState extends State<HomeTabPage> {
     }
   }
 
-  Future<void> checkConnection() async {
-    final bool isOnline = await getIt<ConnectivityService>().hasConnection();
-    if (!mounted || isOnline == _isOnline) return;
-    setState(() => _isOnline = isOnline);
-  }
-
   @override
   void initState() {
     super.initState();
@@ -285,7 +282,6 @@ class _HomeTabPageState extends State<HomeTabPage> {
       if (mounted) _showChangelogCheck();
     });
     _startFavouritesSync();
-    unawaited(checkConnection());
     _connectivitySubscription = getIt<ConnectivityService>().onConnectionChange.listen((bool isOnline) {
       if (mounted && isOnline != _isOnline) setState(() => _isOnline = isOnline);
     });
@@ -348,15 +344,27 @@ class _HomeTabPageState extends State<HomeTabPage> {
       if (!mounted) return;
       context.read<FavouriteWallsBloc>().add(FavouriteWallsEvent.synced(userId: update.userId, items: update.items));
     });
-    final user = app_state.prismUser;
-    if (user.loggedIn) {
-      unawaited(sync.start(user.id));
-      unawaited(restoreAccountHistory(user.id));
-    }
+    if (!app_state.prismUser.loggedIn) return;
+    // Local snapshot already paints heart icons immediately; defer remote sync past first-paint.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !app_state.prismUser.loggedIn) return;
+      _favouritesSyncTimer?.cancel();
+      _favouritesSyncTimer = Timer(_favouritesSyncDelay, () {
+        _favouritesSyncTimer = null;
+        if (!mounted) return;
+        final user = app_state.prismUser;
+        if (user.loggedIn) {
+          unawaited(sync.start(user.id));
+          unawaited(restoreAccountHistory(user.id));
+        }
+      });
+    });
   }
 
   @override
   void dispose() {
+    _favouritesSyncTimer?.cancel();
+    _favouritesSyncTimer = null;
     unawaited(_fcmTokenSubscription?.cancel());
     unawaited(_favouritesSubscription?.cancel());
     unawaited(_connectivitySubscription?.cancel());

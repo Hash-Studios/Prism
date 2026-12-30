@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
@@ -652,7 +653,7 @@ void main() {
     repository.createRewardedAd();
     await tester.pump();
     await tester.pump(const Duration(seconds: 29));
-    await adEvent(loadIds.single, 'onAdFailedToLoad', error: LoadAdError(2, 'test', 'offline', null));
+    await adEvent(loadIds.single, 'onAdFailedToLoad', error: LoadAdError(0, 'test', 'internal', null));
     await tester.pump(const Duration(seconds: 1));
     consent(false);
     await repository.createRewardedAd();
@@ -660,12 +661,12 @@ void main() {
     expect(loadIds.length, 1);
   });
 
-  testWidgets('each logical request gets a fresh retry budget', (tester) async {
+  testWidgets('each logical request gets a fresh retry budget for retryable errors', (tester) async {
     for (int request = 0; request < 2; request++) {
       final pending = repository.createRewardedAd();
       await tester.pump();
       for (int attempt = 0; attempt < 4; attempt++) {
-        await adEvent(loadIds.last, 'onAdFailedToLoad', error: LoadAdError(2, 'test', 'offline', null));
+        await adEvent(loadIds.last, 'onAdFailedToLoad', error: LoadAdError(0, 'test', 'internal', null));
         await tester.pump(const Duration(seconds: 2));
       }
       expect((await pending).data?.adFailed, isTrue);
@@ -680,16 +681,49 @@ void main() {
       await adEvent(
         loadIds.last,
         'onAdFailedToLoad',
-        error: LoadAdError(1, 'com.google.admob', 'No ad to show.', null),
+        error: LoadAdError(0, 'com.google.admob', 'Internal error.', null),
       );
       expect(InMemoryLogSink.instance.records.where((record) => record.level == AppLogLevel.warn), isEmpty);
       await tester.pump(const Duration(seconds: 2));
     }
-    await adEvent(loadIds.last, 'onAdFailedToLoad', error: LoadAdError(1, 'com.google.admob', 'No ad to show.', null));
+    await adEvent(loadIds.last, 'onAdFailedToLoad', error: LoadAdError(0, 'com.google.admob', 'Internal error.', null));
     expect((await pending).data?.adFailed, isTrue);
     final warning = InMemoryLogSink.instance.records.where((record) => record.level == AppLogLevel.warn).single;
     expect(warning.tag, 'Ads');
-    expect(warning.fields, {'domain': 'com.google.admob', 'code': 1, 'message': 'No ad to show.'});
+    expect(warning.fields, {'domain': 'com.google.admob', 'code': 0, 'message': 'Internal error.'});
+  });
+
+  testWidgets('noFill and offline fail immediately without retrying', (tester) async {
+    final int noFillCode = Platform.isAndroid ? 3 : 1;
+    expect(AdsRepositoryImpl.loadFailureReasonForCode(3, isAndroid: true), AdFailureReason.noFill);
+    expect(AdsRepositoryImpl.loadFailureReasonForCode(1, isAndroid: false), AdFailureReason.noFill);
+    expect(AdsRepositoryImpl.loadFailureReasonForCode(2, isAndroid: true), AdFailureReason.offline);
+    expect(AdsRepositoryImpl.loadFailureReasonForCode(2, isAndroid: false), AdFailureReason.offline);
+    expect(AdsRepositoryImpl.isRetryableLoadFailure(AdFailureReason.noFill), isFalse);
+    expect(AdsRepositoryImpl.isRetryableLoadFailure(AdFailureReason.offline), isFalse);
+    expect(AdsRepositoryImpl.isRetryableLoadFailure(AdFailureReason.other), isTrue);
+
+    final Future<Result<AdsEntity>> noFillAttempt = repository.createRewardedAd();
+    await tester.pump();
+    await adEvent(
+      loadIds.last,
+      'onAdFailedToLoad',
+      error: LoadAdError(noFillCode, 'com.google.admob', 'No fill', null),
+    );
+    await tester.pump();
+    final Result<AdsEntity> noFillResult = await noFillAttempt;
+    expect(noFillResult.data?.adFailed, isTrue);
+    expect(noFillResult.data?.failureReason, AdFailureReason.noFill);
+    expect(loadIds, hasLength(1));
+
+    final Future<Result<AdsEntity>> offlineAttempt = repository.createRewardedAd();
+    await tester.pump();
+    await adEvent(loadIds.last, 'onAdFailedToLoad', error: LoadAdError(2, 'com.google.admob', 'Network error', null));
+    await tester.pump();
+    final Result<AdsEntity> offlineResult = await offlineAttempt;
+    expect(offlineResult.data?.adFailed, isTrue);
+    expect(offlineResult.data?.failureReason, AdFailureReason.offline);
+    expect(loadIds, hasLength(2));
   });
 
   testWidgets('consent exceptions terminate the request and allow a later retry', (tester) async {

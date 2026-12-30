@@ -120,6 +120,7 @@ void main() {
     expect(options.tracesSampleRate, 0.02);
     expect(options.reportPackages, isFalse);
     expect(options.maxBreadcrumbs, 30);
+    expect(options.enableAutoSessionTracking, isFalse);
     expect(options.replay.sessionSampleRate, 0.0);
     expect(options.replay.onErrorSampleRate, 0.0);
   });
@@ -196,6 +197,38 @@ void main() {
     // The declaration, and the one call that startAdsAfterOnboarding runs.
     expect('ensureAdsSdkInitialized('.allMatches(source), hasLength(2));
     expect(source, contains('startAds: () => ensureAdsSdkInitialized('));
+  });
+
+  test('startAdsAfterOnboarding defers past first-paint and skips when cancelled', () async {
+    expect(adsStartupDelay, const Duration(seconds: 9));
+    final List<Duration> waited = <Duration>[];
+    int starts = 0;
+
+    await startAdsAfterOnboarding(
+      onboarded: true,
+      onboardingFinished: () async => true,
+      delay: adsStartupDelay,
+      wait: (Duration d) async {
+        waited.add(d);
+        return false;
+      },
+      startAds: () async => starts++,
+    );
+    expect(waited, <Duration>[const Duration(seconds: 9)]);
+    expect(starts, 0);
+
+    await startAdsAfterOnboarding(
+      onboarded: true,
+      onboardingFinished: () async => true,
+      delay: adsStartupDelay,
+      wait: (Duration d) async {
+        waited.add(d);
+        return true;
+      },
+      startAds: () async => starts++,
+    );
+    expect(waited, <Duration>[const Duration(seconds: 9), const Duration(seconds: 9)]);
+    expect(starts, 1);
   });
 
   test('shouldTriggerResumeThrottledTask blocks early resumes after boot and allows after throttle window', () {

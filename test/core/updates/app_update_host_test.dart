@@ -161,11 +161,42 @@ void main() {
     );
   }
 
-  testWidgets('checks for updates on mount', (tester) async {
+  testWidgets('defers launch OTA check past first-paint and cancels if unmounted early', (tester) async {
     await pumpApp(tester);
     await tester.pump();
+    expect(updater.checkCalls, 0);
 
+    await tester.pump(const Duration(seconds: 8));
+    expect(updater.checkCalls, 0);
+
+    await tester.pump(const Duration(seconds: 1));
     expect(updater.checkCalls, 1);
+
+    // Unmounting before the delay expires cancels the scheduled launch check.
+    final _FakeCodePushUpdater secondUpdater = _FakeCodePushUpdater();
+    final OtaUpdateController secondController = OtaUpdateController(
+      updater: secondUpdater,
+      settings: SettingsLocalDataSource(InMemoryLocalStore()),
+      analytics: FakeAppAnalytics(),
+      release: () => (version: '3.14.0', build: '353'),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: AppUpdateHost(
+          controller: secondController,
+          storeUpdate: () => StoreUpdate.none,
+          paywallPresenting: paywall,
+          child: const Scaffold(body: SizedBox.shrink()),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 10));
+    expect(secondUpdater.checkCalls, 0);
   });
 
   testWidgets('shows no toast for a downloaded patch', (tester) async {
@@ -173,6 +204,7 @@ void main() {
       ..checkStatus = CodePushStatus.outdated
       ..nextPatch = 1;
     await pumpApp(tester);
+    await tester.pump(AppUpdateHost.defaultLaunchCheckDelay);
     await tester.pumpAndSettle();
 
     expect(updater.downloadCalls, 1);

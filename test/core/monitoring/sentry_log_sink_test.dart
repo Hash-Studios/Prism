@@ -95,15 +95,15 @@ void main() {
       expect(reporter.capturedExceptions, isEmpty);
     });
 
-    test('defaults to a 30-second dedupe window and allows re-capture once expired', () {
+    test('defaults to a 5-minute dedupe window and allows re-capture once expired', () {
       DateTime now = DateTime(2026, 2, 17, 11);
       final SentryLogSink sink = SentryLogSink(clock: () => now);
-      expect(sink.dedupeWindow, const Duration(seconds: 30));
+      expect(sink.dedupeWindow, const Duration(minutes: 5));
 
       sink.write(record(level: AppLogLevel.error, message: 'Transient failure', tag: 'Network'));
-      now = now.add(const Duration(seconds: 10));
+      now = now.add(const Duration(minutes: 2));
       sink.write(record(level: AppLogLevel.error, message: 'Transient failure', tag: 'Network'));
-      now = now.add(const Duration(seconds: 19));
+      now = now.add(const Duration(minutes: 2, seconds: 59));
       sink.write(record(level: AppLogLevel.error, message: 'Transient failure', tag: 'Network'));
       expect(reporter.capturedMessages, hasLength(1));
 

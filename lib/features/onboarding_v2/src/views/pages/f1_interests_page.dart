@@ -2,6 +2,7 @@ import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
+import 'package:Prism/features/onboarding_v2/src/domain/entities/onboarding_starter_creator_entity.dart';
 import 'package:Prism/features/onboarding_v2/src/theme/onboarding_theme.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/interest_category_tile.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_fade_mask.dart';
@@ -14,6 +15,31 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+const int _maxPrecachedStarterCreators = 2;
+
+/// Selects at most the first [maxCreators] starter-pack creators to eagerly precache during Step 1 so onboarding
+/// avoids bursting 24-48 images (2-6 MB) before Step 2. Returns an empty list in Low Data Mode.
+@visibleForTesting
+List<String> starterPackPrecacheUrls(
+  List<OnboardingStarterCreatorEntity> creators, {
+  required bool lowDataMode,
+  int maxCreators = _maxPrecachedStarterCreators,
+}) {
+  if (lowDataMode || maxCreators <= 0) return const <String>[];
+  final List<String> urls = <String>[];
+  for (final OnboardingStarterCreatorEntity creator in creators.take(maxCreators)) {
+    if (creator.photoUrl.isNotEmpty) {
+      urls.add(creator.photoUrl);
+    }
+    for (final String url in creator.previewUrls) {
+      if (url.isNotEmpty) {
+        urls.add(url);
+      }
+    }
+  }
+  return urls;
+}
+
 /// F1 unique content: interest category tiles grid.
 /// Background, headline, progress, button, and helper text are owned by the shell overlay.
 class F1InterestsPage extends StatelessWidget {
@@ -24,17 +50,16 @@ class F1InterestsPage extends StatelessWidget {
     return BlocConsumer<OnboardingV2Bloc, OnboardingV2State>(
       listenWhen: (prev, curr) => prev.starterPackData.creators.isEmpty && curr.starterPackData.creators.isNotEmpty,
       listener: (context, state) {
-        if (LowDataMode.enabled.value) return;
-        for (final creator in state.starterPackData.creators) {
-          if (creator.photoUrl.isNotEmpty) {
-            precacheImage(
-              CachedNetworkImageProvider(creator.photoUrl, cacheManager: PrismImageCache.instance),
-              context,
-            );
-          }
-          for (final url in creator.previewUrls) {
-            precacheImage(CachedNetworkImageProvider(url, cacheManager: PrismImageCache.instance), context);
-          }
+        final List<String> urls = starterPackPrecacheUrls(
+          state.starterPackData.creators,
+          lowDataMode: LowDataMode.enabled.value,
+        );
+        for (final String url in urls) {
+          precacheImage(
+            CachedNetworkImageProvider(url, cacheManager: PrismImageCache.instance),
+            context,
+            onError: (_, _) {},
+          );
         }
       },
       buildWhen: (prev, curr) => prev.interestsData != curr.interestsData || prev.loadStatus != curr.loadStatus,
