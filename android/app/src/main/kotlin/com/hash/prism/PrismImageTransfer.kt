@@ -120,7 +120,9 @@ internal object PrismImageTransfer {
 
     private fun extractValidator(connection: HttpURLConnection): String? {
         val etag = connection.getHeaderField("ETag")?.trim()
-        if (!etag.isNullOrEmpty() && !etag.startsWith("W/")) return etag
+        // `If-Range` takes only a strong ETag, which is always in quotes. With any other ETag it may not use the date
+        // either (RFC 9110, 13.1.5), so there is no resume.
+        if (!etag.isNullOrEmpty()) return etag.takeIf { it.startsWith('"') }
         val lastModified = connection.getHeaderField("Last-Modified")?.trim()
         return lastModified?.takeIf { it.isNotEmpty() }
     }

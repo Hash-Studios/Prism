@@ -527,5 +527,52 @@ void main() {
       }, () => client);
       expect(attempt, 3);
     });
+
+    test('a changed ETag that is not in quotes is never joined', () async {
+      int attempt = 0;
+      final MockClient client = MockClient.streaming((http.BaseRequest request, _) async {
+        attempt++;
+        if (request.headers.containsKey('Range')) {
+          return http.StreamedResponse(
+            Stream<List<int>>.value(List<int>.filled(60, 7)),
+            206,
+            contentLength: 60,
+            headers: const <String, String>{'content-range': 'bytes 40-99/100', 'etag': 'v2'},
+          );
+        }
+        if (attempt > 1) return complete();
+        return http.StreamedResponse(
+          dropped(),
+          200,
+          contentLength: body.length,
+          headers: const <String, String>{'etag': 'v1'},
+        );
+      });
+
+      await http.runWithClient(() async {
+        await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+        expect(await (await downloadLiveVideo(url)).readAsBytes(), body);
+      }, () => client);
+    });
+
+    test('a weak ETag never resumes, even with a date', () async {
+      final List<http.BaseRequest> requests = <http.BaseRequest>[];
+      final MockClient client = MockClient.streaming((http.BaseRequest request, _) async {
+        requests.add(request);
+        if (requests.length > 1) return complete();
+        return http.StreamedResponse(
+          dropped(),
+          200,
+          contentLength: body.length,
+          headers: const <String, String>{'etag': 'W/"v1"', 'last-modified': 'Tue, 29 Dec 2026 10:00:00 GMT'},
+        );
+      });
+
+      await http.runWithClient(() async {
+        await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+        expect(await (await downloadLiveVideo(url)).readAsBytes(), body);
+      }, () => client);
+      expect(requests.last.headers.containsKey('Range'), isFalse);
+    });
   });
 }

@@ -386,7 +386,11 @@ class OfflineAssetStore {
       }
       rethrow;
     }
-    if (oldFile != null && oldFile.path != destination.path && await oldFile.exists()) {
+    // A published copy stays until the next sweep after it is unpublished, because Shortcuts still reads it by name.
+    if (oldFile != null &&
+        oldFile.path != destination.path &&
+        await oldFile.exists() &&
+        !(await _publishedFiles()).contains(path.basename(oldFile.path))) {
       try {
         await oldFile.delete();
       } on FileSystemException catch (cleanupError) {
@@ -405,13 +409,32 @@ class OfflineAssetStore {
       if (others < maxRetainedAssets && _trackedBytes - (replaced?.bytes ?? 0) + incomingBytes <= maxRetainedBytes) {
         return;
       }
-      final Set<String> kept = published ??= await _publishedFiles();
-      final String? victim = _leastRecentlyUsed(except: source, kept: kept);
-      if (victim == null) {
-        _trackLimitHit('bytes', maxRetainedBytes);
-        throw OfflineAssetStoreLimitException(maxRetainedBytes);
+      if (published == null) {
+        published = await _publishedFiles();
+        _checkFitsBesidePublished(published, source, incomingBytes);
       }
+      final String? victim = _leastRecentlyUsed(except: source, kept: published);
+      if (victim == null) return;
       await _evictEntry(manifest, victim);
+    }
+  }
+
+  /// Refuses a file that has no room next to the published walls, before anything is evicted for it.
+  void _checkFitsBesidePublished(Set<String> published, String source, int incomingBytes) {
+    int count = 0;
+    int bytes = incomingBytes;
+    for (final MapEntry<String, _RetainedEntry> entry in _entries.entries) {
+      if (entry.key == source || !published.contains(path.basename(entry.value.file.path))) continue;
+      count++;
+      bytes += entry.value.bytes;
+    }
+    if (count >= maxRetainedAssets) {
+      _trackLimitHit('count', maxRetainedAssets);
+      throw OfflineAssetStoreLimitException(maxRetainedBytes, reason: 'The retained asset count limit is full.');
+    }
+    if (bytes > maxRetainedBytes) {
+      _trackLimitHit('bytes', maxRetainedBytes);
+      throw OfflineAssetStoreLimitException(maxRetainedBytes);
     }
   }
 
@@ -635,6 +658,8 @@ class OfflineAssetStore {
       final normalized = path.normalize(entity.path);
       final isPart = path.extension(entity.path) == '.part';
       if (isPart || !liveFiles.contains(normalized)) {
+        // A published wall can have lost its record, or have a newer copy.
+        if (!isPart && (published ??= await _publishedFiles()).contains(path.basename(entity.path))) continue;
         try {
           await entity.delete();
         } on FileSystemException {

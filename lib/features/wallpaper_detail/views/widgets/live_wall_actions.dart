@@ -80,7 +80,9 @@ Future<File> _downloadLiveVideo(
 
 String? _extractIfRangeValidator(Map<String, String> headers) {
   final String? etag = headers['etag']?.trim();
-  if (etag != null && etag.isNotEmpty && !etag.startsWith('W/')) return etag;
+  // `If-Range` takes only a strong ETag, which is always in quotes. With any other ETag it may not use the date either
+  // (RFC 9110, 13.1.5), so there is no resume.
+  if (etag != null && etag.isNotEmpty) return etag.startsWith('"') ? etag : null;
   final String? lastModified = headers['last-modified']?.trim();
   if (lastModified != null && lastModified.isNotEmpty) return lastModified;
   return null;

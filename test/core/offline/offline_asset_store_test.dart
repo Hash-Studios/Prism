@@ -577,6 +577,37 @@ void main() {
         await store.retain('e', file: image('e'));
         expect(await wall.exists(), isFalse);
       });
+
+      test('does not cost the other walls when a new one has no room next to it', () async {
+        final int wallBytes = await wall.length();
+        final big = File('${root.path}/big.jpg')
+          ..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, ...List<int>.filled(wallBytes * 3, 1)]);
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedBytes: wallBytes * 3 + 3);
+
+        await expectLater(store.retain('big', file: big), throwsA(isA<OfflineAssetStoreLimitException>()));
+        expect((await store.localPaths()).keys, unorderedEquals(<String>['https://example.test/day.jpg', 'b', 'c']));
+      });
+
+      test('keeps its file when a newer copy replaces it, until it is unpublished', () async {
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 3);
+        final File newer = await store.retain('https://example.test/day.jpg', file: image('newer'));
+        expect(newer.path, isNot(wall.path));
+        expect(await wall.exists(), isTrue);
+
+        await OfflineAssetStore(directory: assets, cacheManager: cache).localPaths();
+        expect(await wall.exists(), isTrue);
+
+        await NativeAssetPathsStore.replaceGroup('daynight', const <String, String>{});
+        await OfflineAssetStore(directory: assets, cacheManager: cache).localPaths();
+        expect(await wall.exists(), isFalse);
+        expect(await newer.exists(), isTrue);
+      });
+
+      test('keeps its file when the sweep finds no record of it', () async {
+        await DurableJsonStore('asset_manifest', directory: assets).delete('https://example.test/day.jpg');
+        await OfflineAssetStore(directory: assets, cacheManager: cache).localPaths();
+        expect(await wall.exists(), isTrue);
+      });
     });
   });
 }

@@ -167,6 +167,45 @@ void main() {
     });
   });
 
+  test('a day wall that is saved again while the night wall loads is published with its new file', () async {
+    final Completer<void> releaseNight = Completer<void>();
+    final _FakeOfflineStore offline = _FakeOfflineStore(
+      root,
+      delayedSource: _httpsNight.fullUrl,
+      releaseDelayedSource: releaseNight,
+    );
+    OfflineAssetStore.testOverride = offline;
+    final Future<void> publishing = repository.publish(DayNightPair(day: _httpsDay, night: _httpsNight));
+    await pumpEventQueue();
+    offline.retained[_httpsDay.fullUrl] = path.join(root.path, 'prism', 'offline', 'assets', 'newer.jpg');
+    releaseNight.complete();
+    await publishing;
+
+    final String? paths = (await SharedPreferences.getInstance()).getString('offline.native_asset_paths.daynight');
+    expect((jsonDecode(paths!) as Map<String, Object?>)[_httpsDay.fullUrl], 'newer.jpg');
+  });
+
+  test('a day wall that is gone when the night wall is ready is not published', () async {
+    final Completer<void> releaseNight = Completer<void>();
+    final _FakeOfflineStore offline = _FakeOfflineStore(
+      root,
+      delayedSource: _httpsNight.fullUrl,
+      releaseDelayedSource: releaseNight,
+    );
+    OfflineAssetStore.testOverride = offline;
+    final Future<void> publishing = repository.publish(DayNightPair(day: _httpsDay, night: _httpsNight));
+    final Future<void> refused = expectLater(
+      publishing,
+      throwsA(isA<DayNightPrepareException>().having((e) => e.slot, 'slot', DayNightSlot.day)),
+    );
+    await pumpEventQueue();
+    offline.retained.remove(_httpsDay.fullUrl);
+    releaseNight.complete();
+    await refused;
+
+    expect(await snapshot(), isNull);
+  });
+
   test('a slower earlier publish cannot replace a later enabled edit', () async {
     final Completer<void> releaseFirst = Completer<void>();
     OfflineAssetStore.testOverride = _FakeOfflineStore(

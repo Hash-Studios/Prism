@@ -98,6 +98,11 @@ class DayNightRepositoryImpl implements DayNightRepository {
     final Map<String, Object?> dayItem = await _snapshotItem(DayNightSlot.day, day, paths, fixedCopies);
     final Map<String, Object?> nightItem = await _snapshotItem(DayNightSlot.night, night, paths, fixedCopies);
     if (!isCurrent()) return;
+    await _addRetainedPaths(<DayNightSlot, Object?>{
+      DayNightSlot.day: dayItem['url'],
+      DayNightSlot.night: nightItem['url'],
+    }, paths);
+    if (!isCurrent()) return;
     final String snapshot = jsonEncode(<String, Object?>{
       'dayStart': pair.times.dayStart.minutes,
       'nightStart': pair.times.nightStart.minutes,
@@ -288,9 +293,6 @@ class DayNightRepositoryImpl implements DayNightRepository {
       } catch (_) {
         throw DayNightPrepareException(DayNightPrepareFailure.offlineCopyFailed, slot: slot);
       }
-      final String? relativePath = (await NativeAssetPathsStore.retainedRelativePaths(<String>[url]))[url];
-      if (relativePath == null) throw DayNightPrepareException(DayNightPrepareFailure.offlineCopyFailed, slot: slot);
-      paths[url] = relativePath;
       return <String, Object?>{'id': wall.id, 'url': url};
     }
     final File? original = await _downloadedOriginal(wall);
@@ -299,6 +301,20 @@ class DayNightRepositoryImpl implements DayNightRepository {
     final String asset = NativeAssetPathsStore.originalAssetKeyFor(wall.source, wall.id);
     paths[asset] = relativePath;
     return <String, Object?>{'id': wall.id, 'asset': asset};
+  }
+
+  /// Adds the path of each public wall. It runs once both walls are ready, because the store can replace or drop the day
+  /// copy while the night wall downloads.
+  static Future<void> _addRetainedPaths(Map<DayNightSlot, Object?> urls, Map<String, String> paths) async {
+    final Map<String, String> retained = await NativeAssetPathsStore.retainedRelativePaths(
+      urls.values.whereType<String>(),
+    );
+    for (final MapEntry<DayNightSlot, Object?>(key: slot, value: url) in urls.entries) {
+      if (url is! String) continue;
+      final String? relativePath = retained[url];
+      if (relativePath == null) throw DayNightPrepareException(DayNightPrepareFailure.offlineCopyFailed, slot: slot);
+      paths[url] = relativePath;
+    }
   }
 
   /// Where a fix renders from: the public URL, or the downloaded original of a protected wall.

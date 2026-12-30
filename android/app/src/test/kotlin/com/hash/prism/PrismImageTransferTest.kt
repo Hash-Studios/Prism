@@ -331,4 +331,36 @@ internal class PrismImageTransferTest {
         assertEquals(3, requests.get())
         assertArrayEquals(body, file.readBytes())
     }
+
+    @Test
+    fun `a changed ETag that is not in quotes is never joined`() {
+        val link = serveWithHeaders { attempt, headers, output ->
+            if (headers.containsKey("range")) {
+                output.head("206 Partial Content", 3096, "ETag: v2", "Content-Range: bytes 1000-4095/4096")
+                output.write(ByteArray(3096))
+            } else {
+                output.head("200 OK", body.size, "ETag: v1")
+                output.write(if (attempt == 1) body.copyOf(1000) else body)
+            }
+        }
+
+        PrismImageTransfer.download(link, file)
+
+        assertArrayEquals(body, file.readBytes())
+    }
+
+    @Test
+    fun `a weak ETag never resumes, even with a date`() {
+        val ranges = mutableListOf<String?>()
+        val link = serveWithHeaders { attempt, headers, output ->
+            ranges.add(headers["range"])
+            output.head("200 OK", body.size, "ETag: W/\"wall-v1\"", "Last-Modified: Tue, 29 Dec 2026 10:00:00 GMT")
+            output.write(if (attempt == 1) body.copyOf(1000) else body)
+        }
+
+        PrismImageTransfer.download(link, file)
+
+        assertEquals(listOf<String?>(null, null), ranges)
+        assertArrayEquals(body, file.readBytes())
+    }
 }
