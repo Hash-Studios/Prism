@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/creator_stats/data/creator_stats_repository_impl.dart';
 import 'package:Prism/features/creator_stats/domain/creator_stats.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, Object?> _statsFixture({int views = 10}) {
@@ -35,6 +38,69 @@ Map<String, Object?> _statsFixture({int views = 10}) {
     'walls': <Object?>[
       <String, Object?>{'wallId': 'one', 'title': 'Blue sky', 'thumbnailUrl': '', 'totals': totals, 'weeks': weeks},
     ],
+  };
+}
+
+Map<String, Object?> _statsV2Fixture({
+  int views = 10,
+  String asOf = '2026-10-21T12:00:00.000Z',
+  int approvedWallCount = 1,
+  List<String> wallIds = const <String>['one'],
+  String? nextCursor,
+}) {
+  final DateTime start = DateTime.utc(2026, 8, 31);
+  final List<String> weekIds = List<String>.generate(8, (int i) => '2026-W${36 + i}');
+  final List<String> weekStarts = List<String>.generate(
+    8,
+    (int i) => start.add(Duration(days: i * 7)).toIso8601String(),
+  );
+  final List<List<int?>> weekTuples = List<List<int?>>.generate(
+    8,
+    (int i) => <int?>[i == 0 ? null : i, i, i, i, i, i, i],
+  );
+  final List<int?> totalsTuple = <int?>[views, 1, 2, 3, 4, 5, 6];
+  return <String, Object?>{
+    'schemaVersion': 2,
+    'timezone': 'UTC',
+    'generatedAt': asOf,
+    'asOf': asOf,
+    'metricOrder': <String>[for (final StatsMetric m in StatsMetric.values) m.name],
+    'weekIds': weekIds,
+    'weekStarts': weekStarts,
+    'approvedWallCount': approvedWallCount,
+    'totals': totalsTuple,
+    'coverage': <String, Object?>{
+      for (final StatsMetric m in StatsMetric.values)
+        m.name: <String, Object?>{'weeklyFrom': null, 'totalBasis': 'currentMembership', 'totalFrom': null},
+    },
+    'weeks': weekTuples,
+    'walls': <Map<String, Object?>>[
+      for (final String id in wallIds)
+        <String, Object?>{
+          'wallId': id,
+          'title': 'Wall $id',
+          'thumbnailUrl': 'https://images.test/$id.jpg',
+          'totals': totalsTuple,
+          'weeks': weekTuples,
+        },
+    ],
+    'nextCursor': nextCursor,
+    'tips': <String, Object?>{
+      'count': 2,
+      'coins': 35,
+      'weeks': List<List<int>>.generate(8, (int i) => i == 7 ? <int>[2, 35] : <int>[0, 0]),
+      'walls': <List<Object>>[
+        for (final String id in wallIds) <Object>[id, 1, 20],
+      ],
+    },
+    'sales': <String, Object?>{
+      'count': 1,
+      'coins': 100,
+      'weeks': List<List<int>>.generate(8, (int i) => i == 7 ? <int>[1, 100] : <int>[0, 0]),
+      'walls': <List<Object>>[
+        if (wallIds.isNotEmpty) <Object>[wallIds.first, 1, 100],
+      ],
+    },
   };
 }
 
@@ -108,5 +174,195 @@ void main() {
     final CreatorStats recovered = await repo.fetch();
     expect(calls, 3);
     expect(recovered.totals[StatsMetric.views], 99);
+  });
+
+  test('parses compact v2 tuples losslessly including nulls, tips, sales, and nextCursor', () {
+    final CreatorStats stats = parseCreatorStats(
+      _statsV2Fixture(views: 77, approvedWallCount: 50, wallIds: const <String>['w1', 'w2'], nextCursor: 'cur_2'),
+    );
+
+    expect(stats.approvedWallCount, 50);
+    expect(stats.nextCursor, 'cur_2');
+    expect(stats.totals[StatsMetric.views], 77);
+    expect(stats.totals[StatsMetric.remixes], 6);
+    expect(stats.weeks, hasLength(8));
+    expect(stats.weeks.first.metrics[StatsMetric.views], isNull);
+    expect(stats.weeks[1].metrics[StatsMetric.views], 1);
+    expect(stats.walls.map((WallStats w) => w.wallId), <String>['w1', 'w2']);
+    expect(stats.tips.count, 2);
+    expect(stats.tips.coins, 35);
+    expect(stats.tips.walls['w2']?.coins, 20);
+    expect(stats.sales.count, 1);
+    expect(stats.sales.coins, 100);
+    expect(stats.sales.walls['w1']?.coins, 100);
+  });
+
+  test('requests v2 with limit 30, sends ifAsOf on revalidation, and handles notModified', () async {
+    DateTime now = DateTime.utc(2026, 11, 1, 12);
+    final List<Map<String, Object?>> sentRequests = <Map<String, Object?>>[];
+    final CreatorStatsRepositoryImpl repo = CreatorStatsRepositoryImpl.withRequestCaller((
+      Map<String, Object?> req,
+    ) async {
+      sentRequests.add(Map<String, Object?>.from(req));
+      if (sentRequests.length == 1) {
+        return _statsV2Fixture(views: 120, asOf: '2026-10-21T12:00:00.000Z');
+      }
+      return <String, Object?>{'schemaVersion': 2, 'notModified': true, 'asOf': '2026-10-21T12:00:00.000Z'};
+    }, clock: () => now);
+
+    final CreatorStats initial = await repo.fetch();
+    expect(sentRequests.single, <String, Object?>{'schemaVersion': 2, 'limit': 30});
+    expect(initial.totals[StatsMetric.views], 120);
+
+    // Expire TTL -> revalidates with ifAsOf -> server returns notModified -> refreshes TTL without re-downloading.
+    now = now.add(const Duration(minutes: 6));
+    final CreatorStats revalidated = await repo.fetch();
+    expect(sentRequests, hasLength(2));
+    expect(sentRequests.last, <String, Object?>{'schemaVersion': 2, 'limit': 30, 'ifAsOf': '2026-10-21T12:00:00.000Z'});
+    expect(revalidated.totals[StatsMetric.views], 120);
+
+    // Within renewed 5-minute TTL -> served from memory without another callable call.
+    now = now.add(const Duration(minutes: 2));
+    await repo.fetch();
+    expect(sentRequests, hasLength(2));
+  });
+
+  test('supports cursor pagination via fetch(cursor:) and fetchMore()', () async {
+    final List<Map<String, Object?>> sentRequests = <Map<String, Object?>>[];
+    final CreatorStatsRepositoryImpl repo = CreatorStatsRepositoryImpl.withRequestCaller((
+      Map<String, Object?> req,
+    ) async {
+      sentRequests.add(Map<String, Object?>.from(req));
+      if (req['cursor'] == null) {
+        return _statsV2Fixture(approvedWallCount: 3, wallIds: const <String>['w1', 'w2'], nextCursor: 'cursor_p2');
+      }
+      return _statsV2Fixture(approvedWallCount: 3, wallIds: const <String>['w3']);
+    });
+
+    final CreatorStats page1 = await repo.fetch(limit: 2);
+    expect(page1.walls.map((WallStats w) => w.wallId), <String>['w1', 'w2']);
+    expect(page1.nextCursor, 'cursor_p2');
+
+    final CreatorStats? merged = await repo.fetchMore(limit: 2);
+    expect(merged, isNotNull);
+    expect(merged!.walls.map((WallStats w) => w.wallId), <String>['w1', 'w2', 'w3']);
+    expect(merged.nextCursor, isNull);
+    expect(merged.tips.walls.keys, containsAll(<String>['w1', 'w2', 'w3']));
+    expect(sentRequests[1], <String, Object?>{'schemaVersion': 2, 'limit': 2, 'cursor': 'cursor_p2'});
+
+    // No further cursor -> fetchMore returns null without calling backend.
+    expect(await repo.fetchMore(), isNull);
+    expect(sentRequests, hasLength(2));
+  });
+
+  test('falls back gracefully from v2+ifAsOf -> v2 -> v1 on older servers', () async {
+    // 1. Server with v2 but without ifAsOf (rejects ifAsOf with invalid-argument).
+    DateTime now = DateTime.utc(2026, 11, 1, 12);
+    final List<Map<String, Object?>> v2LegacyRequests = <Map<String, Object?>>[];
+    final CreatorStatsRepositoryImpl v2LegacyRepo = CreatorStatsRepositoryImpl.withRequestCaller((
+      Map<String, Object?> req,
+    ) async {
+      v2LegacyRequests.add(Map<String, Object?>.from(req));
+      if (req.containsKey('ifAsOf')) {
+        throw FirebaseFunctionsException(code: 'invalid-argument', message: 'ifAsOf not supported');
+      }
+      return _statsV2Fixture(views: v2LegacyRequests.length * 10);
+    }, clock: () => now);
+
+    await v2LegacyRepo.fetch();
+    now = now.add(const Duration(minutes: 6));
+    final CreatorStats retried = await v2LegacyRepo.fetch();
+    expect(v2LegacyRequests, <Map<String, Object?>>[
+      <String, Object?>{'schemaVersion': 2, 'limit': 30},
+      <String, Object?>{'schemaVersion': 2, 'limit': 30, 'ifAsOf': '2026-10-21T12:00:00.000Z'},
+      <String, Object?>{'schemaVersion': 2, 'limit': 30},
+    ]);
+    expect(retried.totals[StatsMetric.views], 30);
+
+    // Subsequent revalidation remembers server lacks ifAsOf and skips it.
+    now = now.add(const Duration(minutes: 6));
+    await v2LegacyRepo.fetch();
+    expect(v2LegacyRequests.last, <String, Object?>{'schemaVersion': 2, 'limit': 30});
+
+    // 2. Server with v1 only (rejects schemaVersion: 2 with invalid-argument).
+    final List<Map<String, Object?>> v1Requests = <Map<String, Object?>>[];
+    final CreatorStatsRepositoryImpl v1OnlyRepo = CreatorStatsRepositoryImpl.withRequestCaller((
+      Map<String, Object?> req,
+    ) async {
+      v1Requests.add(Map<String, Object?>.from(req));
+      if (req.isNotEmpty) {
+        throw FirebaseFunctionsException(code: 'invalid-argument', message: 'v1 only');
+      }
+      return _statsFixture(views: 55);
+    });
+
+    final CreatorStats v1Stats = await v1OnlyRepo.fetch();
+    expect(v1Stats.totals[StatsMetric.views], 55);
+    expect(v1Requests, <Map<String, Object?>>[
+      <String, Object?>{'schemaVersion': 2, 'limit': 30},
+      <String, Object?>{},
+    ]);
+  });
+
+  test('persists snapshots in DurableJsonStore for instant offline-first SWR rendering', () async {
+    final Directory tempDir = await Directory.systemTemp.createTemp('creator_stats_swr_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('creator_stats_test', directory: tempDir);
+
+    DateTime now = DateTime.utc(2026, 11, 1, 12);
+    int remoteCalls = 0;
+    final CreatorStatsRepositoryImpl firstSession = CreatorStatsRepositoryImpl.withRequestCaller(
+      (Map<String, Object?> _) async {
+        remoteCalls++;
+        return _statsV2Fixture(views: 111, asOf: '2026-10-21T12:00:00.000Z');
+      },
+      clock: () => now,
+      store: store,
+    );
+
+    final CreatorStats seeded = await firstSession.fetch();
+    expect(seeded.totals[StatsMetric.views], 111);
+    expect(remoteCalls, 1);
+
+    // Cold app restart within 5-minute TTL: hydrates from disk with 0 network calls.
+    now = now.add(const Duration(minutes: 2));
+    final CreatorStatsRepositoryImpl warmRestart = CreatorStatsRepositoryImpl.withRequestCaller(
+      (Map<String, Object?> _) async {
+        remoteCalls++;
+        return _statsV2Fixture(views: 999);
+      },
+      clock: () => now,
+      store: store,
+    );
+    final CreatorStats fromDiskFresh = await warmRestart.fetch();
+    expect(fromDiskFresh.totals[StatsMetric.views], 111);
+    expect(remoteCalls, 1);
+
+    // Cold app restart AFTER 5-minute TTL: returns stale disk snapshot immediately (SWR) and revalidates in background.
+    now = now.add(const Duration(minutes: 10));
+    final Completer<Map<String, Object?>> bgRequest = Completer<Map<String, Object?>>();
+    final Completer<Object?> bgReply = Completer<Object?>();
+    final CreatorStatsRepositoryImpl staleRestart = CreatorStatsRepositoryImpl.withRequestCaller(
+      (Map<String, Object?> req) {
+        remoteCalls++;
+        bgRequest.complete(Map<String, Object?>.from(req));
+        return bgReply.future;
+      },
+      clock: () => now,
+      store: store,
+    );
+
+    final CreatorStats instantStale = await staleRestart.fetch();
+    expect(instantStale.totals[StatsMetric.views], 111);
+    final Map<String, Object?> revalReq = await bgRequest.future;
+    expect(revalReq['ifAsOf'], '2026-10-21T12:00:00.000Z');
+
+    // Background revalidation completes with fresher numbers and updates memory + disk.
+    bgReply.complete(_statsV2Fixture(views: 222, asOf: '2026-10-21T12:12:00.000Z'));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    final CreatorStats updated = await staleRestart.fetch();
+    expect(updated.totals[StatsMetric.views], 222);
+    expect(remoteCalls, 2);
   });
 }

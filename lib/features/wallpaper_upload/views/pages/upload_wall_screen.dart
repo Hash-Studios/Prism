@@ -558,10 +558,10 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       if (wallpaperUrl == null || wallpaperPath == null || wallpaperSha == null) {
         final value = widget.uploadFileForTesting != null
             ? await widget.uploadFileForTesting!(isThumbnail: false)
-            : await github.putFile(
+            : await github.putBinaryFile(
                 repo: Env.normalize(Env.ghRepoWalls),
                 message: baseName,
-                contentBase64: base64Encode(imageBytes),
+                bytes: imageBytes,
                 path: baseName,
                 purpose: 'wallpaper',
               );
@@ -582,10 +582,10 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       if (wallpaperThumb == null || thumbPath == null || thumbSha == null) {
         final thumbValue = widget.uploadFileForTesting != null
             ? await widget.uploadFileForTesting!(isThumbnail: true)
-            : await github.putFile(
+            : await github.putBinaryFile(
                 repo: Env.normalize(Env.ghRepoWalls),
                 message: thumbName,
-                contentBase64: base64Encode(imageBytesThumb),
+                bytes: imageBytesThumb,
                 path: thumbName,
                 purpose: 'wallpaper',
               );
@@ -638,10 +638,10 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
     Future<GitHubContent> put(String name, File source, {Duration? timeout}) async {
       final GitHubContent value = widget.uploadLiveFileForTesting != null
           ? await widget.uploadLiveFileForTesting!(path: name)
-          : await github.putFile(
+          : await github.putBinaryFile(
               repo: repo,
               message: name,
-              contentBase64: base64Encode(await source.readAsBytes()),
+              bytes: await source.readAsBytes(),
               path: name,
               purpose: 'wallpaper',
               timeout: timeout,
@@ -854,6 +854,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       }
       _submissionUnresolved = false;
       if (result == WallSubmissionResult.quotaExceeded) {
+        UploadLimits.invalidate(uid: _draftOwner);
         _submissionAttempted = false;
         final deleted = await _deleteFile();
         if (!mounted) return;
@@ -919,6 +920,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
       }
     }
     _submitted = true;
+    UploadLimits.invalidate(uid: _draftOwner);
     // Also when this screen is already closed, or the sent photo would come back as one that waits.
     widget.batch?.releaseCurrent().ignore();
     if (_showsPrice && _creatorPrice > 0) {

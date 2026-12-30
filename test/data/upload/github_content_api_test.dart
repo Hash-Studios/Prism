@@ -1,8 +1,60 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/data/upload/github_content_api.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
+
+final Uint8List _jpegBytes = Uint8List.fromList(<int>[0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+final Uint8List _pngBytes = Uint8List.fromList(<int>[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+final Uint8List _webpBytes = Uint8List.fromList(<int>[
+  0x52,
+  0x49,
+  0x46,
+  0x46,
+  0x10,
+  0x00,
+  0x00,
+  0x00,
+  0x57,
+  0x45,
+  0x42,
+  0x50,
+  0x56,
+  0x50,
+  0x38,
+  0x20,
+]);
+final Uint8List _mp4Bytes = Uint8List.fromList(<int>[
+  0x00,
+  0x00,
+  0x00,
+  0x14,
+  0x66,
+  0x74,
+  0x79,
+  0x70,
+  0x69,
+  0x73,
+  0x6f,
+  0x6d,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x69,
+  0x73,
+  0x6f,
+  0x6d,
+]);
+
+class _RealHttpOverrides extends HttpOverrides {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -18,7 +70,10 @@ void main() {
       return <String, dynamic>{'ok': true};
     };
   });
-  tearDown(getIt.reset);
+  tearDown(() async {
+    PrismHttpClient.resetForTesting();
+    await getIt.reset();
+  });
 
   test('delete sends the selector only when authoritative upload details supplied one', () async {
     final api = GitHubContentApi();
@@ -76,5 +131,247 @@ void main() {
       });
       expect(content.sourceKind, isNull);
     }
+  });
+
+  group('putBinaryFile presigned R2 uploads', () {
+    test('uploads wall, live video, live frame, and profile bytes directly via presigned PUT', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final HttpServer server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        final List<({String method, String path, Map<String, String> headers, Uint8List body})> putRequests =
+            <({String method, String path, Map<String, String> headers, Uint8List body})>[];
+        server.listen((HttpRequest request) async {
+          final BytesBuilder builder = BytesBuilder(copy: false);
+          await for (final List<int> chunk in request) {
+            builder.add(chunk);
+          }
+          putRequests.add((
+            method: request.method,
+            path: request.uri.path,
+            headers: <String, String>{
+              'content-length': request.headers.value(HttpHeaders.contentLengthHeader) ?? '',
+              'content-type': request.headers.value(HttpHeaders.contentTypeHeader) ?? '',
+              'x-amz-content-sha256': request.headers.value('x-amz-content-sha256') ?? '',
+            },
+            body: builder.takeBytes(),
+          ));
+          request.response.statusCode = HttpStatus.ok;
+          await request.response.close();
+        });
+
+        final List<(String, Map<String, dynamic>)> callableLog = <(String, Map<String, dynamic>)>[];
+        int counter = 0;
+        backend.onCall = (String name, Map<String, dynamic> parameters) async {
+          callableLog.add((name, Map<String, dynamic>.from(parameters)));
+          if (name == 'requestOwnedUploadUrl') {
+            final String uploadId = 'upload_${++counter}';
+            return <String, Object?>{
+              'uploadId': uploadId,
+              'uploadUrl': 'http://127.0.0.1:${server.port}/staging/$uploadId',
+              'method': 'PUT',
+              'requiredHeaders': <String, String>{
+                'content-length': '${parameters['contentLength']}',
+                'content-type': '${parameters['contentType']}',
+                'x-amz-content-sha256': '${parameters['sha256']}',
+              },
+              'expiresAt': DateTime.now().add(const Duration(minutes: 5)).millisecondsSinceEpoch,
+              'maxBytes': 15 * 1024 * 1024,
+            };
+          }
+          if (name == 'finalizeOwnedUpload') {
+            final String id = parameters['uploadId'] as String;
+            return <String, Object?>{
+              'content': <String, Object?>{
+                'path': 'final_$id',
+                'sha': 'sha_$id',
+                'download_url': id == 'upload_1' ? '' : 'https://previews.test/$id.img',
+              },
+              'sourceKind': 'owned',
+              'uploadId': id,
+            };
+          }
+          fail('Unexpected callable $name');
+        };
+
+        final GitHubContentApi api = GitHubContentApi();
+
+        // 1. Wall original (PNG bytes with misleading .jpg extension -> sniffs image/png).
+        final GitHubContent wall = await api.putBinaryFile(
+          repo: 'walls',
+          path: 'uid1_100_photo.jpg',
+          bytes: _pngBytes,
+          message: 'uid1_100_photo.jpg',
+          purpose: 'wallpaper',
+        );
+        expect(wall.sourceKind, UploadSourceKind.owned);
+        expect(wall.downloadUrl, '');
+
+        // 2. Live video MP4 -> purpose: 'live', video/mp4.
+        final GitHubContent liveVideo = await api.putBinaryFile(
+          repo: 'walls',
+          path: 'live_uid1_100_clip.mp4',
+          bytes: _mp4Bytes,
+          message: 'live_uid1_100_clip.mp4',
+          purpose: 'wallpaper',
+          timeout: const Duration(minutes: 3),
+        );
+        expect(liveVideo.downloadUrl, 'https://previews.test/upload_2.img');
+
+        // 3. Live frame JPEG -> purpose: 'live', image/jpeg.
+        final GitHubContent liveFrame = await api.putBinaryFile(
+          repo: 'walls',
+          path: 'frame_1_uid1_100_clip.jpg',
+          bytes: _jpegBytes,
+          message: 'frame_1_uid1_100_clip.jpg',
+          purpose: 'wallpaper',
+        );
+        expect(liveFrame.downloadUrl, 'https://previews.test/upload_3.img');
+
+        // 4. Profile avatar WebP -> purpose: 'profile', image/webp.
+        final GitHubContent avatar = await api.putBinaryFile(
+          repo: 'walls',
+          path: 'profile_uid1_100_avatar.webp',
+          bytes: _webpBytes,
+          message: 'profile_uid1_100_avatar.webp',
+          purpose: 'profile',
+        );
+        expect(avatar.downloadUrl, 'https://previews.test/upload_4.img');
+
+        // Verify requestOwnedUploadUrl specs.
+        final List<Map<String, dynamic>> reqs = callableLog
+            .where(((String, Map<String, dynamic>) e) => e.$1 == 'requestOwnedUploadUrl')
+            .map(((String, Map<String, dynamic>) e) => e.$2)
+            .toList();
+        expect(reqs.map((Map<String, dynamic> r) => r['purpose']), <String>['wall', 'live', 'live', 'profile']);
+        expect(reqs.map((Map<String, dynamic> r) => r['contentType']), <String>[
+          'image/png',
+          'video/mp4',
+          'image/jpeg',
+          'image/webp',
+        ]);
+        expect(reqs[0]['sha256'], sha256.convert(_pngBytes).toString());
+        expect(reqs[1]['sha256'], sha256.convert(_mp4Bytes).toString());
+
+        // Verify raw binary PUTs received exact bytes & signed headers (no base64).
+        expect(putRequests, hasLength(4));
+        expect(putRequests[0].method, 'PUT');
+        expect(putRequests[0].body, _pngBytes);
+        expect(putRequests[0].headers['content-type'], 'image/png');
+        expect(putRequests[0].headers['content-length'], '${_pngBytes.length}');
+        expect(putRequests[0].headers['x-amz-content-sha256'], sha256.convert(_pngBytes).toString());
+        expect(putRequests[1].body, _mp4Bytes);
+        expect(putRequests[2].body, _jpegBytes);
+        expect(putRequests[3].body, _webpBytes);
+
+        // Verify finalizeOwnedUpload was called for each upload and githubPutFile was never called.
+        expect(callableLog.where(((String, Map<String, dynamic>) e) => e.$1 == 'finalizeOwnedUpload'), hasLength(4));
+        expect(callableLog.where(((String, Map<String, dynamic>) e) => e.$1 == 'githubPutFile'), isEmpty);
+      }, _RealHttpOverrides());
+    });
+
+    test('falls back to legacy githubPutFile when requestOwnedUploadUrl is unimplemented or not-found', () async {
+      for (final String code in <String>['unimplemented', 'not-found']) {
+        final List<String> names = <String>[];
+        Map<String, dynamic>? legacyParams;
+        backend.onCall = (String name, Map<String, dynamic> parameters) async {
+          names.add(name);
+          if (name == 'requestOwnedUploadUrl') {
+            throw FirebaseFunctionsException(code: code, message: 'Not deployed');
+          }
+          expect(name, 'githubPutFile');
+          legacyParams = parameters;
+          return <String, Object?>{
+            'content': <String, Object?>{
+              'path': parameters['path'],
+              'sha': 'legacy_sha',
+              'download_url': 'https://legacy.test/wall.jpg',
+            },
+            'sourceKind': 'github',
+          };
+        };
+
+        final GitHubContent result = await GitHubContentApi().putBinaryFile(
+          repo: 'walls',
+          path: 'uid1_1_wall.jpg',
+          bytes: _jpegBytes,
+          message: 'uid1_1_wall.jpg',
+          purpose: 'wallpaper',
+        );
+
+        expect(names, <String>['requestOwnedUploadUrl', 'githubPutFile']);
+        expect(legacyParams?['contentBase64'], base64Encode(_jpegBytes));
+        expect(legacyParams?['purpose'], 'wallpaper');
+        expect(result.sha, 'legacy_sha');
+        expect(result.sourceKind, UploadSourceKind.github);
+      }
+    });
+
+    test('does not fall back to githubPutFile on quota or permission errors', () async {
+      final List<String> names = <String>[];
+      backend.onCall = (String name, Map<String, dynamic> _) async {
+        names.add(name);
+        throw FirebaseFunctionsException(code: 'resource-exhausted', message: 'Free weekly wallpaper upload limit.');
+      };
+
+      await expectLater(
+        GitHubContentApi().putBinaryFile(
+          repo: 'walls',
+          path: 'thumb_uid1_1_wall.jpg',
+          bytes: _jpegBytes,
+          message: 'thumb_uid1_1_wall.jpg',
+          purpose: 'wallpaper',
+        ),
+        throwsA(
+          isA<FirebaseFunctionsException>().having(
+            (FirebaseFunctionsException e) => e.code,
+            'code',
+            'resource-exhausted',
+          ),
+        ),
+      );
+      expect(names, <String>['requestOwnedUploadUrl']);
+    });
+
+    test('aborts without calling finalizeOwnedUpload when presigned PUT returns non-2xx', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final HttpServer server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((HttpRequest request) async {
+          await request.drain<void>();
+          request.response.statusCode = HttpStatus.forbidden;
+          await request.response.close();
+        });
+
+        final List<String> names = <String>[];
+        backend.onCall = (String name, Map<String, dynamic> parameters) async {
+          names.add(name);
+          return <String, Object?>{
+            'uploadId': 'upload_fail',
+            'uploadUrl': 'http://127.0.0.1:${server.port}/staging/upload_fail',
+            'method': 'PUT',
+            'requiredHeaders': <String, String>{
+              'content-length': '${parameters['contentLength']}',
+              'content-type': '${parameters['contentType']}',
+              'x-amz-content-sha256': '${parameters['sha256']}',
+            },
+            'expiresAt': DateTime.now().add(const Duration(minutes: 5)).millisecondsSinceEpoch,
+            'maxBytes': 15 * 1024 * 1024,
+          };
+        };
+
+        await expectLater(
+          GitHubContentApi().putBinaryFile(
+            repo: 'walls',
+            path: 'uid1_1_wall.jpg',
+            bytes: _jpegBytes,
+            message: 'uid1_1_wall.jpg',
+            purpose: 'wallpaper',
+          ),
+          throwsA(isA<HttpException>().having((HttpException e) => e.message, 'message', contains('403'))),
+        );
+        expect(names, <String>['requestOwnedUploadUrl']);
+      }, _RealHttpOverrides());
+    });
   });
 }

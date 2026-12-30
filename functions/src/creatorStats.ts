@@ -63,10 +63,15 @@ export type CreatorStatsV2 = {
   tips: TipsV2;
   sales: TipsV2;
 };
-export type CreatorStatsV2Request = {schemaVersion: 2; limit?: number; cursor?: string};
+export type CreatorStatsNotModified = {
+  schemaVersion: 2;
+  notModified: true;
+  asOf: string;
+};
+export type CreatorStatsV2Request = {schemaVersion: 2; limit?: number; cursor?: string; ifAsOf?: string};
 type ParsedCreatorStatsRequest =
   | {schemaVersion: 1}
-  | {schemaVersion: 2; limit: number; afterWallId?: string};
+  | {schemaVersion: 2; limit: number; afterWallId?: string; ifAsOf?: string};
 type CachedWall = {at: number; row: WallStats; from: string | null};
 const counts = (value: (metric: Metric) => number | null): Counts => Object.fromEntries(
   METRICS.map((metric) => [metric, value(metric)]),
@@ -103,9 +108,9 @@ function parseCreatorStatsRequest(input: unknown): ParsedCreatorStatsRequest {
   const obj = input as Record<string, unknown>;
   const keys = Object.keys(obj);
   if (keys.length === 0) return {schemaVersion: 1};
-  const allowed = new Set(["schemaVersion", "limit", "cursor"]);
+  const allowed = new Set(["schemaVersion", "limit", "cursor", "ifAsOf"]);
   if (keys.some((key) => !allowed.has(key)) || obj.schemaVersion !== 2) {
-    throw new HttpsError("invalid-argument", "getCreatorStats accepts {} or {schemaVersion: 2, limit?, cursor?}.");
+    throw new HttpsError("invalid-argument", "getCreatorStats accepts {} or {schemaVersion: 2, limit?, cursor?, ifAsOf?}.");
   }
   let limit = MAX_WALLS;
   if ("limit" in obj && obj.limit !== undefined) {
@@ -115,7 +120,19 @@ function parseCreatorStatsRequest(input: unknown): ParsedCreatorStatsRequest {
     limit = obj.limit;
   }
   const afterWallId = "cursor" in obj && obj.cursor !== undefined ? decodeCursor(obj.cursor) : undefined;
-  return {schemaVersion: 2, limit, afterWallId};
+  let ifAsOf: string | undefined;
+  if ("ifAsOf" in obj && obj.ifAsOf !== undefined) {
+    if (typeof obj.ifAsOf !== "string" || obj.ifAsOf.length < 10 || obj.ifAsOf.length > 64 ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/.test(obj.ifAsOf)) {
+      throw new HttpsError("invalid-argument", "ifAsOf must be a valid ISO-8601 UTC timestamp.");
+    }
+    const parsedMs = Date.parse(obj.ifAsOf);
+    if (!Number.isFinite(parsedMs)) {
+      throw new HttpsError("invalid-argument", "ifAsOf must be a valid ISO-8601 UTC timestamp.");
+    }
+    ifAsOf = new Date(parsedMs).toISOString();
+  }
+  return {schemaVersion: 2, limit, afterWallId, ifAsOf};
 }
 function compactTips(tips: Tips): TipsV2 {
   return {
@@ -201,10 +218,27 @@ async function wallStats(tx: admin.firestore.Transaction, wall: admin.firestore.
   if (Buffer.byteLength(JSON.stringify(cache)) > 12000) throw capacity();
   return {ref, cache, write: true};
 }
-export async function readCreatorStats(uid: string, input: CreatorStatsV2Request, now?: number): Promise<CreatorStatsV2>;
+export async function readCreatorStats(
+  uid: string,
+  input: CreatorStatsV2Request & {ifAsOf: string},
+  now?: number,
+): Promise<CreatorStatsV2 | CreatorStatsNotModified>;
+export async function readCreatorStats(
+  uid: string,
+  input: Omit<CreatorStatsV2Request, "ifAsOf"> & {ifAsOf?: undefined},
+  now?: number,
+): Promise<CreatorStatsV2>;
 export async function readCreatorStats(uid: string, input: Record<string, never>, now?: number): Promise<CreatorStats>;
-export async function readCreatorStats(uid: string, input: unknown, now?: number): Promise<CreatorStats | CreatorStatsV2>;
-export async function readCreatorStats(uid: string, input: unknown, now = Date.now()): Promise<CreatorStats | CreatorStatsV2> {
+export async function readCreatorStats(
+  uid: string,
+  input: unknown,
+  now?: number,
+): Promise<CreatorStats | CreatorStatsV2 | CreatorStatsNotModified>;
+export async function readCreatorStats(
+  uid: string,
+  input: unknown,
+  now = Date.now(),
+): Promise<CreatorStats | CreatorStatsV2 | CreatorStatsNotModified> {
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to view creator stats.");
   const req = parseCreatorStatsRequest(input);
   return db.runTransaction(async (tx) => {
@@ -234,7 +268,24 @@ export async function readCreatorStats(uid: string, input: unknown, now = Date.n
     }])) as Record<Metric, Coverage>;
     const windows = weekWindows(now);
     const generatedAt = new Date(now).toISOString();
-    const asOf = new Date(Math.min(now, ...results.map(({cache}) => cache.at))).toISOString();
+    const asOfMs = Math.min(now, ...results.map(({cache}) => cache.at));
+    const asOf = new Date(asOfMs).toISOString();
+    const tipsUpdatedAfterAsOf =
+      tipsSnap.exists && tipsSnap.updateTime !== undefined && tipsSnap.updateTime.toMillis() > asOfMs;
+    const salesUpdatedAfterAsOf =
+      salesSnap.exists && salesSnap.updateTime !== undefined && salesSnap.updateTime.toMillis() > asOfMs;
+    if (
+      req.schemaVersion === 2 &&
+      req.ifAsOf !== undefined &&
+      req.afterWallId === undefined &&
+      results.length > 0 &&
+      results.every((result) => !result.write) &&
+      !tipsUpdatedAfterAsOf &&
+      !salesUpdatedAfterAsOf &&
+      req.ifAsOf === asOf
+    ) {
+      return {schemaVersion: 2, notModified: true, asOf};
+    }
     const accountTotals = sum(rows.map((row) => row.totals));
     const accountWeeks = windows.map((window, i) => ({...window, metrics: sum(rows.map((row) => row.weeks[i].metrics))}));
 
