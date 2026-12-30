@@ -127,3 +127,23 @@ test("accountCreatedMs asks Auth in chunks of 100 and skips unknown uids", async
   assert.equal(created.get("u0"), OLD);
   assert.equal(created.has("u3"), false);
 });
+
+test("nameless accounts that fill the first 500 rows do not empty the board", async (t) => {
+  resetEconomyCache();
+  const seed: Record<string, Record<string, unknown>> = {
+    "usersv2/ann": {name: "Ann", xp: 90, xpWeek: {weekKey: KEY, xp: 90}},
+    "usersv2/bea": {name: "Bea", xp: 80, xpWeek: {weekKey: KEY, xp: 80}},
+  };
+  for (let i = 0; i < 500; i++) seed[`usersv2/phone${i}`] = {nameless: true, xpWeek: {weekKey: KEY, xp: 1000 + i}};
+  const store = installFakeDb(t, seed);
+  const authAsked: string[] = [];
+  t.mock.method(leaderboardIo, "accountCreatedMs", async (uids: string[]) => {
+    authAsked.push(...uids);
+    return aged(...uids);
+  });
+  await runSnapshotLeaderboard(NOW);
+  const entries = store.get("leaderboards/current")?.entries as Array<{uid: string}>;
+  assert.deepEqual(entries.map((e) => e.uid), ["ann", "bea"]);
+  // Firebase Auth is never asked about a nameless account.
+  assert.deepEqual(authAsked, ["ann", "bea"]);
+});

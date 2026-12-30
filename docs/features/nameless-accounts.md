@@ -7,7 +7,7 @@ Why not keep everything on the phone: originals are private files that the serve
 ## State
 
 - The server is ready. **The Anonymous provider is off in Firebase, and must stay off until the app work and the merge below ship.**
-- `functions/src/callerAccount.ts` tells a nameless caller from a real one. `isNameless` in `firestore.rules` is the same check. A linked account counts as real even when its token still says `anonymous`.
+- `functions/src/callerAccount.ts` tells a nameless caller from a real one. `isNameless` in `firestore.rules` and `isNamelessFirebaseClaim` in `infra/cloudflare/worker/src/firebase_auth.ts` are the same check. A linked account counts as real even when its token still says `anonymous`. Tests pin every token shape in all three places.
 - `functions/src/__tests__/callerAccess.test.ts` lists who may call each callable. A new callable fails the test until it has a row.
 
 ## Rules
@@ -17,6 +17,8 @@ Why not keep everything on the phone: originals are private files that the serve
 - `usersv2/{uid}.nameless` is `true` for these accounts. The rules force it on create, and only the server may clear it. With it, there is no public profile, no username and no leaderboard row.
 - A nameless caller may report its own AI output. Reports of public content need a real account, because three reports hold a wall.
 - `deleteAccount` skips the fresh sign-in check for a nameless account, because it has nothing to sign in with again.
+  It asks Firebase Auth first: a token can be an hour older than a link, and an account that has signed in since needs the fresh sign-in.
+- Ad coins for a nameless account come only from the sessions that AdMob confirms (`functions/src/rewardedAds.ts`). The old `awardCoins` action `rewardedAd` trusts the client, so it refuses nameless callers.
 
 ## Still to do
 

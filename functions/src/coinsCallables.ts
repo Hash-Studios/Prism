@@ -1,6 +1,6 @@
 import * as admin from "firebase-admin";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
-import {accountUid} from "./callerAccount";
+import {accountUid, isNameless} from "./callerAccount";
 import {coinTransactionDoc, db, int, readDailyCount, CALLABLE_REGIONS, str, utcDateString} from "./common";
 import {
   DEFAULT_ECONOMY, type EconomyConfig, grantXp, isPrice, loadEconomy, nextFreeSave, proPrice, type WheelSegment, weightedPick,
@@ -401,7 +401,9 @@ function writeTx(
 export const awardCoins = onCall(CALLABLE_OPTIONS, async (request: CallableRequest<Record<string, unknown>>) => {
   const callerUid = uid(request);
   const action = requiredText(request.data?.action, "action");
-  if (action === "rewardedAd" && !legacyRewardedAdsAllowed(Date.now())) {
+  // This old path trusts the client that an ad was shown. A nameless account is free to make, so it must use the
+  // sessions that AdMob confirms (rewardedAds.ts). No shipped app is nameless.
+  if (action === "rewardedAd" && (isNameless(request.auth) || !legacyRewardedAdsAllowed(Date.now()))) {
     throw new HttpsError("failed-precondition", "Legacy rewarded ads are disabled.");
   }
   const sourceTag = requiredText(request.data?.sourceTag, "sourceTag");

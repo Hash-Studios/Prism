@@ -172,3 +172,26 @@ test("an account counts as real once Google or Apple is linked, whatever the ses
   assert.equal(accountUid({uid: "u", token: {}}), "u");
   assert.equal(accountUid(undefined), undefined);
 });
+
+test("isNameless reads every token shape the same way as firestore.rules", () => {
+  // The same shapes are in tool/firestore_rules_smoke.mjs.
+  const shape = (firebase: unknown) => isNameless({uid: "u", token: {firebase}} as Parameters<typeof isNameless>[0]);
+  assert.equal(shape({sign_in_provider: "anonymous"}), true);
+  assert.equal(shape({sign_in_provider: "anonymous", identities: {}}), true);
+  assert.equal(shape({sign_in_provider: "anonymous", identities: {"apple.com": ["1"]}}), false);
+  assert.equal(shape({sign_in_provider: "custom", identities: {}}), false);
+  assert.equal(shape({}), false);
+  assert.equal(shape(undefined), false);
+  assert.equal(isNameless({uid: "u"}), false);
+});
+
+test("a nameless caller gets no coins for an ad that only the client says it showed", async (t) => {
+  const store = installFakeDb(t, {"usersv2/phone": {coins: 0, nameless: true}, "usersv2/u": {coins: 0}});
+  const award = (auth: unknown) => callables.awardCoins.run({auth, data: {action: "rewardedAd", sourceTag: "test",
+    requestId: "request_0001"}, rawRequest: {headers: {}}});
+  await assert.rejects(award(nameless), {code: "failed-precondition"});
+  assert.equal(store.get("usersv2/phone")?.coins, 0);
+  // Shipped apps with a real account keep the old path until REWARDED_AD_LEGACY_UNTIL.
+  await award({uid: "u", token: {firebase: {sign_in_provider: "google.com", identities: {"google.com": ["1"]}}}});
+  assert.equal(store.get("usersv2/u")?.coins, 20);
+});
