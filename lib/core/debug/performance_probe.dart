@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:Prism/core/debug/wire_byte_probe.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -69,9 +70,17 @@ class PerformanceProbe {
   static final List<FrameTiming> _frames = <FrameTiming>[];
   static int _droppedFrames = 0;
 
+  static void _ensureWireProbe() {
+    if (kReleaseMode) return;
+    if (WireByteProbe.envEnabled && !WireByteProbe.isInstalled) {
+      WireByteProbe.install();
+    }
+  }
+
   /// Retains the latest 3600 received frame samples. [phase] reports retained-sample statistics and dropped count.
   static void startFrameStats() {
     if (kReleaseMode) return;
+    _ensureWireProbe();
     SchedulerBinding.instance.addTimingsCallback((List<FrameTiming> timings) {
       _frames.addAll(timings);
       final int overflow = _frames.length - _maxFrameSamples;
@@ -85,6 +94,7 @@ class PerformanceProbe {
   /// Starts a named window for received samples. Delayed engine batches can cross phase boundaries.
   static void phase(String name) {
     if (kReleaseMode) return;
+    _ensureWireProbe();
     if (_frames.isNotEmpty) {
       List<int> sorted(Duration Function(FrameTiming) of) =>
           _frames.map((FrameTiming t) => of(t).inMicroseconds).toList()..sort();
@@ -114,6 +124,17 @@ class PerformanceProbe {
       _frames.clear();
       _droppedFrames = 0;
     }
+    if (WireByteProbe.isEnabled) {
+      final WireByteSnapshot wireDelta = WireByteProbe.completePhase(_phase, nextPhase: name);
+      if (wireDelta.totalRequests > 0 || wireDelta.totalBytes > 0) {
+        emit(
+          kind: 'wire_phase',
+          name: _phase,
+          durationMs: 0,
+          extra: wireDelta.toJson(kind: 'wire_phase'),
+        );
+      }
+    }
     _phase = name;
   }
 
@@ -125,6 +146,7 @@ class PerformanceProbe {
 
   static void mark(String name, {Map<String, Object?> extra = const <String, Object?>{}}) {
     if (kReleaseMode) return;
+    _ensureWireProbe();
     emit(kind: 'mark', name: name, durationMs: sinceProcess.elapsedMilliseconds, extra: extra);
   }
 
