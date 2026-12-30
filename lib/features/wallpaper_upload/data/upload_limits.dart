@@ -44,6 +44,9 @@ class UploadLimits {
   static final Map<String, UploadLimits> _cache = <String, UploadLimits>{};
   static final Map<String, Future<UploadLimits?>> _inFlight = <String, Future<UploadLimits?>>{};
 
+  /// Goes up on each [invalidate], so an answer that was asked for before it is not cached after it.
+  static int _generation = 0;
+
   @visibleForTesting
   static Future<Object?> Function(Map<String, Object?> input)? get callForTesting => _callForTesting;
 
@@ -56,7 +59,6 @@ class UploadLimits {
   @visibleForTesting
   static set clockForTesting(DateTime Function()? clock) => _clock = clock ?? DateTime.now;
 
-  @visibleForTesting
   static void clearCache() {
     _cache.clear();
     _inFlight.clear();
@@ -64,12 +66,14 @@ class UploadLimits {
 
   /// Drops cached upload limits after a mutation (such as submitting or withdrawing a wall) so the next read re-fetches.
   static void invalidate({String? uid}) {
+    _generation++;
     if (uid == null || uid.isEmpty) {
-      _cache.clear();
+      clearCache();
       return;
     }
     final String prefix = '$uid\x00';
     _cache.removeWhere((String key, UploadLimits _) => key.startsWith(prefix));
+    _inFlight.removeWhere((String key, Future<UploadLimits?> _) => key.startsWith(prefix));
   }
 
   static String _cacheKey(String uid, String? rejectedDocId, bool seller) =>
@@ -127,6 +131,7 @@ class UploadLimits {
       if (seller) 'seller': true,
     };
     final DateTime readAt = _clock();
+    final int generation = _generation;
     final Future<Object?> Function(Map<String, Object?> input)? testCaller = _callForTesting;
     try {
       final Object? reply =
@@ -144,7 +149,7 @@ class UploadLimits {
         resubmissionsUsed: resubmissions is num ? resubmissions.toInt() : null,
         canSell: canSell is bool ? canSell : null,
       );
-      if (identical(_callForTesting, testCaller)) {
+      if (generation == _generation && identical(_callForTesting, testCaller)) {
         _cache[cacheKey] = limits;
       }
       return limits;

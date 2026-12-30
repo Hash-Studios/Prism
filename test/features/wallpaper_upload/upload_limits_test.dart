@@ -102,4 +102,26 @@ void main() {
     expect(refreshed?.weeklyUsed, 2);
     expect(calls, 2);
   });
+
+  for (final String? uid in <String?>['maker-1', null]) {
+    test('a read from before invalidate(uid: $uid) is not shared or cached after it', () async {
+      final List<Completer<Object?>> replies = <Completer<Object?>>[];
+      UploadLimits.callForTesting = (_) {
+        replies.add(Completer<Object?>());
+        return replies.last.future;
+      };
+
+      final Future<UploadLimits?> before = UploadLimits.load();
+      UploadLimits.invalidate(uid: uid);
+      final Future<UploadLimits?> after = UploadLimits.load();
+      expect(replies, hasLength(2));
+
+      replies[1].complete(<String, Object?>{'weeklyUsed': 2});
+      expect((await after)?.weeklyUsed, 2);
+      replies[0].complete(<String, Object?>{'weeklyUsed': 1});
+      await before;
+      expect((await UploadLimits.load())?.weeklyUsed, 2);
+      expect(replies, hasLength(2));
+    });
+  }
 }
