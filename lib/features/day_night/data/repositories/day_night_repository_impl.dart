@@ -98,11 +98,6 @@ class DayNightRepositoryImpl implements DayNightRepository {
     final Map<String, Object?> dayItem = await _snapshotItem(DayNightSlot.day, day, paths, fixedCopies);
     final Map<String, Object?> nightItem = await _snapshotItem(DayNightSlot.night, night, paths, fixedCopies);
     if (!isCurrent()) return;
-    await _addRetainedPaths(<DayNightSlot, Object?>{
-      DayNightSlot.day: dayItem['url'],
-      DayNightSlot.night: nightItem['url'],
-    }, paths);
-    if (!isCurrent()) return;
     final String snapshot = jsonEncode(<String, Object?>{
       'dayStart': pair.times.dayStart.minutes,
       'nightStart': pair.times.nightStart.minutes,
@@ -113,6 +108,10 @@ class DayNightRepositoryImpl implements DayNightRepository {
       _group,
       paths,
       isCurrent: isCurrent,
+      beforeReplace: () => _addRetainedPaths(<DayNightSlot, Object?>{
+        DayNightSlot.day: dayItem['url'],
+        DayNightSlot.night: nightItem['url'],
+      }, paths),
       afterReplace: () async {
         if (!isCurrent()) return;
         final SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -303,8 +302,8 @@ class DayNightRepositoryImpl implements DayNightRepository {
     return <String, Object?>{'id': wall.id, 'asset': asset};
   }
 
-  /// Adds the path of each public wall. It runs once both walls are ready, because the store can replace or drop the day
-  /// copy while the night wall downloads.
+  /// Adds the path of each public wall. It runs right before the paths are saved, because the store can replace or drop a
+  /// copy while the night wall downloads or the publish waits its turn.
   static Future<void> _addRetainedPaths(Map<DayNightSlot, Object?> urls, Map<String, String> paths) async {
     final Map<String, String> retained = await NativeAssetPathsStore.retainedRelativePaths(
       urls.values.whereType<String>(),

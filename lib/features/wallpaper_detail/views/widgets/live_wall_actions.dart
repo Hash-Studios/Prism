@@ -195,7 +195,9 @@ Future<File> _downloadLiveVideoAttempt({
         throw HttpException('Live video download failed with ${response.statusCode}', uri: uri);
       }
 
-      responseValidator = _extractIfRangeValidator(response.headers) ?? (isPartial ? validator : null);
+      // A 206 may leave its headers out, but an ETag that cannot resume also rules out the earlier date.
+      final bool hasEtag = response.headers['etag']?.trim().isNotEmpty ?? false;
+      responseValidator = _extractIfRangeValidator(response.headers) ?? (isPartial && !hasEtag ? validator : null);
 
       int? expectedTotal;
       if (isPartial) {

@@ -206,6 +206,37 @@ void main() {
     expect(await snapshot(), isNull);
   });
 
+  test(
+    'a day wall that is saved again while the publish waits its turn is published with a file that exists',
+    () async {
+      final Directory retainedRoot = Directory(path.join(root.path, 'prism', 'offline', 'assets'));
+      final OfflineAssetStore offline = OfflineAssetStore(directory: retainedRoot);
+      OfflineAssetStore.testOverride = offline;
+      File image(String name) =>
+          File(path.join(root.path, name))..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, ...utf8.encode(name)]);
+      await offline.retain(_httpsDay.fullUrl, file: image('day'));
+      await offline.retain(_httpsNight.fullUrl, file: image('night'));
+      final Completer<void> releaseQueue = Completer<void>();
+      final Future<void> earlier = NativeAssetPathsStore.replaceGroup(
+        'shortcuts',
+        const <String, String>{},
+        beforeReplace: () => releaseQueue.future,
+      );
+
+      final Future<void> publishing = repository.publish(DayNightPair(day: _httpsDay, night: _httpsNight));
+      // Real file work, so give the publish time to reach the queue.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final File newer = await offline.retain(_httpsDay.fullUrl, file: image('newer'));
+      releaseQueue.complete();
+      await Future.wait(<Future<void>>[earlier, publishing]);
+
+      final String? paths = (await SharedPreferences.getInstance()).getString('offline.native_asset_paths.daynight');
+      final Object? published = (jsonDecode(paths!) as Map<String, Object?>)[_httpsDay.fullUrl];
+      expect(File(path.join(retainedRoot.path, published! as String)).existsSync(), isTrue);
+      expect(path.basename(published as String), path.basename(newer.path));
+    },
+  );
+
   test('a slower earlier publish cannot replace a later enabled edit', () async {
     final Completer<void> releaseFirst = Completer<void>();
     OfflineAssetStore.testOverride = _FakeOfflineStore(

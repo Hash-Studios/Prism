@@ -574,5 +574,50 @@ void main() {
       }, () => client);
       expect(requests.last.headers.containsKey('Range'), isFalse);
     });
+
+    test('a date is not used again once a resumed answer has a weak ETag', () async {
+      const String date = 'Tue, 29 Dec 2026 10:00:00 GMT';
+      final List<http.BaseRequest> requests = <http.BaseRequest>[];
+      Stream<List<int>> droppedAfter(List<int> bytes) async* {
+        yield bytes;
+        throw const SocketException('dropped');
+      }
+
+      final MockClient client = MockClient.streaming((http.BaseRequest request, _) async {
+        requests.add(request);
+        if (requests.length == 1) {
+          return http.StreamedResponse(
+            dropped(),
+            200,
+            contentLength: body.length,
+            headers: const <String, String>{'last-modified': date},
+          );
+        }
+        if (!request.headers.containsKey('Range')) return complete();
+        // The second range is of a newer video from the same second, which only the ETag shows.
+        final bool newer = requests.length > 2;
+        final int start = newer ? 60 : 40;
+        return http.StreamedResponse(
+          newer
+              ? Stream<List<int>>.value(List<int>.filled(100 - start, 7))
+              : droppedAfter(body.sublist(start, start + 20)),
+          206,
+          contentLength: 100 - start,
+          headers: <String, String>{
+            'content-range': 'bytes $start-99/100',
+            'etag': newer ? 'W/"v2"' : 'W/"v1"',
+            'last-modified': date,
+          },
+        );
+      });
+
+      await http.runWithClient(() async {
+        await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+        await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+        expect(await (await downloadLiveVideo(url)).readAsBytes(), body);
+      }, () => client);
+      expect(requests, hasLength(3));
+      expect(requests.last.headers.containsKey('Range'), isFalse);
+    });
   });
 }

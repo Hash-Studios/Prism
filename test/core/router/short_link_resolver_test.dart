@@ -16,6 +16,14 @@ ShortLinkResolver _resolverFor(Future<http.Response> Function(http.Request reque
 class _UndeletableStore extends DurableJsonStore {
   _UndeletableStore(super.name, {super.directory});
 
+  bool refusesWrites = false;
+
+  @override
+  Future<void> write(String key, Map<String, Object?> value) async {
+    if (refusesWrites) throw const FileSystemException('read-only');
+    await super.write(key, value);
+  }
+
   @override
   Future<void> delete(String key) async => throw const FileSystemException('read-only');
 }
@@ -344,6 +352,38 @@ void main() {
     expect(await resolver.resolve('abc'), isA<ShortLinkFailed>());
 
     expect(await disk.read('abc'), isNotNull);
+    expect(await resolver.resolve('abc'), isA<ShortLinkFailed>());
+  });
+
+  test('a link that comes back never opens the old disk entry that could not be replaced', () async {
+    final Directory tempDir = await Directory.systemTemp.createTemp('prism-short-links-returned-');
+    addTearDown(() async {
+      ShortLinkResolver.clearCacheForTesting();
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    final _UndeletableStore disk = _UndeletableStore('short_links', directory: tempDir);
+    DateTime now = DateTime(2026, 12, 30, 12);
+    http.Response found(String user) =>
+        http.Response(jsonEncode(<String, String>{'canonical_url': 'https://prismwalls.com/user/$user'}), 200);
+    http.Response Function() answer = () => found('old');
+    final ShortLinkResolver resolver = ShortLinkResolver(
+      client: MockClient((_) async => answer()),
+      diskStore: disk,
+      clock: () => now,
+    );
+    await resolver.resolve('abc');
+    disk.refusesWrites = true;
+    now = now.add(const Duration(minutes: 31));
+    answer = () => http.Response('', 404);
+    expect(await resolver.resolve('abc'), isA<ShortLinkFailed>());
+    answer = () => found('new');
+    expect(await resolver.resolve('abc'), isA<ShortLinkResolved>());
+    // Pushes the new destination out of memory.
+    for (int i = 0; i < ShortLinkResolver.maxCacheEntries; i++) {
+      await resolver.resolve('other-$i');
+    }
+
+    answer = () => throw const SocketException('offline');
     expect(await resolver.resolve('abc'), isA<ShortLinkFailed>());
   });
 }

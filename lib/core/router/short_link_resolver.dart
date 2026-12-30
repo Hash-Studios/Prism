@@ -154,7 +154,7 @@ class ShortLinkResolver {
           etag: refreshedEtag,
         );
         store.writeEntry(shortCode, refreshed, maxEntries: maxCacheEntries);
-        await _writeDiskEntry(disk, shortCode, refreshed);
+        await _writeDiskEntry(disk, store, shortCode, refreshed);
         return ShortLinkResolved(refreshed.action);
       }
 
@@ -197,7 +197,7 @@ class ShortLinkResolver {
         etag: _normalizeEtag(response.headers['etag']),
       );
       store.writeEntry(shortCode, resolved, maxEntries: maxCacheEntries);
-      await _writeDiskEntry(disk, shortCode, resolved);
+      await _writeDiskEntry(disk, store, shortCode, resolved);
       return ShortLinkResolved(action);
     } catch (error, stackTrace) {
       logger.w(
@@ -237,7 +237,12 @@ class ShortLinkResolver {
     }
   }
 
-  Future<void> _writeDiskEntry(DurableJsonStore? disk, String shortCode, _ResolvedShortLink entry) async {
+  Future<void> _writeDiskEntry(
+    DurableJsonStore? disk,
+    _ShortLinkResolveStore store,
+    String shortCode,
+    _ResolvedShortLink entry,
+  ) async {
     if (disk == null) return;
     try {
       await disk.write(shortCode, <String, Object?>{
@@ -245,6 +250,7 @@ class ShortLinkResolver {
         'cachedAtMs': entry.cachedAt.millisecondsSinceEpoch,
         if (entry.etag != null) 'etag': entry.etag,
       });
+      store.gone.remove(shortCode);
     } catch (_) {}
   }
 
@@ -266,7 +272,8 @@ class _ResolvedShortLink {
 class _ShortLinkResolveStore {
   final LinkedHashMap<String, _ResolvedShortLink> entries = LinkedHashMap<String, _ResolvedShortLink>();
 
-  /// Codes that the server no longer knows. Their disk entry is never read again, even when its delete failed.
+  /// Codes that the server no longer knew. Their disk entry is not read, because its delete can have failed, until a new
+  /// one replaces it.
   final Set<String> gone = <String>{};
   final Map<String, Future<ShortLinkResult>> inFlight = <String, Future<ShortLinkResult>>{};
 
@@ -280,7 +287,6 @@ class _ShortLinkResolveStore {
   }
 
   void writeEntry(String code, _ResolvedShortLink entry, {required int maxEntries}) {
-    gone.remove(code);
     entries.remove(code);
     if (entries.length >= maxEntries) {
       entries.remove(entries.keys.first);
