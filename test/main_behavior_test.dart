@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/monitoring/sentry_config.dart';
+import 'package:Prism/features/session/domain/entities/session_entity.dart';
 import 'package:Prism/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -196,6 +197,25 @@ void main() {
     // The declaration, and the one call that startAdsAfterOnboarding runs.
     expect('ensureAdsSdkInitialized('.allMatches(source), hasLength(2));
     expect(source, contains('startAds: () => ensureAdsSdkInitialized('));
+  });
+
+  test('signing in from a nameless session keeps the page that asked for sign-in', () {
+    SessionEntity session(String id, {bool nameless = false}) => SessionEntity(
+      userId: id,
+      loggedIn: id.isNotEmpty,
+      nameless: nameless,
+      premium: false,
+      subscriptionTier: 'free',
+    );
+    final SessionEntity nameless = session('phone', nameless: true);
+
+    expect(sessionOwnerLeft(nameless, session('u1')), isFalse);
+    expect(sessionOwnerLeft(nameless, session('')), isTrue);
+    expect(sessionOwnerLeft(nameless, session('phone2', nameless: true)), isTrue);
+    expect(sessionOwnerLeft(session('u1'), session('')), isTrue);
+    expect(sessionOwnerLeft(session('u1'), session('u2')), isTrue);
+    expect(sessionOwnerLeft(session('u1'), session('phone', nameless: true)), isTrue);
+    expect(sessionOwnerLeft(session(''), session('u1')), isFalse);
   });
 
   test('shouldTriggerResumeThrottledTask blocks early resumes after boot and allows after throttle window', () {

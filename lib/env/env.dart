@@ -85,4 +85,8 @@ class Env {
 
   // Persistence
   static const bool skipFirebaseInit = bool.fromEnvironment('SKIP_FIREBASE_INIT');
+
+  /// Lets this build make nameless accounts (`docs/features/nameless-accounts.md`). Off until signing in can take such
+  /// an account along: the provider in Firebase is one switch for every version that people have.
+  static const bool namelessSession = bool.fromEnvironment('NAMELESS_SESSION');
 }

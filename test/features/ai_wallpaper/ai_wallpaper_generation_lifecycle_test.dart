@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:Prism/auth/user_model.dart';
+import 'package:Prism/auth/nameless_session.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -2003,6 +2004,8 @@ void main() {
       repository: _FakeAiGenerationRepository(_record()),
       toastCalls: toastCalls,
     );
+    NamelessSession.startForTesting = () async => false;
+    addTearDown(NamelessSession.reset);
     app_state.prismUser = app_constants.createGuestPrismUser();
     toastCalls.clear();
     await tester.pumpWidget(

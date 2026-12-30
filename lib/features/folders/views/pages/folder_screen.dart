@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -206,6 +207,7 @@ class _FolderScreenState extends State<FolderScreen> {
   Future<void> _setPublic(FolderEntity folder, {required bool isPublic}) async {
     final FoldersBloc bloc = context.read<FoldersBloc>();
     final AppLocalizations l10n = context.l10n;
+    if (!await requireAccountAction(context) || !mounted) return;
     final bool confirmed = await showPrismConfirm(
       context,
       title: isPublic ? l10n.foldersMakePublicTitle : l10n.foldersMakePrivateTitle,

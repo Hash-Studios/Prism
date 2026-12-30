@@ -11,13 +11,17 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/state/auth_runtime.dart';
 import 'package:Prism/core/widgets/popup/reviewer_sign_in_sheet.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
+import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_terms_row.dart';
 import 'package:Prism/features/session/data/report_problem_service.dart' show supportEmail;
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// Opens the sign-in sheet. [func] runs after a successful sign-in. Completes with true after [func] ran, and with
 /// false when the user leaves the sheet or sign-in does not finish. [title] names what the user wanted to do.
@@ -166,8 +170,12 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func, {String?
           onPressed: () => navigator.pop(),
         ),
       ],
-      child: defaultTargetPlatform == TargetPlatform.android
-          ? Builder(
+      child: Column(
+        children: <Widget>[
+          const _TermsLine(),
+          if (defaultTargetPlatform == TargetPlatform.android) ...<Widget>[
+            const SizedBox(height: PrismSpace.sm),
+            Builder(
               // Touch and hold opens the Google Play reviewer sign-in. Nothing on the screen shows it.
               builder: (context) => GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -179,8 +187,10 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func, {String?
                   style: PrismTextStyles.caption(context),
                 ),
               ),
-            )
-          : null,
+            ),
+          ],
+        ],
+      ),
     ),
   ).then(
     (_) {
@@ -191,6 +201,31 @@ Future<bool> googleSignInPopUp(BuildContext context, VoidCallback func, {String?
     },
   );
   return signedIn.future;
+}
+
+/// The terms for people who never saw the welcome page. App Review asks for them before anyone can post.
+class _TermsLine extends StatefulWidget {
+  const _TermsLine();
+
+  @override
+  State<_TermsLine> createState() => _TermsLineState();
+}
+
+class _TermsLineState extends State<_TermsLine> {
+  final TapGestureRecognizer _terms = TapGestureRecognizer()..onTap = () => _open(OnboardingV2Config.termsUrl);
+  final TapGestureRecognizer _privacy = TapGestureRecognizer()..onTap = () => _open(OnboardingV2Config.privacyUrl);
+
+  static void _open(String url) => unawaited(launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication));
+
+  @override
+  void dispose() {
+    _terms.dispose();
+    _privacy.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => OnboardingTermsRow(legalTap: _terms, privacyTap: _privacy, onArt: false);
 }
 
 /// "Continue with Apple" in Apple's own colours: black on light themes, white on dark themes.

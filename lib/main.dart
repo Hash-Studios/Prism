@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/auth/nameless_session.dart';
 import 'package:Prism/auth/post_sign_in.dart' show retryInitialUsername;
 import 'package:Prism/core/analytics/analytics_audience_sync.dart';
 import 'package:Prism/core/analytics/analytics_error_code.dart';
@@ -193,6 +194,14 @@ Future<void> startAdsAfterOnboarding({
   if (!onboarded && !await onboardingFinished()) return;
   await startAds();
 }
+
+/// True when the person who waited for a page or a link is gone: sign-out, or another account. A nameless person who
+/// signs in is the same person, so the page they signed in for still opens.
+@visibleForTesting
+bool sessionOwnerLeft(SessionEntity previous, SessionEntity current) =>
+    previous.loggedIn &&
+    (!current.loggedIn || previous.userId != current.userId) &&
+    !(previous.nameless && current.hasAccount);
 
 @visibleForTesting
 bool shouldTriggerResumeThrottledTask({required DateTime lastRun, required DateTime now, required Duration throttle}) =>
@@ -722,6 +731,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       if (userChanged) {
         user
           ..loggedIn = false
+          ..nameless = false
           ..premium = false
           ..subscriptionTier = 'free'
           ..id = ''
@@ -742,8 +752,10 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     }
     StreakWidgetSync.start();
     if (value) {
-      unawaited(ReviewLiveActivitySync.start());
-      unawaited(StarterFollows.resume(app_state.prismUser.id));
+      if (app_state.prismUser.hasAccount) {
+        unawaited(ReviewLiveActivitySync.start());
+        unawaited(StarterFollows.resume(app_state.prismUser.id));
+      }
       // Coins require auth, so coin sync only runs for signed-in users.
       unawaited(_syncCoinEconomy(sourceTag: 'startup_login_status'));
     }
@@ -768,6 +780,12 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
         return app_state.prismUser.premium;
       }),
     );
+    // Someone who already looks around without an account gets a nameless one. A new install gets it on the splash.
+    if (!value &&
+        NamelessSession.canStart &&
+        getIt<SettingsLocalDataSource>().get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: false)) {
+      unawaited(NamelessSession.ensure(source: 'startup'));
+    }
     return value;
   }
 
@@ -784,6 +802,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       subscriptionTier: subscriptionTier,
       isPremium: isPremium,
       sourceTag: sourceTag,
+      nameless: app_state.prismUser.nameless,
     );
   }
 
@@ -857,6 +876,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
 
   String _resolveAuthProvider({required bool loggedIn}) {
     if (!loggedIn) return 'guest';
+    if (app_state.prismUser.nameless) return 'nameless';
     if (!FirebaseInit.hasDefaultApp) return 'unknown';
     try {
       final List<UserInfo> providers = FirebaseAuth.instance.currentUser?.providerData ?? const <UserInfo>[];
@@ -1114,6 +1134,13 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
 
   Future<void> _handleSessionEnded() async {
     try {
+      if (app_state.prismUser.nameless) {
+        // There is nothing to sign in to again, so the person gets a new nameless account without a message.
+        AuthNavigationContinuation.of(_appRouter).cancel();
+        await globalGoogleAuth.signOutGoogle();
+        if (mounted) await NamelessSession.ensure(source: 'session_ended');
+        return;
+      }
       await handleSessionEndedNavigation(
         router: _appRouter,
         signOut: globalGoogleAuth.signOutGoogle,
@@ -1390,9 +1417,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
           listener: (context, state) => unawaited(_startAds()),
         ),
         BlocListener<SessionBloc, SessionState>(
-          listenWhen: (previous, current) =>
-              previous.session.loggedIn &&
-              (!current.session.loggedIn || previous.session.userId != current.session.userId),
+          listenWhen: (previous, current) => sessionOwnerLeft(previous.session, current.session),
           listener: (context, state) {
             _authContinuation.cancel();
             _deepLinkDispatcher.cancel();

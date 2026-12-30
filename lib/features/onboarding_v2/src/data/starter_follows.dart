@@ -50,7 +50,7 @@ abstract final class StarterFollows {
   /// Each account has its own record, so another account on this phone does not end its follows.
   static String keyFor(String uid) => '$_stateKey.$uid';
 
-  static bool _isCurrentUser(String uid) => app_state.prismUser.loggedIn && app_state.prismUser.id == uid;
+  static bool _isCurrentUser(String uid) => app_state.prismUser.hasAccount && app_state.prismUser.id == uid;
 
   /// True when this phone followed creators for [uid], so those follows say nothing about the person's own setup.
   static bool ranFor(SettingsLocalDataSource settings, String uid) {
@@ -62,7 +62,7 @@ abstract final class StarterFollows {
   /// start would then follow the creator again.
   static Future<void> noteUnfollow(String creatorUid) async {
     final SettingsLocalDataSource? settings = _settings;
-    final String uid = app_state.prismUser.loggedIn ? app_state.prismUser.id : '';
+    final String uid = app_state.prismUser.hasAccount ? app_state.prismUser.id : '';
     if (settings == null || uid.isEmpty || creatorUid.isEmpty) return;
     final state = _read(settings, uid);
     if (state == null || state.done) return;

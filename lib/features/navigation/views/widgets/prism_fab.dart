@@ -1,10 +1,12 @@
+import 'dart:async';
+
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/animated/press_scale.dart';
-import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/navigation/views/widgets/nav_glass.dart';
 import 'package:Prism/features/navigation/views/widgets/upload_bottom_panel.dart';
@@ -60,13 +62,12 @@ class _PrismFabState extends State<PrismFab> with SingleTickerProviderStateMixin
         entrypoint: EntryPointValue.bottomNav,
       ),
     );
-    if (!app_state.prismUser.loggedIn) {
-      googleSignInPopUp(context, () {
-        if (mounted) _openUploadSheet();
-      }, triggerSource: 'bottom_nav_upload');
-      return;
-    }
-    _openUploadSheet();
+    if (app_state.prismUser.loggedIn) return _openUploadSheet();
+    unawaited(
+      requireSignedInAction(context, triggerSource: 'bottom_nav_upload').then((bool ready) {
+        if (ready) _openUploadSheet();
+      }),
+    );
   }
 
   @override

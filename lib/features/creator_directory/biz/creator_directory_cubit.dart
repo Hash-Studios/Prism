@@ -118,7 +118,7 @@ class CreatorDirectoryCubit extends Cubit<CreatorDirectoryState> {
   }
 
   /// The signed-in user's id, or empty for a guest. Guests can read the directory.
-  static String get _viewer => app_state.prismUser.loggedIn ? app_state.prismUser.id : '';
+  static String get _viewer => app_state.prismUser.hasAccount ? app_state.prismUser.id : '';
 
   /// Loads the Home or search row.
   Future<void> loadRow() async {

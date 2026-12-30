@@ -31,7 +31,7 @@ part 'personalized_feed_bloc.j.freezed.dart';
 /// The tab the Home feed opens on: the remembered one, except Following for a guest, who would only see a sign-in
 /// prompt there.
 HomeFeedChip _restoredChip(HomeFeedChip? remembered) =>
-    remembered == null || (remembered == HomeFeedChip.following && !app_state.prismUser.loggedIn)
+    remembered == null || (remembered == HomeFeedChip.following && !app_state.prismUser.hasAccount)
     ? HomeFeedChip.forYou
     : remembered;
 
@@ -163,7 +163,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
         FeedChipExposedEvent(
           chip: state.chip,
           isRestored: savedTab != null && savedTab == state.chip,
-          isGuest: !app_state.prismUser.loggedIn,
+          isGuest: !app_state.prismUser.hasAccount,
         ),
       ),
     );
@@ -234,7 +234,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     );
     unawaited(
       analytics.track(
-        FeedChipExposedEvent(chip: event.chip, isRestored: false, isGuest: !app_state.prismUser.loggedIn),
+        FeedChipExposedEvent(chip: event.chip, isRestored: false, isGuest: !app_state.prismUser.hasAccount),
       ),
     );
   }

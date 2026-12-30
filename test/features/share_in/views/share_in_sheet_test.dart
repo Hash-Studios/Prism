@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/constants/app_constants.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/photo_job.dart';
 import 'package:Prism/features/share_in/domain/shared_item.dart';
@@ -15,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/fake_app_analytics.dart';
+import '../../../support/profile_user_fixture.dart';
 
 /// A 1 x 1 PNG. The read seam is faked, so the bytes only need to decode.
 final Uint8List _png = base64Decode(
@@ -194,6 +197,22 @@ void main() {
       expect(probe.choice?.action, ShareInAction.upload);
       expect(probe.choice?.path, _imagePath);
       expect(probe.choice?.photo, isNull);
+    });
+
+    testWidgets('a nameless session is asked to sign in for Upload, and not for Set', (tester) async {
+      _phoneView(tester);
+      app_state.prismUser = profileUser()..nameless = true;
+      addTearDown(() => app_state.prismUser = createGuestPrismUser());
+      final _Probe probe = _Probe()..signInResult = false;
+      await _pump(tester, item: _image, probe: probe);
+
+      await _tap(tester, 'Upload to Prism');
+      expect(probe.signInCalls, 1);
+      expect(probe.done, isFalse);
+
+      await _tap(tester, 'Set as wallpaper');
+      expect(probe.signInCalls, 1);
+      expect(probe.choice?.action, ShareInAction.set);
     });
 
     testWidgets('guest sees the sign-in note on every action', (tester) async {

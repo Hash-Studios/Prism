@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/platform/share_service.dart';
@@ -21,11 +22,12 @@ import 'package:flutter/material.dart';
 /// the editor list is full.
 Future<void> inviteToFolder(BuildContext context, FolderEntity folder, {required String source}) async {
   final AppLocalizations l10n = context.l10n;
+  final String inviter = app_state.prismUser.id;
+  if (!await requireAccountAction(context) || !context.mounted || app_state.prismUser.id != inviter) return;
   if (folder.editors.length >= folderMaxEditors) {
     toasts.error(l10n.foldersInviteFull);
     return;
   }
-  final String inviter = app_state.prismUser.id;
   final Result<FolderInvite> result = await getIt<SharedFoldersRepository>().createInvite(folder.id);
   final Failure? failure = result.failure;
   if (failure != null) {

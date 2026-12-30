@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/auth_navigation_continuation.dart';
@@ -126,6 +127,78 @@ void main() {
     expect(router.current.name, DashboardRoute.name);
     await tester.pumpAndSettle();
     expect(router.current.name, OnboardingV2ShellRoute.name);
+  });
+
+  for (final bool signsIn in <bool>[true, false]) {
+    testWidgets('a nameless person gets the sign-in sheet over their page, result $signsIn', (tester) async {
+      final original = signedInActionSignIn;
+      addTearDown(() => signedInActionSignIn = original);
+      await pumpRouter(tester);
+      app_state.prismUser
+        ..loggedIn = true
+        ..nameless = true;
+      var sheets = 0;
+      signedInActionSignIn = (_) async {
+        sheets++;
+        if (signsIn) app_state.prismUser.nameless = false;
+        return signsIn;
+      };
+      unawaited(router.push(destination));
+      await tester.pumpAndSettle();
+
+      expect(sheets, 1);
+      expect(router.current.name, signsIn ? 'GuardedRoute' : DashboardRoute.name);
+      expect(router.stackData.where((route) => route.name == OnboardingV2ShellRoute.name), isEmpty);
+      expect(continuation.pendingNavigation, isNull);
+    });
+  }
+
+  testWidgets('a second request while the sheet is open uses that sheet, and only the second page opens', (
+    tester,
+  ) async {
+    final original = signedInActionSignIn;
+    addTearDown(() => signedInActionSignIn = original);
+    await pumpRouter(tester);
+    app_state.prismUser
+      ..loggedIn = true
+      ..nameless = true;
+    final sheets = <Completer<bool>>[];
+    signedInActionSignIn = (_) => (sheets..add(Completer<bool>())).last.future;
+    unawaited(router.push(destination));
+    await tester.pumpAndSettle();
+    final first = continuation.pendingNavigation;
+    unawaited(router.pushPath('/parent/a/child/7'));
+    await tester.pumpAndSettle();
+
+    expect(sheets, hasLength(1));
+    expect(await first, isFalse);
+    app_state.prismUser.nameless = false;
+    sheets.single.complete(true);
+    await tester.pumpAndSettle();
+
+    expect(router.topRoute.name, 'ChildRoute');
+    expect(router.stackData.where((route) => route.name == 'GuardedRoute'), isEmpty);
+    expect(continuation.pendingNavigation, isNull);
+  });
+
+  testWidgets('sign-out while the sheet is open drops the page, also when the sheet then says yes', (tester) async {
+    final original = signedInActionSignIn;
+    addTearDown(() => signedInActionSignIn = original);
+    await pumpRouter(tester);
+    app_state.prismUser
+      ..loggedIn = true
+      ..nameless = true;
+    final sheet = Completer<bool>();
+    signedInActionSignIn = (_) => sheet.future;
+    unawaited(router.push(destination));
+    await tester.pumpAndSettle();
+    continuation.cancel();
+    app_state.prismUser.nameless = false;
+    sheet.complete(true);
+    await tester.pumpAndSettle();
+
+    expect(router.current.name, DashboardRoute.name);
+    expect(continuation.pendingNavigation, isNull);
   });
 
   testWidgets('a guarded request from a post-frame callback opens sign-in without another event', (tester) async {

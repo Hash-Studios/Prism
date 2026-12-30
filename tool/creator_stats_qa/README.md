@@ -74,3 +74,7 @@ The same emulators serve `setWallPrice` and `unlockCreatorWall`. The emulator ha
 5. `node tool/creator_stats_qa/assert_creator_walls.cjs demo-prism`. It retries with the app's requestId and with a new one. Neither may move a coin.
 
 firebase-tools 15.15 needs the `functionsEmulatorRuntime.js` patch described in `docs/features/creator-tips.md` for any callable that uses `admin.firestore.Timestamp`. Restore the file after the run.
+
+## Nameless accounts
+
+Build with `--dart-define=CREATOR_STATS_EMULATOR_ACCOUNT=guest --dart-define=NAMELESS_SESSION=true`. A clean install then makes a nameless account in the Auth emulator and opens on Home. The iOS keychain keeps the account over an uninstall: run `xcrun simctl keychain <udid> reset` first. To load more callables than the bundle has, export them from `fnlib/index.js` in a scratch copy, and set `COIN_PACKS_ALLOW_SANDBOX=false` in `.runtime/.env.demo-prism`.

@@ -10,7 +10,7 @@ class ConfirmChallengeSubmission {
   Future<void> call({required String uid, required String challengeId, required String wallId}) async {
     for (final delay in const [Duration.zero, Duration(seconds: 1), Duration(seconds: 3)]) {
       if (delay != Duration.zero) await Future<void>.delayed(delay);
-      if (!app_state.prismUser.loggedIn || app_state.prismUser.id != uid) return;
+      if (!app_state.prismUser.hasAccount || app_state.prismUser.id != uid) return;
       try {
         final detail = await _repository.get(challengeId, ChallengeSort.top);
         if (detail.myAdmittedWallIds.contains(wallId)) return;

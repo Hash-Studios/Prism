@@ -17,13 +17,13 @@ class SimilarCreatorsOfferSession {
   /// when [uid] has no similar creators the viewer does not follow. An empty result keeps the offer for later.
   Future<List<DirectoryCreator>> claim(String uid) async {
     final String viewer = app_state.prismUser.id;
-    if (!app_state.prismUser.loggedIn || _usedBy == viewer || uid.isEmpty) return const <DirectoryCreator>[];
+    if (!app_state.prismUser.hasAccount || _usedBy == viewer || uid.isEmpty) return const <DirectoryCreator>[];
     _usedBy = viewer;
     List<DirectoryCreator> similar = const <DirectoryCreator>[];
     try {
       similar = await _repository.similarTo(uid).timeout(_wait);
     } catch (_) {}
-    if (!app_state.prismUser.loggedIn || app_state.prismUser.id != viewer) return const <DirectoryCreator>[];
+    if (!app_state.prismUser.hasAccount || app_state.prismUser.id != viewer) return const <DirectoryCreator>[];
     if (similar.isEmpty) _usedBy = null;
     return similar;
   }

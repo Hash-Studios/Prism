@@ -21,7 +21,7 @@ const compile = (name, source) => {
   assert.equal((result.diagnostics ?? []).length, 0, `Transpile diagnostics: ${name}`);
   fs.writeFileSync(path.join(target, 'lib', name + '.js'), result.outputText);
 };
-for (const name of ['creatorStats', 'creatorStatsHistory', 'creatorStatsDaily', 'common', 'notificationCatalog']) {
+for (const name of ['callerAccount', 'creatorStats', 'creatorStatsHistory', 'creatorStatsDaily', 'common', 'notificationCatalog']) {
   compile(name, fs.readFileSync(path.join(root, 'functions/src', name + '.ts'), 'utf8'));
 }
 // viewStats also imports economy and asset delivery. Extract its exact normalizer and constant

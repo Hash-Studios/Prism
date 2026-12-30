@@ -406,13 +406,13 @@ void main() {
       profileLookup: (String _) async => profile,
     ))!;
     expect((relation.args! as FollowersRouteArgs).userId, profile.id);
-    expect(routeAccess[relation.routeName], RouteAccess.account);
+    expect(routeAccess[relation.routeName], RouteAccess.session);
     final PageRouteInfo following = (await routeForPageLink(
       parser.parse(Uri.parse('/user/alice/following')) as PageLinkIntent,
       profileLookup: (String _) async => profile,
     ))!;
     expect((following.args! as FollowingListRouteArgs).userId, profile.id);
-    expect(routeAccess[following.routeName], RouteAccess.account);
+    expect(routeAccess[following.routeName], RouteAccess.session);
   });
 
   test('a guest relation link opens the public profile without a profile lookup', () async {

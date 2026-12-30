@@ -43,7 +43,7 @@ Future<void> showRedeemCodeSheet(
   PromoCodeRepository? repository,
   void Function(RedeemSucceeded result) onRedeemed = _applyGrant,
 }) async {
-  if (!await requireSignedInAction(context) || !context.mounted) {
+  if (!await requireAccountAction(context) || !context.mounted) {
     unawaited(analytics.track(PromoCodeActionEvent(action: 'sign_in_cancelled', source: source)));
     return;
   }

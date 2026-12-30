@@ -30,7 +30,7 @@ typedef CommentsWall = ({String wallId, String statsId, String creatorUid});
 
 /// Opens the comments of one wall. Guests and signed-out users can read; the composer asks them to sign in.
 Future<void> showWallCommentsSheet(BuildContext context, CommentsWall wall, {WallCommentsCubit? cubit}) {
-  unawaited(analytics.track(CommentsSheetOpenedEvent(wallId: wall.wallId, isGuest: !app_state.prismUser.loggedIn)));
+  unawaited(analytics.track(CommentsSheetOpenedEvent(wallId: wall.wallId, isGuest: !app_state.prismUser.hasAccount)));
   PrismHaptics.tap();
   return showPrismSheet<void>(
     context,
@@ -47,7 +47,7 @@ Future<void> showWallCommentsSheet(BuildContext context, CommentsWall wall, {Wal
 
 CommentViewer? _viewer() {
   final user = app_state.prismUser;
-  if (!user.loggedIn || user.id.trim().isEmpty) return null;
+  if (!user.hasAccount || user.id.trim().isEmpty) return null;
   return (uid: user.id.trim(), name: user.name.trim().isEmpty ? user.username : user.name, photo: user.profilePhoto);
 }
 
@@ -265,7 +265,7 @@ class CommentRow extends StatelessWidget {
 Future<void> showCommentMenu(BuildContext context, WallComment comment, CommentsWall wall) async {
   final AppLocalizations l10n = context.l10n;
   final WallCommentsCubit cubit = context.read<WallCommentsCubit>();
-  final String me = app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+  final String me = app_state.prismUser.hasAccount ? app_state.prismUser.id.trim() : '';
   final CommentRoleValue? role = me.isEmpty
       ? null
       : comment.authorUid == me
@@ -446,7 +446,7 @@ class _CommentComposerState extends State<CommentComposer> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
-    if (!app_state.prismUser.loggedIn) {
+    if (!app_state.prismUser.hasAccount) {
       return PrismButton(
         label: l10n.commentSignInToComment,
         variant: PrismButtonVariant.tonal,
@@ -455,7 +455,7 @@ class _CommentComposerState extends State<CommentComposer> {
           unawaited(
             analytics.track(CommentInteractionEvent(action: 'composer_sign_in_tapped', wallId: widget.wall.wallId)),
           );
-          if (await requireSignedInAction(context) && context.mounted) {
+          if (await requireAccountAction(context) && context.mounted) {
             context.read<WallCommentsCubit>().updateViewer(_viewer());
             setState(() {});
           }

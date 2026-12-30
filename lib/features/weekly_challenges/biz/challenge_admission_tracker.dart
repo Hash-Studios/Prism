@@ -31,7 +31,7 @@ class ChallengeAdmissionTracker {
 
   Future<void> confirm(String challengeId, List<String> admittedWallIds) async {
     final uid = app_state.prismUser.id;
-    if (!app_state.prismUser.loggedIn || uid.isEmpty) return;
+    if (!app_state.prismUser.hasAccount || uid.isEmpty) return;
     for (final wallId in admittedWallIds) {
       final key = _key(uid, challengeId, wallId);
       final value = _store.get(key);

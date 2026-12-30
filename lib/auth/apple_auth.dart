@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/google_auth.dart';
+import 'package:Prism/auth/nameless_session.dart';
 import 'package:Prism/auth/post_sign_in.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
@@ -48,7 +49,9 @@ class AppleAuth {
     return digest.toString();
   }
 
-  Future<SignInOutcome> signInWithApple() async {
+  Future<SignInOutcome> signInWithApple() => NamelessSession.holdFor(_signInWithApple);
+
+  Future<SignInOutcome> _signInWithApple() async {
     logger.i('signInWithApple start', tag: 'AppleAuth');
     final SignInSession session = SignInSession();
     await _requireAuth();

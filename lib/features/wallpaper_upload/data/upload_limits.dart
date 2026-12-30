@@ -43,7 +43,7 @@ class UploadLimits {
   /// written rule and let the server decide, as before.
   static Future<UploadLimits?> load({String? rejectedDocId, bool seller = false}) async {
     final String uid = app_state.prismUser.id;
-    if (!app_state.prismUser.loggedIn || uid.isEmpty) return null;
+    if (!app_state.prismUser.hasAccount || uid.isEmpty) return null;
     final Map<String, Object?> input = <String, Object?>{
       if (rejectedDocId != null) 'rejectedDocId': rejectedDocId,
       if (seller) 'seller': true,

@@ -108,6 +108,7 @@ Map<String, List<String>> analyticsEnumWireValues() => <String, List<String>>{
   'session_exit_reason': SessionExitReasonValue.values.map((value) => value.wireValue).toList(),
   'screen_exit_action': ScreenExitActionValue.values.map((value) => value.wireValue).toList(),
   'account_delete_fail_reason': AccountDeleteFailReasonValue.values.map((value) => value.wireValue).toList(),
+  'nameless_session_result': NamelessSessionResultValue.values.map((value) => value.wireValue).toList(),
   'sign_in_prompt_result': SignInPromptResultValue.values.map((value) => value.wireValue).toList(),
   'session_ended_action': SessionEndedActionValue.values.map((value) => value.wireValue).toList(),
   'trial_timeline_action': TrialTimelineActionValue.values.map((value) => value.wireValue).toList(),
@@ -3870,6 +3871,28 @@ class TermsAcceptedEvent extends AnalyticsEvent {
   @override
   Map<String, Object?> toWireParameters() {
     return const <String, Object?>{};
+  }
+}
+
+class NamelessSessionEvent extends AnalyticsEvent {
+  const NamelessSessionEvent({required this.source, required this.result, this.reason, required this.durationMs});
+
+  final String source;
+  final NamelessSessionResultValue result;
+  final String? reason;
+  final int durationMs;
+
+  @override
+  String get eventName => 'nameless_session';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'source': source,
+      'result': result.wireValue,
+      if (reason != null) 'reason': reason!,
+      'duration_ms': durationMs,
+    };
   }
 }
 

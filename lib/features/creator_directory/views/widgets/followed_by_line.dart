@@ -51,7 +51,7 @@ class _FollowedByLineState extends State<FollowedByLine> {
 
   @override
   Widget build(BuildContext context) {
-    if (!app_state.prismUser.loggedIn || _viewer != app_state.prismUser.id) return const SizedBox.shrink();
+    if (!app_state.prismUser.hasAccount || _viewer != app_state.prismUser.id) return const SizedBox.shrink();
     return BlocBuilder<FollowedByCubit, FollowedBy?>(
       bloc: _cubit,
       builder: (context, data) {

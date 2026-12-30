@@ -81,6 +81,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _viewerRevision = 0;
   bool _sessionSyncScheduled = false;
   late String _profileIdentifier = widget.profileIdentifier ?? app_state.prismUser.id;
+
+  /// True when the page opened as the viewer's own profile before they had an account. The avatar passes the id of the
+  /// guest or the nameless session, and that id is not theirs any more after sign-in.
+  late final bool _followsViewer;
   late Stream<PublicProfileEntity?> _profileStream = _watchProfile();
   UserBlockRepository? _blocks;
   Stream<BlockedCreators>? _blockedCreatorsStream;
@@ -95,7 +99,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _viewerKey = viewerKey;
       _viewerRevision++;
       _profileBloc = null;
-      if (widget.profileIdentifier == null) _profileIdentifier = user.id;
+      if (_followsViewer) _profileIdentifier = user.id;
       _profileStream = _watchProfile();
     });
     unawaited(previousBloc?.close());
@@ -107,8 +111,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (!mounted) return;
     _onSessionChanged(app_state.prismUser);
     final int revision = _viewerRevision;
-    final bool wasSignedIn = app_state.prismUser.loggedIn;
-    if (!await requireSignedInAction(context) || !mounted) return;
+    final bool wasSignedIn = app_state.prismUser.hasAccount;
+    if (!await requireAccountAction(context) || !mounted) return;
     _onSessionChanged(app_state.prismUser);
     if (_viewerRevision != revision + (wasSignedIn ? 0 : 1)) return;
     await action(context, _profileBloc ??= getIt<PublicProfileBloc>());
@@ -141,6 +145,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _viewerKey = _viewerKeyFor(app_state.prismUser);
+    _followsViewer = widget.profileIdentifier == null || (!app_state.prismUser.hasAccount && _isOwnProfile);
     _contentLoadTracker.start();
     _dwell
       ..attach()
@@ -219,7 +224,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
     // A guest has no profile of their own, so it asks them to sign in. Other users'
     // public profiles are readable without an account; their actions ask for sign-in.
-    if (!app_state.prismUser.loggedIn && _isOwnProfile) {
+    if (!app_state.prismUser.hasAccount && _isOwnProfile) {
       return PrismPage(
         title: context.l10n.accountProfile,
         actions: <Widget>[
@@ -232,7 +237,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             },
           ),
         ],
-        body: SignInPrompt(feature: _isOwnProfile ? context.l10n.accountYourProfile : context.l10n.accountProfiles),
+        body: SignInPrompt(
+          needsAccount: true,
+          feature: _isOwnProfile ? context.l10n.accountYourProfile : context.l10n.accountProfiles,
+        ),
       );
     }
     if (_isOwnProfile) {
@@ -937,7 +945,7 @@ class _ProfileChildState extends State<_ProfileChild> {
                             ),
                             onSelected: _onMenuSelected,
                             itemBuilder: (BuildContext context) => <PopupMenuEntry<_ProfileMenuAction>>[
-                              if (app_state.prismUser.loggedIn &&
+                              if (app_state.prismUser.hasAccount &&
                                   context.read<PublicProfileBloc>().state.walls.isNotEmpty)
                                 PopupMenuItem<_ProfileMenuAction>(
                                   value: _ProfileMenuAction.tip,

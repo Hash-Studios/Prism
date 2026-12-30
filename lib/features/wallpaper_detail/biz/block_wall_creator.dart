@@ -7,7 +7,9 @@ import 'package:flutter/widgets.dart';
 
 /// True when the viewer is signed in and the wall has a different, known creator UID.
 bool canBlockWallCreator(FeedItemEntity entity) {
-  if (BundledWallpapers.isStarter(entity) || entity.source != WallpaperSource.prism || !app_state.prismUser.loggedIn) {
+  if (BundledWallpapers.isStarter(entity) ||
+      entity.source != WallpaperSource.prism ||
+      !app_state.prismUser.hasAccount) {
     return false;
   }
   final String creatorUid = entity.wallpaperCore.authorUid?.trim() ?? '';

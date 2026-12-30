@@ -13,7 +13,7 @@ class SettingsAccountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
-    if (!app_state.prismUser.loggedIn) {
+    if (!app_state.prismUser.hasAccount) {
       return PrismCard(
         child: Row(
           children: <Widget>[

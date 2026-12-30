@@ -50,7 +50,7 @@ class CreatorFollowButton extends StatelessWidget {
       if (signIn != null) {
         bloc = await signIn();
       } else {
-        if (!await requireSignedInAction(context) || !context.mounted) return;
+        if (!await requireAccountAction(context) || !context.mounted) return;
         bloc = context.read<PublicProfileBloc>();
       }
       if (bloc == null || bloc.isClosed) return;

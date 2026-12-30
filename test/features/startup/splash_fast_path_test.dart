@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/auth/nameless_session.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
@@ -360,5 +361,64 @@ void main() {
     await finishBootstrap(tester, Result.error(const ServerFailure('boom')));
 
     expect(find.text(DashboardRoute.name), findsOneWidget);
+  });
+
+  testWidgets('a new install that gets a nameless session opens on the wallpapers', (tester) async {
+    app_state.prismUser = createGuestPrismUser();
+    NamelessSession.startForTesting = () async {
+      app_state.prismUser = createGuestPrismUser()
+        ..id = 'phone'
+        ..loggedIn = true
+        ..nameless = true;
+      return true;
+    };
+    addTearDown(NamelessSession.reset);
+
+    await pumpApp(tester);
+
+    expect(find.text(DashboardRoute.name), findsOneWidget);
+    expect(store.get(PersistenceKeys.settings(OnboardingV2Keys.onboardedNew)), isTrue);
+  });
+
+  testWidgets('a new install that waits too long for a session gets the welcome page', (tester) async {
+    app_state.prismUser = createGuestPrismUser();
+    NamelessSession.startForTesting = () => Completer<bool>().future;
+    addTearDown(NamelessSession.reset);
+
+    await pumpApp(tester);
+    expect(find.text(OnboardingV2ShellRoute.name), findsNothing);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+
+    expect(find.text(OnboardingV2ShellRoute.name), findsOneWidget);
+  });
+
+  testWidgets('an obsolete result during the wait for a session keeps the update screen', (tester) async {
+    app_state.prismUser = createGuestPrismUser();
+    final Completer<bool> session = Completer<bool>();
+    NamelessSession.startForTesting = () => session.future;
+    addTearDown(NamelessSession.reset);
+    await pumpApp(tester);
+
+    await finishBootstrap(tester, Result.success(_config('99.0.0')));
+    expect(find.byType(OldVersion), findsOneWidget);
+    session.complete(true);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    expect(find.byType(OldVersion), findsOneWidget);
+    expect(router.topRoute.name, SplashWidgetRoute.name);
+  });
+
+  testWidgets('someone who signed out gets the welcome page, not a nameless session', (tester) async {
+    app_state.prismUser = createGuestPrismUser();
+    await store.set(PersistenceKeys.settings(OnboardingV2Keys.onboardedNew), false);
+    NamelessSession.startForTesting = () async => fail('No session after sign-out');
+    addTearDown(NamelessSession.reset);
+
+    await pumpApp(tester);
+
+    expect(find.text(OnboardingV2ShellRoute.name), findsOneWidget);
   });
 }

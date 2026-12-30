@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/router/push_tap_startup.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
 
 /// Keeps the matched destination across onboarding's replacement of the router stack.
 class AuthNavigationContinuation {
@@ -21,6 +23,7 @@ class AuthNavigationContinuation {
   _PendingNavigation? _resuming;
   bool _bootstrapCompleted = false;
   bool _authWasVisible = false;
+  bool _sheetOpen = false;
   bool _disposed = false;
   NavigationFailure? _lastNavigationFailure;
   final Set<Object> _cancelledRouteIds = <Object>{};
@@ -51,7 +54,8 @@ class AuthNavigationContinuation {
     final pending = _PendingNavigation(routes);
     _pending = pending;
     _authWasVisible = alreadySigningIn;
-    if (!alreadySigningIn) unawaited(_openSignIn(pending));
+    // The open sheet answers for the newest request, so a second request opens no second sheet.
+    if (!alreadySigningIn && !_sheetOpen) unawaited(_openSignIn(pending));
   }
 
   void markBootstrapCompleted() {
@@ -95,7 +99,25 @@ class AuthNavigationContinuation {
         _authWasVisible = true;
         return;
       }
-      if (app_state.prismUser.loggedIn) {
+      if (app_state.prismUser.hasAccount) {
+        _authWasVisible = true;
+        _flush();
+        return;
+      }
+      if (app_state.prismUser.nameless) {
+        // The person is already in the app, so a sheet over their page asks. The welcome page would replace it.
+        final BuildContext? context = _router.navigatorKey.currentContext;
+        _sheetOpen = true;
+        final bool signedIn;
+        try {
+          signedIn = context != null && context.mounted && await requireAccountAction(context, triggerSource: 'route');
+        } finally {
+          _sheetOpen = false;
+        }
+        // A request that came while the sheet was open took the place of [pending].
+        final _PendingNavigation? current = _pending;
+        if (current == null || _disposed) return;
+        if (!signedIn) return _cancelIfCurrent(current);
         _authWasVisible = true;
         _flush();
         return;
@@ -138,7 +160,7 @@ class AuthNavigationContinuation {
       return;
     }
     if (!_authWasVisible || isStartingUp(_router)) return;
-    if (!app_state.prismUser.loggedIn) {
+    if (!app_state.prismUser.hasAccount) {
       cancel();
       return;
     }

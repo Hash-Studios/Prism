@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/google_profile_sync.dart';
+import 'package:Prism/auth/nameless_session.dart';
 import 'package:Prism/auth/post_sign_in.dart';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_identity_sync.dart';
@@ -168,7 +169,9 @@ class GoogleAuth {
     _googleSignInInitialized = true;
   }
 
-  Future<SignInOutcome> signInWithGoogle() async {
+  Future<SignInOutcome> signInWithGoogle() => NamelessSession.holdFor(_signInWithGoogle);
+
+  Future<SignInOutcome> _signInWithGoogle() async {
     logger.i('signInWithGoogle start', tag: 'GoogleAuth');
     final SignInSession session = SignInSession();
     if (await _authOrWait() == null) {
@@ -262,7 +265,10 @@ class GoogleAuth {
 
   /// For Google Play review only. An email and password need no Google account on the reviewer's phone, which Play
   /// refuses. It never creates an account, and after the password it runs the same setup as [signInWithGoogle].
-  Future<SignInOutcome> signInAsReviewer({required String email, required String password}) async {
+  Future<SignInOutcome> signInAsReviewer({required String email, required String password}) =>
+      NamelessSession.holdFor(() => _signInAsReviewer(email: email, password: password));
+
+  Future<SignInOutcome> _signInAsReviewer({required String email, required String password}) async {
     final SignInSession session = SignInSession();
     if (await _authOrWait() == null) throw const FirebaseUnavailableException();
     session.bindAuthenticatedUid(() => _auth.currentUser?.uid);
@@ -736,7 +742,9 @@ class GoogleAuth {
       if (await _authOrWait() == null) return false;
       final User? currentUser = _auth.currentUser;
       final bool signedInWithFirebase =
-          currentUser != null && !currentUser.isAnonymous && currentUser.uid.trim().isNotEmpty;
+          currentUser != null &&
+          currentUser.isAnonymous == app_state.prismUser.nameless &&
+          currentUser.uid.trim().isNotEmpty;
       if (signedInWithFirebase && app_state.prismUser.id == currentUser.uid) {
         return true;
       }

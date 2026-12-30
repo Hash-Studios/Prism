@@ -2,11 +2,10 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
-import 'package:Prism/core/state/app_state.dart' as app_state;
-import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/auto_rotate/domain/entities/auto_rotate_mode.dart';
 import 'package:Prism/features/auto_rotate/views/widgets/auto_rotate_mode_confirm.dart';
@@ -226,13 +225,9 @@ class DayNightScreen extends StatelessWidget {
     );
   }
 
-  void _seePro(BuildContext context) {
+  Future<void> _seePro(BuildContext context) async {
     unawaited(analytics.track(const DayNightProGateEvent(action: 'cta_tapped')));
-    if (!app_state.prismUser.loggedIn) {
-      googleSignInPopUp(context, () => _presentPaywall(context));
-    } else {
-      _presentPaywall(context);
-    }
+    if (await requireSignedInAction(context) && context.mounted) await _presentPaywall(context);
   }
 
   Future<void> _presentPaywall(BuildContext context) async {

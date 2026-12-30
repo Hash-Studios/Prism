@@ -331,6 +331,17 @@ void main() {
     verifyNever(() => router.pushPath<Object?>(any()));
   });
 
+  test('a nameless session opens private pages at once', () {
+    app_state.prismUser
+      ..loggedIn = true
+      ..nameless = true;
+    when(() => resolver.route).thenReturn(AppRouter().matcher.matchByRoute(const ShopRoute())!);
+
+    const PlatformAccountGuard().onNavigation(resolver, router);
+
+    verify(() => resolver.next()).called(1);
+  });
+
   test('a signed-in non-admin stays denied without starting sign-in', () {
     app_state.prismUser.loggedIn = true;
     when(() => router.pushPath<Object?>('/not-found')).thenAnswer((_) async => null);

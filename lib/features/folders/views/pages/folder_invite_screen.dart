@@ -54,7 +54,7 @@ class _FolderInviteScreenState extends State<FolderInviteScreen> {
     if (result.data case FolderInviteRefused(:final refusal)) {
       unawaited(analytics.track(FolderJoinRefusedEvent(reason: refusal.wireValue)));
     } else if (result.data case final FolderInviteOpen open) {
-      final bool isGuest = !app_state.prismUser.loggedIn || app_state.prismUser.id.isEmpty;
+      final bool isGuest = !app_state.prismUser.hasAccount || app_state.prismUser.id.isEmpty;
       unawaited(
         analytics.track(
           FolderInviteViewedEvent(
@@ -75,7 +75,7 @@ class _FolderInviteScreenState extends State<FolderInviteScreen> {
   }
 
   Future<void> _signIn() async {
-    await requireSignedInAction(context);
+    await requireAccountAction(context);
     if (!mounted) return;
     await _load();
   }
@@ -153,7 +153,7 @@ class _FolderInviteScreenState extends State<FolderInviteScreen> {
   }
 
   Widget _openView(BuildContext context, FolderInviteOpen open) {
-    final bool isGuest = !app_state.prismUser.loggedIn || app_state.prismUser.id.isEmpty;
+    final bool isGuest = !app_state.prismUser.hasAccount || app_state.prismUser.id.isEmpty;
     final l10n = context.l10n;
     final TextStyle caption = PrismTextStyles.caption(context);
     return Column(
