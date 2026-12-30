@@ -21,7 +21,7 @@ export {onWallModerate} from "./wallModeration";
 export {refreshCollections} from "./wallCollections";
 export {categorizeWallpaper} from "./categorizeWallpaper";
 export {photoSearchLabels} from "./photoSearchLabels";
-export {createPhotoWallpaper, getPhotoWallpaper, sweepStalePhotoJobs} from "./photoWallpaper";
+export {createPhotoWallpaper, getPhotoWallpaper, requestPhotoUploadUrl, sweepStalePhotoJobs} from "./photoWallpaper";
 export {shareLinkImage} from "./shareLinkImage";
 export {onCampaignNotificationRequested} from "./onCampaignNotificationRequested";
 export {onNotificationCreated} from "./onNotificationCreated";
