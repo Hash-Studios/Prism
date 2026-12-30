@@ -197,14 +197,31 @@ class WallpaperService {
   /// account has. It never downloads and never reports an error, because a set without it still works.
   static Future<void> prewarm(String source, {String? wallpaperId, WallpaperSource? wallpaperSource}) async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
+    final int generation = _historyWriteGeneration;
+    final bool wasLoggedIn = app_state.prismUser.loggedIn;
+    final String ownerId = app_state.prismUser.id.trim();
+    bool accountChanged() =>
+        generation != _historyWriteGeneration ||
+        app_state.prismUser.loggedIn != wasLoggedIn ||
+        app_state.prismUser.id.trim() != ownerId;
     try {
       final File? file;
       if (OriginalAccessService.requiresGrant(source, wallpaperId, wallpaperSource)) {
-        if (wallpaperId == null || wallpaperId.isEmpty) return;
+        final String? trimmedId = wallpaperId?.trim();
+        if (!wasLoggedIn || ownerId.isEmpty || trimmedId == null || trimmedId.isEmpty) return;
         final File? downloaded = getIt.isRegistered<DownloadedWallIndex>()
-            ? await getIt<DownloadedWallIndex>().localFileForIdentity(id: wallpaperId, source: WallpaperSource.prism)
+            ? await getIt<DownloadedWallIndex>().localFileForIdentity(id: trimmedId, source: WallpaperSource.prism)
             : null;
-        file = downloaded ?? await OfflineAssetStore.instance.lookup('${WallpaperSource.prism.wireValue}:$wallpaperId');
+        if (accountChanged()) return;
+        if (downloaded != null) {
+          file = await OfflineAssetStore.instance.lookup(_normalizeSource(downloaded.path));
+        } else {
+          final String identity = '${WallpaperSource.prism.wireValue}:$trimmedId';
+          final bool keptByAccount =
+              getIt.isRegistered<WallpaperHistoryStore>() &&
+              WallpaperHistoryStore.instance.items().any((item) => item.originalIdentity == identity);
+          file = keptByAccount ? await OfflineAssetStore.instance.lookup(identity) : null;
+        }
       } else {
         file = await resolveToLocalFile(
           source,
@@ -213,7 +230,7 @@ class WallpaperService {
           wallpaperSource: wallpaperSource,
         );
       }
-      if (file == null) return;
+      if (file == null || accountChanged()) return;
       // The target does not change the prepared picture. The scale mode does, so it must match [WallpaperFit.fill].
       await aw.AsyncWallpaper.prewarmWallpaper(
         aw.StaticWallpaperRequest(

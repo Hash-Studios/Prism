@@ -221,7 +221,7 @@ class SetWallpaperFlow {
       choice = SetWallpaperChoice(saved);
       usedDefault = target == null;
     }
-    if (!context.mounted) return null;
+    if (!context.mounted || !_isSignedInOwner(owner)) return null;
     String? authorizedUrl;
     String? authorizedOriginalUrl;
     // Consent and the colour variation run once, on Adjust or on Set, whichever comes first.
