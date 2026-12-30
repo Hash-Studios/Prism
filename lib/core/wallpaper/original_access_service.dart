@@ -264,7 +264,12 @@ class OriginalAccessService {
     );
   }
 
-  Future<Map<String, String>> resolvePair(List<String> assetIds, {required int maxCoins}) async {
+  /// [isActive] is read last, right before the request that can charge. False throws and sends nothing.
+  Future<Map<String, String>> resolvePair(
+    List<String> assetIds, {
+    required int maxCoins,
+    bool Function()? isActive,
+  }) async {
     final owner = _owner();
     final local = <String, String>{};
     final remoteIds = <String>[];
@@ -288,11 +293,13 @@ class OriginalAccessService {
           wallpaperSource: WallpaperSource.prism,
           action: OriginalAccessAction.set,
           maxCoins: maxCoins,
+          isActive: isActive,
         ),
       };
     }
     final requestId = await _requestId(owner, _pairId(assetIds), OriginalAccessAction.set, null);
     if (owner != _owner()) throw StateError('Original access unavailable');
+    if (!(isActive?.call() ?? true)) throw const OriginalAccessCancelled();
     final reply = await _callForOperation(
       {
         'assets': [

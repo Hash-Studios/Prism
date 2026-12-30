@@ -678,6 +678,7 @@ class SetWallpaperFlow {
       authorizedHomeUrl: authorizedHomeUrl,
       preparedHomeSource: preparedHomeSource,
       onRetrySuccess: onRetrySuccess,
+      isActive: isActive,
     );
   }
 
@@ -703,13 +704,18 @@ class SetWallpaperFlow {
     String? authorizedHomeUrl,
     String? preparedHomeSource,
     VoidCallback? onRetrySuccess,
+    bool Function()? isActive,
   }) async {
     final owner = app_state.prismUser.id;
     onBusy?.call(true);
     WallpaperSetResult? home = homeDone;
     WallpaperSetResult? lock;
     try {
-      final grants = await OriginalAccessService.instance.resolvePair(protectedAssets, maxCoins: maxCoins);
+      final grants = await OriginalAccessService.instance.resolvePair(
+        protectedAssets,
+        maxCoins: maxCoins,
+        isActive: isActive,
+      );
       final String? grantedHomeUrl = authorizedHomeUrl ?? grants[wallpaperId];
       final String? grantedLockUrl = grants[pick.candidate.wallpaperId];
       final List<String> resolvedUrls = await Future.wait<String>(<Future<String>>[
@@ -804,6 +810,8 @@ class SetWallpaperFlow {
           historySource: pick.candidate.fullUrl,
         );
       }
+    } on OriginalAccessCancelled {
+      return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
     } catch (error, stackTrace) {
       if (!_isSignedInOwner(owner)) return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
       final WallpaperSetResult failure = await _preparationFailure(error, stackTrace);
@@ -1164,7 +1172,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
   /// [SetWallpaperButton.onSet] can remove this button, as it does in a selection bar, and a refresh can replace it
   /// before the set ends, so this needs only [page].
   Future<void> _afterSet(SetWallpaperButton tap, String owner, BuildContext page) async {
-    if (!page.mounted) return;
+    if (!page.mounted || !_isSignedInOwner(owner)) return;
     tap.onSet?.call();
     if (!page.mounted || !_isSignedInOwner(owner)) return;
     if (await FirstWallpaperPaywall.maybeShow(page, source: 'first_wallpaper_set')) {

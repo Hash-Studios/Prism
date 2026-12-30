@@ -379,6 +379,24 @@ void main() {
       expect(find.byType(SetWallpaperButton), findsNothing);
     });
 
+    testWidgets('a set that ends late closes only its own selection', (tester) async {
+      await pumpScreen(tester);
+      await tester.longPress(find.byKey(ValueKey<String>(a.path)));
+      await tester.pump();
+      final VoidCallback ended = tester.widget<SetWallpaperButton>(find.byType(SetWallpaperButton)).onSet!;
+
+      await tester.tap(find.byKey(ValueKey<String>(b.path)));
+      await tester.tap(find.byKey(ValueKey<String>(a.path)));
+      await tester.pump();
+      ended();
+      await tester.pump();
+      expect(tester.widget<SetWallpaperButton>(find.byType(SetWallpaperButton)).url, b.path);
+
+      tester.widget<SetWallpaperButton>(find.byType(SetWallpaperButton)).onSet!();
+      await tester.pump();
+      expect(find.byType(SetWallpaperButton), findsNothing);
+    });
+
     testWidgets('opening a file from outside the catalogue never sends its name', (tester) async {
       final FakeAppAnalytics analytics = FakeAppAnalytics();
       AnalyticsRuntime.reset();

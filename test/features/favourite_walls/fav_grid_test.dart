@@ -606,6 +606,27 @@ void main() {
       await settle(tester);
     }
 
+    testWidgets('a set that ends late closes only its own selection', (tester) async {
+      createToolsBloc(<FavouriteWallEntity>[prismFav('a'), prismFav('b')]);
+      await pumpLoaded(tester);
+      await selectWithHold(tester, find.byType(FavouriteTileImage).first);
+      await tester.pump();
+      final SetWallpaperButton first = tester.widget<SetWallpaperButton>(find.byType(SetWallpaperButton));
+
+      await tester.tap(find.byType(FavouriteTileImage).last);
+      await tester.tap(find.byType(FavouriteTileImage).first);
+      await tester.pump();
+      final SetWallpaperButton second = tester.widget<SetWallpaperButton>(find.byType(SetWallpaperButton));
+      expect(second.wallpaperId, isNot(first.wallpaperId));
+      first.onSet!();
+      await tester.pump();
+      expect(find.byType(SetWallpaperButton), findsOneWidget);
+
+      second.onSet!();
+      await tester.pump();
+      expect(find.byType(SetWallpaperButton), findsNothing);
+    });
+
     testWidgets('selecting one favourite and tapping Set opens the Set screen', (tester) async {
       final List<SetScreenRequest> opened = <SetScreenRequest>[];
       final original = SetWallpaperFlow.screenOpener;

@@ -129,10 +129,14 @@ class _FavouriteGridState extends State<FavouriteGrid> {
   }
 
   void _exitSelection() {
-    if (!mounted) return;
     _selectionNotifier.value = const <String>{};
-    if (!_selecting) return;
+    if (!mounted || !_selecting) return;
     setState(() => _selecting = false);
+  }
+
+  /// A set can end after the user picked other walls, so it closes only the selection it started from.
+  void _exitSelectionOf(Set<String> selection) {
+    if (mounted && setEquals(_selectionNotifier.value, selection)) _exitSelection();
   }
 
   void _toggleSelected(FavouriteWallEntity wall) {
@@ -904,7 +908,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                             thumbnailUrl: selectedWalls.first.thumbnailUrl,
                             wallpaperId: selectedWalls.first.id,
                             wallpaperSource: selectedWalls.first.source,
-                            onSet: _exitSelection,
+                            onSet: () => _exitSelectionOf(selection),
                             entryPoint: 'favourites',
                             isPremiumContent: isPremiumContent,
                             owned: owned,

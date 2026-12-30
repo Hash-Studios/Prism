@@ -124,6 +124,9 @@ class _EditButtonState extends State<EditButton> {
       toasts.error(l10n.coreNoWallpaperUrl);
       return;
     }
+    // A refresh can remove this button after the original is paid for, so the edit then finishes from the page.
+    final BuildContext page = ModalRoute.of(context)?.subtreeContext ?? context;
+    final StackRouter? router = StackRouterScope.of(context)?.controller;
     PrismHaptics.tap();
     setState(() {
       isLoading = true;
@@ -140,7 +143,7 @@ class _EditButtonState extends State<EditButton> {
         owned: widget.owned,
         isActive: () => mounted && _sameWall(widget, tap),
       );
-      if (url == null || !mounted || !app_state.prismUser.loggedIn || owner != app_state.prismUser.id) {
+      if (url == null || !page.mounted || !app_state.prismUser.loggedIn || owner != app_state.prismUser.id) {
         if (mounted) setState(() => isLoading = false);
         return;
       }
@@ -157,12 +160,10 @@ class _EditButtonState extends State<EditButton> {
         : () => tap.prepareAuthorized!(authorizedUrl);
     if (prepare != null) {
       final String? prepared = await runPrepareSource(prepare, l10n: l10n);
-      if (!mounted) return;
-      setState(() {
-        isLoading = false;
-      });
+      if (!page.mounted) return;
+      if (mounted) setState(() => isLoading = false);
       if (prepared != null && app_state.prismUser.loggedIn && app_state.prismUser.id == owner) {
-        await context.router.push(WallpaperFilterRoute(filePath: prepared));
+        await router?.push(WallpaperFilterRoute(filePath: prepared));
       }
       return;
     }
@@ -174,7 +175,7 @@ class _EditButtonState extends State<EditButton> {
         wallpaperSource: tap.wallpaperSource,
       ).timeout(const Duration(seconds: 30));
       final List<int> bytes = await source.readAsBytes();
-      if (!mounted || !app_state.prismUser.loggedIn || owner != app_state.prismUser.id) {
+      if (!page.mounted || !app_state.prismUser.loggedIn || owner != app_state.prismUser.id) {
         return;
       }
       if (bytes.isEmpty) {
@@ -186,25 +187,22 @@ class _EditButtonState extends State<EditButton> {
         }
         return;
       }
-      if (!mounted) return;
       final editDir = Directory('${(await getTemporaryDirectory()).path}/prism_edit');
       await editDir.create(recursive: true);
       sessionDirectory = await editDir.createTemp('source_');
       final file = File('${sessionDirectory.path}/source.img');
       await file.writeAsBytes(bytes, flush: true);
-      if (!mounted) return;
-      setState(() {
-        isLoading = false;
-      });
+      if (!page.mounted) return;
+      if (mounted) setState(() => isLoading = false);
       if (app_state.prismUser.loggedIn && app_state.prismUser.id == owner) {
-        await context.router.push(WallpaperFilterRoute(filePath: file.path));
+        await router?.push(WallpaperFilterRoute(filePath: file.path));
       }
     } on TimeoutException {
-      if (mounted) {
+      if (page.mounted) {
         toasts.error(l10n.coreWallpaperLoadTimedOut);
       }
     } catch (_) {
-      if (mounted) {
+      if (page.mounted) {
         toasts.error(l10n.coreCouldNotLoadWallpaperForEditing);
       }
     } finally {

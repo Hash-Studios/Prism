@@ -250,8 +250,11 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     });
   }
 
-  void _exitSelection() {
-    if (mounted) setState(_selected.clear);
+  void _exitSelection() => setState(_selected.clear);
+
+  /// A set can end after the user picked other files, so it closes only the selection it started from.
+  void _exitSelectionOf(String path) {
+    if (mounted && _selected.length == 1 && _selected.contains(path)) _exitSelection();
   }
 
   void _openFile(File file, String heroTag) {
@@ -499,7 +502,8 @@ class _DownloadsBodyState extends State<DownloadsBody> {
                   child: Icon(Icons.delete_outline_rounded, color: cs.onSurface, size: 20),
                 ),
                 if (_selected.length == 1 && !hideSetWallpaperUi)
-                  SetWallpaperButton(url: _selected.first, onSet: _exitSelection, entryPoint: 'downloads'),
+                  if (_selected.first case final String path)
+                    SetWallpaperButton(url: path, onSet: () => _exitSelectionOf(path), entryPoint: 'downloads'),
                 CircularMenuButton(
                   label: context.l10n.wallpaperShare,
                   isLoading: false,
