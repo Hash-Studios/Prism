@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'dart:math';
 
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -202,12 +204,28 @@ class FirstWallpaperService {
         }
         return FirstWallpaperResult(success: result.isSuccess, errorCode: result.errorCode, target: target);
       } else {
+        String saveLink = authorizedUrl;
+        bool isLocalFile = saveLink.startsWith('/') || saveLink.startsWith('file:');
+        if (!isLocalFile) {
+          try {
+            File? cached = await OfflineAssetStore.instance.lookup(saveLink);
+            final String trimmedId = wallpaperId?.trim() ?? '';
+            if (cached == null &&
+                wallpaperSource == WallpaperSource.prism &&
+                trimmedId.isNotEmpty &&
+                owner.isNotEmpty) {
+              cached = await OfflineAssetStore.instance.lookupRetained(
+                OriginalAccessService.scopedAssetKey(ownerId: owner, wallpaperId: trimmedId),
+              );
+            }
+            if (cached != null) {
+              saveLink = cached.path;
+              isLocalFile = true;
+            }
+          } catch (_) {}
+        }
         final result = await _saveMedia(
-          SaveMediaRequest(
-            link: authorizedUrl,
-            isLocalFile: authorizedUrl.startsWith('/') || authorizedUrl.startsWith('file:'),
-            kind: SaveMediaKind.wallpaper,
-          ),
+          SaveMediaRequest(link: saveLink, isLocalFile: isLocalFile, kind: SaveMediaKind.wallpaper),
         );
         if (result.success && wallpaperId != null) {
           await _originalAccess.complete(owner: owner, wallpaperId: wallpaperId, action: OriginalAccessAction.download);

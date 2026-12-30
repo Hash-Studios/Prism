@@ -348,7 +348,7 @@ class WallpaperService {
       }
       // Overlap scratch-original retention with native apply so retain never delays the critical path of _apply().
       final Future<String?>? retainFuture = needsRetain
-          ? _retainHistoryOriginal(recordedSource, originalIdentity)
+          ? _retainHistoryOriginal(recordedSource, originalIdentity, ownerId: historyOwnerId)
           : null;
       aw.WallpaperOperationResult result = await _apply(platformSource, target, scaleMode, firstStrategy);
       if (!accountChanged() &&
@@ -508,14 +508,31 @@ class WallpaperService {
     }
   }
 
-  static Future<String?> _retainHistoryOriginal(String recordedSource, String originalIdentity) async {
+  static Future<String?> _retainHistoryOriginal(
+    String recordedSource,
+    String originalIdentity, {
+    String? ownerId,
+  }) async {
     try {
       final File original = await OfflineAssetStore.instance.resolve(recordedSource, allowNetwork: false);
-      return (await OfflineAssetStore.instance.retain(originalIdentity, file: original)).path;
+      final String storeKey = _scopedRetainKey(originalIdentity, ownerId);
+      return (await OfflineAssetStore.instance.retain(storeKey, file: original)).path;
     } catch (error, stackTrace) {
       logger.w('WallpaperService: could not retain history original', error: error, stackTrace: stackTrace);
       return null;
     }
+  }
+
+  static String _scopedRetainKey(String originalIdentity, String? ownerId) {
+    final String owner = ownerId?.trim() ?? '';
+    const String prismPrefix = 'prism:';
+    if (owner.isNotEmpty && originalIdentity.startsWith(prismPrefix)) {
+      final String wallId = originalIdentity.substring(prismPrefix.length);
+      if (wallId.isNotEmpty) {
+        return OriginalAccessService.scopedAssetKey(ownerId: owner, wallpaperId: wallId);
+      }
+    }
+    return originalIdentity;
   }
 
   /// The history rows now on each screen [target] will change: one entry for home and lock, in that order.
@@ -650,6 +667,10 @@ class WallpaperService {
     return 'prism';
   }
 
+  /// Outer safety cap for resolving a remote wallpaper file; stalled streams already abort at 20s idle in
+  /// `PrismImageFileService._SilenceLimitClient`, so slow-but-moving 3G transfers are not killed at 30s.
+  static const Duration _resolveOuterTimeout = Duration(seconds: 180);
+
   static Future<File> resolveToLocalFile(
     String source, {
     bool allowNetwork = true,
@@ -679,11 +700,18 @@ class WallpaperService {
         wallpaperId.isNotEmpty &&
         wallpaperSource == WallpaperSource.prism &&
         (normalizedSource.startsWith('http://') || normalizedSource.startsWith('https://'))) {
-      final File? retained = await assetStore.lookup('${WallpaperSource.prism.wireValue}:$wallpaperId');
+      final String ownerId = app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+      if (ownerId.isNotEmpty) {
+        final File? scoped = await assetStore.lookupRetained(
+          OriginalAccessService.scopedAssetKey(ownerId: ownerId, wallpaperId: wallpaperId),
+        );
+        if (scoped != null) return scoped;
+      }
+      final File? retained = await assetStore.lookupRetained('${WallpaperSource.prism.wireValue}:$wallpaperId');
       if (retained != null) return retained;
     }
     final Future<File> resolved = assetStore.resolve(normalizedSource, allowNetwork: allowNetwork);
-    return allowNetwork ? resolved.timeout(const Duration(seconds: 30)) : resolved;
+    return allowNetwork ? resolved.timeout(_resolveOuterTimeout) : resolved;
   }
 
   static String _normalizeSource(String source) {

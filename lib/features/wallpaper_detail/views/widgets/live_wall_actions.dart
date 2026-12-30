@@ -7,6 +7,9 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_live_video_cache.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
+import 'package:Prism/core/network/network_quality.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -29,16 +32,30 @@ import 'package:path_provider/path_provider.dart';
 typedef LiveVideoDownloader = Future<File> Function(String url);
 
 final Map<String, Future<File>> _downloads = <String, Future<File>>{};
+final Map<String, String> _partIfRange = <String, String>{};
+final RegExp _contentRangeRe = RegExp(r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$', caseSensitive: false);
 
-/// Downloads a live wall's MP4 to the temp folder. A file kept from an earlier tap is reused.
-Future<File> downloadLiveVideo(String url) => _downloads.putIfAbsent(
+const Duration _liveVideoSilenceTimeout = Duration(seconds: 20);
+const Duration _liveVideoMaxTotalTimeout = Duration(seconds: 300);
+
+/// Downloads a live wall's MP4 to the temp folder. A file kept from an earlier tap is reused, and an interrupted
+/// download resumes from its `.part` file via `Range` + `If-Range` when supported by the server.
+Future<File> downloadLiveVideo(
+  String url, {
+  @visibleForTesting Duration silenceTimeout = _liveVideoSilenceTimeout,
+  @visibleForTesting Duration maxTotalTimeout = _liveVideoMaxTotalTimeout,
+}) => _downloads.putIfAbsent(
   url,
-  () => _downloadLiveVideo(url).whenComplete(() {
+  () => _downloadLiveVideo(url, silenceTimeout: silenceTimeout, maxTotalTimeout: maxTotalTimeout).whenComplete(() {
     _downloads.remove(url);
   }),
 );
 
-Future<File> _downloadLiveVideo(String url) async {
+Future<File> _downloadLiveVideo(
+  String url, {
+  required Duration silenceTimeout,
+  required Duration maxTotalTimeout,
+}) async {
   final File? sharedCached = await PrismLiveVideoCache.cachedFile(url);
   if (sharedCached != null) return sharedCached;
   final Directory dir = await getTemporaryDirectory();
@@ -49,47 +66,207 @@ Future<File> _downloadLiveVideo(String url) async {
     await file.delete();
   }
   final Uri uri = Uri.parse(url);
-  final http.Client client = http.Client();
+  final File partFile = File('${file.path}.part');
+  return _downloadLiveVideoAttempt(
+    url: url,
+    uri: uri,
+    file: file,
+    partFile: partFile,
+    silenceTimeout: silenceTimeout,
+    maxTotalTimeout: maxTotalTimeout,
+    allowRange: true,
+  );
+}
+
+String? _extractIfRangeValidator(Map<String, String> headers) {
+  final String? etag = headers['etag']?.trim();
+  if (etag != null && etag.isNotEmpty && !etag.startsWith('W/')) return etag;
+  final String? lastModified = headers['last-modified']?.trim();
+  if (lastModified != null && lastModified.isNotEmpty) return lastModified;
+  return null;
+}
+
+({int start, int end, int? total})? _parseContentRange(String? header) {
+  if (header == null) return null;
+  final RegExpMatch? match = _contentRangeRe.firstMatch(header.trim());
+  if (match == null) return null;
+  final int? start = int.tryParse(match.group(1)!);
+  final int? end = int.tryParse(match.group(2)!);
+  final String rawTotal = match.group(3)!;
+  final int? total = rawTotal == '*' ? null : int.tryParse(rawTotal);
+  if (start == null || end == null || end < start) return null;
+  if (total != null && total <= end) return null;
+  return (start: start, end: end, total: total);
+}
+
+Future<void> _deleteQuietly(File file) async {
+  try {
+    if (await file.exists()) await file.delete();
+  } catch (_) {}
+}
+
+Future<File> _downloadLiveVideoAttempt({
+  required String url,
+  required Uri uri,
+  required File file,
+  required File partFile,
+  required Duration silenceTimeout,
+  required Duration maxTotalTimeout,
+  required bool allowRange,
+}) async {
+  final http.Client client = PrismHttpClient.client;
   final Stopwatch elapsed = Stopwatch()..start();
-  const Duration timeout = Duration(seconds: 60);
-  Directory? staging;
+  int existingBytes = 0;
+  if (allowRange) {
+    final FileStat partStat = await partFile.stat();
+    if (partStat.type == FileSystemEntityType.file && partStat.size > 0 && partStat.size < LiveUploadLimits.maxBytes) {
+      existingBytes = partStat.size;
+    } else if (partStat.type == FileSystemEntityType.file) {
+      await _deleteQuietly(partFile);
+      _partIfRange.remove(partFile.path);
+    }
+  } else {
+    await _deleteQuietly(partFile);
+    _partIfRange.remove(partFile.path);
+  }
+
+  final http.Request request = http.Request('GET', uri);
+  if (existingBytes > 0) {
+    request.headers['Range'] = 'bytes=$existingBytes-';
+    final String? validator = _partIfRange[partFile.path];
+    if (validator != null && validator.isNotEmpty) {
+      request.headers['If-Range'] = validator;
+    }
+  }
+
   RandomAccessFile? output;
   StreamIterator<List<int>>? chunks;
+  int length = 0;
+  int receivedThisAttempt = 0;
+  bool supportsRange = false;
+  bool discardPart = false;
+  String? responseValidator;
   try {
-    final http.StreamedResponse response = await client.send(http.Request('GET', uri)).timeout(timeout);
-    if (response.statusCode != 200) {
-      throw HttpException('Live video download failed with ${response.statusCode}', uri: uri);
+    final http.StreamedResponse response = await client.send(request).timeout(silenceTimeout);
+    final Duration rtt = elapsed.elapsed;
+    if (response.statusCode >= 100 && response.statusCode < 600) {
+      NetworkQualityMonitor.instance.recordRtt(rtt);
+      reportPassiveNetworkOnline();
     }
-    if (response.contentLength == 0 || (response.contentLength ?? 0) > LiveUploadLimits.maxBytes) {
-      throw HttpException('Invalid live video size', uri: uri);
+    if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable && existingBytes > 0) {
+      await response.stream.drain<void>().catchError((Object _) {});
+      await _deleteQuietly(partFile);
+      _partIfRange.remove(partFile.path);
+    } else {
+      final bool isPartial = existingBytes > 0 && response.statusCode == HttpStatus.partialContent;
+      if (response.statusCode != HttpStatus.ok && !isPartial) {
+        discardPart = response.statusCode >= 400 && response.statusCode < 500;
+        throw HttpException('Live video download failed with ${response.statusCode}', uri: uri);
+      }
+
+      responseValidator =
+          _extractIfRangeValidator(response.headers) ?? (isPartial ? _partIfRange[partFile.path] : null);
+      supportsRange =
+          isPartial ||
+          responseValidator != null ||
+          (response.headers['accept-ranges']?.toLowerCase().contains('bytes') ?? false);
+
+      int? expectedTotal;
+      if (isPartial) {
+        final ({int start, int end, int? total})? range = _parseContentRange(response.headers['content-range']);
+        if (range == null || range.start != existingBytes) {
+          discardPart = true;
+          throw HttpException('Invalid Content-Range in live video resume', uri: uri);
+        }
+        expectedTotal =
+            range.total ?? (response.contentLength != null ? existingBytes + response.contentLength! : null);
+        if (response.contentLength == 0 ||
+            (expectedTotal != null && expectedTotal > LiveUploadLimits.maxBytes) ||
+            (response.contentLength != null && existingBytes + response.contentLength! > LiveUploadLimits.maxBytes)) {
+          discardPart = true;
+          throw HttpException('Invalid live video size', uri: uri);
+        }
+        length = existingBytes;
+        output = await partFile.open(mode: FileMode.append);
+      } else {
+        expectedTotal = response.contentLength;
+        if (expectedTotal == 0 || (expectedTotal ?? 0) > LiveUploadLimits.maxBytes) {
+          discardPart = true;
+          throw HttpException('Invalid live video size', uri: uri);
+        }
+        length = 0;
+        output = await partFile.open(mode: FileMode.write);
+      }
+
+      chunks = StreamIterator<List<int>>(response.stream);
+      while (true) {
+        final Duration remainingTotal = maxTotalTimeout - elapsed.elapsed;
+        if (remainingTotal <= Duration.zero) {
+          throw TimeoutException('Live video download exceeded maximum time', maxTotalTimeout);
+        }
+        final Duration stepTimeout = remainingTotal < silenceTimeout ? remainingTotal : silenceTimeout;
+        if (!await chunks.moveNext().timeout(stepTimeout)) break;
+        final List<int> chunk = chunks.current;
+        length += chunk.length;
+        receivedThisAttempt += chunk.length;
+        if (length > LiveUploadLimits.maxBytes) {
+          discardPart = true;
+          throw HttpException('Live video is too large', uri: uri);
+        }
+        await output.writeFrom(chunk);
+      }
+      if (length == 0 || (expectedTotal != null && length != expectedTotal)) {
+        if (length == 0) discardPart = true;
+        throw HttpException('Incomplete live video download', uri: uri);
+      }
+      await output.flush();
+      await output.close();
+      output = null;
+      elapsed.stop();
+      NetworkQualityMonitor.instance.recordTransfer(bytes: receivedThisAttempt, elapsed: elapsed.elapsed);
+      _partIfRange.remove(partFile.path);
+      final File saved = await partFile.rename(file.path);
+      // Feed and detail playback play this copy from disk next time instead of streaming it again.
+      unawaited(PrismLiveVideoCache.save(url, saved));
+      return saved;
     }
-    staging = await dir.createTemp('prism_live_');
-    final File partial = File('${staging.path}/video.part');
-    output = await partial.open(mode: FileMode.write);
-    chunks = StreamIterator<List<int>>(response.stream);
-    int length = 0;
-    while (await chunks.moveNext().timeout(timeout - elapsed.elapsed)) {
-      final List<int> chunk = chunks.current;
-      length += chunk.length;
-      if (length > LiveUploadLimits.maxBytes) throw HttpException('Live video is too large', uri: uri);
-      await output.writeFrom(chunk);
+  } catch (_) {
+    final StreamIterator<List<int>>? activeChunks = chunks;
+    chunks = null;
+    if (activeChunks != null) {
+      unawaited(activeChunks.cancel().catchError((Object _) {}));
     }
-    if (length == 0 || (response.contentLength != null && length != response.contentLength)) {
-      throw HttpException('Incomplete live video download', uri: uri);
-    }
-    await output.flush();
-    await output.close();
-    output = null;
-    final File saved = await partial.rename(file.path);
-    // Feed and detail playback play this copy from disk next time instead of streaming it again.
-    unawaited(PrismLiveVideoCache.save(url, saved));
-    return saved;
-  } finally {
-    client.close();
-    await chunks?.cancel();
+    try {
+      await output?.flush();
+    } catch (_) {}
     await output?.close();
-    await staging?.delete(recursive: true);
+    output = null;
+    if (!discardPart && length > 0 && supportsRange) {
+      if (responseValidator != null) {
+        _partIfRange[partFile.path] = responseValidator;
+      }
+    } else {
+      _partIfRange.remove(partFile.path);
+      await _deleteQuietly(partFile);
+    }
+    rethrow;
+  } finally {
+    final StreamIterator<List<int>>? activeChunks = chunks;
+    chunks = null;
+    if (activeChunks != null) {
+      unawaited(activeChunks.cancel().catchError((Object _) {}));
+    }
+    await output?.close();
   }
+  return _downloadLiveVideoAttempt(
+    url: url,
+    uri: uri,
+    file: file,
+    partFile: partFile,
+    silenceTimeout: silenceTimeout,
+    maxTotalTimeout: maxTotalTimeout,
+    allowRange: false,
+  );
 }
 
 class LiveSetButton extends StatefulWidget {

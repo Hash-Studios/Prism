@@ -74,16 +74,31 @@ void main() {
     expect(await Directory('${assets.path}/assets').list().length, 1);
   });
 
-  test('rejects a retain that exceeds the byte budget without evicting saved content', () async {
+  test('evicts least-recently-used entries to stay within the byte budget without throwing', () async {
     final small = File('${root.path}/small.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
     final large = File('${root.path}/large.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
     final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedBytes: 5);
+    final retainedFirst = await store.retain('first', file: small);
+
+    final retainedSecond = await store.retain('second', file: large);
+
+    expect(await retainedFirst.exists(), isFalse);
+    expect(await retainedSecond.readAsBytes(), <int>[0xff, 0xd8, 0xff, 0xe0]);
+    expect(await store.lookup('first'), isNull);
+    expect(await store.lookup('second'), isNotNull);
+    expect(await store.storedBytes, 4);
+  });
+
+  test('rejects a single file larger than the entire byte budget without evicting saved content', () async {
+    final small = File('${root.path}/small.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
+    final oversized = File('${root.path}/oversized.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedBytes: 5);
     final retained = await store.retain('first', file: small);
 
-    await expectLater(store.retain('second', file: large), throwsA(isA<OfflineAssetStoreLimitException>()));
+    await expectLater(store.retain('too-big', file: oversized), throwsA(isA<OfflineAssetStoreLimitException>()));
 
     expect(await retained.readAsBytes(), <int>[0xff, 0xd8, 0xff]);
-    expect(await store.lookup('second'), isNull);
+    expect(await store.lookup('too-big'), isNull);
     expect(await store.storedBytes, 3);
   });
 
@@ -207,16 +222,24 @@ void main() {
     expect(await store.storedBytes, 0);
   });
 
-  test('asset-count capacity rejects new content instead of evicting retained files', () async {
+  test('asset-count capacity evicts the least-recently-used entry and promotes looked-up entries', () async {
     final first = File('${root.path}/first-at-capacity.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
-    final second = File('${root.path}/second-at-capacity.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
-    final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
-    final retained = await store.retain('first', file: first);
+    final second = File('${root.path}/second-at-capacity.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
+    final third = File('${root.path}/third-at-capacity.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe1]);
+    final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+    final retainedFirst = await store.retain('first', file: first);
+    final retainedSecond = await store.retain('second', file: second);
 
-    await expectLater(store.retain('second', file: second), throwsA(isA<OfflineAssetStoreLimitException>()));
+    // Touch 'first' so 'second' becomes the least-recently-used entry.
+    expect((await store.lookup('first'))?.path, retainedFirst.path);
 
-    expect(await retained.exists(), isTrue);
-    expect(await store.localPaths(), hasLength(1));
+    final retainedThird = await store.retain('third', file: third);
+
+    expect(await retainedFirst.exists(), isTrue);
+    expect(await retainedSecond.exists(), isFalse);
+    expect(await retainedThird.exists(), isTrue);
+    expect((await store.localPaths()).keys, unorderedEquals(<String>['first', 'third']));
+    expect(await store.storedBytes, 7);
   });
 
   test('repairs a retained manifest entry whose file was deleted', () async {

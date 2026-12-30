@@ -5,7 +5,13 @@ enum PrismFirestoreREST {
     charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~"
   )
 
-  static func documentURL(projectID: String, apiKey: String, collection: String, documentID: String) -> URL? {
+  static func documentURL(
+    projectID: String,
+    apiKey: String,
+    collection: String,
+    documentID: String,
+    fieldPaths: [String] = []
+  ) -> URL? {
     guard !projectID.isEmpty, !apiKey.isEmpty, !collection.isEmpty, !documentID.isEmpty,
       let project = projectID.addingPercentEncoding(withAllowedCharacters: unreserved),
       let collectionPath = collection.addingPercentEncoding(withAllowedCharacters: unreserved),
@@ -18,7 +24,14 @@ enum PrismFirestoreREST {
     components.host = "firestore.googleapis.com"
     let documents = "/databases/(default)/documents"
     components.percentEncodedPath = "/v1/projects/\(project)\(documents)/\(collectionPath)/\(document)"
-    components.queryItems = [URLQueryItem(name: "key", value: apiKey)]
+    var queryItems = [URLQueryItem(name: "key", value: apiKey)]
+    for path in fieldPaths {
+      let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !trimmed.isEmpty {
+        queryItems.append(URLQueryItem(name: "mask.fieldPaths", value: trimmed))
+      }
+    }
+    components.queryItems = queryItems
     return components.url
   }
 

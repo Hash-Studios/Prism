@@ -46,9 +46,19 @@ internal fun wallpaperSampleSize(width: Int, height: Int, targetWidth: Int, targ
 
 private fun encodePart(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
-internal fun firestoreDocumentUrl(projectId: String, collection: String, documentId: String, apiKey: String): String =
-    "https://firestore.googleapis.com/v1/projects/${encodePart(projectId)}/databases/(default)/documents/" +
+internal fun firestoreDocumentUrl(
+    projectId: String,
+    collection: String,
+    documentId: String,
+    apiKey: String,
+    fieldMask: List<String> = emptyList(),
+): String {
+    val base = "https://firestore.googleapis.com/v1/projects/${encodePart(projectId)}/databases/(default)/documents/" +
         "${encodePart(collection)}/${encodePart(documentId)}?key=${encodePart(apiKey)}"
+    if (fieldMask.isEmpty()) return base
+    val mask = fieldMask.map(String::trim).filter(String::isNotEmpty).joinToString("&") { "mask.fieldPaths=${encodePart(it)}" }
+    return if (mask.isEmpty()) base else "$base&$mask"
+}
 
 internal fun certificateFingerprint(certificate: ByteArray): String =
     MessageDigest.getInstance("SHA-1").digest(certificate).joinToString("") { "%02X".format(it) }

@@ -32,21 +32,38 @@ internal class PrismImageTransferTest {
         file.delete()
     }
 
-    /** Answers each request with [respond]: the attempt number and the raw socket output. */
-    private fun serve(respond: (attempt: Int, output: OutputStream) -> Unit): String {
+    /** Answers each request with [respond]: the attempt number, request headers, and raw socket output. */
+    private fun serveWithHeaders(respond: (attempt: Int, headers: Map<String, String>, output: OutputStream) -> Unit): String {
         thread(isDaemon = true) {
             while (!server.isClosed) {
                 val socket = try { server.accept() } catch (_: IOException) { return@thread }
                 socket.use {
                     val reader = it.getInputStream().bufferedReader()
-                    while (reader.readLine()?.isNotEmpty() == true) Unit
-                    respond(requests.incrementAndGet(), it.getOutputStream())
+                    val headers = mutableMapOf<String, String>()
+                    var firstLine = true
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) break
+                        if (firstLine) {
+                            firstLine = false
+                            continue
+                        }
+                        val colon = line.indexOf(':')
+                        if (colon > 0) {
+                            headers[line.substring(0, colon).trim().lowercase()] = line.substring(colon + 1).trim()
+                        }
+                    }
+                    respond(requests.incrementAndGet(), headers, it.getOutputStream())
                     it.getOutputStream().flush()
                 }
             }
         }
         return "http://127.0.0.1:${server.localPort}/wall"
     }
+
+    /** Answers each request with [respond]: the attempt number and the raw socket output. */
+    private fun serve(respond: (attempt: Int, output: OutputStream) -> Unit): String =
+        serveWithHeaders { attempt, _, output -> respond(attempt, output) }
 
     private fun OutputStream.head(status: String, length: Int) =
         write("HTTP/1.1 $status\r\nContent-Length: $length\r\nConnection: close\r\n\r\n".toByteArray())
@@ -136,5 +153,65 @@ internal class PrismImageTransferTest {
 
         assertThrows(IOException::class.java) { PrismImageTransfer.download(link, file) }
         assertEquals(2, requests.get())
+    }
+
+    @Test
+    fun `resumes a dropped download using Range and If-Range on 206 Partial Content`() {
+        var secondRangeHeader: String? = null
+        var secondIfRangeHeader: String? = null
+        val link = serveWithHeaders { attempt, headers, output ->
+            if (attempt == 1) {
+                output.write(
+                    "HTTP/1.1 200 OK\r\nETag: \"wall-v1\"\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
+                        .toByteArray()
+                )
+                output.write(body.copyOf(1000))
+            } else {
+                secondRangeHeader = headers["range"]
+                secondIfRangeHeader = headers["if-range"]
+                val remaining = body.copyOfRange(1000, body.size)
+                val responseHead =
+                    "HTTP/1.1 206 Partial Content\r\n" +
+                        "ETag: \"wall-v1\"\r\n" +
+                        "Content-Range: bytes 1000-${body.size - 1}/${body.size}\r\n" +
+                        "Content-Length: ${remaining.size}\r\n" +
+                        "Connection: close\r\n\r\n"
+                output.write(responseHead.toByteArray())
+                output.write(remaining)
+            }
+        }
+
+        PrismImageTransfer.download(link, file)
+
+        assertEquals(2, requests.get())
+        assertEquals("bytes=1000-", secondRangeHeader)
+        assertEquals("\"wall-v1\"", secondIfRangeHeader)
+        assertArrayEquals(body, file.readBytes())
+    }
+
+    @Test
+    fun `restarts from byte 0 when server returns 416 Range Not Satisfiable`() {
+        val link = serveWithHeaders { attempt, headers, output ->
+            when (attempt) {
+                1 -> {
+                    output.head("200 OK", body.size)
+                    output.write(body.copyOf(500))
+                }
+                2 -> {
+                    assertEquals("bytes=500-", headers["range"])
+                    output.head("416 Range Not Satisfiable", 0)
+                }
+                else -> {
+                    assertEquals(null, headers["range"])
+                    output.head("200 OK", body.size)
+                    output.write(body)
+                }
+            }
+        }
+
+        PrismImageTransfer.download(link, file)
+
+        assertEquals(3, requests.get())
+        assertArrayEquals(body, file.readBytes())
     }
 }

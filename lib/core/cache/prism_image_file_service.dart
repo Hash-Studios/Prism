@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/network/connectivity_service.dart';
+import 'package:Prism/core/network/network_quality.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
@@ -60,6 +62,7 @@ class _SilenceLimitClient extends http.BaseClient {
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final Stopwatch stopwatch = Stopwatch()..start();
     final Completer<void> abort = Completer<void>();
     // ponytail: an answer that lands in the same instant as the limit keeps its socket until the server closes it.
     final http.StreamedResponse response = await _inner
@@ -77,14 +80,35 @@ class _SilenceLimitClient extends http.BaseClient {
             throw TimeoutException('Image server did not answer', _silence);
           },
         );
+    final Duration rtt = stopwatch.elapsed;
+    if (response.statusCode >= 100 && response.statusCode < 600) {
+      NetworkQualityMonitor.instance.recordRtt(rtt);
+      reportPassiveNetworkOnline();
+    }
+    int bytes = 0;
+    final Stream<List<int>> metered = response.stream
+        .timeout(
+          _silence,
+          onTimeout: (EventSink<List<int>> sink) => sink
+            ..addError(TimeoutException('Image download stalled', _silence))
+            ..close(),
+        )
+        .transform(
+          StreamTransformer<List<int>, List<int>>.fromHandlers(
+            handleData: (List<int> chunk, EventSink<List<int>> sink) {
+              bytes += chunk.length;
+              sink.add(chunk);
+            },
+            handleDone: (EventSink<List<int>> sink) {
+              stopwatch.stop();
+              NetworkQualityMonitor.instance.recordTransfer(bytes: bytes, elapsed: stopwatch.elapsed);
+              sink.close();
+            },
+          ),
+        );
     return http.StreamedResponse(
       // Closing the sink cancels the inner stream, which closes the socket.
-      response.stream.timeout(
-        _silence,
-        onTimeout: (EventSink<List<int>> sink) => sink
-          ..addError(TimeoutException('Image download stalled', _silence))
-          ..close(),
-      ),
+      metered,
       response.statusCode,
       contentLength: response.contentLength,
       request: request,

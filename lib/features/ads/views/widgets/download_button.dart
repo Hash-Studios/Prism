@@ -1237,7 +1237,12 @@ class _DownloadButtonState extends State<DownloadButton> {
             tap.desktop == null &&
             tap.wallpaperSource == WallpaperSource.prism &&
             trimmedId.isNotEmpty) {
-          cachedOriginal = await assetStore.lookup('${tap.wallpaperSource!.wireValue}:$trimmedId');
+          if (tap.ownerId.isNotEmpty) {
+            cachedOriginal = await assetStore.lookupRetained(
+              OriginalAccessService.scopedAssetKey(ownerId: tap.ownerId, wallpaperId: trimmedId),
+            );
+          }
+          cachedOriginal ??= await assetStore.lookupRetained('${tap.wallpaperSource!.wireValue}:$trimmedId');
         }
       } catch (error, stackTrace) {
         logger.w('Could not inspect the wallpaper cache before saving', error: error, stackTrace: stackTrace);
@@ -1548,13 +1553,27 @@ class _DownloadButtonState extends State<DownloadButton> {
   /// not charge again.
   Future<bool> _saveSetDesktop(_DownloadTap tap, WallDesktopVariant desktop, String source) async {
     try {
+      String saveLink = source;
+      final Uri? sourceUri = Uri.tryParse(saveLink);
+      bool isLocalFile = saveLink.startsWith('/') || p.isAbsolute(saveLink) || sourceUri?.scheme == 'file';
+      if (!isLocalFile) {
+        try {
+          final File? cachedDesktop = await OfflineAssetStore.instance.lookup(saveLink);
+          if (cachedDesktop != null) {
+            saveLink = cachedDesktop.path;
+            isLocalFile = true;
+          }
+        } catch (error, stackTrace) {
+          logger.w('Could not inspect desktop cache before saving', error: error, stackTrace: stackTrace);
+        }
+      }
       final OperationResult result = await PrismMediaHostApi().enqueueDownload(
         DownloadRequest(
-          link: source,
+          link: saveLink,
           filenameWithoutExtension: downloadBaseName(
             DownloadVariant.identityFor(tap.fileIdentity, 'desktop-${desktop.version}'),
           ),
-          isLocalFile: false,
+          isLocalFile: isLocalFile,
         ),
       );
       if (!result.success) return false;

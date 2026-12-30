@@ -194,4 +194,122 @@ void main() {
       expect(requests, 0);
     }, () => client);
   });
+
+  test('resumes an interrupted live video download using Range and If-Range on 206 Partial Content', () async {
+    const String url = 'https://cdn.example.com/resumable.mp4';
+    final List<int> fullBody = List<int>.generate(100, (int i) => i);
+    final List<Map<String, String>> requestHeaders = <Map<String, String>>[];
+    int attempt = 0;
+
+    Stream<List<int>> interruptedFirst() async* {
+      yield fullBody.sublist(0, 40);
+      throw const SocketException('3G connection dropped');
+    }
+
+    final MockClient client = MockClient.streaming((http.BaseRequest req, _) async {
+      attempt++;
+      requestHeaders.add(Map<String, String>.from(req.headers));
+      if (attempt == 1) {
+        return http.StreamedResponse(
+          interruptedFirst(),
+          200,
+          contentLength: fullBody.length,
+          headers: const <String, String>{'etag': '"video-v1"', 'accept-ranges': 'bytes'},
+        );
+      }
+      expect(req.headers['Range'], 'bytes=40-');
+      expect(req.headers['If-Range'], '"video-v1"');
+      return http.StreamedResponse(
+        Stream<List<int>>.value(fullBody.sublist(40)),
+        206,
+        contentLength: 60,
+        headers: const <String, String>{
+          'etag': '"video-v1"',
+          'content-range': 'bytes 40-99/100',
+          'accept-ranges': 'bytes',
+        },
+      );
+    });
+
+    await http.runWithClient(() async {
+      await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+      final File resumed = await downloadLiveVideo(url);
+      expect(await resumed.readAsBytes(), fullBody);
+      expect(attempt, 2);
+      expect(requestHeaders[0].containsKey('Range'), isFalse);
+      expect(requestHeaders[1]['Range'], 'bytes=40-');
+      expect(requestHeaders[1]['If-Range'], '"video-v1"');
+    }, () => client);
+  });
+
+  test('overwrites partial file when server responds 200 OK on Range retry and restarts on 416', () async {
+    const String url = 'https://cdn.example.com/changed.mp4';
+    final List<int> newBody = <int>[10, 20, 30, 40, 50];
+    int attempt = 0;
+
+    Stream<List<int>> interruptedFirst() async* {
+      yield <int>[1, 2, 3];
+      throw const SocketException('drop');
+    }
+
+    final MockClient client = MockClient.streaming((http.BaseRequest req, _) async {
+      attempt++;
+      if (attempt == 1) {
+        return http.StreamedResponse(
+          interruptedFirst(),
+          200,
+          contentLength: 10,
+          headers: const <String, String>{'etag': '"old"'},
+        );
+      }
+      if (attempt == 2) {
+        expect(req.headers['Range'], 'bytes=3-');
+        return http.StreamedResponse(const Stream<List<int>>.empty(), 416);
+      }
+      expect(req.headers.containsKey('Range'), isFalse);
+      return http.StreamedResponse(Stream<List<int>>.value(newBody), 200, contentLength: newBody.length);
+    });
+
+    await http.runWithClient(() async {
+      await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+      final File file = await downloadLiveVideo(url);
+      expect(await file.readAsBytes(), newBody);
+      expect(attempt, 3);
+    }, () => client);
+  });
+
+  test('slow steady live video succeeds past per-chunk silenceTimeout while stalled stream aborts', () async {
+    const String steadyUrl = 'https://cdn.example.com/steady.mp4';
+    Stream<List<int>> steadyBody() async* {
+      for (int i = 0; i < 4; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        yield <int>[i];
+      }
+    }
+
+    final MockClient steadyClient = MockClient.streaming(
+      (_, _) async => http.StreamedResponse(steadyBody(), 200, contentLength: 4),
+    );
+    await http.runWithClient(() async {
+      final File file = await downloadLiveVideo(steadyUrl, silenceTimeout: const Duration(milliseconds: 120));
+      expect(await file.readAsBytes(), <int>[0, 1, 2, 3]);
+    }, () => steadyClient);
+
+    const String stalledUrl = 'https://cdn.example.com/stalled.mp4';
+    final Completer<void> never = Completer<void>();
+    Stream<List<int>> stalledBody() async* {
+      yield <int>[1, 2];
+      await never.future;
+    }
+
+    final MockClient stalledClient = MockClient.streaming(
+      (_, _) async => http.StreamedResponse(stalledBody(), 200, contentLength: 10),
+    );
+    await http.runWithClient(() async {
+      await expectLater(
+        downloadLiveVideo(stalledUrl, silenceTimeout: const Duration(milliseconds: 80)),
+        throwsA(isA<TimeoutException>()),
+      );
+    }, () => stalledClient);
+  });
 }

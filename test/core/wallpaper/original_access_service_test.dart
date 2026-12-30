@@ -8,7 +8,10 @@ import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
+import 'package:Prism/core/network/network_quality.dart';
 import 'package:Prism/core/network/prism_http_client.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/original_access_service.dart';
@@ -1199,6 +1202,135 @@ void main() {
       await tester.pump();
       expect(requests, hasLength(2));
       await tester.pump(const Duration(seconds: 10));
+    });
+
+    test('skips warmUp when NetworkQuality is constrained or device is known offline', () async {
+      addTearDown(NetworkQualityMonitor.instance.reset);
+      final OriginalAccessService service = build();
+
+      // Constrained 3G network skips warm-up.
+      NetworkQualityMonitor.instance.recordTransfer(bytes: 32 * 1024, elapsed: const Duration(seconds: 1));
+      expect(NetworkQualityMonitor.instance.current, NetworkQuality.constrained);
+      await open(service, 'w-constrained');
+      expect(requests, isEmpty);
+
+      // Offline also skips warm-up.
+      NetworkQualityMonitor.instance.reportOffline();
+      await open(service, 'w-offline');
+      expect(requests, isEmpty);
+
+      // Normal network allows warm-up.
+      NetworkQualityMonitor.instance.reset();
+      await open(service, 'w-normal');
+      expect(requests, hasLength(1));
+    });
+  });
+
+  group('account-scoped offline local reuse and fast-offline guard', () {
+    late Directory tempDir;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('prism-original-access-offline-');
+      OfflineAssetStore.testOverride = OfflineAssetStore(directory: Directory('${tempDir.path}/store'));
+    });
+
+    tearDown(() async {
+      OfflineAssetStore.testOverride = null;
+      NetworkQualityMonitor.instance.reset();
+      await getIt.reset();
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+
+    test('reuses account-scoped OfflineAssetStore original offline without calling server', () async {
+      final File image = File('${tempDir.path}/wall.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
+      final File retained = await OfflineAssetStore.instance.retain(
+        OriginalAccessService.scopedAssetKey(ownerId: 'alice', wallpaperId: 'wall-42'),
+        file: image,
+      );
+
+      int calls = 0;
+      final OriginalAccessService aliceService = OriginalAccessService(
+        owner: () => 'alice',
+        call: (_) async {
+          calls++;
+          throw const SocketException('offline');
+        },
+      );
+
+      final OriginalAccessQuote quote = await aliceService.quote(
+        wallpaperId: 'wall-42',
+        action: OriginalAccessAction.set,
+      );
+      expect(quote.requiredCoins, 0);
+
+      final String resolved = await aliceService.resolve(
+        url: '',
+        wallpaperId: 'wall-42',
+        wallpaperSource: WallpaperSource.prism,
+        action: OriginalAccessAction.set,
+      );
+      expect(resolved, retained.path);
+      expect(calls, 0);
+    });
+
+    test('enforces strict account isolation for OfflineAssetStore originals', () async {
+      final File image = File('${tempDir.path}/paid.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
+      // Retain under Alice's scoped key AND under legacy unscoped key.
+      await OfflineAssetStore.instance.retain(
+        OriginalAccessService.scopedAssetKey(ownerId: 'alice', wallpaperId: 'paid-wall'),
+        file: image,
+      );
+      await OfflineAssetStore.instance.retain('prism:paid-wall', file: image);
+
+      int calls = 0;
+      final OriginalAccessService bobService = OriginalAccessService(
+        owner: () => 'bob',
+        call: (_) async {
+          calls++;
+          return <String, dynamic>{'status': 'insufficient_balance', 'requiredCoins': 20, 'currentBalance': 0};
+        },
+      );
+
+      await expectLater(
+        bobService.resolve(
+          url: '',
+          wallpaperId: 'paid-wall',
+          wallpaperSource: WallpaperSource.prism,
+          action: OriginalAccessAction.set,
+        ),
+        throwsA(isA<OriginalAccessInsufficientBalance>()),
+      );
+      expect(calls, 1, reason: 'Bob must never reuse Alice or unscoped retained originals');
+    });
+
+    test('fast-offline guard fails immediately without calling resolveOriginalAccess', () async {
+      final InternetConnectivityService connectivity = InternetConnectivityService.forTesting(
+        observeLifecycle: false,
+        httpClient: MockClient((_) async => throw const SocketException('offline')),
+      );
+      addTearDown(connectivity.dispose);
+      getIt.registerSingleton<ConnectivityService>(connectivity);
+      connectivity.reportOffline();
+
+      int calls = 0;
+      final OriginalAccessService service = OriginalAccessService(
+        owner: () => 'alice',
+        call: (_) async {
+          calls++;
+          return <String, dynamic>{};
+        },
+      );
+
+      await expectLater(
+        service.resolve(
+          url: '',
+          wallpaperId: 'uncached-wall',
+          wallpaperSource: WallpaperSource.prism,
+          action: OriginalAccessAction.download,
+        ),
+        throwsA(isA<SocketException>()),
+      );
+      expect(calls, 0);
     });
   });
 }

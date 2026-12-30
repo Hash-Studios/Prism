@@ -20,13 +20,16 @@ actor PrismMediaFiles {
   }()
   private let downloadsDirectory: URL?
   private let download: @Sendable (URLRequest) async throws -> (URL, URLResponse)
+  private let resumeDownload: @Sendable (Data) async throws -> (URL, URLResponse)
 
   init(
     downloadsDirectory: URL? = nil,
-    download: @escaping @Sendable (URLRequest) async throws -> (URL, URLResponse) = PrismMediaFiles.downloadImage
+    download: @escaping @Sendable (URLRequest) async throws -> (URL, URLResponse) = PrismMediaFiles.downloadImage,
+    resumeDownload: @escaping @Sendable (Data) async throws -> (URL, URLResponse) = PrismMediaFiles.resumeDownloadImage
   ) {
     self.downloadsDirectory = downloadsDirectory
     self.download = download
+    self.resumeDownload = resumeDownload
   }
 
   nonisolated static func validateFilename(_ filename: String) throws {
@@ -68,18 +71,59 @@ actor PrismMediaFiles {
   private func downloadedURL(_ source: URL) async throws -> URL {
     var request = URLRequest(url: source)
     request.timeoutInterval = 30
-    let url: URL
-    let response: URLResponse
-    do {
-      (url, response) = try await download(request)
-    } catch {
-      throw PrismMediaError.networkFailed(error.localizedDescription)
-    }
-    guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+    var pendingResumeData: Data? = nil
+    for attempt in 0..<2 {
+      let url: URL
+      let response: URLResponse
+      do {
+        if let resumeData = pendingResumeData {
+          pendingResumeData = nil
+          (url, response) = try await resumeDownload(resumeData)
+        } else {
+          (url, response) = try await download(request)
+        }
+      } catch {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled {
+          throw PrismMediaError.networkFailed(error.localizedDescription)
+        }
+        if attempt == 0 && Self.isTransientNetworkError(error) {
+          pendingResumeData = Self.extractResumeData(from: error)
+          continue
+        }
+        throw PrismMediaError.networkFailed(error.localizedDescription)
+      }
+      if let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) {
+        return url
+      }
       try? FileManager.default.removeItem(at: url)
-      throw PrismMediaError.httpStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+      let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+      if attempt == 0 && (500...599).contains(statusCode) {
+        pendingResumeData = nil
+        continue
+      }
+      throw PrismMediaError.httpStatus(statusCode)
     }
-    return url
+    throw PrismMediaError.networkFailed("Download retries exhausted.")
+  }
+
+  nonisolated static func extractResumeData(from error: Error) -> Data? {
+    let nsError = error as NSError
+    if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data, !data.isEmpty {
+      return data
+    }
+    return nil
+  }
+
+  nonisolated static func isTransientNetworkError(_ error: Error) -> Bool {
+    if extractResumeData(from: error) != nil { return true }
+    guard let urlError = error as? URLError else { return false }
+    switch urlError.code {
+    case .timedOut, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost,
+      .dnsLookupFailed, .notConnectedToInternet, .internationalRoamingOff, .dataNotAllowed, .callIsActive:
+      return true
+    default:
+      return false
+    }
   }
 
   private func imageType(at url: URL) throws -> UTType {
@@ -139,6 +183,10 @@ actor PrismMediaFiles {
 
   nonisolated static func downloadImage(_ request: URLRequest) async throws -> (URL, URLResponse) {
     try await downloadSession.download(for: request, delegate: PrismDownloadDelegate())
+  }
+
+  nonisolated static func resumeDownloadImage(_ resumeData: Data) async throws -> (URL, URLResponse) {
+    try await downloadSession.download(resumeFrom: resumeData, delegate: PrismDownloadDelegate())
   }
 
   func removeTemporarySource(_ image: PrismImageFile) {

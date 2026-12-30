@@ -6,6 +6,8 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/network/network_quality.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
@@ -38,6 +40,30 @@ abstract class ConnectivityService {
   Stream<bool> get onConnectionChange;
 }
 
+/// Passively refreshes the connectivity service's online state when a real HTTP or Firestore request succeeds,
+/// avoiding redundant HEAD probes.
+void reportPassiveNetworkOnline() {
+  if (!getIt.isRegistered<ConnectivityService>()) return;
+  try {
+    final ConnectivityService service = getIt<ConnectivityService>();
+    if (service is InternetConnectivityService) {
+      service.reportOnline();
+    }
+  } catch (_) {}
+}
+
+/// Synchronously returns `true` when the active [ConnectivityService] already knows the device is offline (either
+/// from OS connectivity events or a fresh cached offline check), so callers can skip slow network waits immediately.
+bool isKnownOfflineSync() {
+  if (!getIt.isRegistered<ConnectivityService>()) return false;
+  try {
+    final ConnectivityService service = getIt<ConnectivityService>();
+    return service is InternetConnectivityService && service.isKnownOffline;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// True when [error] came from a lost connection. A failed functions call gives a different code on each platform, and the
 /// server uses `unavailable` too, so the code alone cannot tell. This asks the network instead.
 Future<bool> isOfflineFailure(Object? error) async {
@@ -45,10 +71,12 @@ Future<bool> isOfflineFailure(Object? error) async {
   if (!getIt.isRegistered<ConnectivityService>()) return false;
   try {
     final ConnectivityService service = getIt<ConnectivityService>();
-    // A cached "online" can be older than the failure.
-    return !await (service is InternetConnectivityService
-        ? service.checkConnection(force: true)
-        : service.hasConnection());
+    if (service is InternetConnectivityService) {
+      if (service.isOsDisconnected) return true;
+      // A cached "online" can be older than the failure.
+      return !await service.checkConnection(force: true);
+    }
+    return !await service.hasConnection();
   } catch (_) {
     return false;
   }
@@ -96,8 +124,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
     DateTime Function()? clock,
     bool observeLifecycle = true,
     Stream<InternetConnectionStatus>? statusChanges,
-  }) : _httpClient = httpClient ?? http.Client(),
-       _ownsHttpClient = httpClient == null,
+  }) : _httpClient = httpClient,
        _probeUri = probeUri,
        _onlineTtl = onlineTtl,
        _offlineTtl = offlineTtl,
@@ -112,13 +139,12 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   }
 
   static final Uri defaultProbeUri = Uri.parse('https://firestore.googleapis.com/');
-  static const Duration defaultOnlineTtl = Duration(seconds: 60);
+  static const Duration defaultOnlineTtl = Duration(minutes: 5);
   static const Duration defaultOfflineTtl = Duration(seconds: 10);
   static const Duration defaultOfflinePollInterval = Duration(seconds: 30);
   static const Duration defaultProbeTimeout = Duration(seconds: 5);
 
-  final http.Client _httpClient;
-  final bool _ownsHttpClient;
+  final http.Client? _httpClient;
   final Uri _probeUri;
   final Duration _onlineTtl;
   final Duration _offlineTtl;
@@ -135,6 +161,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   bool? _lastOnline;
   bool? _lastEmittedOnline;
   DateTime? _lastCheckedAt;
+  bool _osDisconnected = false;
   final DwellTracker _offlineDwell;
   bool _isForeground = true;
 
@@ -142,6 +169,12 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   bool _isActive = true;
   bool _observingLifecycle = false;
   bool _disposed = false;
+
+  /// True when OS connectivity events have already reported the device disconnected.
+  bool get isOsDisconnected => _osDisconnected;
+
+  /// True when the device is known offline either from OS events or a fresh cached offline check.
+  bool get isKnownOffline => _osDisconnected || (_lastOnline == false && _hasFreshCache());
 
   @override
   Future<bool> hasConnection() =>
@@ -163,12 +196,24 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
     return probe;
   }
 
+  /// Passively refreshes the online state when a real HTTP or Firestore transfer succeeds, skipping redundant probes.
+  void reportOnline() {
+    if (_disposed) return;
+    _lastOnline = true;
+    _lastCheckedAt = _clock();
+    _osDisconnected = false;
+    NetworkQualityMonitor.instance.reportOnline();
+    _emitIfChanged(true);
+    _syncOfflinePolling();
+  }
+
   /// Marks the connection as offline immediately (for example, when a network caller observes a socket failure) and
   /// begins foreground-only recovery polling while listeners are attached.
   void reportOffline() {
     if (_disposed) return;
     _lastOnline = false;
     _lastCheckedAt = _clock();
+    NetworkQualityMonitor.instance.reportOffline();
     _emitIfChanged(false);
     _syncOfflinePolling();
   }
@@ -187,7 +232,8 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   Future<bool> _runProbe() async {
     bool online = false;
     try {
-      final http.Response response = await _httpClient.head(_probeUri).timeout(_probeTimeout);
+      final http.Client client = _httpClient ?? PrismHttpClient.client;
+      final http.Response response = await client.head(_probeUri).timeout(_probeTimeout);
       online = response.statusCode >= 100 && response.statusCode < 600;
     } catch (_) {
       online = false;
@@ -197,6 +243,12 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
     if (_disposed) return online;
     _lastOnline = online;
     _lastCheckedAt = _clock();
+    if (online) {
+      _osDisconnected = false;
+      NetworkQualityMonitor.instance.reportOnline();
+    } else {
+      NetworkQualityMonitor.instance.reportOffline();
+    }
     _emitIfChanged(online);
     _syncOfflinePolling();
     return online;
@@ -268,8 +320,10 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   void _onStatusChange(InternetConnectionStatus status) {
     if (_disposed) return;
     if (status == InternetConnectionStatus.disconnected) {
+      _osDisconnected = true;
       reportOffline();
     } else {
+      _osDisconnected = false;
       unawaited(checkConnection(force: _lastOnline == false));
     }
   }
@@ -351,9 +405,6 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
     }
     if (!_controller.isClosed) {
       unawaited(_controller.close());
-    }
-    if (_ownsHttpClient) {
-      _httpClient.close();
     }
   }
 }

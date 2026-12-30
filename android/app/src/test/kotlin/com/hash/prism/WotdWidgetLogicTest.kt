@@ -39,6 +39,17 @@ internal class WotdWidgetLogicTest {
             "https://firestore.googleapis.com/v1/projects/prism-wallpapers/databases/(default)/documents/walls/abc?key=AIza-key_1",
             firestoreDocumentUrl("prism-wallpapers", "walls", "abc", "AIza-key_1"),
         )
+        val masked = firestoreDocumentUrl(
+            "prism-wallpapers",
+            "walls",
+            "abc",
+            "AIza-key_1",
+            fieldMask = listOf("wallpaper_url", "wallpaper_thumb"),
+        )
+        assertEquals(
+            "https://firestore.googleapis.com/v1/projects/prism-wallpapers/databases/(default)/documents/walls/abc?key=AIza-key_1&mask.fieldPaths=wallpaper_url&mask.fieldPaths=wallpaper_thumb",
+            masked,
+        )
         val hostile = firestoreDocumentUrl("p", "walls", "../x y?z", "k&1")
         assertTrue(hostile, hostile.endsWith("/documents/walls/..%2Fx%20y%3Fz?key=k%261"))
     }

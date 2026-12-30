@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/short_link_resolver.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -196,5 +197,60 @@ void main() {
     expect(await resolver.resolve('flaky'), isA<ShortLinkFailed>());
     expect(await resolver.resolve('flaky'), isA<ShortLinkResolved>());
     expect(calls, 2);
+  });
+
+  test('persists resolved short links to DurableJsonStore and revalidates with If-None-Match ETag', () async {
+    final Directory tempDir = await Directory.systemTemp.createTemp('prism-short-links-');
+    addTearDown(() async {
+      ShortLinkResolver.clearCacheForTesting();
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    final DurableJsonStore disk = DurableJsonStore('short_links', directory: tempDir);
+    DateTime now = DateTime(2026, 12, 30, 12);
+    final List<String?> receivedIfNoneMatch = <String?>[];
+    int calls = 0;
+
+    final MockClient client = MockClient((http.Request request) async {
+      calls++;
+      receivedIfNoneMatch.add(request.headers['If-None-Match']);
+      if (calls == 1) {
+        return http.Response(
+          jsonEncode(<String, String>{'canonical_url': 'https://prismwalls.com/user/akshay'}),
+          200,
+          headers: const <String, String>{'etag': '"v1-abc"'},
+        );
+      }
+      if (calls == 2) {
+        return http.Response('', 304, headers: const <String, String>{'etag': '"v1-abc"'});
+      }
+      throw const SocketException('offline');
+    });
+
+    final ShortLinkResolver first = ShortLinkResolver(client: client, diskStore: disk, clock: () => now);
+    final ShortLinkResult r1 = await first.resolve('abc');
+    expect(r1, isA<ShortLinkResolved>());
+    expect(calls, 1);
+    expect(receivedIfNoneMatch, <String?>[null]);
+
+    // Simulate app restart: clear in-memory caches and resolve from disk within TTL (0 network calls).
+    ShortLinkResolver.clearCacheForTesting();
+    final ShortLinkResolver restarted = ShortLinkResolver(client: client, diskStore: disk, clock: () => now);
+    final ShortLinkResult r2 = await restarted.resolve('abc');
+    expect(r2, isA<ShortLinkResolved>());
+    expect(calls, 1);
+
+    // Advance past 30m TTL: sends If-None-Match ETag and accepts 304 Not Modified cleanly.
+    now = now.add(const Duration(minutes: 31));
+    final ShortLinkResult r3 = await restarted.resolve('abc');
+    expect(r3, isA<ShortLinkResolved>());
+    expect(calls, 2);
+    expect(receivedIfNoneMatch.last, '"v1-abc"');
+
+    // Advance past TTL again while offline: falls back to stale cached entry instead of failing.
+    now = now.add(const Duration(minutes: 31));
+    final ShortLinkResult r4 = await restarted.resolve('abc');
+    expect(r4, isA<ShortLinkResolved>());
+    expect(((r4 as ShortLinkResolved).action as PageLinkIntent).path, '/user/akshay');
+    expect(calls, 3);
   });
 }

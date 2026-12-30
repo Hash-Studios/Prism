@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/share/open_on_computer.dart';
 import 'package:Prism/core/share/share_card.dart';
 import 'package:Prism/core/share/share_sheet.dart';
@@ -109,7 +113,9 @@ class _ShareButtonState extends State<ShareButton> {
     final String rawThumbUrl = widget.thumbUrl.trim();
     final String itemId = id ?? '';
     final bool isBundledStarter = BundledWallpapers.isStarterIdentity(itemId, source);
-    final Future<bool> onWebCatalogue = source == WallpaperSource.prism && !isBundledStarter && itemId.isNotEmpty
+    final bool knownOffline = isKnownOfflineSync();
+    final Future<bool> onWebCatalogue =
+        !knownOffline && source == WallpaperSource.prism && !isBundledStarter && itemId.isNotEmpty
         ? _isOnWebCatalogue(webCatalogueCheck, itemId)
         : Future<bool>.value(false);
     final bool originalThumbnailFallback =
@@ -196,7 +202,7 @@ class _ShareButtonState extends State<ShareButton> {
     /// Does not await [onWebCatalogue]: desktop availability resolves independently via [computerLinkReady].
     Future<ShareCardContent?> resolve() async {
       String link = canonicalLink;
-      if (!isBundledStarter) {
+      if (!isBundledStarter && !knownOffline) {
         try {
           // Allow the short-link service its full six-second request budget.
           link =
@@ -212,6 +218,17 @@ class _ShareButtonState extends State<ShareButton> {
       }
       if (!resolvedLink.isCompleted) resolvedLink.complete(link);
       String shareImageUrl = imageUrl;
+      if (knownOffline && previewUrl.isNotEmpty && rawThumbUrl.isNotEmpty && !originalThumbnailFallback) {
+        try {
+          final File? cachedPreview = await OfflineAssetStore.instance.lookup(previewUrl);
+          if (cachedPreview == null) {
+            final File? cachedThumb = (await PrismImageCache.instance.getFileFromCache(rawThumbUrl))?.file;
+            if (cachedThumb != null && await cachedThumb.exists() && await cachedThumb.length() > 0) {
+              shareImageUrl = cachedThumb.path;
+            }
+          }
+        } catch (_) {}
+      }
       if (isBundledStarter) {
         try {
           final file = await BundledWallpapers.localFileForStarter(itemId, source);

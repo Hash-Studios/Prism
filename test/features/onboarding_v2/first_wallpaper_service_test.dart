@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -419,6 +420,36 @@ void main() {
 
       expect(result.success, isFalse);
       expect(result.errorCode, 'PHOTO_PERMISSION_DENIED');
+    });
+
+    test('iOS reuses cached OfflineAssetStore file with isLocalFile true instead of re-downloading URL', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final Directory tempDir = await Directory.systemTemp.createTemp('prism-first-wall-cache-');
+      final File sourceImage = File('${tempDir.path}/cached.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
+      OfflineAssetStore.testOverride = OfflineAssetStore(directory: Directory('${tempDir.path}/store'));
+      addTearDown(() async {
+        OfflineAssetStore.testOverride = null;
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+      const String remoteUrl = 'https://signed.example/original.jpg';
+      final File retained = await OfflineAssetStore.instance.retain(remoteUrl, file: sourceImage);
+
+      final result = await build(
+        capabilities: bothSupported,
+        originalAccess: OriginalAccessService(
+          owner: () => 'user',
+          call: (_) async => <String, dynamic>{
+            'status': 'granted',
+            'currentBalance': 100,
+            'url': remoteUrl,
+            'expiresAt': DateTime.now().add(const Duration(minutes: 5)).millisecondsSinceEpoch,
+          },
+        ),
+      ).performAction('', wallpaperId: 'wall-cached', wallpaperSource: WallpaperSource.prism);
+
+      expect(result.success, isTrue);
+      expect(savedRequests.single.link, retained.path);
+      expect(savedRequests.single.isLocalFile, isTrue);
     });
   });
 }

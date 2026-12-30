@@ -89,4 +89,20 @@ void main() {
     expect(identical(io1, io3), isFalse);
     expect(secondOverrides.createdClients, 1);
   });
+
+  test('unifies client pool with ioClient and sets a 15s connectionTimeout', () {
+    final HttpClient io = PrismHttpClient.ioClient;
+    expect(io.connectionTimeout, PrismHttpClient.connectTimeout);
+    expect(PrismHttpClient.connectTimeout, const Duration(seconds: 15));
+
+    final HttpOverrides? previous = HttpOverrides.current;
+    addTearDown(() => HttpOverrides.global = previous);
+
+    final _TestHttpOverrides overrides = _TestHttpOverrides();
+    HttpOverrides.global = overrides;
+    final http.Client first = PrismHttpClient.client;
+    final http.Client second = PrismHttpClient.client;
+    expect(identical(first, second), isTrue);
+    expect(PrismHttpClient.ioClient.connectionTimeout, const Duration(seconds: 15));
+  });
 }

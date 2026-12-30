@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -7,7 +8,10 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
 import 'package:Prism/core/firestore/firestore_server_read.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
+import 'package:Prism/core/network/network_quality.dart';
 import 'package:Prism/core/network/prism_http_client.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -62,6 +66,7 @@ class OriginalAccessService {
   static final OriginalAccessService instance = OriginalAccessService();
   static const Duration _warmUpInterval = Duration(minutes: 10);
   static const Duration _warmUpTimeout = Duration(seconds: 10);
+  static const Duration _resolveTimeout = Duration(seconds: 15);
   final Future<Map<String, dynamic>> Function(Map<String, dynamic>) _call;
   final String Function() _owner;
   final DateTime Function() _now;
@@ -76,14 +81,28 @@ class OriginalAccessService {
   SettingsLocalDataSource? get _settings =>
       getIt.isRegistered<SettingsLocalDataSource>() ? getIt<SettingsLocalDataSource>() : null;
 
+  /// Account-scoped [OfflineAssetStore] key for a retained Prism original so paid walls never leak across accounts.
+  static String scopedAssetKey({required String ownerId, required String wallpaperId}) =>
+      '${WallpaperSource.prism.wireValue}:$ownerId:$wallpaperId';
+
   String _key(String owner, String id, OriginalAccessAction action) => 'originalAccess.$owner.$id.${action.name}';
 
   Future<String?> _acquiredLocal(String id) async {
-    if (!getIt.isRegistered<DownloadedWallIndex>()) return null;
-    final owner = _owner();
-    final file = await getIt<DownloadedWallIndex>().localFileForIdentity(id: id, source: WallpaperSource.prism);
-    if (_owner() != owner) throw StateError('Original access unavailable');
-    return file?.path;
+    final String owner = _owner();
+    if (getIt.isRegistered<DownloadedWallIndex>()) {
+      final File? file = await getIt<DownloadedWallIndex>().localFileForIdentity(id: id, source: WallpaperSource.prism);
+      if (_owner() != owner) throw StateError('Original access unavailable');
+      if (file != null) return file.path;
+    }
+    if (owner.isNotEmpty) {
+      File? retained;
+      try {
+        retained = await OfflineAssetStore.instance.lookupRetained(scopedAssetKey(ownerId: owner, wallpaperId: id));
+      } catch (_) {}
+      if (_owner() != owner) throw StateError('Original access unavailable');
+      if (retained != null) return retained.path;
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>> _callForOperation(
@@ -92,8 +111,13 @@ class OriginalAccessService {
     String id,
     OriginalAccessAction action,
   ) async {
+    if (isKnownOfflineSync()) {
+      throw const SocketException('Offline: cannot reach original access service');
+    }
     try {
-      return await _call(input);
+      final Map<String, dynamic> result = await _call(input).timeout(_resolveTimeout);
+      reportPassiveNetworkOnline();
+      return result;
     } on FirebaseFunctionsException catch (error) {
       if (const {
         'invalid-argument',
@@ -402,18 +426,22 @@ class OriginalAccessService {
   }
 
   static Future<Map<String, dynamic>> _resolve(Map<String, dynamic> input) async {
-    final result = await appFunctions.httpsCallable('resolveOriginalAccess').call<Map<String, dynamic>>(input);
+    final result = await appFunctions
+        .httpsCallable('resolveOriginalAccess', options: HttpsCallableOptions(timeout: _resolveTimeout))
+        .call<Map<String, dynamic>>(input);
     return result.data;
   }
 
   /// Wakes `resolveOriginalAccess` before an action tap. OPTIONS starts the server but never runs the handler.
   /// Sends no account or wall data and never throws. One request at a time; a failed one may run again on the next wall.
+  /// Skipped when offline or on a constrained (e.g. 3G) connection so warm-up never competes with image transfers.
   Future<void> warmUp({
     required String url,
     required String? wallpaperId,
     required WallpaperSource? wallpaperSource,
   }) async {
     if (!app_state.prismUser.loggedIn || !requiresGrant(url, wallpaperId, wallpaperSource)) return;
+    if (isKnownOfflineSync() || NetworkQualityMonitor.instance.current != NetworkQuality.normal) return;
     final DateTime now = _now();
     final DateTime? last = _warmedAt;
     if (last != null && now.difference(last) < _warmUpInterval) return;
