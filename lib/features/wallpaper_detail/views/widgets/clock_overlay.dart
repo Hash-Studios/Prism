@@ -335,7 +335,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
     _readSchemeOnce();
     if (!hideSetWallpaperUi) unawaited(_readCapabilities());
     // The flow prepares its own picture. A plain preview of a local file has no flow until Set, see [_setHere].
-    if (!hideSetWallpaperUi && widget.request == null && _file && !_duo) {
+    if (!hideSetWallpaperUi && widget.request == null && _file) {
       unawaited(
         WallpaperService.prewarm(
           widget.link,
