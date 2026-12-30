@@ -2,6 +2,7 @@ import {createHash} from "node:crypto";
 import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {isAdminCaller} from "./adminConfig";
 import {isValidRequestId} from "./coinsCallables";
 import {CALLABLE_REGIONS, db, int, str, utcDateString, ADMIN_CALLABLE} from "./common";
@@ -123,7 +124,7 @@ function docIdFrom(raw: unknown, name: string): string {
 }
 
 function signedIn(request: CallableRequest<unknown>): string {
-  const uid = str(request.auth?.uid);
+  const uid = str(accountUid(request.auth));
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to comment.");
   return uid;
 }

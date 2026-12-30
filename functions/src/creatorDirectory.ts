@@ -3,6 +3,7 @@ import {createHash} from "node:crypto";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {logger} from "firebase-functions/v2";
+import {accountUid} from "./callerAccount";
 import {db, CALLABLE_REGIONS, readDailyCount, REGION, str, utcDateString} from "./common";
 import {WALLPAPER_STATS_DAILY} from "./viewStats";
 import {trendingDays} from "./trending";
@@ -425,7 +426,7 @@ export async function followedBy(viewerUid: string, creatorUid: string, nowMs = 
 export const getFollowedBy = onCall(
   {region: CALLABLE_REGIONS, cors: true},
   async (request: CallableRequest<{creatorUid?: unknown}>): Promise<FollowedBy> => {
-    const viewerUid = request.auth?.uid;
+    const viewerUid = accountUid(request.auth);
     if (!viewerUid) throw new HttpsError("unauthenticated", "Sign in to see who you follow.");
     const raw = request.data?.creatorUid;
     if (typeof raw !== "string" || !raw || raw.length > 128 || raw.includes("/") || raw === "." || raw === "..") {

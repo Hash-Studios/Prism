@@ -44,6 +44,17 @@ test("unauthenticated and malformed reports cannot write", async (t) => {
   assert.deepEqual([...store.entries()], before);
 });
 
+test("a nameless account reports its own AI output, but not public content", async (t) => {
+  const store = setup(t, {"aiGenerations/mine": {userId: "phone"}, "aiGenerations/theirs": {userId: "other"}});
+  const auth = {uid: "phone", token: {firebase: {sign_in_provider: "anonymous", identities: {}}}};
+  const report = (changes: Doc) => submitContentReport.run({...request(changes), auth} as
+    Parameters<typeof submitContentReport.run>[0]);
+  await assert.rejects(() => report({}), {code: "unauthenticated"});
+  await assert.rejects(() => report({contentType: "aiGeneration", targetFirestoreDocId: "theirs"}), {code: "not-found"});
+  const {reportId} = await report({contentType: "aiGeneration", targetFirestoreDocId: "mine"});
+  assert.equal(store.get(`contentReports/${reportId}`)?.reporterUid, "phone");
+});
+
 test("missing content and exhausted rate limits reject without partial writes", async (t) => {
   const store = setup(t);
   await assert.rejects(() => submitContentReport.run(request({targetFirestoreDocId: "missing"})), {code: "not-found"});

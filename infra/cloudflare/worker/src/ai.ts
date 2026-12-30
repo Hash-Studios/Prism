@@ -50,6 +50,7 @@ interface AuthContext {
   token: string;
   userId: string;
   signInProvider: string | null;
+  nameless: boolean;
 }
 
 interface AiGenerateRequest {
@@ -1160,7 +1161,7 @@ async function handleGenerate(request: Request, env: AiEnvBindings): Promise<Res
     return aiError('invalid_request', 400, 'Invalid freeTrial');
   }
   const freeTrial = body.freeTrial === true;
-  if (freeTrial && (auth.signInProvider == null || auth.signInProvider === 'anonymous')) {
+  if (freeTrial && (auth.signInProvider == null || auth.nameless)) {
     return aiError('trial_not_allowed', 403, 'The free trial needs a signed-in account');
   }
   if (freeTrial && body.chargeTxId != null) {
@@ -1887,6 +1888,7 @@ async function parseAuth(request: Request, env: AiEnvBindings): Promise<AuthCont
     token: verified.token,
     userId: clipText(verified.userId, 128),
     signInProvider: verified.signInProvider,
+    nameless: verified.nameless,
   };
 }
 

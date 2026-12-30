@@ -8,7 +8,20 @@ export interface VerifiedFirebaseAuth {
   token: string;
   userId: string;
   signInProvider: string | null;
+  /** The account the app makes by itself, with no Google, Apple or email linked. */
+  nameless: boolean;
   claims: Record<string, unknown>;
+}
+
+/**
+ * True for a Firebase anonymous session with no linked identity. Keep it the same as isNameless in
+ * functions/src/callerAccount.ts and in firestore.rules.
+ */
+export function isNamelessFirebaseClaim(firebase: unknown): boolean {
+  if (firebase === null || typeof firebase !== 'object') return false;
+  const { sign_in_provider: provider, identities } = firebase as Record<string, unknown>;
+  if (provider !== 'anonymous') return false;
+  return !(typeof identities === 'object' && identities !== null && Object.keys(identities).length > 0);
 }
 
 interface FirebaseJwk {
@@ -103,7 +116,10 @@ export async function verifyFirebaseIdTokenFromRequest(
     ? asString((firebase as Record<string, unknown>)['sign_in_provider'])
     : '';
 
-  return { token, userId, signInProvider: signInProvider.length > 0 ? signInProvider : null, claims };
+  return {
+    token, userId, signInProvider: signInProvider.length > 0 ? signInProvider : null,
+    nameless: isNamelessFirebaseClaim(firebase), claims,
+  };
 }
 
 async function getFirebaseJwk(kid: string, env: FirebaseAuthEnvBindings): Promise<FirebaseJwk | null> {

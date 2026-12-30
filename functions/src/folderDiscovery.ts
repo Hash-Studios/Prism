@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {logger} from "firebase-functions/v2";
+import {accountUid} from "./callerAccount";
 import {isAdminCaller} from "./adminConfig";
 import {db, CALLABLE_REGIONS, REGION, str, ADMIN_CALLABLE} from "./common";
 import {
@@ -239,7 +240,7 @@ export const computeFolderDiscovery = onSchedule(
 export const recordFolderSignal = onCall(
   {region: CALLABLE_REGIONS, cors: true},
   async (request: CallableRequest<{folderId?: unknown; signal?: unknown}>): Promise<{counted: boolean}> => {
-    const uid = request.auth?.uid;
+    const uid = accountUid(request.auth);
     if (!uid) throw new HttpsError("unauthenticated", "Sign in to open folders.");
     const folderId = folderIdFrom(request.data?.folderId);
     const signal = request.data?.signal;

@@ -3,6 +3,7 @@ import {createHash} from "node:crypto";
 import {logger} from "firebase-functions/v2";
 import {onDocumentDeleted} from "firebase-functions/v2/firestore";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {isValidRequestId} from "./coinsCallables";
 import {coinTransactionDoc, db, int, readDailyCount, CALLABLE_REGIONS, REGION, str, utcDateString} from "./common";
 import {approvedWall} from "./creatorProgress";
@@ -151,7 +152,7 @@ export interface SetWallPriceResponse {success: boolean; reason: string; price: 
 export const setWallPrice = onCall(
   {region: CALLABLE_REGIONS, cors: true},
   async (request: CallableRequest<{wallId?: unknown; price?: unknown}>): Promise<SetWallPriceResponse> => {
-    const uid = str(request.auth?.uid);
+    const uid = str(accountUid(request.auth));
     if (!uid) throw new HttpsError("unauthenticated", "You must be signed in.");
     const wallDocId = wallDocIdFrom(request.data?.wallId);
     const price = request.data?.price;
@@ -259,7 +260,7 @@ export const unlockCreatorWall = onCall(
   {region: CALLABLE_REGIONS, cors: true},
   async (request: CallableRequest<{wallId?: unknown; expectedPrice?: unknown; requestId?: unknown}>):
     Promise<UnlockResponse> => {
-    const uid = str(request.auth?.uid);
+    const uid = str(accountUid(request.auth));
     if (!uid) throw new HttpsError("unauthenticated", "You must be signed in.");
     const wallDocId = wallDocIdFrom(request.data?.wallId);
     const expectedPrice = request.data?.expectedPrice;

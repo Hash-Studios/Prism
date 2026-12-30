@@ -3,6 +3,7 @@ import * as admin from "firebase-admin";
 import {onDocumentCreatedWithAuthContext, onDocumentWritten} from "firebase-functions/v2/firestore";
 import {logger} from "firebase-functions";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {CALLABLE_REGIONS, db, int, REGION, str} from "./common";
 import {publicRequestText} from "./wallRequests";
 import {isWotdEligible, premiumCollections, readyWall} from "./wallEligibility";
@@ -695,6 +696,7 @@ export const getWeeklyChallenge = onCall({region: CALLABLE_REGIONS, cors: true},
     request.data?.cursor == null ? undefined : id(request.data.cursor));
 });
 export const setChallengeVote = onCall({region: CALLABLE_REGIONS, cors: true}, async (request) => {
-  if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Sign in to vote.");
-  return voteChallenge(request.auth.uid, id(request.data?.challengeId), id(request.data?.entryId), request.data?.vote);
+  const uid = accountUid(request.auth);
+  if (!uid) throw new HttpsError("unauthenticated", "Sign in to vote.");
+  return voteChallenge(uid, id(request.data?.challengeId), id(request.data?.entryId), request.data?.vote);
 });

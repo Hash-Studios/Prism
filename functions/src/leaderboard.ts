@@ -7,8 +7,11 @@ import {type EconomyConfig, loadEconomy, rankFor, weekKey} from "./economy";
 const USERS = "usersv2";
 const LEADERBOARDS = "leaderboards";
 const TOP = 50;
-// Extra rows so the board still holds 50 after deleted and new accounts are left out.
-const CANDIDATES = 100;
+// Extra rows so the board still holds 50 after deleted, nameless and new accounts are left out.
+const CANDIDATES = 500;
+// Nameless accounts are free to make, so they can fill a page. Read on until the board is full, up to 5,000 rows.
+// ponytail: past that the board gets short. Then add a stored flag to query on.
+const MAX_PAGES = 10;
 const AUTH_BATCH = 100;
 const MIN_ACCOUNT_AGE_MS = 7 * 86_400_000;
 
@@ -49,7 +52,7 @@ export function leaderboardEntries(
   return docs
     .filter(({id, data}) => {
       const created = createdMs.get(id);
-      return data.deleted !== true && created !== undefined && Number.isFinite(created) &&
+      return data.deleted !== true && data.nameless !== true && created !== undefined && Number.isFinite(created) &&
         nowMs - created >= MIN_ACCOUNT_AGE_MS;
     })
     .slice(0, TOP)
@@ -71,14 +74,25 @@ export function leaderboardEntries(
 export async function runSnapshotLeaderboard(nowMs: number): Promise<void> {
   const key = weekKey(nowMs);
   const config = await loadEconomy(nowMs);
-  const snap = await db.collection(USERS)
+  const query = db.collection(USERS)
     .where("xpWeek.weekKey", "==", key)
     .orderBy("xpWeek.xp", "desc")
-    .limit(CANDIDATES)
-    .get();
-  const docs = snap.docs.map((doc) => ({id: doc.id, data: doc.data()}));
-  const createdMs = await leaderboardIo.accountCreatedMs(docs.filter((d) => d.data.deleted !== true).map((d) => d.id));
-  const entries = leaderboardEntries(docs, createdMs, config, nowMs);
+    .limit(CANDIDATES);
+  const docs: Array<{id: string; data: admin.firestore.DocumentData}> = [];
+  const createdMs = new Map<string, number>();
+  let entries: LeaderboardEntry[] = [];
+  let last: admin.firestore.QueryDocumentSnapshot | undefined;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const snap = await (last ? query.startAfter(last) : query).get();
+    const rows = snap.docs.map((doc) => ({id: doc.id, data: doc.data()}));
+    docs.push(...rows);
+    const asked = await leaderboardIo.accountCreatedMs(
+      rows.filter((d) => d.data.deleted !== true && d.data.nameless !== true).map((d) => d.id));
+    for (const [uid, created] of asked) createdMs.set(uid, created);
+    entries = leaderboardEntries(docs, createdMs, config, nowMs);
+    if (entries.length >= TOP || snap.docs.length < CANDIDATES) break;
+    last = snap.docs[snap.docs.length - 1];
+  }
   const board = {weekKey: key, updatedAt: admin.firestore.Timestamp.fromMillis(nowMs), entries};
   await db.collection(LEADERBOARDS).doc(key).set(board);
   await db.collection(LEADERBOARDS).doc("current").set(board);
