@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -424,6 +425,178 @@ void main() {
         expect(names, <String>['requestOwnedUploadUrl', 'finalizeOwnedUpload']);
       }, _RealHttpOverrides());
     });
+
+    test('a retry finishes the first upload, and starts a new one only when the server dropped it', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final HttpServer server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((HttpRequest request) async {
+          await request.drain<void>();
+          await request.response.close();
+        });
+
+        final List<String> calls = <String>[];
+        final List<(String, String)?> finalizeErrors = <(String, String)?>[
+          ('unavailable', 'lost'),
+          null,
+          ('unavailable', 'lost'),
+          ('not-found', 'Upload session was not found.'),
+          null,
+          ('deadline-exceeded', 'DEADLINE_EXCEEDED'),
+          ('deadline-exceeded', 'DEADLINE_EXCEEDED'),
+          ('deadline-exceeded', 'Upload session has expired.'),
+          null,
+        ];
+        backend.onCall = (String name, Map<String, dynamic> parameters) async {
+          if (name == 'requestOwnedUploadUrl') {
+            calls.add('request');
+            final String id = 'upload_${calls.where((String call) => call == 'request').length}';
+            return <String, Object?>{
+              'uploadId': id,
+              'uploadUrl': 'http://127.0.0.1:${server.port}/staging/$id',
+              'method': 'PUT',
+              'requiredHeaders': <String, String>{'content-type': '${parameters['contentType']}'},
+            };
+          }
+          calls.add('finalize ${parameters['uploadId']}');
+          if (finalizeErrors.removeAt(0) case (final String code, final String message)) {
+            throw FirebaseFunctionsException(code: code, message: message);
+          }
+          return <String, Object?>{
+            'content': <String, Object?>{'path': 'p', 'sha': 's', 'download_url': 'https://previews.test/p.img'},
+            'sourceKind': 'owned',
+          };
+        };
+        Future<GitHubContent> upload() => GitHubContentApi().putBinaryFile(
+          repo: 'walls',
+          path: 'uid1_1_wall.jpg',
+          bytes: _jpegBytes,
+          message: 'uid1_1_wall.jpg',
+          purpose: 'wallpaper',
+        );
+
+        await expectLater(upload(), throwsA(isA<FirebaseFunctionsException>()));
+        expect((await upload()).sha, 's');
+        expect(calls, <String>['request', 'finalize upload_1', 'finalize upload_1']);
+
+        calls.clear();
+        await expectLater(upload(), throwsA(isA<FirebaseFunctionsException>()));
+        expect((await upload()).sha, 's');
+        expect(calls, <String>['request', 'finalize upload_1', 'finalize upload_1', 'request', 'finalize upload_2']);
+
+        // A call that timed out keeps the upload. An expired session has the same code, and ends it.
+        calls.clear();
+        await expectLater(upload(), throwsA(isA<FirebaseFunctionsException>()));
+        await expectLater(upload(), throwsA(isA<FirebaseFunctionsException>()));
+        expect(calls, <String>['request', 'finalize upload_1', 'finalize upload_1']);
+        expect((await upload()).sha, 's');
+        expect(calls.skip(3), <String>['finalize upload_1', 'request', 'finalize upload_2']);
+      }, _RealHttpOverrides());
+    });
+
+    test('a retry that another account interrupts keeps the upload for its owner', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final HttpServer server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((HttpRequest request) async {
+          await request.drain<void>();
+          await request.response.close();
+        });
+        final PrismUsersV2 user = app_state.prismUser;
+        addTearDown(() => app_state.prismUser = user);
+
+        final List<String> names = <String>[];
+        backend.onCall = (String name, Map<String, dynamic> parameters) async {
+          names.add(name);
+          if (name == 'requestOwnedUploadUrl') {
+            return <String, Object?>{
+              'uploadId': 'upload_1',
+              'uploadUrl': 'http://127.0.0.1:${server.port}/staging/upload_1',
+              'method': 'PUT',
+              'requiredHeaders': <String, String>{'content-type': '${parameters['contentType']}'},
+            };
+          }
+          if (names.length == 2) throw FirebaseFunctionsException(code: 'unavailable', message: 'lost');
+          if (names.length == 3) {
+            app_state.prismUser = createGuestPrismUser()
+              ..id = 'other'
+              ..loggedIn = true;
+            throw FirebaseFunctionsException(code: 'permission-denied', message: 'You do not own this upload session.');
+          }
+          return <String, Object?>{
+            'content': <String, Object?>{'path': 'p', 'sha': 's', 'download_url': 'https://previews.test/p.img'},
+            'sourceKind': 'owned',
+          };
+        };
+        Future<GitHubContent> upload() => GitHubContentApi().putBinaryFile(
+          repo: 'walls',
+          path: 'uid1_2_wall.jpg',
+          bytes: _jpegBytes,
+          message: 'uid1_2_wall.jpg',
+          purpose: 'wallpaper',
+        );
+
+        await expectLater(upload(), throwsA(isA<FirebaseFunctionsException>()));
+        await expectLater(upload(), throwsStateError);
+        app_state.prismUser = user;
+        expect((await upload()).sha, 's');
+        expect(names, <String>['requestOwnedUploadUrl', for (int i = 0; i < 3; i++) 'finalizeOwnedUpload']);
+      }, _RealHttpOverrides());
+    });
+
+    for (final (String stall, String answer) in <(String, String)>[
+      ('before it starts', ''),
+      ('in its body', 'HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nabc'),
+    ]) {
+      test('stops and closes the connection when the answer to the PUT stalls ($stall)', () async {
+        await HttpOverrides.runWithHttpOverrides(() async {
+          final ServerSocket server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+          addTearDown(server.close);
+          final Completer<void> closed = Completer<void>();
+          server.listen((Socket socket) {
+            bool answered = false;
+            socket.listen(
+              (_) {
+                if (answered) return;
+                answered = true;
+                socket.write(answer);
+              },
+              onError: (Object _) {
+                if (!closed.isCompleted) closed.complete();
+              },
+              onDone: () {
+                if (!closed.isCompleted) closed.complete();
+                socket.destroy();
+              },
+            );
+          });
+          final List<String> names = <String>[];
+          backend.onCall = (String name, Map<String, dynamic> parameters) async {
+            names.add(name);
+            return <String, Object?>{
+              'uploadId': 'upload_stall',
+              'uploadUrl': 'http://127.0.0.1:${server.port}/staging/upload_stall',
+              'method': 'PUT',
+              'requiredHeaders': <String, String>{'content-type': '${parameters['contentType']}'},
+            };
+          };
+
+          await expectLater(
+            GitHubContentApi().putBinaryFile(
+              repo: 'walls',
+              path: 'uid1_1_wall.jpg',
+              bytes: _jpegBytes,
+              message: 'uid1_1_wall.jpg',
+              purpose: 'wallpaper',
+              timeout: const Duration(milliseconds: 500),
+            ),
+            throwsA(isA<TimeoutException>()),
+          );
+          await closed.future.timeout(const Duration(seconds: 5));
+          expect(names, <String>['requestOwnedUploadUrl']);
+        }, _RealHttpOverrides());
+      });
+    }
 
     test('aborts without calling finalizeOwnedUpload when presigned PUT returns non-2xx', () async {
       await HttpOverrides.runWithHttpOverrides(() async {

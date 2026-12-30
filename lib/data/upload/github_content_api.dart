@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -155,7 +156,20 @@ bool _isAllowedUploadUri(Uri uri) {
   return false;
 }
 
+/// True for the server answers that mean an upload can no longer be finished, so a retry must start a new one.
+bool _isUploadDead(FirebaseFunctionsException error) => switch (error.code) {
+  'not-found' || 'failed-precondition' || 'permission-denied' => true,
+  // A call that timed out has this code too, but its upload can still be finished.
+  'deadline-exceeded' => (error.message ?? '').toLowerCase().contains('session has expired'),
+  _ => false,
+};
+
 class GitHubContentApi {
+  /// Uploads whose file was sent but whose `finalizeOwnedUpload` answer never came, by account and file. The server
+  /// refuses a second upload to a path that it finished, so a retry must finish the first one.
+  static final Map<(String, String, String, String), String> _unfinishedUploads =
+      <(String, String, String, String), String>{};
+
   Future<void> deleteWallAsset({
     required String wallId,
     required String originalObjectId,
@@ -249,6 +263,19 @@ class GitHubContentApi {
     _requireSession(session);
 
     final String trimmedRepo = repo.trim();
+    final Duration uploadTimeout = timeout ?? _defaultDirectUploadTimeout;
+    final (String, String, String, String) uploadKey = (session.$1, trimmedRepo, path, digest);
+    if (_unfinishedUploads[uploadKey] case final String unfinished?) {
+      try {
+        return await _finalizeUpload(uploadKey, unfinished, uploadTimeout);
+      } on FirebaseFunctionsException catch (error) {
+        if (!_isUploadDead(error)) rethrow;
+        // First, because the server also refuses the upload to an account that signed in meanwhile.
+        _requireSession(session);
+        _unfinishedUploads.remove(uploadKey);
+      }
+    }
+
     final HttpsCallableResult<Object?> requestResult;
     try {
       requestResult = await appFunctions
@@ -302,17 +329,25 @@ class GitHubContentApi {
       throw const FormatException('Presigned upload content-length mismatch.');
     }
 
-    final Duration uploadTimeout = timeout ?? _defaultDirectUploadTimeout;
     await _putBinaryBytes(uri: uploadUri, bytes: bytes, requiredHeaders: requiredHeaders, timeout: uploadTimeout);
+    _unfinishedUploads[uploadKey] = uploadId;
+    return _finalizeUpload(uploadKey, uploadId, uploadTimeout);
+  }
 
+  Future<GitHubContent> _finalizeUpload(
+    (String, String, String, String) uploadKey,
+    String uploadId,
+    Duration timeout,
+  ) async {
     final HttpsCallableResult<Object?> finalizeResult = await appFunctions
-        .httpsCallable('finalizeOwnedUpload', options: HttpsCallableOptions(timeout: uploadTimeout))
+        .httpsCallable('finalizeOwnedUpload', options: HttpsCallableOptions(timeout: timeout))
         .call<Object?>(<String, Object?>{'uploadId': uploadId});
 
     final Object? rawReceipt = finalizeResult.data;
     if (rawReceipt is! Map) {
       throw const FormatException('Malformed finalizeOwnedUpload response.');
     }
+    _unfinishedUploads.remove(uploadKey);
     return GitHubContent.fromData(Map<String, dynamic>.from(rawReceipt));
   }
 
@@ -331,10 +366,25 @@ class GitHubContentApi {
       request.headers.set(entry.key, entry.value);
     }
     request.add(bytes);
-    final HttpClientResponse response = await request.close().timeout(timeout);
-    await response.drain<void>();
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw HttpException('Direct upload PUT failed (${response.statusCode}).', uri: uri);
+    StreamSubscription<List<int>>? body;
+    Future<int> send() async {
+      final HttpClientResponse response = await request.close();
+      final StreamSubscription<List<int>> reading = body = response.listen(null);
+      await reading.asFuture<void>();
+      return response.statusCode;
+    }
+
+    final int statusCode;
+    try {
+      statusCode = await send().timeout(timeout);
+    } on TimeoutException {
+      // Closes the connection: `abort` before the answer starts, `cancel` while its body is read.
+      request.abort();
+      unawaited(body?.cancel());
+      rethrow;
+    }
+    if (statusCode < 200 || statusCode >= 300) {
+      throw HttpException('Direct upload PUT failed ($statusCode).', uri: uri);
     }
   }
 
