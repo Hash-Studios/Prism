@@ -454,7 +454,13 @@ void main() {
     });
 
     test('a lookup keeps its place in the eviction order after a restart', () async {
-      final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+      final store = OfflineAssetStore(
+        directory: assets,
+        cacheManager: cache,
+        maxRetainedAssets: 2,
+        // Stands still, so every access is in one second. Later than the real file times, which count too.
+        clock: () => DateTime(2100, 1, 1, 12, 0, 0, 500),
+      );
       final File a = await store.retain('a', file: image('a'));
       final File b = await store.retain('b', file: image('b'));
       expect((await store.lookupRetained('a'))?.path, a.path);
@@ -545,6 +551,27 @@ void main() {
       expect(await b.exists(), isFalse);
     });
 
+    test('withPaths holds off an eviction until its paths are used', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+      final File a = await store.retain('a', file: image('a'));
+      final Completer<void> release = Completer<void>();
+      final Completer<Map<String, String>> found = Completer<Map<String, String>>();
+
+      final Future<void> using = store.withPaths(<String>['a', 'missing'], (Map<String, String> paths) async {
+        found.complete(paths);
+        await release.future;
+      });
+      expect(await found.future, <String, String>{'a': a.path});
+      final Future<File> next = store.retain('b', file: image('b'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(await a.exists(), isTrue);
+
+      release.complete();
+      await using;
+      await next;
+      expect(await a.exists(), isFalse);
+    });
+
     group('a published day and night wall', () {
       late File wall;
 
@@ -601,6 +628,31 @@ void main() {
         await OfflineAssetStore(directory: assets, cacheManager: cache).localPaths();
         expect(await wall.exists(), isFalse);
         expect(await newer.exists(), isTrue);
+      });
+
+      test('counts toward both limits after a newer copy replaces it, also after a restart', () async {
+        final int before = await OfflineAssetStore(directory: assets, cacheManager: cache).storedBytes;
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 3);
+        final File newer = await store.retain('https://example.test/day.jpg', file: image('newer'));
+
+        final Map<String, String> left = await store.localPaths();
+        expect(left.keys, unorderedEquals(<String>['https://example.test/day.jpg', 'c']));
+        expect(await store.storedBytes, before);
+        expect(await OfflineAssetStore(directory: assets, cacheManager: cache).storedBytes, before);
+
+        await NativeAssetPathsStore.replaceGroup('daynight', const <String, String>{});
+        await store.retain('d', file: image('d'));
+        expect(await wall.exists(), isFalse);
+        expect(await newer.exists(), isTrue);
+      });
+
+      test('refuses a newer copy that has no room next to the published one', () async {
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+        await expectLater(
+          store.retain('https://example.test/day.jpg', file: image('newer')),
+          throwsA(isA<OfflineAssetStoreLimitException>()),
+        );
+        expect((await store.localPaths())['https://example.test/day.jpg'], wall.path);
       });
 
       test('keeps its file when the sweep finds no record of it', () async {

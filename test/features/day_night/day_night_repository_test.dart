@@ -75,6 +75,10 @@ class _FakeOfflineStore extends OfflineAssetStore {
 
   @override
   Future<Map<String, String>> localPaths() async => retained;
+
+  @override
+  Future<T> withPaths<T>(Iterable<String> sources, Future<T> Function(Map<String, String> paths) use) async =>
+      use(await localPaths());
 }
 
 class _FailingDayNightPathStore extends InMemorySharedPreferencesStore {

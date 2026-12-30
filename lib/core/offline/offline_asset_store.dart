@@ -20,6 +20,7 @@ class OfflineAssetStore {
     BaseCacheManager? cacheManager,
     this.maxRetainedBytes = defaultMaxRetainedBytes,
     this.maxRetainedAssets = defaultMaxRetainedAssets,
+    @visibleForTesting this.clock = DateTime.now,
   }) : _directoryOverride = directory,
        _cacheManagerOverride = cacheManager {
     if (maxRetainedBytes < 0 ||
@@ -53,6 +54,8 @@ class OfflineAssetStore {
   final BaseCacheManager? _cacheManagerOverride;
   final int maxRetainedBytes;
   final int maxRetainedAssets;
+  @visibleForTesting
+  final DateTime Function() clock;
   Future<void> _writeTail = Future<void>.value();
   Future<void>? _ready;
   bool _isReady = false;
@@ -64,6 +67,10 @@ class OfflineAssetStore {
 
   /// Keys whose file could not be decoded. The file still takes space, so it stays in [_entries] until it is deleted.
   final Set<String> _undecodable = <String>{};
+
+  /// Files that a published day and night wall still uses after a newer copy replaced them, or after their record was
+  /// lost, by name. No source finds them, but they take space, so they count until they are unpublished.
+  final Map<String, int> _preserved = <String, int>{};
   int _trackedBytes = 0;
   int _lastAccessMicros = 0;
   final ValueNotifier<int> _indexVersion = ValueNotifier<int>(0);
@@ -160,8 +167,17 @@ class OfflineAssetStore {
     }
   }
 
+  void _resetIndex() {
+    _entries.clear();
+    _undecodable.clear();
+    _preserved.clear();
+    _trackedBytes = 0;
+  }
+
+  int get _totalBytes => _preserved.values.fold(_trackedBytes, (int sum, int bytes) => sum + bytes);
+
   int _nextAccessMicros() {
-    int micros = DateTime.now().microsecondsSinceEpoch;
+    int micros = clock().microsecondsSinceEpoch;
     if (micros <= _lastAccessMicros) micros = _lastAccessMicros + 1;
     _lastAccessMicros = micros;
     return micros;
@@ -294,6 +310,22 @@ class OfflineAssetStore {
     return result;
   }
 
+  /// Runs [use] with the path of each of [sources] that has a good copy. Until [use] ends, nothing is saved, replaced or
+  /// evicted, so the paths stay right. [use] must not call this store, which would wait for itself.
+  Future<T> withPaths<T>(Iterable<String> sources, Future<T> Function(Map<String, String> paths) use) async {
+    await _ensureReady();
+    return _serialize(() async {
+      final DurableJsonStore manifest = await _manifest();
+      final Map<String, String> paths = <String, String>{};
+      for (final String source in sources) {
+        final Map<String, Object?>? record = await manifest.read(source);
+        final File? file = record == null ? null : _fileForRecord(record);
+        if (file != null && await _matchesRecord(file, record!)) paths[source] = file.path;
+      }
+      return use(paths);
+    });
+  }
+
   Future<void> remove(String source) async {
     _retains.remove(source)?.cancelled = true;
     _untrackEntry(source);
@@ -313,24 +345,20 @@ class OfflineAssetStore {
       operation.cancelled = true;
     }
     _retains.clear();
-    _entries.clear();
-    _undecodable.clear();
-    _trackedBytes = 0;
+    _resetIndex();
     await _ensureReady();
     await _serialize(() async {
       final assets = await _assetsDirectory(create: true);
       if (await assets.exists()) await assets.delete(recursive: true);
       await assets.create(recursive: true);
       await (await _manifest()).clear();
-      _entries.clear();
-      _undecodable.clear();
-      _trackedBytes = 0;
+      _resetIndex();
     });
   }
 
   Future<int> get storedBytes async {
     await _ensureReady();
-    return _trackedBytes;
+    return _totalBytes;
   }
 
   Future<File> _retain(String source, File suppliedFile) async {
@@ -387,10 +415,12 @@ class OfflineAssetStore {
       rethrow;
     }
     // A published copy stays until the next sweep after it is unpublished, because Shortcuts still reads it by name.
-    if (oldFile != null &&
-        oldFile.path != destination.path &&
-        await oldFile.exists() &&
-        !(await _publishedFiles()).contains(path.basename(oldFile.path))) {
+    if (oldFile != null && oldFile.path != destination.path && await oldFile.exists()) {
+      final String oldName = path.basename(oldFile.path);
+      if ((await _publishedFiles()).contains(oldName)) {
+        _preserved[oldName] = await oldFile.length();
+        return destination;
+      }
       try {
         await oldFile.delete();
       } on FileSystemException catch (cleanupError) {
@@ -402,17 +432,23 @@ class OfflineAssetStore {
 
   /// Evicts least-recently-used entries until [incomingBytes] for [source] fit, in O(evicted) with the running counters.
   Future<void> _makeRoom(DurableJsonStore manifest, String source, int incomingBytes) async {
+    final _RetainedEntry? replaced = _entries[source];
     Set<String>? published;
+    bool replacedGoes = replaced != null;
+    if (replaced != null || _preserved.isNotEmpty) {
+      published = await _publishedFiles();
+      await _dropUnpublished(published);
+      // A published file stays on disk next to its newer copy, so it makes no room.
+      if (replaced != null) replacedGoes = !published.contains(path.basename(replaced.file.path));
+    }
+    bool checked = false;
     while (true) {
-      final _RetainedEntry? replaced = _entries[source];
-      final int others = _entries.length - (replaced == null ? 0 : 1);
-      if (others < maxRetainedAssets && _trackedBytes - (replaced?.bytes ?? 0) + incomingBytes <= maxRetainedBytes) {
-        return;
-      }
-      if (published == null) {
-        published = await _publishedFiles();
-        _checkFitsBesidePublished(published, source, incomingBytes);
-      }
+      final int count = _entries.length + _preserved.length - (replacedGoes ? 1 : 0);
+      final int bytes = _totalBytes - (replacedGoes ? replaced!.bytes : 0);
+      if (count < maxRetainedAssets && bytes + incomingBytes <= maxRetainedBytes) return;
+      published ??= await _publishedFiles();
+      if (!checked) _checkFitsBesidePublished(published, incomingBytes);
+      checked = true;
       final String? victim = _leastRecentlyUsed(except: source, kept: published);
       if (victim == null) return;
       await _evictEntry(manifest, victim);
@@ -420,13 +456,13 @@ class OfflineAssetStore {
   }
 
   /// Refuses a file that has no room next to the published walls, before anything is evicted for it.
-  void _checkFitsBesidePublished(Set<String> published, String source, int incomingBytes) {
-    int count = 0;
-    int bytes = incomingBytes;
-    for (final MapEntry<String, _RetainedEntry> entry in _entries.entries) {
-      if (entry.key == source || !published.contains(path.basename(entry.value.file.path))) continue;
+  void _checkFitsBesidePublished(Set<String> published, int incomingBytes) {
+    int count = _preserved.length;
+    int bytes = _totalBytes - _trackedBytes + incomingBytes;
+    for (final _RetainedEntry entry in _entries.values) {
+      if (!published.contains(path.basename(entry.file.path))) continue;
       count++;
-      bytes += entry.value.bytes;
+      bytes += entry.bytes;
     }
     if (count >= maxRetainedAssets) {
       _trackLimitHit('count', maxRetainedAssets);
@@ -435,6 +471,21 @@ class OfflineAssetStore {
     if (bytes > maxRetainedBytes) {
       _trackLimitHit('bytes', maxRetainedBytes);
       throw OfflineAssetStoreLimitException(maxRetainedBytes);
+    }
+  }
+
+  /// Deletes the preserved files that no published wall uses any more.
+  Future<void> _dropUnpublished(Set<String> published) async {
+    final Directory assets = await _assetsDirectory(create: true);
+    for (final String name in _preserved.keys.where((String name) => !published.contains(name)).toList()) {
+      try {
+        await File(path.join(assets.path, name)).delete();
+      } on PathNotFoundException {
+        // Already gone.
+      } on FileSystemException {
+        continue;
+      }
+      _preserved.remove(name);
     }
   }
 
@@ -607,9 +658,7 @@ class OfflineAssetStore {
     if (await FileSystemEntity.type(assets.path, followLinks: false) == FileSystemEntityType.link ||
         !await assets.exists() ||
         !await _isConfinedAssetsDirectory(assets)) {
-      _entries.clear();
-      _undecodable.clear();
-      _trackedBytes = 0;
+      _resetIndex();
       return;
     }
     final manifest = await _manifest();
@@ -635,17 +684,22 @@ class OfflineAssetStore {
       }
     }
     loaded.sort((a, b) => a.value.accessedAtMicros.compareTo(b.value.accessedAtMicros));
-    _entries.clear();
-    _undecodable.clear();
-    _trackedBytes = 0;
+    _resetIndex();
     for (final MapEntry<String, _RetainedEntry> entry in loaded) {
       _entries[entry.key] = entry.value;
       _trackedBytes += entry.value.bytes;
     }
-    Set<String>? published;
-    while (_entries.length > maxRetainedAssets || _trackedBytes > maxRetainedBytes) {
-      final Set<String> kept = published ??= await _publishedFiles();
-      final String? oldestKey = _leastRecentlyUsed(kept: kept);
+    final Set<String> published = await _publishedFiles();
+    for (final String name in published) {
+      final File file = File(path.join(assets.path, name));
+      if (liveFiles.contains(path.normalize(file.path)) ||
+          await FileSystemEntity.type(file.path, followLinks: false) != FileSystemEntityType.file) {
+        continue;
+      }
+      _preserved[name] = await file.length();
+    }
+    while (_entries.length + _preserved.length > maxRetainedAssets || _totalBytes > maxRetainedBytes) {
+      final String? oldestKey = _leastRecentlyUsed(kept: published);
       if (oldestKey == null) break;
       final _RetainedEntry? victim = _entries[oldestKey];
       await _evictEntry(manifest, oldestKey);
@@ -658,8 +712,7 @@ class OfflineAssetStore {
       final normalized = path.normalize(entity.path);
       final isPart = path.extension(entity.path) == '.part';
       if (isPart || !liveFiles.contains(normalized)) {
-        // A published wall can have lost its record, or have a newer copy.
-        if (!isPart && (published ??= await _publishedFiles()).contains(path.basename(entity.path))) continue;
+        if (_preserved.containsKey(path.basename(entity.path))) continue;
         try {
           await entity.delete();
         } on FileSystemException {

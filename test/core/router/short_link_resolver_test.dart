@@ -377,7 +377,8 @@ void main() {
     answer = () => http.Response('', 404);
     expect(await resolver.resolve('abc'), isA<ShortLinkFailed>());
     answer = () => found('new');
-    expect(await resolver.resolve('abc'), isA<ShortLinkResolved>());
+    final ShortLinkResult returned = await resolver.resolve('abc');
+    expect(((returned as ShortLinkResolved).action as PageLinkIntent).path, '/user/new');
     // Pushes the new destination out of memory.
     for (int i = 0; i < ShortLinkResolver.maxCacheEntries; i++) {
       await resolver.resolve('other-$i');
