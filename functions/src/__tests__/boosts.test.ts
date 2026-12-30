@@ -15,7 +15,7 @@ function setup(t: TestContext, seed: Record<string, Doc> = {}) {
   t.mock.timers.enable({apis: ["Date"], now: NOW});
   return installFakeDb(t, {
     "usersv2/u1": {coins: 500, email: "Owner@Example.com"},
-    "walls/WALL1": {id: "WALL1", review: true, email: "owner@example.com"},
+    "walls/WALL1": {id: "WALL1", review: true, email: "owner@example.com", creatorUid: "u1"},
     ...seed,
   });
 }
@@ -42,9 +42,9 @@ test("boostWall needs a valid wallId and requestId", async (t) => {
 
 test("boostWall refuses a missing wall, an unapproved wall, a stranger and a studio wall", async (t) => {
   const store = setup(t, {
-    "walls/PENDING": {review: false, email: "owner@example.com"},
-    "walls/OTHER": {review: true, email: "someone@example.com"},
-    "walls/STUDIO": {review: true, email: "owner@example.com", origin: "studio"},
+    "walls/PENDING": {review: false, email: "owner@example.com", creatorUid: "u1"},
+    "walls/OTHER": {review: true, email: "someone@example.com", creatorUid: "u2"},
+    "walls/STUDIO": {review: true, email: "owner@example.com", creatorUid: "u1", origin: "studio"},
   });
   await assert.rejects(run({wallId: "NOPE", requestId: REQ}),
     (err: HttpsError) => err.code === "not-found" && err.message === "boost_wall_not_found");
@@ -57,6 +57,21 @@ test("boostWall refuses a missing wall, an unapproved wall, a stranger and a stu
   }
   assert.equal(store.get("usersv2/u1")?.coins, 500);
   assert.equal(store.has("boosts/PENDING"), false);
+});
+
+test("boostWall trusts only the wall's server-set owner, never the profile email", async (t) => {
+  const store = setup(t, {
+    "walls/TAKEN": {review: true, email: "owner@example.com", creatorUid: "u2"},
+    "walls/UNOWNED": {review: true, email: "owner@example.com"},
+    "walls/MOVED": {review: true, email: "old@example.com", creatorUid: "u1"},
+  });
+  for (const wallId of ["TAKEN", "UNOWNED"]) {
+    await assert.rejects(run({wallId, requestId: REQ}),
+      (err: HttpsError) => err.code === "permission-denied" && err.message === "boost_not_owner");
+    assert.equal(store.has(`boosts/${wallId}`), false);
+  }
+  assert.equal(store.get("usersv2/u1")?.coins, 500);
+  assert.equal((await run({wallId: "MOVED", requestId: REQ})).success, true);
 });
 
 test("boostWall refuses when the balance is short", async (t) => {
@@ -154,7 +169,7 @@ test("expired boosts do not take a slot", async (t) => {
 
 test("boostWall finds an older wall by its id field when the doc id is different", async (t) => {
   const store = setup(t, {
-    "walls/randomDocId": {id: "LEGACY", review: true, email: "owner@example.com"},
+    "walls/randomDocId": {id: "LEGACY", review: true, email: "owner@example.com", creatorUid: "u1"},
     "trending/current": {wallIds: ["X"]},
   });
   const result = await run({wallId: "LEGACY", requestId: REQ});
