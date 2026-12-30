@@ -99,6 +99,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
   late final TapGestureRecognizer _privacyTap;
   final SettingsLocalDataSource _settingsLocal = getIt<SettingsLocalDataSource>();
   bool _imagesPrecached = false;
+  bool _termsAgreed = false;
   bool _signingOut = false;
   WaitingLink? _waitingLink;
   int _waitingLinkToken = 0;
@@ -399,9 +400,18 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
 
   /// The first tap on a welcome button records the agreement on this phone. Later taps change nothing.
   void _recordTermsAgreed() {
-    if (_settingsLocal.get<bool>(OnboardingV2Config.termsAcceptedKey, defaultValue: false)) return;
+    if (_termsAgreed) return;
+    final bool stored =
+        _settingsLocal.isOpen && _settingsLocal.get<bool>(OnboardingV2Config.termsAcceptedKey, defaultValue: false);
+    _termsAgreed = true;
+    if (stored) return;
     unawaited(analytics.track(const TermsAcceptedEvent()));
-    _settingsLocal.set(OnboardingV2Config.termsAcceptedKey, true);
+    if (!_settingsLocal.isOpen) return;
+    unawaited(
+      _settingsLocal.set(OnboardingV2Config.termsAcceptedKey, true).catchError((Object error, StackTrace stackTrace) {
+        logger.w('Could not store the terms agreement.', error: error, stackTrace: stackTrace);
+      }),
+    );
   }
 
   void _handleBrowseWithoutAccount() {

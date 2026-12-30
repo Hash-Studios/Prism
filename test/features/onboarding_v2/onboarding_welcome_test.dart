@@ -91,14 +91,64 @@ void main() {
     expect((agreed, google), (1, 1));
   });
 
-  testWidgets('a screen reader reaches both links', (tester) async {
+  testWidgets('a screen reader reaches and activates both links', (tester) async {
+    int legalTaps = 0;
+    int privacyTaps = 0;
+    legalTap.onTap = () => legalTaps++;
+    privacyTap.onTap = () => privacyTaps++;
     final SemanticsHandle semantics = tester.ensureSemantics();
     await pumpWelcome(tester);
 
     for (final String link in <String>['Terms', 'Privacy policy']) {
-      expect(find.semantics.byLabel(link), findsOne, reason: link);
+      final SemanticsFinder node = find.semantics.byLabel(link);
+      expect(node, findsOne, reason: link);
+      tester.semantics.tap(node);
     }
+    expect((legalTaps, privacyTaps), (1, 1));
     semantics.dispose();
+  });
+
+  testWidgets('welcome page fits all locales at 320x568 with 2x text without overflow', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      for (final Locale locale in AppLocalizations.supportedLocales) {
+        tester.view.physicalSize = const Size(320, 568);
+        tester.view.devicePixelRatio = 1;
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: locale,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: prismLightThemes.first.theme,
+            home: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+              child: Scaffold(
+                body: BlocProvider<OnboardingV2Bloc>.value(
+                  value: bloc,
+                  child: F0AuthPage(
+                    onTermsAgreed: () => agreed++,
+                    legalTap: legalTap,
+                    privacyTap: privacyTap,
+                    onGoogle: () => google++,
+                    onApple: () => apple++,
+                    onBrowse: () => browse++,
+                    onReviewer: () => reviewer++,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(tester.takeException(), isNull, reason: 'locale $locale');
+        expect(find.byType(OnboardingTermsRow), findsOneWidget, reason: 'locale $locale');
+      }
+    } finally {
+      tester.view.reset();
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('only a hold on the headline opens the reviewer sign-in', (tester) async {

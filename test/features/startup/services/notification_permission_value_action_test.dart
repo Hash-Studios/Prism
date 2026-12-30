@@ -11,6 +11,7 @@ import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
@@ -388,6 +389,169 @@ void main() {
         await browse(tester, context);
         expect(find.text('Get the Wall of the Day'), findsNothing);
       });
+
+      testOnIOS('does not drop an existing Home hold when the user already answered', (tester) async {
+        await settings.set('notificationPermissionPromptedV2', true);
+        final DateTime existingHold = DateTime.now();
+        service.homeHeldOn.value = existingHold;
+        final context = await host(tester);
+
+        await browse(tester, context);
+
+        expect(find.text('Get the Wall of the Day'), findsNothing);
+        expect(service.holdsHome(existingHold), isTrue);
+      });
+
+      testOnIOS('does not drop an existing Home hold when no sheet shows', (tester) async {
+        final DateTime existingHold = DateTime.now();
+        service.homeHeldOn.value = existingHold;
+        DailyMomentPresentationGate.instance.deepLinkActive = true;
+        final context = await host(tester);
+
+        unawaited(service.askOnHome(() => context, sourceTag: 'notifications.permission_after_browsing'));
+        await arriveHome(tester);
+
+        expect(find.text('Get the Wall of the Day'), findsNothing);
+        expect(service.holdsHome(existingHold), isTrue);
+      });
+
+      testOnIOS('does not open over an open Prism sheet', (tester) async {
+        final context = await host(tester);
+        unawaited(
+          showPrismSheet<void>(
+            context,
+            builder: (_) => const PrismSheetBody(title: 'Other sheet', child: SizedBox(height: 40)),
+          ),
+        );
+        await settle(tester);
+        expect(find.text('Other sheet'), findsOneWidget);
+
+        await browse(tester, context);
+
+        expect(find.text('Get the Wall of the Day'), findsNothing);
+        Navigator.of(context).pop();
+        await settle(tester);
+      });
+
+      testOnIOS('does not run tracking when a link, paywall or held modal is active', (tester) async {
+        int trackingCalls = 0;
+        AdConsent.instance = AdConsent(
+          requestTracking: () async {
+            trackingCalls++;
+            return true;
+          },
+        );
+        final context = await host(tester);
+
+        DailyMomentPresentationGate.instance.deepLinkActive = true;
+        unawaited(service.askOnHome(() => context, sourceTag: 'onboarding'));
+        await arriveHome(tester);
+        expect(trackingCalls, 0);
+        DailyMomentPresentationGate.instance.deepLinkActive = false;
+
+        final Completer<void> held = Completer<void>();
+        final Future<void> hold = StartupModalSlot.holdWhile(() => held.future, markShown: false);
+        await browse(tester, context);
+        expect(trackingCalls, 0);
+        expect(find.text('Get the Wall of the Day'), findsNothing);
+        held.complete();
+        await hold;
+      });
+
+      testOnIOS('overlapping prompt calls do not duplicate settings or analytics', (tester) async {
+        current = AuthorizationStatus.authorized;
+        final Completer<Map<String, int>> pendingSettings = Completer<Map<String, int>>();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+          call,
+        ) async {
+          calls.add(call);
+          if (call.method == 'Messaging#getNotificationSettings') return pendingSettings.future;
+          if (call.method == 'Messaging#getAPNSToken') return <String, String>{'token': 'test-apns-token'};
+          return null;
+        });
+        final context = await host(tester);
+
+        unawaited(service.maybePromptAfterValueAction(context, sourceTag: 'set'));
+        unawaited(service.askAfterBrowsing(() => context, wallpapersViewed: 3));
+        await arriveHome(tester);
+        pendingSettings.complete(<String, int>{'authorizationStatus': 1});
+        await arriveHome(tester);
+
+        expect(calls.where((c) => c.method == 'Messaging#getNotificationSettings'), hasLength(1));
+        expect(analytics.events.whereType<TomorrowHookPermissionResultEvent>(), hasLength(1));
+      });
+
+      testOnIOS('does not throw when SettingsLocalDataSource is unregistered', (tester) async {
+        final context = await host(tester);
+        await getIt.unregister<SettingsLocalDataSource>();
+
+        unawaited(service.askAfterBrowsing(() => context, wallpapersViewed: 3));
+        await arriveHome(tester);
+
+        expect(find.text('Get the Wall of the Day'), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testOnIOS('sheet still builds cleanly after the caller widget unmounts', (tester) async {
+        final ValueNotifier<bool> showCaller = ValueNotifier<bool>(true);
+        final ValueNotifier<int> tick = ValueNotifier<int>(0);
+        addTearDown(showCaller.dispose);
+        addTearDown(tick.dispose);
+        BuildContext? callerContext;
+        await tester.pumpWidget(
+          ValueListenableBuilder<int>(
+            valueListenable: tick,
+            builder: (_, int count, _) => MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: ValueListenableBuilder<bool>(
+                valueListenable: showCaller,
+                builder: (_, bool visible, _) => visible
+                    ? Builder(
+                        builder: (BuildContext ctx) {
+                          callerContext = ctx;
+                          return Scaffold(body: Text('caller $count'));
+                        },
+                      )
+                    : Scaffold(body: Text('home $count')),
+              ),
+            ),
+          ),
+        );
+
+        final Future<bool> answer = service.askFirst(callerContext!);
+        await settle(tester);
+        expect(find.text('Get the Wall of the Day'), findsOneWidget);
+
+        // Unmount the caller widget and force the root sheet to rebuild.
+        showCaller.value = false;
+        await tester.pump();
+        tick.value++;
+        await tester.pump();
+
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.text('Not now'));
+        await settle(tester);
+        expect(await answer, isFalse);
+      });
+
+      testWidgets('asks Android guests on Home even when OS status starts denied', (tester) async {
+        current = AuthorizationStatus.denied;
+        requested = AuthorizationStatus.authorized;
+        final context = await host(tester);
+
+        final Future<void> asked = service.askAfterBrowsing(() => context, wallpapersViewed: 3);
+        await arriveHome(tester);
+
+        expect(find.text('Get the Wall of the Day'), findsOneWidget);
+        await tester.tap(find.text('Turn on notifications'));
+        await settle(tester);
+        await asked;
+        await tester.pump(const Duration(seconds: 4));
+        expect(settings.get<bool>('notificationPermissionPromptedV2'), isTrue);
+        expect(event().result, EventResultValue.success);
+        expect(event().sourceTag, 'notifications.permission_after_browsing');
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
     });
 
     testOnIOS('someone already asked is not asked again', (tester) async {

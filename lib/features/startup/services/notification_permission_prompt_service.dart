@@ -6,6 +6,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -38,7 +39,8 @@ class NotificationPermissionPromptService {
 
   /// Another prompt, such as the daily sheet, keeps this one away for a while.
   static const Duration promptGap = Duration(minutes: 2);
-  SettingsLocalDataSource get _settings => getIt<SettingsLocalDataSource>();
+  SettingsLocalDataSource? get _settingsOrNull =>
+      getIt.isRegistered<SettingsLocalDataSource>() ? getIt<SettingsLocalDataSource>() : null;
 
   /// Android reports denied until POST_NOTIFICATIONS is granted, even before the first ask.
   /// iOS provisional access delivers quietly with no banner, so it can still ask for full access.
@@ -77,24 +79,30 @@ class NotificationPermissionPromptService {
 
   bool holdsHome(DateTime now) => DateUtils.isSameDay(homeHeldOn.value, now);
 
+  bool _askingOnHome = false;
+  bool _prompting = false;
+
   /// Asks on Home, first after the person set a wallpaper in onboarding. Holds Home before it builds, so the
   /// daily sheet cannot come first, and lets go when no sheet showed. A link or a paywall goes first.
   Future<void> askOnHome(BuildContext? Function() navigatorContext, {required String sourceTag}) async {
+    if (_askingOnHome || _prompting) return;
+    _askingOnHome = true;
+    final DateTime? previousHold = homeHeldOn.value;
     homeHeldOn.value = DateTime.now();
     try {
       if (!await DeepLinkStartupGate.whenStartupEnds()) return;
       await WidgetsBinding.instance.endOfFrame;
       final BuildContext? context = navigatorContext();
       if (context == null || !context.mounted) return;
+      _askingOnHome = false;
       await maybePromptAfterValueAction(context, sourceTag: sourceTag, canShow: _homeIsFree);
     } catch (error, stackTrace) {
       logger.w('The notification question after onboarding failed.', tag: 'Push', error: error, stackTrace: stackTrace);
     } finally {
-      if (!StartupModalSlot.shown.value) homeHeldOn.value = null;
+      _askingOnHome = false;
+      if (!StartupModalSlot.shown.value) homeHeldOn.value = previousHold;
     }
   }
-
-  bool _askingAfterBrowsing = false;
 
   /// Asks someone back on Home who looks around but sets and saves nothing. Without this, most new people were never
   /// asked. Call it when a wallpaper page closes.
@@ -103,27 +111,33 @@ class NotificationPermissionPromptService {
     @visibleForTesting int? wallpapersViewed,
   }) async {
     final int viewed = wallpapersViewed ?? AnalyticsSessionManager.instance.wallpapersViewed;
-    if (_askingAfterBrowsing || viewed < browsedWallpapers) return;
-    if (!_settings.isOpen || StartupModalSlot.shown.value) return;
+    if (_askingOnHome || _prompting || viewed < browsedWallpapers) return;
+    final SettingsLocalDataSource? settings = _settingsOrNull;
+    if (settings == null || !settings.isOpen || StartupModalSlot.shown.value) return;
+    if (alreadyPrompted(
+      v1: settings.get<bool>(_legacyPromptedPrefKey, defaultValue: false),
+      v2: settings.get<bool>(_promptedPrefKey, defaultValue: false),
+      platform: defaultTargetPlatform,
+    )) {
+      return;
+    }
     final DateTime now = DateTime.now();
-    final int declinedAt = _settings.get<int>(_declinedAtPrefKey, defaultValue: 0);
-    if (now.difference(DateTime.fromMillisecondsSinceEpoch(declinedAt)) < declinedGap) return;
+    final int declinedAt = settings.get<int>(_declinedAtPrefKey, defaultValue: 0);
+    if (declinedAt > 0 && now.difference(DateTime.fromMillisecondsSinceEpoch(declinedAt)) < declinedGap) return;
     final DateTime? lastPrompt = StartupModalSlot.lastPromptAt.value;
     if (lastPrompt != null && now.difference(lastPrompt) < promptGap) return;
     if (!_homeIsFree()) return;
-    _askingAfterBrowsing = true;
-    try {
-      await askOnHome(navigatorContext, sourceTag: 'notifications.permission_after_browsing');
-    } finally {
-      _askingAfterBrowsing = false;
-    }
+    await askOnHome(navigatorContext, sourceTag: 'notifications.permission_after_browsing');
   }
 
   static bool _homeIsFree() =>
       DeepLinkStartupGate.isStartupOver &&
       DeepLinkStartupGate.isHomeOnTop &&
       !DailyMomentPresentationGate.instance.deepLinkActive &&
-      !DailyMomentPresentationGate.instance.purchaseActive;
+      !DailyMomentPresentationGate.instance.purchaseActive &&
+      !PaywallOrchestrator.instance.presenting.value &&
+      !StartupModalSlot.isHeld &&
+      openPrismSheetCount == 0;
 
   /// [canShow] is read right before the sheet, because the checks before it can take seconds.
   Future<void> maybePromptAfterValueAction(
@@ -131,54 +145,63 @@ class NotificationPermissionPromptService {
     required String sourceTag,
     bool Function()? canShow,
   }) async {
-    if (!_settings.isOpen || !context.mounted) {
+    final SettingsLocalDataSource? settings = _settingsOrNull;
+    if (_prompting || settings == null || !settings.isOpen || !context.mounted) {
       return;
     }
     if (alreadyPrompted(
-      v1: _settings.get<bool>(_legacyPromptedPrefKey, defaultValue: false),
-      v2: _settings.get<bool>(_promptedPrefKey, defaultValue: false),
+      v1: settings.get<bool>(_legacyPromptedPrefKey, defaultValue: false),
+      v2: settings.get<bool>(_promptedPrefKey, defaultValue: false),
       platform: defaultTargetPlatform,
     )) {
       return;
     }
-
-    final FirebaseMessaging messaging = FirebaseMessaging.instance;
-    final NotificationSettings current = await messaging.getNotificationSettings().timeout(fcmCallTimeout);
-    if (current.authorizationStatus == AuthorizationStatus.authorized) {
-      await _settings.set(_promptedPrefKey, true);
-      // The caller (a download or a set) never waits for FCM; the result event follows the topic calls.
-      unawaited(
-        _subscribeAfterPermissionGrant(messaging, sourceTag: '$sourceTag.already_granted').then(
-          (bool subscribedToWotd) => analytics.track(
-            TomorrowHookPermissionResultEvent(
-              result: EventResultValue.success,
-              subscribedToWotd: subscribedToWotd,
-              sourceTag: sourceTag,
+    _prompting = true;
+    late final FirebaseMessaging messaging;
+    try {
+      messaging = FirebaseMessaging.instance;
+      final NotificationSettings current = await messaging.getNotificationSettings().timeout(fcmCallTimeout);
+      if (current.authorizationStatus == AuthorizationStatus.authorized) {
+        await settings.set(_promptedPrefKey, true);
+        // The caller (a download or a set) never waits for FCM; the result event follows the topic calls.
+        unawaited(
+          _subscribeAfterPermissionGrant(messaging, settings, sourceTag: '$sourceTag.already_granted').then(
+            (bool subscribedToWotd) => analytics.track(
+              TomorrowHookPermissionResultEvent(
+                result: EventResultValue.success,
+                subscribedToWotd: subscribedToWotd,
+                sourceTag: sourceTag,
+              ),
             ),
           ),
-        ),
-      );
-      unawaited(NotificationSignals.instance.onPermission(true));
-      return;
-    }
+        );
+        unawaited(NotificationSignals.instance.onPermission(true));
+        return;
+      }
 
-    if (!canAsk(current.authorizationStatus, defaultTargetPlatform)) {
-      await _settings.set(_promptedPrefKey, true);
-      await analytics.track(
-        TomorrowHookPermissionResultEvent(
-          result: EventResultValue.failure,
-          reason: AnalyticsReasonValue.userCancelled,
-          subscribedToWotd: false,
-          sourceTag: sourceTag,
-        ),
-      );
-      unawaited(NotificationSignals.instance.onPermission(false));
-      return;
-    }
+      if (!canAsk(current.authorizationStatus, defaultTargetPlatform)) {
+        await settings.set(_promptedPrefKey, true);
+        await analytics.track(
+          TomorrowHookPermissionResultEvent(
+            result: EventResultValue.failure,
+            reason: AnalyticsReasonValue.userCancelled,
+            subscribedToWotd: false,
+            sourceTag: sourceTag,
+          ),
+        );
+        unawaited(NotificationSignals.instance.onPermission(false));
+        return;
+      }
 
-    // Tracking goes first: iOS drops a tracking request made while another system prompt is open.
-    if (!await AdConsent.instance.requestTracking() || !context.mounted || canShow?.call() == false) {
-      return;
+      if (!context.mounted || canShow?.call() == false) {
+        return;
+      }
+      // Tracking goes first: iOS drops a tracking request made while another system prompt is open.
+      if (!await AdConsent.instance.requestTracking() || !context.mounted || canShow?.call() == false) {
+        return;
+      }
+    } finally {
+      _prompting = false;
     }
     bool softPromptDismissed = false;
     final NotificationSettings? requested = await requestAfterSoftPrompt(
@@ -188,7 +211,7 @@ class NotificationPermissionPromptService {
     );
     if (requested == null) {
       if (softPromptDismissed) {
-        await _settings.set(_declinedAtPrefKey, DateTime.now().millisecondsSinceEpoch);
+        await settings.set(_declinedAtPrefKey, DateTime.now().millisecondsSinceEpoch);
         await analytics.track(
           TomorrowHookPermissionResultEvent(
             result: EventResultValue.cancelled,
@@ -200,13 +223,13 @@ class NotificationPermissionPromptService {
       }
       return;
     }
-    await _settings.set(_promptedPrefKey, true);
+    await settings.set(_promptedPrefKey, true);
 
     final AuthorizationStatus status = requested.authorizationStatus;
     final bool granted = status == AuthorizationStatus.authorized || status == AuthorizationStatus.provisional;
     if (granted) {
       unawaited(
-        _subscribeAfterPermissionGrant(messaging, sourceTag: '$sourceTag.value_action_prompt').then(
+        _subscribeAfterPermissionGrant(messaging, settings, sourceTag: '$sourceTag.value_action_prompt').then(
           (bool subscribedToWotd) => analytics.track(
             TomorrowHookPermissionResultEvent(
               result: EventResultValue.success,
@@ -239,16 +262,16 @@ class NotificationPermissionPromptService {
       builder: (sheetContext) => PrismSheetBody(
         mood: GlintMood.surprised,
         centered: true,
-        title: context.l10n.wallpaperNotificationPromptTitle,
-        message: context.l10n.wallpaperNotificationPromptBody,
+        title: sheetContext.l10n.wallpaperNotificationPromptTitle,
+        message: sheetContext.l10n.wallpaperNotificationPromptBody,
         actions: <Widget>[
           PrismButton(
-            label: context.l10n.wallpaperTurnOnNotifications,
+            label: sheetContext.l10n.wallpaperTurnOnNotifications,
             expand: true,
             onPressed: () => Navigator.of(sheetContext).pop(true),
           ),
           PrismButton(
-            label: context.l10n.wallpaperNotNow,
+            label: sheetContext.l10n.wallpaperNotNow,
             variant: PrismButtonVariant.ghost,
             expand: true,
             onPressed: () => Navigator.of(sheetContext).pop(false),
@@ -259,14 +282,18 @@ class NotificationPermissionPromptService {
     return turnOn ?? false;
   }
 
-  Future<bool> _subscribeAfterPermissionGrant(FirebaseMessaging messaging, {required String sourceTag}) async {
+  Future<bool> _subscribeAfterPermissionGrant(
+    FirebaseMessaging messaging,
+    SettingsLocalDataSource settings, {
+    required String sourceTag,
+  }) async {
     bool subscribedToWotd = false;
-    final bool wantsWotd = _settings.get<bool>(PersistenceKeys.notifWotd, defaultValue: true);
+    final bool wantsWotd = settings.get<bool>(PersistenceKeys.notifWotd, defaultValue: true);
     if (wantsWotd) {
-      subscribedToWotd = await setWotdTopics(messaging, _settings, subscribed: true, sourceTag: '$sourceTag.wotd');
+      subscribedToWotd = await setWotdTopics(messaging, settings, subscribed: true, sourceTag: '$sourceTag.wotd');
     }
 
-    if (_settings.get<bool>(NotificationPrefKeys.drops, defaultValue: true)) {
+    if (settings.get<bool>(NotificationPrefKeys.drops, defaultValue: true)) {
       await subscribeToTopicSafely(messaging, 'drops', sourceTag: '$sourceTag.drops');
     }
 

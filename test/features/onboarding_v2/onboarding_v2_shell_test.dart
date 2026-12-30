@@ -78,6 +78,11 @@ class _PushedOnboardingRouter extends RootStackRouter {
   ];
 }
 
+class _FailingSetLocalStore extends InMemoryLocalStore {
+  @override
+  Future<void> set(String key, Object? value) => Future<void>.error(StateError('disk full'));
+}
+
 class _FakeUrlLauncher extends UrlLauncherPlatform {
   final List<String> launched = <String>[];
 
@@ -224,6 +229,31 @@ void main() {
       expect(analytics.events.where((e) => e.eventName == 'terms_accepted'), hasLength(1));
       expect(analytics.events.first.eventName, 'terms_accepted');
       expect(settings.get<bool>(OnboardingV2Config.termsAcceptedKey, defaultValue: false), isTrue);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('a failed settings write still records terms_accepted only once without throwing', (tester) async {
+      await getIt.unregister<SettingsLocalDataSource>();
+      final _FailingSetLocalStore failingStore = _FailingSetLocalStore();
+      settings = SettingsLocalDataSource(failingStore);
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
+      await pumpShell(tester, OnboardingV2State.initial());
+
+      await tester.tap(find.text('Browse without an account'));
+      await tester.tap(find.text('Browse without an account'));
+      await tester.pump();
+
+      expect(analytics.events.where((e) => e.eventName == 'terms_accepted'), hasLength(1));
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('a phone that already accepted the terms does not record terms_accepted again', (tester) async {
+      await settings.set(OnboardingV2Config.termsAcceptedKey, true);
+      await pumpShell(tester, OnboardingV2State.initial());
+
+      await tester.tap(find.text('Browse without an account'));
+      await tester.pump();
+
+      expect(analytics.events.where((e) => e.eventName == 'terms_accepted'), isEmpty);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('Android starts the guest path', (tester) async {

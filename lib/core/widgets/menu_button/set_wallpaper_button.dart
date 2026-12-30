@@ -178,6 +178,7 @@ class SetWallpaperFlow {
     bool owned = false,
     VoidCallback? onRetrySuccess,
     String? paywallSource,
+    bool Function()? isActive,
   }) async {
     // The widget that called can be gone after the set, so the paywall uses the page.
     final BuildContext page = ModalRoute.of(context)?.subtreeContext ?? context;
@@ -187,6 +188,8 @@ class SetWallpaperFlow {
     String owner = app_state.prismUser.id;
     int ownerSession = CoinsService.instance.economySession;
     bool sameOwner() => _isSignedInOwner(owner) && CoinsService.instance.economySession == ownerSession;
+    bool stillActive() => _isSignedInOwner(owner) && (isActive?.call() ?? true);
+    if (!stillActive()) return null;
     void offerPro() {
       if (paywallSource == null || !page.mounted || !sameOwner()) return;
       unawaited(FirstWallpaperPaywall.maybeShow(page, source: paywallSource, canPresent: sameOwner));
@@ -221,7 +224,7 @@ class SetWallpaperFlow {
       choice = SetWallpaperChoice(saved);
       usedDefault = target == null;
     }
-    if (!context.mounted) return null;
+    if (!context.mounted || !stillActive()) return null;
     String? authorizedUrl;
     String? authorizedOriginalUrl;
     // Consent and the colour variation run once, on Adjust or on Set, whichever comes first.
@@ -248,6 +251,7 @@ class SetWallpaperFlow {
           owner = app_state.prismUser.id;
           ownerSession = CoinsService.instance.economySession;
         }
+        if (!stillActive()) return null;
         final String? authorized = await resolveOriginalWithConsent(
           context,
           url: url,
@@ -258,13 +262,14 @@ class SetWallpaperFlow {
           label: l10n.coreSetWallpaper,
           premiumContent: premiumContent,
           owned: owned,
+          isActive: stillActive,
         );
-        if (!context.mounted || !_isSignedInOwner(owner)) return null;
+        if (!context.mounted || !stillActive()) return null;
         authorizedOriginalUrl = authorized;
         if (authorized == null || prepareAuthorized == null) return authorizedUrl = authorized;
         return authorizedUrl = await runPrepareSource(() => prepareAuthorized(authorized), l10n: l10n);
       } catch (error, stackTrace) {
-        if (!_isSignedInOwner(owner)) return null;
+        if (!stillActive()) return null;
         authorizationFailure = await _reportPreparationFailure(error, stackTrace, l10n, owner: owner);
         return null;
       } finally {
@@ -273,7 +278,7 @@ class SetWallpaperFlow {
     }
 
     Future<String?> authorize(BuildContext context) async {
-      if (!_isSignedInOwner(owner)) return null;
+      if (!stillActive()) return null;
       final String? source = await (authorization ??= authorizeOnce(context));
       // An access failure is not kept, so the next Adjust or Set tries again.
       if (authorizationFailure != null) authorization = null;
@@ -293,17 +298,17 @@ class SetWallpaperFlow {
         notes: notes,
         onAdjust: (screenContext) async {
           final String? source = await authorize(screenContext);
-          if (source == null || !screenContext.mounted || !_isSignedInOwner(owner)) return null;
+          if (source == null || !screenContext.mounted || !stillActive()) return null;
           return studioOpener(screenContext, url: source, thumbnailUrl: thumbnailUrl, entryPoint: entryPoint);
         },
         onApplyFixes: (screenContext, placement) async {
           final String? source = await authorize(screenContext);
-          if (source == null || !screenContext.mounted || !_isSignedInOwner(owner)) return null;
+          if (source == null || !screenContext.mounted || !stillActive()) return null;
           return PlacedWallpaper.render(source, placement, screenPixels(screenContext));
         },
       ),
     );
-    if (choice == null || !context.mounted || !_isSignedInOwner(owner)) {
+    if (choice == null || !context.mounted || !stillActive()) {
       await choice?.placed?.discard();
       return null;
     }
@@ -325,11 +330,12 @@ class SetWallpaperFlow {
           authorizedHomeUrl: authorizedOriginalUrl,
           preparedHomeSource: authorizedUrl,
           onRetrySuccess: retried,
+          isActive: stillActive,
         ),
       );
     }
     final String? source = context.mounted ? await authorize(context) : null;
-    if (source == null || !context.mounted || !_isSignedInOwner(owner)) {
+    if (source == null || !context.mounted || !stillActive()) {
       await choice.placed?.discard();
       return authorizationFailure;
     }
@@ -567,12 +573,13 @@ class SetWallpaperFlow {
     String? authorizedHomeUrl,
     String? preparedHomeSource,
     VoidCallback? onRetrySuccess,
+    bool Function()? isActive,
   }) async {
     String owner = app_state.prismUser.id;
     final PairPick? pick = await pairPicker(context, excludeUrl: url);
     if (pick == null) return null;
     if (!context.mounted) return null;
-    if (!_isSignedInOwner(owner)) return null;
+    if (!_isSignedInOwner(owner) || !(isActive?.call() ?? true)) return null;
     final PairCandidate candidate = pick.candidate;
     final bool wasLoggedIn = app_state.prismUser.loggedIn;
     final bool candidateRequiresSignIn = OriginalAccessService.requiresGrant(
@@ -627,15 +634,16 @@ class SetWallpaperFlow {
           label: l10n.coreSetWallpaper,
           isPair: true,
           quoteProvider: () => OriginalAccessService.instance.quotePair(protectedAssets),
+          isActive: isActive,
         );
         if (quote == null) return null;
         maxCoins = quote.requiredCoins;
       }
     } catch (error, stackTrace) {
-      if (!_isSignedInOwner(owner)) return null;
+      if (!_isSignedInOwner(owner) || !(isActive?.call() ?? true)) return null;
       return _reportPreparationFailure(error, stackTrace, l10n, owner: owner);
     }
-    if (!context.mounted || !_isSignedInOwner(owner)) return null;
+    if (!context.mounted || !_isSignedInOwner(owner) || !(isActive?.call() ?? true)) return null;
     return _applyPair(
       context.mounted ? context : null,
       url: url,
@@ -1044,6 +1052,7 @@ class SetWallpaperButton extends StatefulWidget {
 class SetWallpaperButtonState extends State<SetWallpaperButton> {
   bool isLoading = false;
   bool _flowActive = false;
+  bool _signInPending = false;
 
   Future<void> _maybePromptNotificationPermission(BuildContext page, bool enabled) async {
     if (!enabled) return;
@@ -1063,13 +1072,20 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
   Future<void> _start({bool forceScreen = false, bool playTapHaptic = true, String? entryPoint}) async {
     final SetWallpaperButton tap = widget;
     final String? url = tap.url;
-    if (isLoading || _flowActive || url == null) return;
-    if (!await requireSignedInAction(context, title: context.l10n.coreSignInToSetWallpaper) || !mounted) return;
+    if (isLoading || _flowActive || _signInPending || url == null) return;
+    _signInPending = true;
+    late final bool signedIn;
+    try {
+      signedIn = await requireSignedInAction(context, title: context.l10n.coreSignInToSetWallpaper);
+    } finally {
+      _signInPending = false;
+    }
+    if (!signedIn || !mounted || isLoading || _flowActive) return;
     if (!_sameWallpaper(widget, tap)) return;
     final String owner = app_state.prismUser.id;
     final AppLocalizations l10n = context.l10n;
     if (playTapHaptic) PrismHaptics.tap();
-    String source = url;
+    String source = widget.url ?? url;
     final Future<String> Function()? prepare = tap.prepareAuthorized == null ? tap.prepareSource : null;
     if (prepare != null) {
       setState(() => isLoading = true);
@@ -1087,21 +1103,22 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
       result = await SetWallpaperFlow.run(
         context,
         url: source,
-        thumbnailUrl: tap.thumbnailUrl,
+        thumbnailUrl: widget.thumbnailUrl,
         wallpaperId: tap.wallpaperId,
         wallpaperSource: tap.wallpaperSource,
         prepareAuthorized: tap.prepareAuthorized,
         previewTint: tap.previewTint,
-        duoReveal: tap.duoReveal,
-        allowDuo: tap.allowDuo,
+        duoReveal: widget.duoReveal,
+        allowDuo: widget.allowDuo,
         forceScreen: forceScreen,
         target: tap.target,
         entryPoint: entryPoint ?? tap.entryPoint,
         requestId: tap.requestId,
-        notes: <String>[...tap.notes, if (price != null && price.cost > 0) l10n.economyCostsCoins(price.cost)],
+        notes: <String>[...widget.notes, if (price != null && price.cost > 0) l10n.economyCostsCoins(price.cost)],
         onMatchAccent: tap.onMatchAccent,
-        premiumContent: tap.isPremiumContent,
-        owned: tap.owned,
+        premiumContent: widget.isPremiumContent,
+        owned: widget.owned,
+        isActive: () => mounted && _sameWallpaper(widget, tap),
         onBusy: (busy) {
           if (mounted) setState(() => isLoading = busy);
         },
@@ -1150,10 +1167,10 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
   }
 
   bool _sameWallpaper(SetWallpaperButton current, SetWallpaperButton tap) =>
-      current.url == tap.url &&
       current.wallpaperId == tap.wallpaperId &&
       current.wallpaperSource == tap.wallpaperSource &&
-      current.previewTint == tap.previewTint;
+      current.previewTint == tap.previewTint &&
+      ((tap.wallpaperId?.trim().isNotEmpty ?? false) || current.url == tap.url);
 
   OriginalTapPrice? get _price => originalTapPrice(
     url: widget.url,
