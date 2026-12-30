@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 /// Passive connection quality tier inferred from real HTTP transfers without sending probe bytes.
@@ -71,6 +73,44 @@ class NetworkQualityMonitor {
       final double? previous = _ewmaBytesPerSec;
       _ewmaBytesPerSec = previous == null ? sampleBps : (_alpha * sampleBps) + ((1 - _alpha) * previous);
     }
+  }
+
+  /// Passes [body] through and records its throughput when it ends.
+  ///
+  /// The clock starts at the first chunk and stops while the reader is paused, so neither the wait for the response nor
+  /// a slow reader makes the link look slow. The first chunk is not counted, because its transfer time is unknown.
+  Stream<List<int>> measure(Stream<List<int>> body) {
+    final Stopwatch transfer = Stopwatch();
+    int? bytes;
+    late final StreamSubscription<List<int>> source;
+    late final StreamController<List<int>> controller;
+    controller = StreamController<List<int>>(
+      sync: true,
+      onListen: () => source = body.listen(
+        (List<int> chunk) {
+          final int? counted = bytes;
+          bytes = counted == null ? 0 : counted + chunk.length;
+          transfer.start();
+          controller.add(chunk);
+        },
+        onError: controller.addError,
+        onDone: () {
+          transfer.stop();
+          recordTransfer(bytes: bytes ?? 0, elapsed: transfer.elapsed);
+          unawaited(controller.close());
+        },
+      ),
+      onPause: () {
+        transfer.stop();
+        source.pause();
+      },
+      onResume: () {
+        if (bytes != null) transfer.start();
+        source.resume();
+      },
+      onCancel: () => source.cancel(),
+    );
+    return controller.stream;
   }
 
   /// Records an HTTP response's header latency (time to first byte).

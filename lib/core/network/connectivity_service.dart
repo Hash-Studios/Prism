@@ -162,6 +162,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   bool? _lastEmittedOnline;
   DateTime? _lastCheckedAt;
   bool _osDisconnected = false;
+  int _passiveOnlineReports = 0;
   final DwellTracker _offlineDwell;
   bool _isForeground = true;
 
@@ -199,6 +200,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
   /// Passively refreshes the online state when a real HTTP or Firestore transfer succeeds, skipping redundant probes.
   void reportOnline() {
     if (_disposed) return;
+    _passiveOnlineReports++;
     _lastOnline = true;
     _lastCheckedAt = _clock();
     _osDisconnected = false;
@@ -231,6 +233,7 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
 
   Future<bool> _runProbe() async {
     bool online = false;
+    final int reportsAtStart = _passiveOnlineReports;
     try {
       final http.Client client = _httpClient ?? PrismHttpClient.client;
       final http.Response response = await client.head(_probeUri).timeout(_probeTimeout);
@@ -241,6 +244,8 @@ class InternetConnectivityService with WidgetsBindingObserver implements Connect
       _inFlightProbe = null;
     }
     if (_disposed) return online;
+    // A real request succeeded after this probe started, so the failed probe is the older news.
+    if (!online && _passiveOnlineReports != reportsAtStart) return _lastOnline ?? online;
     _lastOnline = online;
     _lastCheckedAt = _clock();
     if (online) {

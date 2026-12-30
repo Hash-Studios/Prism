@@ -29,6 +29,21 @@ class _MockCategoryFeedRepository extends Mock implements CategoryFeedRepository
 
 class _MockWallOfTheDayRepository extends Mock implements WallOfTheDayRepository {}
 
+class _SwitchingStore extends OfflineAssetStore {
+  _SwitchingStore({required super.directory, required this.onLookup});
+
+  final void Function() onLookup;
+
+  @override
+  Future<File?> lookup(String source) async {
+    onLookup();
+    return null;
+  }
+
+  @override
+  Future<File?> lookupRetained(String source) async => null;
+}
+
 void main() {
   late _MockWallOfTheDayRepository wotdRepository;
   late FirstWallpaperService service;
@@ -450,6 +465,35 @@ void main() {
       expect(result.success, isTrue);
       expect(savedRequests.single.link, retained.path);
       expect(savedRequests.single.isLocalFile, isTrue);
+    });
+
+    test('iOS does not save when the account changes during the cache lookup', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final Directory tempDir = await Directory.systemTemp.createTemp('prism-first-wall-switch-');
+      OfflineAssetStore.testOverride = _SwitchingStore(
+        directory: Directory('${tempDir.path}/store'),
+        onLookup: () => app_state.prismUser = profileUser(id: 'user-2'),
+      );
+      addTearDown(() async {
+        OfflineAssetStore.testOverride = null;
+        await tempDir.delete(recursive: true);
+      });
+
+      final result = await build(
+        capabilities: bothSupported,
+        originalAccess: OriginalAccessService(
+          owner: () => 'user',
+          call: (_) async => <String, dynamic>{
+            'status': 'granted',
+            'currentBalance': 100,
+            'url': 'https://signed.example/original.jpg',
+            'expiresAt': DateTime.now().add(const Duration(minutes: 5)).millisecondsSinceEpoch,
+          },
+        ),
+      ).performAction('', wallpaperId: 'wall', wallpaperSource: WallpaperSource.prism);
+
+      expect(result.errorCode, 'account_changed');
+      expect(savedRequests, isEmpty);
     });
   });
 }

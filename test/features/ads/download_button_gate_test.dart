@@ -3269,6 +3269,33 @@ void main() {
       expect(spendCalls, isEmpty);
     });
 
+    testWidgets('an account switch during the desktop cache lookup does not save the desktop file', (tester) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 20);
+      OfflineAssetStore.testOverride = _SwitchingAccountAssetStore(
+        directory: Directory('${tempDir.path}/desktop-switch'),
+        onLookup: () {
+          // The phone and watch files are saved, so this is the lookup for the desktop file.
+          if (enqueued.length < 2) return;
+          app_state.prismUser = app_constants.createGuestPrismUser()
+            ..id = 'account-b'
+            ..loggedIn = true;
+        },
+      );
+      addTearDown(() => OfflineAssetStore.testOverride = null);
+      await pump(
+        tester,
+        source: WallpaperSource.prism,
+        set: watchSet(desktop: desktop),
+      );
+      await tapSave(tester);
+      await tester.tap(find.text('Download').last);
+      await settle(tester);
+      await settleCleanup(tester);
+
+      expect(savedNames(), <String>['sunset', 'sunset_watch-apple_46']);
+      expect(app_state.prismUser.id, 'account-b');
+    });
+
     for (final (String code, String reason) in <(String, String)>[
       ('PHOTO_PERMISSION_DENIED', 'permission_denied'),
       ('PHOTO_PERMISSION_RESTRICTED', 'permission_restricted'),

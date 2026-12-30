@@ -65,8 +65,26 @@ internal class PrismImageTransferTest {
     private fun serve(respond: (attempt: Int, output: OutputStream) -> Unit): String =
         serveWithHeaders { attempt, _, output -> respond(attempt, output) }
 
-    private fun OutputStream.head(status: String, length: Int) =
-        write("HTTP/1.1 $status\r\nContent-Length: $length\r\nConnection: close\r\n\r\n".toByteArray())
+    private fun OutputStream.head(status: String, length: Int, vararg headers: String) {
+        val extra = headers.joinToString("") { "$it\r\n" }
+        write("HTTP/1.1 $status\r\n${extra}Content-Length: $length\r\nConnection: close\r\n\r\n".toByteArray())
+    }
+
+    /** Drops the first response after 1000 bytes, answers the resume with [resume], then serves the full image. */
+    private fun serveResume(resume: (output: OutputStream) -> Unit): String = serveWithHeaders { attempt, headers, output ->
+        when (attempt) {
+            1 -> {
+                output.head("200 OK", body.size, "ETag: \"wall-v1\"")
+                output.write(body.copyOf(1000))
+            }
+            2 -> resume(output)
+            else -> {
+                assertEquals(null, headers["range"])
+                output.head("200 OK", body.size)
+                output.write(body)
+            }
+        }
+    }
 
     @Test
     fun `a dropped first response is downloaded on the second try (#547)`() {
@@ -194,7 +212,7 @@ internal class PrismImageTransferTest {
         val link = serveWithHeaders { attempt, headers, output ->
             when (attempt) {
                 1 -> {
-                    output.head("200 OK", body.size)
+                    output.head("200 OK", body.size, "ETag: \"wall-v1\"")
                     output.write(body.copyOf(500))
                 }
                 2 -> {
@@ -213,5 +231,60 @@ internal class PrismImageTransferTest {
 
         assertEquals(3, requests.get())
         assertArrayEquals(body, file.readBytes())
+    }
+
+    @Test
+    fun `a resumed range that ends early is downloaded again from the start`() {
+        val link = serveResume { output ->
+            output.head("206 Partial Content", 1000, "Content-Range: bytes 1000-1999/${body.size}")
+            output.write(body.copyOfRange(1000, 2000))
+        }
+
+        PrismImageTransfer.download(link, file)
+
+        assertEquals(3, requests.get())
+        assertArrayEquals(body, file.readBytes())
+    }
+
+    @Test
+    fun `a resumed range with no total is downloaded again from the start`() {
+        val link = serveResume { output ->
+            output.head("206 Partial Content", 1000, "Content-Range: bytes 1000-1999/*")
+            output.write(body.copyOfRange(1000, 2000))
+        }
+
+        PrismImageTransfer.download(link, file)
+
+        assertEquals(3, requests.get())
+        assertArrayEquals(body, file.readBytes())
+    }
+
+    @Test
+    fun `a dropped download without a validator starts again without a range`() {
+        val ranges = mutableListOf<String?>()
+        val link = serveWithHeaders { attempt, headers, output ->
+            ranges.add(headers["range"])
+            output.head("200 OK", body.size)
+            output.write(if (attempt == 1) body.copyOf(1000) else body)
+        }
+
+        PrismImageTransfer.download(link, file)
+
+        assertEquals(listOf<String?>(null, null), ranges)
+        assertArrayEquals(body, file.readBytes())
+    }
+
+    @Test
+    fun `every download asks for unencoded bytes`() {
+        val encodings = mutableListOf<String?>()
+        val link = serveWithHeaders { attempt, headers, output ->
+            encodings.add(headers["accept-encoding"])
+            output.head("200 OK", body.size, "ETag: \"wall-v1\"")
+            output.write(if (attempt == 1) body.copyOf(1000) else body)
+        }
+
+        PrismImageTransfer.download(link, file)
+
+        assertEquals(listOf<String?>("identity", "identity"), encodings)
     }
 }

@@ -162,6 +162,13 @@ class ShortLinkResolver {
         if (isNetwork && staleEntry != null) {
           return ShortLinkResolved(staleEntry.action);
         }
+        // The link is gone, so a later network failure must not bring the old destination back.
+        if (response.statusCode == 404 || response.statusCode == 410) {
+          store.entries.remove(shortCode);
+          try {
+            await disk?.delete(shortCode);
+          } catch (_) {}
+        }
         return ShortLinkFailed(AnalyticsReasonValue.error, isNetwork: isNetwork);
       }
 

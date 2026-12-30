@@ -421,4 +421,74 @@ void main() {
       verify(() => cache.getFileFromCache('https://bucket.r2.cloudflarestorage.com/originals/wall-7.jpg')).called(1);
     });
   });
+
+  group('retained index', () {
+    File image(String name, [int extra = 0]) =>
+        File('${root.path}/$name.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, ...List<int>.filled(extra, 1)]);
+
+    test('a file that could not be decoded is hidden but still counts until it is deleted', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+      final File broken = await store.retain('broken', file: image('broken', 5));
+
+      store.evictFromSyncIndex('broken');
+
+      expect(store.lookupSync('broken'), isNull);
+      expect(store.mayHaveEntry('broken'), isFalse);
+      expect(await store.lookupRetained('broken'), isNull);
+      expect(await store.storedBytes, 8);
+      await store.retain('next', file: image('next'));
+      expect(await broken.exists(), isFalse);
+      expect(await store.storedBytes, 3);
+    });
+
+    test('lookupRetained drops a truncated file that kept its image header', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+      final File saved = await store.retain('cut', file: image('cut', 20));
+      saved.writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
+
+      expect(await store.lookupRetained('cut'), isNull);
+      expect(await saved.exists(), isFalse);
+      expect(await store.storedBytes, 0);
+    });
+
+    test('a lookup keeps its place in the eviction order after a restart', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+      final File a = await store.retain('a', file: image('a'));
+      final File b = await store.retain('b', file: image('b'));
+      // The file system keeps modified times in whole seconds on some platforms.
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      expect((await store.lookupRetained('a'))?.path, a.path);
+
+      final restarted = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+      await restarted.retain('c', file: image('c'));
+
+      expect(await a.exists(), isTrue);
+      expect(await b.exists(), isFalse);
+    });
+
+    test('a scan keeps a copy that replaced the file it started with', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+      for (int i = 0; i < 20; i++) {
+        await store.retain('wall', file: image('old-$i', i));
+        final Future<Map<String, String>> scan = store.localPaths();
+        final File replacement = await store.retain('wall', file: image('new-$i', i + 1));
+        await scan;
+
+        expect(store.lookupSync('wall')?.path, replacement.path);
+        expect(await replacement.exists(), isTrue);
+        expect((await store.localPaths())['wall'], replacement.path);
+      }
+    });
+
+    test('a retained file can be the input of the retain that evicts it', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+      final File a = await store.retain('a', file: image('a', 4));
+
+      final File b = await store.retain('b', file: a);
+
+      expect(await b.length(), 7);
+      expect(await a.exists(), isFalse);
+      expect(await store.localPaths(), <String, String>{'b': b.path});
+    });
+  });
 }

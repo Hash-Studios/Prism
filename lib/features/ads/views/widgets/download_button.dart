@@ -1566,6 +1566,7 @@ class _DownloadButtonState extends State<DownloadButton> {
         } catch (error, stackTrace) {
           logger.w('Could not inspect desktop cache before saving', error: error, stackTrace: stackTrace);
         }
+        if (!_ownerStillMatches(tap)) return false;
       }
       final OperationResult result = await PrismMediaHostApi().enqueueDownload(
         DownloadRequest(

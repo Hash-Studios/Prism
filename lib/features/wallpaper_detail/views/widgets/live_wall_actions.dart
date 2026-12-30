@@ -105,6 +105,10 @@ Future<void> _deleteQuietly(File file) async {
   } catch (_) {}
 }
 
+/// Frees the connection of a response whose body nobody reads. The shared client never closes it otherwise.
+void _releaseUnread(http.StreamedResponse response) =>
+    unawaited(response.stream.listen(null, onError: (Object _) {}).cancel().catchError((Object _) {}));
+
 Future<File> _downloadLiveVideoAttempt({
   required String url,
   required Uri uri,
@@ -130,7 +134,8 @@ Future<File> _downloadLiveVideoAttempt({
     _partIfRange.remove(partFile.path);
   }
 
-  final http.Request request = http.Request('GET', uri);
+  final Completer<void> abort = Completer<void>();
+  final http.AbortableRequest request = http.AbortableRequest('GET', uri, abortTrigger: abort.future);
   if (existingBytes > 0) {
     request.headers['Range'] = 'bytes=$existingBytes-';
     final String? validator = _partIfRange[partFile.path];
@@ -141,24 +146,41 @@ Future<File> _downloadLiveVideoAttempt({
 
   RandomAccessFile? output;
   StreamIterator<List<int>>? chunks;
+  http.StreamedResponse? unread;
+  // The first chunk's transfer time is unknown, so it is not part of the throughput sample.
+  final Stopwatch transfer = Stopwatch();
+  int transferredBytes = 0;
+  bool hasFirstChunk = false;
   int length = 0;
-  int receivedThisAttempt = 0;
   bool supportsRange = false;
   bool discardPart = false;
+  bool openedPart = false;
   String? responseValidator;
   try {
-    final http.StreamedResponse response = await client.send(request).timeout(silenceTimeout);
+    final http.StreamedResponse response = await client
+        .send(request)
+        .timeout(
+          silenceTimeout,
+          onTimeout: () {
+            abort.complete();
+            throw TimeoutException('Live video server did not answer', silenceTimeout);
+          },
+        );
+    unread = response;
     final Duration rtt = elapsed.elapsed;
     if (response.statusCode >= 100 && response.statusCode < 600) {
       NetworkQualityMonitor.instance.recordRtt(rtt);
       reportPassiveNetworkOnline();
     }
-    if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable && existingBytes > 0) {
-      await response.stream.drain<void>().catchError((Object _) {});
-      await _deleteQuietly(partFile);
-      _partIfRange.remove(partFile.path);
-    } else {
-      final bool isPartial = existingBytes > 0 && response.statusCode == HttpStatus.partialContent;
+    final bool isPartial = existingBytes > 0 && response.statusCode == HttpStatus.partialContent;
+    final ({int start, int end, int? total})? range = isPartial
+        ? _parseContentRange(response.headers['content-range'])
+        : null;
+    // Without a total nothing proves that the resumed file is complete, so it restarts like a refused range.
+    final bool restart =
+        (existingBytes > 0 && response.statusCode == HttpStatus.requestedRangeNotSatisfiable) ||
+        (range != null && range.total == null);
+    if (!restart) {
       if (response.statusCode != HttpStatus.ok && !isPartial) {
         discardPart = response.statusCode >= 400 && response.statusCode < 500;
         throw HttpException('Live video download failed with ${response.statusCode}', uri: uri);
@@ -173,13 +195,11 @@ Future<File> _downloadLiveVideoAttempt({
 
       int? expectedTotal;
       if (isPartial) {
-        final ({int start, int end, int? total})? range = _parseContentRange(response.headers['content-range']);
         if (range == null || range.start != existingBytes) {
           discardPart = true;
           throw HttpException('Invalid Content-Range in live video resume', uri: uri);
         }
-        expectedTotal =
-            range.total ?? (response.contentLength != null ? existingBytes + response.contentLength! : null);
+        expectedTotal = range.total;
         if (response.contentLength == 0 ||
             (expectedTotal != null && expectedTotal > LiveUploadLimits.maxBytes) ||
             (response.contentLength != null && existingBytes + response.contentLength! > LiveUploadLimits.maxBytes)) {
@@ -187,6 +207,7 @@ Future<File> _downloadLiveVideoAttempt({
           throw HttpException('Invalid live video size', uri: uri);
         }
         length = existingBytes;
+        openedPart = true;
         output = await partFile.open(mode: FileMode.append);
       } else {
         expectedTotal = response.contentLength;
@@ -195,20 +216,26 @@ Future<File> _downloadLiveVideoAttempt({
           throw HttpException('Invalid live video size', uri: uri);
         }
         length = 0;
+        openedPart = true;
         output = await partFile.open(mode: FileMode.write);
       }
 
       chunks = StreamIterator<List<int>>(response.stream);
+      unread = null;
       while (true) {
         final Duration remainingTotal = maxTotalTimeout - elapsed.elapsed;
         if (remainingTotal <= Duration.zero) {
           throw TimeoutException('Live video download exceeded maximum time', maxTotalTimeout);
         }
         final Duration stepTimeout = remainingTotal < silenceTimeout ? remainingTotal : silenceTimeout;
-        if (!await chunks.moveNext().timeout(stepTimeout)) break;
+        if (hasFirstChunk) transfer.start();
+        final bool hasChunk = await chunks.moveNext().timeout(stepTimeout);
+        transfer.stop();
+        if (!hasChunk) break;
         final List<int> chunk = chunks.current;
         length += chunk.length;
-        receivedThisAttempt += chunk.length;
+        if (hasFirstChunk) transferredBytes += chunk.length;
+        hasFirstChunk = true;
         if (length > LiveUploadLimits.maxBytes) {
           discardPart = true;
           throw HttpException('Live video is too large', uri: uri);
@@ -222,8 +249,7 @@ Future<File> _downloadLiveVideoAttempt({
       await output.flush();
       await output.close();
       output = null;
-      elapsed.stop();
-      NetworkQualityMonitor.instance.recordTransfer(bytes: receivedThisAttempt, elapsed: elapsed.elapsed);
+      NetworkQualityMonitor.instance.recordTransfer(bytes: transferredBytes, elapsed: transfer.elapsed);
       _partIfRange.remove(partFile.path);
       final File saved = await partFile.rename(file.path);
       // Feed and detail playback play this copy from disk next time instead of streaming it again.
@@ -241,6 +267,9 @@ Future<File> _downloadLiveVideoAttempt({
     } catch (_) {}
     await output?.close();
     output = null;
+    // The attempt failed before it wrote anything, so the bytes kept from an earlier one are still good.
+    final bool keptUntouched = !discardPart && length == 0 && !openedPart && existingBytes > 0;
+    if (keptUntouched) rethrow;
     if (!discardPart && length > 0 && supportsRange) {
       if (responseValidator != null) {
         _partIfRange[partFile.path] = responseValidator;
@@ -251,6 +280,7 @@ Future<File> _downloadLiveVideoAttempt({
     }
     rethrow;
   } finally {
+    if (unread != null) _releaseUnread(unread);
     final StreamIterator<List<int>>? activeChunks = chunks;
     chunks = null;
     if (activeChunks != null) {

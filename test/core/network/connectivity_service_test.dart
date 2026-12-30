@@ -398,5 +398,28 @@ void main() {
       expect(await service.hasConnection(), isTrue);
       expect(sharedCalls, 1);
     });
+
+    test('a probe that fails after a newer real success does not report offline', () async {
+      final Completer<http.Response> head = Completer<http.Response>();
+      final List<bool> events = <bool>[];
+      final InternetConnectivityService service = InternetConnectivityService.forTesting(
+        observeLifecycle: false,
+        httpClient: MockClient((_) => head.future),
+      );
+      addTearDown(service.dispose);
+      addTearDown(NetworkQualityMonitor.instance.reset);
+      final Future<bool> probe = service.checkConnection(force: true);
+      final StreamSubscription<bool> sub = service.onConnectionChange.listen(events.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+
+      service.reportOnline();
+      head.completeError(const SocketException('late failure'));
+
+      expect(await probe, isTrue);
+      await pumpEventQueue();
+      expect(service.isKnownOffline, isFalse);
+      expect(events, isNot(contains(false)));
+    });
   });
 }

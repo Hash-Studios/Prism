@@ -85,27 +85,14 @@ class _SilenceLimitClient extends http.BaseClient {
       NetworkQualityMonitor.instance.recordRtt(rtt);
       reportPassiveNetworkOnline();
     }
-    int bytes = 0;
-    final Stream<List<int>> metered = response.stream
-        .timeout(
-          _silence,
-          onTimeout: (EventSink<List<int>> sink) => sink
-            ..addError(TimeoutException('Image download stalled', _silence))
-            ..close(),
-        )
-        .transform(
-          StreamTransformer<List<int>, List<int>>.fromHandlers(
-            handleData: (List<int> chunk, EventSink<List<int>> sink) {
-              bytes += chunk.length;
-              sink.add(chunk);
-            },
-            handleDone: (EventSink<List<int>> sink) {
-              stopwatch.stop();
-              NetworkQualityMonitor.instance.recordTransfer(bytes: bytes, elapsed: stopwatch.elapsed);
-              sink.close();
-            },
-          ),
-        );
+    final Stream<List<int>> metered = NetworkQualityMonitor.instance.measure(
+      response.stream.timeout(
+        _silence,
+        onTimeout: (EventSink<List<int>> sink) => sink
+          ..addError(TimeoutException('Image download stalled', _silence))
+          ..close(),
+      ),
+    );
     return http.StreamedResponse(
       // Closing the sink cancels the inner stream, which closes the socket.
       metered,

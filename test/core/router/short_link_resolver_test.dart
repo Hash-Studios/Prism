@@ -253,4 +253,37 @@ void main() {
     expect(((r4 as ShortLinkResolved).action as PageLinkIntent).path, '/user/akshay');
     expect(calls, 3);
   });
+
+  for (final int gone in <int>[404, 410]) {
+    test('a $gone forgets the saved link, so a later network failure cannot reopen it', () async {
+      final Directory tempDir = await Directory.systemTemp.createTemp('prism-short-links-gone-');
+      addTearDown(() async {
+        ShortLinkResolver.clearCacheForTesting();
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+      final DurableJsonStore disk = DurableJsonStore('short_links', directory: tempDir);
+      DateTime now = DateTime(2026, 12, 30, 12);
+      int calls = 0;
+      final MockClient client = MockClient((_) async {
+        calls++;
+        if (calls == 1) {
+          return http.Response(
+            jsonEncode(<String, String>{'canonical_url': 'https://prismwalls.com/user/akshay'}),
+            200,
+          );
+        }
+        if (calls == 2) return http.Response('', gone);
+        throw const SocketException('offline');
+      });
+      ShortLinkResolver resolver() => ShortLinkResolver(client: client, diskStore: disk, clock: () => now);
+
+      expect(await resolver().resolve('abc'), isA<ShortLinkResolved>());
+      now = now.add(const Duration(minutes: 31));
+      expect(await resolver().resolve('abc'), isA<ShortLinkFailed>());
+      expect(await resolver().resolve('abc'), isA<ShortLinkFailed>());
+
+      ShortLinkResolver.clearCacheForTesting();
+      expect(await resolver().resolve('abc'), isA<ShortLinkFailed>());
+    });
+  }
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/network/network_quality.dart';
@@ -86,8 +88,11 @@ void main() {
         connectivity.reportOffline();
         expect(connectivity.isKnownOffline, isTrue);
 
-        PrismHttpClient.clientForTesting = MockClient(
-          (_) async => http.Response.bytes(List<int>.filled(8192, 0xAB), 200),
+        PrismHttpClient.clientForTesting = MockClient.streaming(
+          (_, _) async => http.StreamedResponse(
+            Stream<List<int>>.fromIterable(<List<int>>[List<int>.filled(1024, 1), List<int>.filled(8192, 1)]),
+            200,
+          ),
         );
 
         final http.Response response = await PrismHttpClient.instance.get(Uri.https('example.test', '/data'));
@@ -98,5 +103,45 @@ void main() {
         expect(NetworkQualityMonitor.instance.estimatedBytesPerSec, isNotNull);
       },
     );
+
+    test('a slow answer or a paused reader does not make a fast transfer look slow', () async {
+      final NetworkQualityMonitor monitor = NetworkQualityMonitor();
+      final StreamController<List<int>> body = StreamController<List<int>>();
+      int received = 0;
+      final Completer<void> done = Completer<void>();
+      final StreamSubscription<List<int>> reader = monitor
+          .measure(body.stream)
+          .listen((List<int> chunk) => received += chunk.length, onDone: done.complete);
+
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      body.add(List<int>.filled(1024, 0));
+      await pumpEventQueue();
+      reader.pause();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      reader.resume();
+      body.add(List<int>.filled(16 * 1024, 0));
+      unawaited(body.close());
+      await done.future;
+
+      // Counting either 300 ms wait would give at most 57 KB/s, which is below the 128 KB/s limit.
+      expect(received, 17 * 1024);
+      expect(monitor.current, NetworkQuality.normal);
+      expect(monitor.estimatedBytesPerSec, greaterThan(128 * 1024));
+    });
+
+    test('a slow body is still measured as slow', () async {
+      final NetworkQualityMonitor monitor = NetworkQualityMonitor();
+      Stream<List<int>> slow() async* {
+        yield List<int>.filled(1024, 0);
+        for (int i = 0; i < 3; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          yield List<int>.filled(2048, 0);
+        }
+      }
+
+      await monitor.measure(slow()).drain<void>();
+
+      expect(monitor.current, NetworkQuality.constrained);
+    });
   });
 }

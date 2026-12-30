@@ -223,6 +223,11 @@ class FirstWallpaperService {
               isLocalFile = true;
             }
           } catch (_) {}
+          if (!app_state.prismUser.loggedIn ||
+              sessionOwner != app_state.prismUser.id ||
+              _originalAccess.ownerId != owner) {
+            return const FirstWallpaperResult(success: false, errorCode: 'account_changed');
+          }
         }
         final result = await _saveMedia(
           SaveMediaRequest(link: saveLink, isLocalFile: isLocalFile, kind: SaveMediaKind.wallpaper),

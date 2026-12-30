@@ -56,6 +56,9 @@ class OfflineAssetStore {
   Directory? _resolvedRoot;
   final Map<String, _PendingRetain> _retains = <String, _PendingRetain>{};
   final LinkedHashMap<String, _RetainedEntry> _entries = LinkedHashMap<String, _RetainedEntry>();
+
+  /// Keys whose file could not be decoded. The file still takes space, so it stays in [_entries] until it is deleted.
+  final Set<String> _undecodable = <String>{};
   int _trackedBytes = 0;
   int _lastAccessMicros = 0;
   final ValueNotifier<int> _indexVersion = ValueNotifier<int>(0);
@@ -74,7 +77,7 @@ class OfflineAssetStore {
   }
 
   /// Synchronous hint indicating whether [source] may already exist locally in this store.
-  bool mayHaveLocalFile(String source) => _entries.containsKey(source) || _retains.containsKey(source);
+  bool mayHaveLocalFile(String source) => lookupSync(source) != null || _retains.containsKey(source);
   int _fileId = 0;
 
   static bool _isNetworkUrl(String source) {
@@ -89,30 +92,31 @@ class OfflineAssetStore {
   ///
   /// Returns the retained [File] if known, or `null` on a miss with zero filesystem syscalls,
   /// zero SHA-256 hashing, and zero SQLite queries.
-  File? lookupSync(String source) => _entries[source]?.file;
+  File? lookupSync(String source) => _undecodable.contains(source) ? null : _entries[source]?.file;
 
   /// Returns `true` when [source] is known in the retained-asset index, or when this store is a custom
   /// subclass overriding [lookup]. Returns `false` in O(1) for unretained network URLs.
   bool mayHaveEntry(String source) {
-    if (_entries.containsKey(source) || _retains.containsKey(source)) return true;
+    if (mayHaveLocalFile(source)) return true;
     if (runtimeType != OfflineAssetStore) return true;
     return false;
   }
 
-  /// Drops [source] from the in-memory retained index (e.g. if the underlying file could not be decoded).
-  void evictFromSyncIndex(String source) => _untrackEntry(source);
+  /// Hides [source] from [lookupSync] (e.g. if the underlying file could not be decoded). Its bytes still count.
+  void evictFromSyncIndex(String source) {
+    if (_entries.containsKey(source)) _undecodable.add(source);
+  }
 
   /// Looks up [source] strictly in the retained-asset store without consulting [_cacheManager].
   ///
   /// Intended for synthetic account-scoped keys (such as `prism:<ownerId>:<wallId>`) that only live in the retained
   /// manifest and never exist as URLs in `PrismFullImageCache`.
   Future<File?> lookupRetained(String source) async {
-    final File? known = _entries[source]?.file;
-    if (known != null) {
-      if (await _verifiedFile(known)) {
-        _touchEntry(source);
-        return known;
-      }
+    if (_undecodable.contains(source)) return null;
+    final _RetainedEntry? known = _entries[source];
+    if (known != null && await _hasBytes(known.file, known.bytes) && await _verifiedFile(known.file)) {
+      await _promote(source, known.file, known.bytes);
+      return known.file;
     }
     if (_isReady && !_entries.containsKey(source)) {
       return null;
@@ -122,16 +126,35 @@ class OfflineAssetStore {
       return null;
     }
     await _ensureReady();
+    if (!_entries.containsKey(source)) return null;
+    return _lookupRecord(source, await _manifest());
+  }
+
+  /// The retained file of [source], or null after a broken record is dropped. The file always comes from the record it
+  /// is checked against, so a copy that replaced it in the meantime is never dropped by mistake.
+  Future<File?> _lookupRecord(String source, DurableJsonStore manifest, {bool promote = true}) async {
     final _RetainedEntry? entry = _entries[source];
-    if (entry == null) return null;
-    final DurableJsonStore manifest = await _manifest();
     final Map<String, Object?>? record = await manifest.read(source);
-    if (record != null && await _matchesRecord(entry.file, record)) {
-      _touchEntry(source);
-      return entry.file;
+    if (record == null) {
+      if (entry != null && identical(_entries[source], entry)) _untrackEntry(source);
+      return null;
     }
-    await _discardRecord(source, record ?? <String, Object?>{}, entry.file);
+    final File? file = _fileForRecord(record);
+    final Object? bytes = record['bytes'];
+    if (file != null && bytes is int && await _matchesRecord(file, record)) {
+      if (promote) await _promote(source, file, bytes);
+      return file;
+    }
+    await _discardRecord(source, record, file);
     return null;
+  }
+
+  static Future<bool> _hasBytes(File file, int bytes) async {
+    try {
+      return await file.length() == bytes;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   int _nextAccessMicros() {
@@ -142,6 +165,7 @@ class OfflineAssetStore {
   }
 
   void _trackEntry(String source, File file, int bytes, int accessedAtMicros) {
+    _undecodable.remove(source);
     final _RetainedEntry? previous = _entries.remove(source);
     if (previous != null) {
       _trackedBytes -= previous.bytes;
@@ -150,17 +174,22 @@ class OfflineAssetStore {
     _trackedBytes += bytes;
   }
 
-  void _touchEntry(String source) {
-    final _RetainedEntry? existing = _entries.remove(source);
-    if (existing == null) return;
-    _entries[source] = _RetainedEntry(
-      file: existing.file,
-      bytes: existing.bytes,
-      accessedAtMicros: _nextAccessMicros(),
-    );
+  /// Marks [source] as the most recently used. The file's modified time keeps that across restarts, which is much
+  /// cheaper than a manifest write on every lookup.
+  Future<void> _promote(String source, File file, int bytes) async {
+    final _RetainedEntry? current = _entries[source];
+    // A copy that replaced this file while it was checked is the newer entry.
+    if (current != null && current.file.path != file.path) return;
+    _trackEntry(source, file, bytes, _nextAccessMicros());
+    try {
+      await file.setLastModified(DateTime.now());
+    } on FileSystemException {
+      return;
+    }
   }
 
   void _untrackEntry(String source) {
+    _undecodable.remove(source);
     final _RetainedEntry? removed = _entries.remove(source);
     if (removed != null) {
       _trackedBytes -= removed.bytes;
@@ -174,16 +203,8 @@ class OfflineAssetStore {
     }
     await _ensureReady();
     final manifest = await _manifest();
-    final record = await manifest.read(source);
-    if (record != null) {
-      final retained = _fileForRecord(record);
-      final Object? recordBytes = record['bytes'];
-      if (retained != null && recordBytes is int && await _matchesRecord(retained, record)) {
-        _trackEntry(source, retained, recordBytes, _nextAccessMicros());
-        return retained;
-      }
-      await _discardRecord(source, record, retained);
-    }
+    final File? retained = await _lookupRecord(source, manifest);
+    if (retained != null) return retained;
     try {
       // Files cached before stable keys existed sit under the raw URL, so try it after the stable key.
       final String? stableKey = stableCacheKey(source);
@@ -257,17 +278,9 @@ class OfflineAssetStore {
     await _ensureReady();
     final manifest = await _manifest();
     final result = <String, String>{};
-    for (final MapEntry<String, _RetainedEntry> entry in _entries.entries.toList()) {
-      final Map<String, Object?>? record = await manifest.read(entry.key);
-      if (record != null && await _matchesRecord(entry.value.file, record)) {
-        result[entry.key] = entry.value.file.path;
-      } else {
-        if (record != null) {
-          await _discardRecord(entry.key, record, entry.value.file);
-        } else {
-          _untrackEntry(entry.key);
-        }
-      }
+    for (final String source in _entries.keys.toList()) {
+      final File? file = await _lookupRecord(source, manifest, promote: false);
+      if (file != null) result[source] = file.path;
     }
     return result;
   }
@@ -292,6 +305,7 @@ class OfflineAssetStore {
     }
     _retains.clear();
     _entries.clear();
+    _undecodable.clear();
     _trackedBytes = 0;
     await _ensureReady();
     await _serialize(() async {
@@ -300,6 +314,7 @@ class OfflineAssetStore {
       await assets.create(recursive: true);
       await (await _manifest()).clear();
       _entries.clear();
+      _undecodable.clear();
       _trackedBytes = 0;
     });
   }
@@ -319,11 +334,7 @@ class OfflineAssetStore {
         oldRecordBytes is int &&
         suppliedFile.path == oldFile.path &&
         await _matchesRecord(oldFile, oldRecord!)) {
-      if (_entries.containsKey(source)) {
-        _touchEntry(source);
-      } else {
-        _trackEntry(source, oldFile, oldRecordBytes, _nextAccessMicros());
-      }
+      await _promote(source, oldFile, oldRecordBytes);
       return oldFile;
     }
     final sourceLength = await _validatedImageLength(suppliedFile);
@@ -336,23 +347,6 @@ class OfflineAssetStore {
       throw OfflineAssetStoreLimitException(maxRetainedBytes);
     }
 
-    // Evict least-recently-used entries in O(evicted) using incremental counters instead of scanning the directory.
-    final _RetainedEntry? existing = _entries[source];
-    final int replacedBytes = existing?.bytes ?? 0;
-    final bool replacing = existing != null;
-    while ((_entries.length - (replacing ? 1 : 0)) >= maxRetainedAssets ||
-        (_trackedBytes - replacedBytes + sourceLength) > maxRetainedBytes) {
-      String? victimKey;
-      for (final String key in _entries.keys) {
-        if (key != source) {
-          victimKey = key;
-          break;
-        }
-      }
-      if (victimKey == null) break;
-      await _evictEntry(manifest, victimKey);
-    }
-
     final assets = await _assetsDirectory(create: true);
     final int accessedAt = _nextAccessMicros();
     final basename = '${_sourceId(source)}-$accessedAt-${_fileId++}.asset';
@@ -363,6 +357,8 @@ class OfflineAssetStore {
       if (!await _verifiedFile(part) || await part.length() != sourceLength) {
         throw const FormatException('The retained asset copy is incomplete or invalid.');
       }
+      // Only now, because [suppliedFile] can itself be a retained file that this evicts.
+      await _makeRoom(manifest, source, sourceLength);
       await part.rename(destination.path);
       final relativePath = path.join('assets', basename);
       await manifest.write(source, <String, Object?>{
@@ -390,11 +386,23 @@ class OfflineAssetStore {
     return destination;
   }
 
-  Future<void> _evictEntry(DurableJsonStore manifest, String key) async {
-    final _RetainedEntry? victim = _entries.remove(key);
-    if (victim != null) {
-      _trackedBytes -= victim.bytes;
+  /// Evicts least-recently-used entries until [incomingBytes] for [source] fit, in O(evicted) with the running counters.
+  Future<void> _makeRoom(DurableJsonStore manifest, String source, int incomingBytes) async {
+    while (true) {
+      final _RetainedEntry? replaced = _entries[source];
+      final int others = _entries.length - (replaced == null ? 0 : 1);
+      if (others < maxRetainedAssets && _trackedBytes - (replaced?.bytes ?? 0) + incomingBytes <= maxRetainedBytes) {
+        return;
+      }
+      final String? victim = _entries.keys.where((String key) => key != source).firstOrNull;
+      if (victim == null) return;
+      await _evictEntry(manifest, victim);
     }
+  }
+
+  Future<void> _evictEntry(DurableJsonStore manifest, String key) async {
+    final _RetainedEntry? victim = _entries[key];
+    _untrackEntry(key);
     await manifest.delete(key);
     if (victim != null && await _isConfinedRetainedFile(victim.file) && await victim.file.exists()) {
       try {
@@ -544,6 +552,7 @@ class OfflineAssetStore {
         !await assets.exists() ||
         !await _isConfinedAssetsDirectory(assets)) {
       _entries.clear();
+      _undecodable.clear();
       _trackedBytes = 0;
       return;
     }
@@ -556,7 +565,9 @@ class OfflineAssetStore {
       final Object? recordBytes = entry.value['bytes'];
       if (file != null && recordBytes is int && await _matchesRecord(file, entry.value)) {
         final Object? rawAccessed = entry.value['accessedAt'];
-        final int accessedAt = rawAccessed is int ? rawAccessed : 0;
+        final int recordedAt = rawAccessed is int ? rawAccessed : 0;
+        final int touchedAt = (await file.stat()).modified.microsecondsSinceEpoch;
+        final int accessedAt = touchedAt > recordedAt ? touchedAt : recordedAt;
         if (accessedAt > _lastAccessMicros) _lastAccessMicros = accessedAt;
         liveFiles.add(path.normalize(file.path));
         loaded.add(
@@ -569,6 +580,7 @@ class OfflineAssetStore {
     }
     loaded.sort((a, b) => a.value.accessedAtMicros.compareTo(b.value.accessedAtMicros));
     _entries.clear();
+    _undecodable.clear();
     _trackedBytes = 0;
     for (final MapEntry<String, _RetainedEntry> entry in loaded) {
       _entries[entry.key] = entry.value;

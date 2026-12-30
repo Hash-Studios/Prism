@@ -79,22 +79,8 @@ class PrismHttpClient extends http.BaseClient {
       NetworkQualityMonitor.instance.recordRtt(rtt);
       reportPassiveNetworkOnline();
     }
-    int bytes = 0;
-    final Stream<List<int>> metered = response.stream.transform(
-      StreamTransformer<List<int>, List<int>>.fromHandlers(
-        handleData: (List<int> chunk, EventSink<List<int>> sink) {
-          bytes += chunk.length;
-          sink.add(chunk);
-        },
-        handleDone: (EventSink<List<int>> sink) {
-          stopwatch.stop();
-          NetworkQualityMonitor.instance.recordTransfer(bytes: bytes, elapsed: stopwatch.elapsed);
-          sink.close();
-        },
-      ),
-    );
     return http.StreamedResponse(
-      metered,
+      NetworkQualityMonitor.instance.measure(response.stream),
       response.statusCode,
       contentLength: response.contentLength,
       request: response.request ?? request,

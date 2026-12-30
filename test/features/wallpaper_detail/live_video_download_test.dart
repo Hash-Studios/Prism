@@ -312,4 +312,118 @@ void main() {
       );
     }, () => stalledClient);
   });
+
+  group('resume and cleanup', () {
+    const String url = 'https://cdn.example.com/resume-cases.mp4';
+    final List<int> body = List<int>.generate(100, (int i) => i);
+
+    Stream<List<int>> dropped() async* {
+      yield body.sublist(0, 40);
+      throw const SocketException('drop');
+    }
+
+    http.StreamedResponse firstPart() => http.StreamedResponse(
+      dropped(),
+      200,
+      contentLength: body.length,
+      headers: const <String, String>{'etag': '"v1"'},
+    );
+
+    http.StreamedResponse complete() =>
+        http.StreamedResponse(Stream<List<int>>.value(body), 200, contentLength: body.length);
+
+    /// Answers attempt 1 with a dropped download, then each later attempt with the next of [later].
+    MockClient clientFor(
+      List<http.BaseRequest> requests,
+      List<Future<http.StreamedResponse> Function(http.BaseRequest)> later,
+    ) => MockClient.streaming((http.BaseRequest request, _) async {
+      requests.add(request);
+      return requests.length == 1 ? firstPart() : later[requests.length - 2](request);
+    });
+
+    test('a short 206 with an unknown total restarts instead of saving a cut video', () async {
+      final List<http.BaseRequest> requests = <http.BaseRequest>[];
+      final MockClient client = clientFor(requests, <Future<http.StreamedResponse> Function(http.BaseRequest)>[
+        (_) async => http.StreamedResponse(
+          Stream<List<int>>.value(body.sublist(40, 60)),
+          206,
+          contentLength: 20,
+          headers: const <String, String>{'content-range': 'bytes 40-59/*'},
+        ),
+        (_) async => complete(),
+      ]);
+
+      await http.runWithClient(() async {
+        await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+        expect(await (await downloadLiveVideo(url)).readAsBytes(), body);
+      }, () => client);
+      expect(requests, hasLength(3));
+      expect(requests.last.headers.containsKey('Range'), isFalse);
+    });
+
+    test('a 416 whose body never ends does not block the restart', () async {
+      final StreamController<List<int>> stalled = StreamController<List<int>>();
+      final List<http.BaseRequest> requests = <http.BaseRequest>[];
+      final MockClient client = clientFor(requests, <Future<http.StreamedResponse> Function(http.BaseRequest)>[
+        (_) async => http.StreamedResponse(stalled.stream, 416),
+        (_) async => complete(),
+      ]);
+
+      await http.runWithClient(() async {
+        await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+        final File file = await downloadLiveVideo(url).timeout(const Duration(seconds: 5));
+        expect(await file.readAsBytes(), body);
+      }, () => client);
+    });
+
+    test('a refused response frees its connection', () async {
+      bool cancelled = false;
+      final StreamController<List<int>> unread = StreamController<List<int>>(onCancel: () => cancelled = true);
+      final MockClient client = MockClient.streaming((_, _) async => http.StreamedResponse(unread.stream, 403));
+
+      await http.runWithClient(() async {
+        await expectLater(downloadLiveVideo(url), throwsA(isA<HttpException>()));
+      }, () => client);
+      await pumpEventQueue();
+      expect(cancelled, isTrue);
+    });
+
+    test('a server that never answers has its request aborted', () async {
+      bool aborted = false;
+      final MockClient client = MockClient.streaming((http.BaseRequest request, _) {
+        unawaited((request as http.Abortable).abortTrigger!.then((_) => aborted = true));
+        return Completer<http.StreamedResponse>().future;
+      });
+
+      await http.runWithClient(() async {
+        await expectLater(
+          downloadLiveVideo(url, silenceTimeout: const Duration(milliseconds: 50)),
+          throwsA(isA<TimeoutException>()),
+        );
+      }, () => client);
+      await pumpEventQueue();
+      expect(aborted, isTrue);
+    });
+
+    test('a retry that fails before any answer keeps the bytes for the next tap', () async {
+      final List<http.BaseRequest> requests = <http.BaseRequest>[];
+      final MockClient client = clientFor(requests, <Future<http.StreamedResponse> Function(http.BaseRequest)>[
+        (_) async => throw const SocketException('no route'),
+        (_) async => http.StreamedResponse(
+          Stream<List<int>>.value(body.sublist(40)),
+          206,
+          contentLength: 60,
+          headers: const <String, String>{'content-range': 'bytes 40-99/100'},
+        ),
+      ]);
+
+      await http.runWithClient(() async {
+        await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+        await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+        expect(await (await downloadLiveVideo(url)).readAsBytes(), body);
+      }, () => client);
+      expect(requests.last.headers['Range'], 'bytes=40-');
+      expect(requests.last.headers['If-Range'], '"v1"');
+    });
+  });
 }

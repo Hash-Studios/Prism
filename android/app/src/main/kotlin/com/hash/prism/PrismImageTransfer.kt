@@ -12,13 +12,15 @@ import java.net.URL
 /** A transfer failure that a second request cannot fix. */
 internal class PermanentTransferException(message: String) : IOException(message)
 
-private class RangeNotSatisfiableException : IOException("HTTP 416")
+/** The kept bytes cannot be completed, so the image must be downloaded again from the start. */
+private class ResumeFailedException(message: String) : IOException(message)
 
 internal object PrismImageTransfer {
     // ponytail: wallpaper transfers are capped at 100 MiB; raise this if supported image providers need more.
     const val MAX_IMAGE_BYTES = 100L * 1024 * 1024
     private const val MAX_REDIRECTS = 5
     private const val HTTPS = "https"
+    private const val ACCEPT_ENCODING = "Accept-Encoding"
     private const val HTTP_RANGE_NOT_SATISFIABLE = 416
     private val redirectCodes = setOf(301, 302, 303, 307, 308)
     private val contentRangeRegex = Regex("^bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)$", RegexOption.IGNORE_CASE)
@@ -51,7 +53,7 @@ internal object PrismImageTransfer {
                 val code = connection.responseCode
                 if (code !in redirectCodes) {
                     val hasRange = requestHeaders.keys.any { it.equals("Range", ignoreCase = true) }
-                    if (hasRange && code == HTTP_RANGE_NOT_SATISFIABLE) throw RangeNotSatisfiableException()
+                    if (hasRange && code == HTTP_RANGE_NOT_SATISFIABLE) throw ResumeFailedException("HTTP 416")
                     if (code in 400..499) throw PermanentTransferException("HTTP $code")
                     val accepted = code == HttpURLConnection.HTTP_OK || (hasRange && code == HttpURLConnection.HTTP_PARTIAL)
                     if (!accepted) throw IOException("HTTP $code")
@@ -66,7 +68,9 @@ internal object PrismImageTransfer {
                     throw PermanentTransferException("Invalid redirect location")
                 }
                 if (url.protocol == HTTPS && next.protocol != HTTPS) throw PermanentTransferException("Insecure download redirect")
-                if (url.host != next.host || url.port != next.port || url.protocol != next.protocol) requestHeaders = emptyMap()
+                if (url.host != next.host || url.port != next.port || url.protocol != next.protocol) {
+                    requestHeaders = requestHeaders.filterKeys { it.equals(ACCEPT_ENCODING, ignoreCase = true) }
+                }
                 url = next
             } finally { if (!returned) connection.disconnect() }
         }
@@ -92,7 +96,7 @@ internal object PrismImageTransfer {
             try {
                 try {
                     downloadOnce(link, partFile, allowRange = true, validator = validator) { validator = it }
-                } catch (_: RangeNotSatisfiableException) {
+                } catch (_: ResumeFailedException) {
                     partFile.delete()
                     downloadOnce(link, partFile, allowRange = false, validator = null) {}
                 }
@@ -120,16 +124,13 @@ internal object PrismImageTransfer {
         return lastModified?.takeIf { it.isNotEmpty() }
     }
 
-    private fun isValidContentRange(header: String?, expectedStart: Long): Boolean {
-        if (header.isNullOrBlank()) return false
-        val match = contentRangeRegex.matchEntire(header.trim()) ?: return false
-        val start = match.groupValues[1].toLongOrNull() ?: return false
-        val end = match.groupValues[2].toLongOrNull() ?: return false
-        val rawTotal = match.groupValues[3]
-        val total = if (rawTotal == "*") null else rawTotal.toLongOrNull() ?: return false
-        if (start != expectedStart || end < start) return false
-        if (total != null && (total <= end || total > MAX_IMAGE_BYTES)) return false
-        return true
+    /** The full image size from a `Content-Range` that starts at [expectedStart], or null when it does not prove one. */
+    private fun contentRangeTotal(header: String?, expectedStart: Long): Long? {
+        val match = contentRangeRegex.matchEntire(header?.trim().orEmpty()) ?: return null
+        val start = match.groupValues[1].toLongOrNull() ?: return null
+        val end = match.groupValues[2].toLongOrNull() ?: return null
+        val total = match.groupValues[3].toLongOrNull() ?: return null
+        return total.takeIf { start == expectedStart && end >= start && total > end && total <= MAX_IMAGE_BYTES }
     }
 
     private fun downloadOnce(
@@ -140,28 +141,29 @@ internal object PrismImageTransfer {
         onValidator: (String?) -> Unit,
     ) {
         val existingBytes = if (allowRange && partFile.isFile) partFile.length() else 0L
-        val canResume = existingBytes in 1L until MAX_IMAGE_BYTES
-        val headers = if (canResume) {
-            buildMap {
+        // Without a validator the server cannot say that the image is still the one that the kept bytes came from.
+        val resumeValidator = validator?.takeIf { it.isNotBlank() && existingBytes in 1L until MAX_IMAGE_BYTES }
+        val canResume = resumeValidator != null
+        val headers = buildMap {
+            // A range counts encoded bytes, so the kept bytes must never be decoded ones.
+            put(ACCEPT_ENCODING, "identity")
+            if (resumeValidator != null) {
                 put("Range", "bytes=$existingBytes-")
-                if (!validator.isNullOrBlank()) put("If-Range", validator)
+                put("If-Range", resumeValidator)
             }
-        } else {
-            emptyMap()
         }
         val connection = openConnection(link, headers)
         try {
             extractValidator(connection)?.let(onValidator)
             val isPartial = canResume && connection.responseCode == HttpURLConnection.HTTP_PARTIAL
             val expected = connection.contentLengthLong
-            if (isPartial) {
-                if (!isValidContentRange(connection.getHeaderField("Content-Range"), existingBytes)) {
-                    throw IOException("Invalid Content-Range header")
-                }
-                if (expected >= 0 && existingBytes + expected > MAX_IMAGE_BYTES) {
-                    throw PermanentTransferException("Image exceeds 100 MiB")
-                }
-            } else if (expected > MAX_IMAGE_BYTES) {
+            val resumedTotal = if (isPartial) {
+                contentRangeTotal(connection.getHeaderField("Content-Range"), existingBytes)
+                    ?: throw ResumeFailedException("Invalid Content-Range header")
+            } else {
+                null
+            }
+            if (resumedTotal == null && expected > MAX_IMAGE_BYTES) {
                 throw PermanentTransferException("Image exceeds 100 MiB")
             }
             val maxRemaining = if (isPartial) MAX_IMAGE_BYTES - existingBytes else MAX_IMAGE_BYTES
@@ -174,6 +176,9 @@ internal object PrismImageTransfer {
             val unencoded = encoding.isNullOrBlank() || encoding.equals("identity", true)
             if (unencoded && expected >= 0 && written != expected) {
                 throw IOException("Incomplete image response")
+            }
+            if (resumedTotal != null && partFile.length() != resumedTotal) {
+                throw ResumeFailedException("Resumed image is incomplete")
             }
         } finally {
             connection.disconnect()
