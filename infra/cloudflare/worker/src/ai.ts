@@ -4,8 +4,8 @@ import {DUO_REVEAL_SPEC as duo, hasBannedDuoPhrase} from './duo_reveal_spec';
 import { verifyFirebaseIdTokenFromRequest } from './firebase_auth';
 import {
   applyByteRangeToBytes, applyByteRangeToResponse, computeWeakEtag, edgeCache, etagMatches, notModifiedResponse,
-  parseRangeHeaderSyntax, r2ObjectEtag, r2ObjectSize, r2RangeOption, rangeNotSatisfiableResponse, resolveByteRange,
-  sniffImageContentType,
+  parseRangeHeaderSyntax, r2ObjectEtag, r2ObjectSize, r2RangeOption, rangeNotSatisfiableResponse, rejectedRangeResponse,
+  resolveByteRange, sniffImageContentType,
 } from './http_cache';
 
 export interface AiEnvBindings {
@@ -1056,7 +1056,8 @@ async function handleAssetRead(
         });
         const etag = r2ObjectEtag(headObj);
         if (etag) errHeaders.set('etag', etag);
-        return rangeNotSatisfiableResponse(r2ObjectSize(headObj), errHeaders);
+        const rejected = rejectedRangeResponse(request, r2ObjectSize(headObj), errHeaders);
+        if (rejected != null) return rejected;
       }
 
       const r2Range = r2RangeOption(syntax);
@@ -1088,59 +1089,62 @@ async function handleAssetRead(
           });
           const etag = r2ObjectEtag(headObj);
           if (etag) errHeaders.set('etag', etag);
-          return rangeNotSatisfiableResponse(r2ObjectSize(headObj), errHeaders);
+          const rejected = rejectedRangeResponse(request, r2ObjectSize(headObj), errHeaders);
+          if (rejected != null) return rejected;
         }
-        if (rangedObject == null) {
+        if (rangedObject == null && !rangeRejectedByR2) {
           return assetNotFound(objectKey, env);
         }
-        const totalSize = r2ObjectSize(rangedObject);
-        const rangedMeta = (rangedObject as { range?: R2Range }).range;
-        let contentType = rangedObject.httpMetadata?.contentType;
-        let bufferedBytes: Uint8Array | undefined;
-        if (!isNonEmptyString(contentType)) {
-          if (rangedMeta == null) {
-            bufferedBytes = rangedObject.body instanceof Uint8Array
-              ? rangedObject.body
-              : new Uint8Array(await rangedObject.arrayBuffer());
-            contentType = sniffImageContentType(bufferedBytes) ?? fallbackType;
-          } else {
-            contentType = fallbackType;
-          }
-        }
-        const headers = new Headers({
-          'content-type': contentType,
-          'cache-control': rangedObject.httpMetadata?.cacheControl ?? ASSET_CACHE_CONTROL,
-          'accept-ranges': 'bytes',
-        });
-        const etag = r2ObjectEtag(rangedObject)
-          ?? (rangedMeta == null && (bufferedBytes ?? (rangedObject.body instanceof Uint8Array ? rangedObject.body : null)) != null
-            ? await computeWeakEtag((bufferedBytes ?? rangedObject.body) as Uint8Array)
-            : null);
-        if (etag) headers.set('etag', etag);
-        if (etagMatches(request.headers.get('if-none-match'), etag)) {
-          cancelStreamBody(rangedObject.body);
-          return notModifiedResponse(headers);
-        }
-        if (totalSize != null) {
-          const resolved = resolveByteRange(rangeHeader, totalSize, request.headers.get('if-range'), etag);
-          if (resolved.kind === 'unsatisfiable') {
-            cancelStreamBody(rangedObject.body);
-            return rangeNotSatisfiableResponse(resolved.totalSize, headers);
-          }
-          if (resolved.kind === 'partial') {
-            headers.set('content-range', `bytes ${resolved.start}-${resolved.end}/${resolved.totalSize}`);
-            headers.set('content-length', `${resolved.length}`);
-            if (rangedMeta != null) {
-              return new Response(rangedObject.body, { status: 206, headers });
+        if (rangedObject != null) {
+          const totalSize = r2ObjectSize(rangedObject);
+          const rangedMeta = (rangedObject as { range?: R2Range }).range;
+          let contentType = rangedObject.httpMetadata?.contentType;
+          let bufferedBytes: Uint8Array | undefined;
+          if (!isNonEmptyString(contentType)) {
+            if (rangedMeta == null) {
+              bufferedBytes = rangedObject.body instanceof Uint8Array
+                ? rangedObject.body
+                : new Uint8Array(await rangedObject.arrayBuffer());
+              contentType = sniffImageContentType(bufferedBytes) ?? fallbackType;
+            } else {
+              contentType = fallbackType;
             }
-            const bytes = bufferedBytes ?? (rangedObject.body instanceof Uint8Array
-              ? rangedObject.body
-              : new Uint8Array(await rangedObject.arrayBuffer()));
-            return new Response(bytes.subarray(resolved.start, resolved.end + 1), { status: 206, headers });
           }
+          const headers = new Headers({
+            'content-type': contentType,
+            'cache-control': rangedObject.httpMetadata?.cacheControl ?? ASSET_CACHE_CONTROL,
+            'accept-ranges': 'bytes',
+          });
+          const etag = r2ObjectEtag(rangedObject)
+            ?? (rangedMeta == null && (bufferedBytes ?? (rangedObject.body instanceof Uint8Array ? rangedObject.body : null)) != null
+              ? await computeWeakEtag((bufferedBytes ?? rangedObject.body) as Uint8Array)
+              : null);
+          if (etag) headers.set('etag', etag);
+          if (etagMatches(request.headers.get('if-none-match'), etag)) {
+            cancelStreamBody(rangedObject.body);
+            return notModifiedResponse(headers);
+          }
+          if (totalSize != null) {
+            const resolved = resolveByteRange(rangeHeader, totalSize, request.headers.get('if-range'), etag);
+            if (resolved.kind === 'unsatisfiable') {
+              cancelStreamBody(rangedObject.body);
+              return rangeNotSatisfiableResponse(resolved.totalSize, headers);
+            }
+            if (resolved.kind === 'partial') {
+              headers.set('content-range', `bytes ${resolved.start}-${resolved.end}/${resolved.totalSize}`);
+              headers.set('content-length', `${resolved.length}`);
+              if (rangedMeta != null) {
+                return new Response(rangedObject.body, { status: 206, headers });
+              }
+              const bytes = bufferedBytes ?? (rangedObject.body instanceof Uint8Array
+                ? rangedObject.body
+                : new Uint8Array(await rangedObject.arrayBuffer()));
+              return new Response(bytes.subarray(resolved.start, resolved.end + 1), { status: 206, headers });
+            }
+          }
+          // If-Range mismatch or unknown range unit: fall back to full 200 below.
+          cancelStreamBody(rangedObject.body);
         }
-        // If-Range mismatch or unknown range unit: fall back to full 200 below.
-        cancelStreamBody(rangedObject.body);
       }
     }
 

@@ -596,3 +596,28 @@ test("removeDesktopCompanion cleans both legacy .jpg and new .webp preview thumb
     });
   }
 });
+
+test("a retry that switches to WebP deletes the JPEG thumbnail of an earlier attempt", async (t) => {
+  const h = await setupCompanion(t);
+  assert.equal(await makeDesktopCompanion("walls/WALL1", h.deps), "ready");
+  const made = h.store.get("desktopCompanions/WALL1") as Doc;
+  const original = {kind: "private", object: (made.original as Doc).object};
+  const oldThumb = {kind: "preview", object: `previews/desktop-${"cd".repeat(32)}.jpg`};
+  h.store.set("walls/WALL1", studioWall());
+  h.store.set("desktopCompanions/WALL1", {status: "queued", attempts: 1, generationId: made.generationId,
+    pendingObjects: [original, oldThumb]});
+  let fail = true;
+  const deleted: string[] = [];
+  t.mock.method(R2Storage.prototype, "delete", async (_kind: string, object: string) => {
+    if (fail) throw new Error("R2 delete unavailable");
+    deleted.push(object);
+  });
+
+  await assert.rejects(makeDesktopCompanion("walls/WALL1", h.deps), /R2 delete unavailable/);
+  assert.equal(h.store.get("desktopCompanions/WALL1")?.status, "ready");
+  assert.deepEqual(h.store.get("desktopCompanions/WALL1")?.pendingObjects, [oldThumb]);
+  fail = false;
+  assert.equal(await makeDesktopCompanion("walls/WALL1", h.deps), "skipped");
+  assert.deepEqual(deleted, [oldThumb.object]);
+  assert.equal(h.store.get("desktopCompanions/WALL1")?.pendingObjects, undefined);
+});

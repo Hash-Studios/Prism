@@ -388,6 +388,21 @@ test("a committed approval notifies once before retired-file cleanup and retries
   assert.equal(store.get("desktopCompanions/WALL1")?.pendingObjects, undefined);
 });
 
+test("approving a creator companion deletes the WebP thumbnail of the Studio companion it replaces", async (t) => {
+  const {store, objects} = setup(t);
+  const webp = `previews/desktop-${"cd".repeat(32)}.webp`;
+  store.set("desktopCompanions/WALL1", {status: "ready", thumb: {object: webp}});
+  const deleted: string[] = [];
+  t.mock.method(R2Storage.prototype, "delete", async (_kind: string, object: string) => {
+    deleted.push(object);
+    objects.delete(object);
+  });
+  const {submissionId} = await submit(maker, await png(2560, 1600));
+  await review({submissionId, decision: "approve"});
+  assert.deepEqual(deleted, [webp]);
+  assert.equal(objects.size, 3);
+});
+
 test("retrying rejection cannot delete the files reused by a new pending submission", async (t) => {
   const {store, objects} = setup(t);
   const image = await png(2560, 1600);

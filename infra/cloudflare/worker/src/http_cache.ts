@@ -203,6 +203,12 @@ export function r2RangeOption(syntax: ParsedRangeSyntax): R2Range | undefined {
   return undefined;
 }
 
+/** RFC 9110 §13.1.5: `If-Range` needs a strong ETag match. A weak ETag or a date cannot be validated here. */
+function ifRangeMatches(ifRange: string, etag: string | null | undefined): boolean {
+  const value = ifRange.trim();
+  return value.startsWith('"') && value === etag;
+}
+
 /** Resolves an RFC 9110 byte range against `totalSize`, honoring `If-Range` ETag checks. */
 export function resolveByteRange(
   header: string | null,
@@ -210,13 +216,7 @@ export function resolveByteRange(
   ifRange?: string | null,
   etag?: string | null,
 ): ResolvedByteRange {
-  if (ifRange) {
-    const trimmedIfRange = ifRange.trim();
-    if ((trimmedIfRange.startsWith('"') || trimmedIfRange.startsWith('W/'))
-      && (!etag || !etagMatches(trimmedIfRange, etag))) {
-      return { kind: 'none' };
-    }
-  }
+  if (ifRange && !ifRangeMatches(ifRange, etag)) return { kind: 'none' };
   const syntax = parseRangeHeaderSyntax(header);
   if (syntax.kind === 'none') return { kind: 'none' };
   if (syntax.kind === 'invalid' || !Number.isSafeInteger(totalSize) || totalSize <= 0) {
@@ -247,6 +247,18 @@ export function rangeNotSatisfiableResponse(totalSize: number | null, sourceHead
   headers.set('accept-ranges', 'bytes');
   headers.set('content-range', `bytes */${totalSize != null && totalSize >= 0 ? totalSize : '*'}`);
   return new Response(null, { status: 416, headers });
+}
+
+/**
+ * The answer for a range that cannot be served: 304 when `If-None-Match` matches, null when `If-Range` does not match
+ * (the caller then sends the full 200), otherwise 416.
+ */
+export function rejectedRangeResponse(request: Request, totalSize: number | null, headers: Headers): Response | null {
+  const etag = headers.get('etag');
+  if (etagMatches(request.headers.get('if-none-match'), etag)) return notModifiedResponse(headers);
+  const ifRange = request.headers.get('if-range');
+  if (ifRange && !ifRangeMatches(ifRange, etag)) return null;
+  return rangeNotSatisfiableResponse(totalSize, headers);
 }
 
 /** Applies RFC 9110 Range handling to an in-memory Uint8Array payload, emitting 200, 206, or 416. */

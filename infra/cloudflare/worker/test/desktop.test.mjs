@@ -761,7 +761,7 @@ test('a background refresh that wallpaperPreview refuses drops the stored deskto
   }
 });
 
-test('desktop rendition negotiates WebP, forwards w=, supports Range 206/416, and downloads use mask.fieldPaths', async (t) => {
+test('desktop rendition negotiates WebP, ignores w=, supports Range 206/416, and downloads use mask.fieldPaths', async (t) => {
   const h = setup(t);
   h.state.previewWebp = true;
   const baseUrl = `/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`;
@@ -783,12 +783,20 @@ test('desktop rendition negotiates WebP, forwards w=, supports Range 206/416, an
   await h.flush();
   assert.equal(h.state.previewCalls.length, 2, 'WebP and JPEG keep distinct cache keys');
 
-  // Forward w= snapped to desktop preset.
+  // wallpaperPreview answers 400 to a desktop width, so w= is dropped and shares the full-size copy.
   const resized = await h.get(`${baseUrl}&w=900`, { accept: 'image/webp' });
   assert.equal(resized.status, 200);
-  await resized.arrayBuffer();
+  assert.equal(await resized.text(), 'WEBPBYTES-desktop');
   await h.flush();
-  assert.equal(new URL(h.state.previewCalls[2]).searchParams.get('w'), '960');
+  assert.ok(h.state.previewCalls.every((call) => !new URL(call).searchParams.has('w')));
+
+  // An explicit WebP refusal keeps JPEG.
+  for (const accept of ['image/webp;q=0,image/jpeg', 'image/jpeg, image/webp; q=0.0']) {
+    const refused = await h.get(baseUrl, { accept });
+    assert.equal(refused.headers.get('content-type'), 'image/jpeg', accept);
+    await refused.arrayBuffer();
+    await h.flush();
+  }
 
   // Range 206 and 416 on desktop rendition.
   const partial = await h.get(baseUrl, { accept: 'image/jpeg', range: 'bytes=0-3' });

@@ -122,7 +122,6 @@ const DOWNLOAD_DESKTOP_WALL_FIELDS = ['state', 'thumb', 'updatedAt', 'title', 'd
 const REFERRAL_COINS_FIELDS = ['award.referral'] as const;
 const REFERRAL_COINS_TTL_SECONDS = 300;
 const PREVIEW_WIDTH_PRESETS = [600, 1170, 1440, 2560] as const;
-const DESKTOP_WIDTH_PRESETS = [600, 960, 1280, 1440, 1920] as const;
 const DESKTOP_IMAGE_CACHE_CONTROL = 'private, max-age=60, must-revalidate';
 const DESKTOP_THUMB_WIDTH = 960;
 const DESKTOP_THUMB_HEIGHT = 600;
@@ -146,7 +145,7 @@ type Route =
   | { kind: 'sitemap'; name: string }
   | { kind: 'og'; id: string }
   | { kind: 'preview'; id: string; width?: number }
-  | { kind: 'desktop-image'; id: string; version: string | null; width?: number }
+  | { kind: 'desktop-image'; id: string; version: string | null }
   | { kind: 'download'; id: string; file: DownloadKind }
   | { kind: 'style'; hash: string }
   | { kind: 'redirect'; location: string }
@@ -269,12 +268,11 @@ function matchRoute(url: URL): Route | null {
   if (desktopImage) {
     // The version is part of the cache key, so a value such as "../../wall/ID" must not reach it.
     const version = url.searchParams.get('v') ?? '';
-    const width = parseRequestedWidth(url.searchParams.get('w'), DESKTOP_WIDTH_PRESETS);
+    // `w` is ignored: wallpaperPreview makes one size per desktop variant and answers 400 to a desktop width.
     return {
       kind: 'desktop-image',
       id: desktopImage[1],
       version: DESKTOP_VERSION.test(version) ? version : null,
-      ...(width ? { width } : {}),
     };
   }
   const download = /^\/api\/catalog\/download\/([A-Za-z0-9_-]{1,200})\/(phone|desktop|desktop-16x9)\.jpg$/.exec(path);
@@ -316,7 +314,12 @@ function parseRequestedWidth(raw: string | null, presets: readonly number[]): nu
 }
 
 function wantsWebpPreview(request: Request): boolean {
-  return /\bimage\/webp\b/i.test(request.headers.get('accept') ?? '');
+  return (request.headers.get('accept') ?? '').split(',').some((part) => {
+    const [type, ...params] = part.toLowerCase().split(';').map((item) => item.trim());
+    if (type !== 'image/webp') return false;
+    const quality = params.find((param) => param.startsWith('q='));
+    return quality == null || Number(quality.slice(2)) > 0;
+  });
 }
 
 /** Only the parsed route names the cache entry, never the raw URL: query strings and headers cannot pick a copy. */
@@ -326,7 +329,7 @@ function cacheKeyOf(route: Route, acceptWebp = false): string {
     case 'preview': return `preview/${route.id}/${acceptWebp ? 'webp' : 'jpeg'}${route.width ? `/w${route.width}` : ''}`;
     case 'folder': case 'og': return `${route.kind}/${route.id}`;
     case 'folders': return 'folders';
-    case 'desktop-image': return `${route.kind}/${route.id}/${route.version ?? 'unversioned'}${acceptWebp ? '/webp' : ''}${route.width ? `/w${route.width}` : ''}`;
+    case 'desktop-image': return `${route.kind}/${route.id}/${route.version ?? 'unversioned'}${acceptWebp ? '/webp' : ''}`;
     case 'hub': return `hub/${route.list}/${route.slug}/${route.page}`;
     case 'desktop-hub': return `desktop-hub/${route.list}/${route.page}`;
     case 'download': return `download/${route.id}/${route.file}`;
@@ -492,7 +495,7 @@ async function render(
     case 'sitemap': return renderSitemap(route.name, env);
     case 'og': return renderOgImage(route.id, request, env, limitOgRender);
     case 'preview': return renderPreview(route.id, acceptWebp, env, checkedWall, route.width);
-    case 'desktop-image': return renderDesktopImage(route.id, acceptWebp, env, checkedWall, route.width);
+    case 'desktop-image': return renderDesktopImage(route.id, acceptWebp, env, checkedWall);
     default: return renderMissing(404, 'page', env);
   }
 }
@@ -1342,12 +1345,12 @@ async function renderPreview(
 
 /** The desktop web rendition, shown in the wall page's desktop mock. Same gate as the phone preview. */
 async function renderDesktopImage(
-  id: string, acceptWebp: boolean, env: CatalogEnv, wall: WebWall | undefined, width?: number,
+  id: string, acceptWebp: boolean, env: CatalogEnv, wall: WebWall | undefined,
 ): Promise<Response> {
   if (!wall?.thumb || !wall.desktop) {
     return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
   }
-  const response = await fetchRendition(id, wall, 'desktop', env, acceptWebp, true, width);
+  const response = await fetchRendition(id, wall, 'desktop', env, acceptWebp, true);
   const contentType = response?.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'image/webp'
     ? 'image/webp'
     : 'image/jpeg';

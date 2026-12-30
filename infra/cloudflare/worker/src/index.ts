@@ -4,7 +4,7 @@ import { creatorPagePath, handleCatalogRequest, hasLiveWallPage, referralCoins }
 import { handleAgentRequest } from './agent';
 import {
   applyByteRangeToResponse, computeWeakEtag, edgeCache, etagMatches, notModifiedResponse,
-  parseRangeHeaderSyntax, r2ObjectEtag, r2ObjectSize, r2RangeOption, rangeNotSatisfiableResponse, resolveByteRange,
+  parseRangeHeaderSyntax, r2ObjectEtag, r2ObjectSize, r2RangeOption, rejectedRangeResponse, resolveByteRange,
   utf8ByteLength,
 } from './http_cache';
 import { handleLegacyThumbRequest } from './legacy_thumbs';
@@ -1505,7 +1505,8 @@ async function fetchOgImageFromStorage(
         });
         const etag = r2ObjectEtag(headObj);
         if (etag) errHeaders.set('etag', etag);
-        return rangeNotSatisfiableResponse(r2ObjectSize(headObj), errHeaders);
+        const rejected = rejectedRangeResponse(request, r2ObjectSize(headObj), errHeaders);
+        if (rejected != null) return rejected;
       }
       const r2Range = r2RangeOption(syntax);
       if (r2Range != null) {
@@ -1535,43 +1536,46 @@ async function fetchOgImageFromStorage(
           });
           const etag = r2ObjectEtag(headObj);
           if (etag) errHeaders.set('etag', etag);
-          return rangeNotSatisfiableResponse(r2ObjectSize(headObj), errHeaders);
+          const rejected = rejectedRangeResponse(request, r2ObjectSize(headObj), errHeaders);
+          if (rejected != null) return rejected;
         }
-        if (rangedObject == null) return null;
-        const headers = new Headers({
-          'content-type': rangedObject.httpMetadata?.contentType ?? ogContentType(record.version),
-          'cache-control': rangedObject.httpMetadata?.cacheControl ?? 'public, max-age=31536000, immutable',
-          'accept-ranges': 'bytes',
-        });
-        const rangedMeta = (rangedObject as { range?: R2Range }).range;
-        const etag = r2ObjectEtag(rangedObject)
-          ?? (rangedMeta == null && rangedObject.body instanceof Uint8Array
-            ? await computeWeakEtag(rangedObject.body)
-            : null);
-        if (etag) headers.set('etag', etag);
-        const totalSize = r2ObjectSize(rangedObject);
-        if (totalSize != null) {
-          const resolved = resolveByteRange(rangeHeader, totalSize, request.headers.get('if-range'), etag);
-          if (resolved.kind === 'unsatisfiable') {
-            if (rangedObject.body != null && typeof (rangedObject.body as ReadableStream).cancel === 'function') {
-              (rangedObject.body as ReadableStream).cancel().catch(() => undefined);
+        if (rangedObject == null && !rangeRejectedByR2) return null;
+        if (rangedObject != null) {
+          const headers = new Headers({
+            'content-type': rangedObject.httpMetadata?.contentType ?? ogContentType(record.version),
+            'cache-control': rangedObject.httpMetadata?.cacheControl ?? 'public, max-age=31536000, immutable',
+            'accept-ranges': 'bytes',
+          });
+          const rangedMeta = (rangedObject as { range?: R2Range }).range;
+          const etag = r2ObjectEtag(rangedObject)
+            ?? (rangedMeta == null && rangedObject.body instanceof Uint8Array
+              ? await computeWeakEtag(rangedObject.body)
+              : null);
+          if (etag) headers.set('etag', etag);
+          const totalSize = r2ObjectSize(rangedObject);
+          if (totalSize != null) {
+            const resolved = resolveByteRange(rangeHeader, totalSize, request.headers.get('if-range'), etag);
+            if (resolved.kind === 'unsatisfiable') {
+              if (rangedObject.body != null && typeof (rangedObject.body as ReadableStream).cancel === 'function') {
+                (rangedObject.body as ReadableStream).cancel().catch(() => undefined);
+              }
+              return rejectedRangeResponse(request, resolved.totalSize, headers);
             }
-            return rangeNotSatisfiableResponse(resolved.totalSize, headers);
-          }
-          if (resolved.kind === 'partial') {
-            headers.set('content-range', `bytes ${resolved.start}-${resolved.end}/${resolved.totalSize}`);
-            headers.set('content-length', `${resolved.length}`);
-            if (rangedMeta != null) {
-              return new Response(rangedObject.body, { status: 206, headers });
+            if (resolved.kind === 'partial') {
+              headers.set('content-range', `bytes ${resolved.start}-${resolved.end}/${resolved.totalSize}`);
+              headers.set('content-length', `${resolved.length}`);
+              if (rangedMeta != null) {
+                return new Response(rangedObject.body, { status: 206, headers });
+              }
+              const bytes = rangedObject.body instanceof Uint8Array
+                ? rangedObject.body
+                : new Uint8Array(await rangedObject.arrayBuffer());
+              return new Response(bytes.subarray(resolved.start, resolved.end + 1), { status: 206, headers });
             }
-            const bytes = rangedObject.body instanceof Uint8Array
-              ? rangedObject.body
-              : new Uint8Array(await rangedObject.arrayBuffer());
-            return new Response(bytes.subarray(resolved.start, resolved.end + 1), { status: 206, headers });
           }
-        }
-        if (rangedObject.body != null && typeof (rangedObject.body as ReadableStream).cancel === 'function') {
-          (rangedObject.body as ReadableStream).cancel().catch(() => undefined);
+          if (rangedObject.body != null && typeof (rangedObject.body as ReadableStream).cancel === 'function') {
+            (rangedObject.body as ReadableStream).cancel().catch(() => undefined);
+          }
         }
       }
     }

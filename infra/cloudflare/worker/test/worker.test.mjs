@@ -5141,6 +5141,55 @@ test('GET /api/ai/charges/{txId} recovers a succeeded generation for its owner b
   }
 });
 
+test('conditional headers are checked before a range is refused, and If-Range needs a strong ETag', async () => {
+  const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+  const etag = '"new"';
+  const code = 'CnAbCdEf';
+  const meta = { size: 4, httpEtag: etag, httpMetadata: { contentType: 'image/jpeg' } };
+  for (const refuses of [true, false]) {
+    const bucket = {
+      async head() { return meta; },
+      async get(_key, options) {
+        const range = options?.range;
+        if (range == null) return { ...meta, body: payload };
+        if (range.offset >= 4) {
+          if (refuses) throw new Error('get: The requested range is not satisfiable (10039)');
+          return { ...meta, range, body: new Uint8Array(0) };
+        }
+        return { ...meta, range, body: payload.subarray(range.offset, range.offset + (range.length ?? 4)) };
+      },
+    };
+    const env = workerEnv({
+      AI_IMAGES: bucket,
+      OG_IMAGES: bucket,
+      LINKS_KV: new MemoryKv([storedLink(code, 'share', '/share?id=W1&source=prism&provider=Prism', {
+        title: 'Sunset', description: 'Nice', image_source_url: '', provider: 'Prism', wall_id: 'W1',
+      }, { version: 2, og_storage: 'r2', og_image_path: `/og/${code}.jpg` })]),
+    });
+    for (const path of ['api/ai/assets/ai/thumb/gen_cond.jpg', `og/${code}.jpg`]) {
+      const get = (headers) => worker.fetch(new Request(`https://prismwalls.com/${path}`, { headers }), env,
+        { waitUntil() {} });
+      for (const range of ['bytes=9-', 'bytes=3-1']) {
+        const label = `${path} ${range} refuses=${refuses}`;
+        assert.equal((await get({ range })).status, 416, label);
+        assert.equal((await get({ range, 'if-range': etag })).status, 416, label);
+        const matched = await get({ range, 'if-none-match': etag });
+        assert.equal(matched.status, 304, label);
+        assert.equal(matched.headers.get('etag'), etag, label);
+        const replaced = await get({ range, 'if-range': '"old"' });
+        assert.equal(replaced.status, 200, label);
+        assert.deepEqual(new Uint8Array(await replaced.arrayBuffer()), payload, label);
+      }
+      assert.equal((await get({ range: 'bytes=1-2', 'if-range': etag })).status, 206, path);
+      for (const ifRange of ['W/"new"', 'Wed, 21 Oct 2015 07:28:00 GMT', '"old"']) {
+        const full = await get({ range: 'bytes=1-2', 'if-range': ifRange });
+        assert.equal(full.status, 200, `${path} ${ifRange}`);
+        assert.equal((await full.arrayBuffer()).byteLength, 4, `${path} ${ifRange}`);
+      }
+    }
+  }
+});
+
 test('RFC 9110 Range 206 and 416 work on /api/ai/assets/* (R2 native range, edge cache, KV), /api/legacy-thumbs/*, and /og/*', async () => {
   const cache = new MemoryCache();
   const hadCaches = 'caches' in globalThis;
