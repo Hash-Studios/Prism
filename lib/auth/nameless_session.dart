@@ -23,6 +23,10 @@ abstract final class NamelessSession {
   static const Set<String> _turnedOffCodes = <String>{'operation-not-allowed', 'admin-restricted-operation'};
 
   static Future<bool>? _inFlight;
+
+  /// The request to Firebase, which can outlive the attempt that made it. A second request beside it would make a second
+  /// account, and the slower one would replace the account that the app already uses. So the next try waits for this one.
+  static Future<UserCredential>? _request;
   static bool _turnedOff = false;
   static int _realSignIns = 0;
 
@@ -39,6 +43,7 @@ abstract final class NamelessSession {
   @visibleForTesting
   static void reset() {
     _inFlight = null;
+    _request = null;
     _turnedOff = false;
     _realSignIns = 0;
     authOverride = null;
@@ -108,7 +113,7 @@ abstract final class NamelessSession {
       if (existing != null && !existing.isAnonymous) return false;
       User? user = existing;
       if (user == null) {
-        final Future<UserCredential> signIn = auth.signInAnonymously();
+        final Future<UserCredential> signIn = _request ??= auth.signInAnonymously().whenComplete(() => _request = null);
         try {
           user = (await signIn.timeout(_limit)).user;
         } on TimeoutException {

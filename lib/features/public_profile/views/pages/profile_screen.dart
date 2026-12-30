@@ -81,6 +81,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _viewerRevision = 0;
   bool _sessionSyncScheduled = false;
   late String _profileIdentifier = widget.profileIdentifier ?? app_state.prismUser.id;
+
+  /// True when the page opened as the viewer's own profile before they had an account. The avatar passes the id of the
+  /// guest or the nameless session, and that id is not theirs any more after sign-in.
+  late final bool _followsViewer;
   late Stream<PublicProfileEntity?> _profileStream = _watchProfile();
   UserBlockRepository? _blocks;
   Stream<BlockedCreators>? _blockedCreatorsStream;
@@ -95,7 +99,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _viewerKey = viewerKey;
       _viewerRevision++;
       _profileBloc = null;
-      if (widget.profileIdentifier == null) _profileIdentifier = user.id;
+      if (_followsViewer) _profileIdentifier = user.id;
       _profileStream = _watchProfile();
     });
     unawaited(previousBloc?.close());
@@ -141,6 +145,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _viewerKey = _viewerKeyFor(app_state.prismUser);
+    _followsViewer = widget.profileIdentifier == null || (!app_state.prismUser.hasAccount && _isOwnProfile);
     _contentLoadTracker.start();
     _dwell
       ..attach()

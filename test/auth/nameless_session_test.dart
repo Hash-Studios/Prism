@@ -275,6 +275,46 @@ void main() {
     });
   });
 
+  test('a try after the time limit waits for the same request, so there is never a second account', () {
+    // The setup after the request starts background work, which must not live in the fake clock.
+    firestore.readError = StateError('offline');
+    fakeAsync((async) {
+      auth.gate = Completer<void>();
+      unawaited(NamelessSession.ensure(source: 'test'));
+      async.elapse(const Duration(seconds: 11));
+
+      bool? made;
+      unawaited(NamelessSession.ensure(source: 'test').then((bool value) => made = value));
+      async.flushMicrotasks();
+      expect(auth.attempts, 1);
+
+      auth.gate!.complete();
+      async.elapse(const Duration(seconds: 1));
+      expect(made, isFalse);
+      expect(auth.user?.uid, 'phone');
+      expect(auth.attempts, 1);
+    });
+  });
+
+  test('a request that failed after the time limit does not block the next try', () {
+    firestore.readError = StateError('offline');
+    fakeAsync((async) {
+      auth
+        ..gate = Completer<void>()
+        ..error = FirebaseAuthException(code: 'network-request-failed');
+      unawaited(NamelessSession.ensure(source: 'test'));
+      async.elapse(const Duration(seconds: 11));
+      auth.gate!.complete();
+      async.flushMicrotasks();
+
+      auth.error = null;
+      unawaited(NamelessSession.ensure(source: 'test'));
+      async.elapse(const Duration(seconds: 1));
+      expect(auth.attempts, 2);
+      expect(auth.user?.uid, 'phone');
+    });
+  });
+
   test('no attempt starts while a real sign-in runs, so that sign-in stays the current one', () async {
     late SignInSession signIn;
     late bool made;

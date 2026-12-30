@@ -334,6 +334,27 @@ void main() {
     },
   );
 
+  testWidgets('the profile a nameless person opened becomes their own profile after sign-in', (tester) async {
+    await sessions.replaceCurrentUser(app_state.prismUser = profileUser(id: 'phone')..nameless = true);
+    await pumpScreen(tester, identifier: 'phone');
+    expect(find.text('Sign in to use your profile'), findsOneWidget);
+
+    await sessions.replaceCurrentUser(app_state.prismUser = profileUser(id: 'signed-in', username: 'signed_in'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text('@signed_in'), findsOneWidget);
+    expect(repository.watchedIdentifiers.last, 'signed-in');
+  });
+
+  testWidgets("another user's profile stays open when a nameless person signs in", (tester) async {
+    await sessions.replaceCurrentUser(app_state.prismUser = profileUser(id: 'phone')..nameless = true);
+    await pumpScreen(tester, identifier: 'u2');
+    await sessions.replaceCurrentUser(app_state.prismUser = profileUser(id: 'signed-in'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(repository.watchedIdentifiers, everyElement('u2'));
+  });
+
   testWidgets("a guest sees another user's profile, not the sign-in prompt", (tester) async {
     app_state.prismUser = profileUser(loggedIn: false);
 

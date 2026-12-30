@@ -9,10 +9,12 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/moods/biz/gallery_walls_cubit.dart';
 import 'package:Prism/features/moods/views/pages/gallery_screen.dart';
+import 'package:Prism/features/wall_requests/biz/wall_request_sheet_cubit.dart';
 import 'package:Prism/features/wall_requests/biz/wall_requests_cubit.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:Prism/features/wall_requests/views/pages/wall_requests_page.dart';
 import 'package:Prism/features/wall_requests/views/widgets/wall_request_row.dart';
+import 'package:Prism/features/wall_requests/views/widgets/wall_request_sheet.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:bloc_test/bloc_test.dart';
@@ -28,6 +30,8 @@ import '../../../support/fake_app_analytics.dart';
 class _MockWallRequestsCubit extends MockCubit<WallRequestsState> implements WallRequestsCubit {}
 
 class _MockGalleryCubit extends MockCubit<GalleryWallsState> implements GalleryWallsCubit {}
+
+class _MockSheetCubit extends MockCubit<WallRequestSheetState> implements WallRequestSheetCubit {}
 
 WallRequest _request({
   String id = 'r1',
@@ -260,6 +264,45 @@ void main() {
 
     verify(() => cubit.load(WallRequestTab.top)).called(2);
   });
+
+  for (final bool signsIn in <bool>[true, false]) {
+    testWidgets(
+      'closing the request sheet ${signsIn ? 'after a sign-in reloads every loaded list' : 'reloads nothing'}',
+      (tester) async {
+        final _MockSheetCubit sheet = _MockSheetCubit();
+        whenListen(sheet, const Stream<WallRequestSheetState>.empty(), initialState: const WallRequestSheetEditing());
+        when(() => sheet.close()).thenAnswer((_) async {});
+        getIt.registerFactory<WallRequestSheetCubit>(() => sheet);
+        addTearDown(() => getIt.unregister<WallRequestSheetCubit>());
+        stub(
+          _state(
+            tabs: <WallRequestTab, WallRequestsTabState>{
+              WallRequestTab.top: WallRequestsTabLoaded(<WallRequest>[_request()]),
+            },
+          ),
+        );
+        await pumpPage(tester);
+        clearInteractions(cubit);
+
+        await tester.tap(find.text('Request a wall'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        if (signsIn) {
+          app_state.prismUser = app_constants.createGuestPrismUser()
+            ..id = 'account'
+            ..loggedIn = true;
+        }
+        Navigator.of(tester.element(find.byType(WallRequestSheetBody))).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+
+        for (final WallRequestTab tab in <WallRequestTab>[WallRequestTab.top, WallRequestTab.filled]) {
+          signsIn ? verify(() => cubit.load(tab)).called(1) : verifyNever(() => cubit.load(tab));
+        }
+        verifyNever(() => cubit.load(WallRequestTab.newest));
+      },
+    );
+  }
 
   testWidgets('a rejected row upvote shows the localized account-age error', (tester) async {
     app_state.prismUser.loggedIn = true;

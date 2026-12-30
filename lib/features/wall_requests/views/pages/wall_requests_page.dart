@@ -100,12 +100,15 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
     unawaited(context.read<WallRequestsCubit>().load(tab));
   }
 
+  /// Votes belong to the account, so every list that is already here is wrong after a sign-in.
+  Future<void> _reloadAll(WallRequestsCubit cubit) => Future.wait(_requested.map(cubit.load));
+
   void _vote(WallRequestsCubit cubit, WallRequest request, WallRequestTab tab) {
     if (!app_state.prismUser.hasAccount) {
       toasts.info(context.l10n.wallRequestSignIn);
       unawaited(
         googleSignInPopUp(context, () {
-          unawaited(cubit.load(tab));
+          unawaited(_reloadAll(cubit));
         }),
       );
       return;
@@ -114,9 +117,13 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
   }
 
   Future<void> _ask() async {
+    final WallRequestsCubit cubit = context.read<WallRequestsCubit>();
+    final String viewer = app_state.prismUser.id;
     final WallRequest? request = await showWallRequestSheet(context, source: WallRequestSourceValue.requestsPage);
-    if (request == null || !mounted) return;
-    context.read<WallRequestsCubit>().insertOrUpdate(request);
+    if (!mounted) return;
+    // The sheet has its own sign-in, also for someone who then closes it.
+    if (app_state.prismUser.id != viewer) await _reloadAll(cubit);
+    if (request != null) cubit.insertOrUpdate(request);
   }
 
   @override

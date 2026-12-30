@@ -393,6 +393,24 @@ void main() {
     expect(find.text(OnboardingV2ShellRoute.name), findsOneWidget);
   });
 
+  testWidgets('an obsolete result during the wait for a session keeps the update screen', (tester) async {
+    app_state.prismUser = createGuestPrismUser();
+    final Completer<bool> session = Completer<bool>();
+    NamelessSession.startForTesting = () => session.future;
+    addTearDown(NamelessSession.reset);
+    await pumpApp(tester);
+
+    await finishBootstrap(tester, Result.success(_config('99.0.0')));
+    expect(find.byType(OldVersion), findsOneWidget);
+    session.complete(true);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    expect(find.byType(OldVersion), findsOneWidget);
+    expect(router.topRoute.name, SplashWidgetRoute.name);
+  });
+
   testWidgets('someone who signed out gets the welcome page, not a nameless session', (tester) async {
     app_state.prismUser = createGuestPrismUser();
     await store.set(PersistenceKeys.settings(OnboardingV2Keys.onboardedNew), false);

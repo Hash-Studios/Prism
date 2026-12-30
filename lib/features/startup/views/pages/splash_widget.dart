@@ -148,6 +148,11 @@ class _SplashWidgetState extends State<SplashWidget> {
     );
     final bool startedNameless = showOnboarding && !effectiveDebugForce && await _startNameless();
     if (!context.mounted) return;
+    // Bootstrap can end during the wait for the session. The update screen shows here, so stay.
+    if (context.read<StartupBloc>().state.isObsoleteVersion) {
+      _navigated = false;
+      return;
+    }
     if (showOnboarding && !startedNameless) {
       _debugOnboardingShownThisSession = true;
       if (!kReleaseMode) {
