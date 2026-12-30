@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
@@ -110,18 +111,28 @@ class _QuizImages {
   _QuizImages(BuildContext context, {required double tileWidth})
     : _cacheWidth = (tileWidth * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, maxWallpaperDecodeSide);
 
+  static const int _compactPreviewWidth = 600;
+
   final int _cacheWidth;
 
   ImageProvider thumbnail(QuizWall wall) => _sized(wall.item.thumbnailUrl, PrismImageCache.instance);
 
-  /// Tile-appropriate sharp preview: a Pexels tile gets a [pexelsTilePreviewWidth]-wide Imgix preview, sharp on
-  /// tablet tiles, without the multi-MB raw original.
-  ImageProvider full(QuizWall wall) {
+  /// Tile-appropriate sharp preview URL and cache manager: Pexels gets a [pexelsTilePreviewWidth]-wide Imgix preview,
+  /// Prism gets a 600 px WebP server preview.
+  ({String url, BaseCacheManager cache}) fullTarget(QuizWall wall) {
     if (wall.item case PexelsFeedItem(:final wallpaper)) {
-      return _sized(pexelsTilePreviewUrl(wall.item.fullUrl, large2x: wallpaper.src?.large2x), PrismImageCache.instance);
+      return (
+        url: pexelsTilePreviewUrl(wall.item.fullUrl, large2x: wallpaper.src?.large2x).trim(),
+        cache: PrismImageCache.instance,
+      );
     }
-    return _sized(WallpaperDisplaySource.of(wall.item).bestLink, PrismFullImageCache.instance);
+    return (
+      url: WallpaperDisplaySource.of(wall.item, previewWidth: _compactPreviewWidth).bestLink.trim(),
+      cache: PrismFullImageCache.instance,
+    );
   }
+
+  ImageProvider sizedFile(File file) => ResizeImage(FileImage(file), width: _cacheWidth);
 
   ImageProvider _sized(String url, BaseCacheManager cache) =>
       ResizeImage(CachedNetworkImageProvider(url.trim(), cacheManager: cache), width: _cacheWidth);
@@ -406,7 +417,7 @@ class _WallChoice extends StatelessWidget {
                   children: <Widget>[
                     ColoredBox(color: cs.surfaceContainerHighest),
                     _FadeInImage(image: images.thumbnail(wall), duration: fast),
-                    if (!LowDataMode.enabled.value) _FadeInImage(image: images.full(wall), duration: fast),
+                    if (!LowDataMode.enabled.value) _CachedFullFadeInImage(wall: wall, images: images, duration: fast),
                     PositionedDirectional(
                       top: PrismSpace.sm,
                       end: PrismSpace.sm,
@@ -439,6 +450,88 @@ class _WallChoice extends StatelessWidget {
   static const double _passedOpacity = 0.4;
   static const double _passedScale = 0.96;
   static const double _badgeSize = 32;
+}
+
+class _CachedFullFadeInImage extends StatefulWidget {
+  const _CachedFullFadeInImage({required this.wall, required this.images, required this.duration});
+
+  final QuizWall wall;
+  final _QuizImages images;
+  final Duration duration;
+
+  @override
+  State<_CachedFullFadeInImage> createState() => _CachedFullFadeInImageState();
+}
+
+class _CachedFullFadeInImageState extends State<_CachedFullFadeInImage> {
+  File? _cachedFile;
+  bool _resolved = false;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkCache();
+  }
+
+  @override
+  void didUpdateWidget(_CachedFullFadeInImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.wall.key != widget.wall.key || oldWidget.images._cacheWidth != widget.images._cacheWidth) {
+      _checkCache();
+    }
+  }
+
+  void _checkCache() {
+    final int generation = ++_generation;
+    final ({String url, BaseCacheManager cache}) target = widget.images.fullTarget(widget.wall);
+    _cachedFile = null;
+    if (target.url.isEmpty) {
+      _resolved = true;
+      return;
+    }
+    final File? syncCached = PrismFullImageCache.getCachedFileSync(target.url);
+    if (syncCached != null && syncCached.existsSync()) {
+      _cachedFile = syncCached;
+      _resolved = true;
+      return;
+    }
+    if (identical(target.cache, PrismFullImageCache.instance) && PrismFullImageCache.hasSyncIndex) {
+      PrismFullImageCache.warmIndex();
+      _resolved = true;
+      return;
+    }
+    final Future<FileInfo?> lookup;
+    try {
+      lookup = target.cache.getFileFromCache(target.url);
+    } catch (_) {
+      _resolved = true;
+      return;
+    }
+    _resolved = false;
+    unawaited(
+      lookup.then<File?>((FileInfo? info) => info?.file).catchError((Object _) => null).then((File? file) {
+        if (!mounted || generation != _generation) return;
+        final File? existing = file != null && file.existsSync() ? file : null;
+        setState(() {
+          _cachedFile = existing;
+          _resolved = true;
+        });
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_resolved) return const SizedBox.shrink();
+    final File? cachedFile = _cachedFile;
+    if (cachedFile != null) {
+      return _FadeInImage(image: widget.images.sizedFile(cachedFile), duration: widget.duration);
+    }
+    final ({String url, BaseCacheManager cache}) target = widget.images.fullTarget(widget.wall);
+    if (target.url.isEmpty) return const SizedBox.shrink();
+    return _FadeInImage(image: widget.images._sized(target.url, target.cache), duration: widget.duration);
+  }
 }
 
 class _FadeInImage extends StatelessWidget {

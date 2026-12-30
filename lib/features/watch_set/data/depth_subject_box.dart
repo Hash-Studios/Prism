@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/utils/url_utils.dart';
 import 'package:Prism/features/wallpaper_detail/domain/entities/crop_spec.dart';
 import 'package:Prism/logger/logger.dart';
 
@@ -57,6 +60,17 @@ PixelRect? subjectBoxFromDepth(
   );
 }
 
+Future<File> _resolveDepthMapFile(String mapUrl) async {
+  if (!isValidNetworkUrl(mapUrl)) {
+    return WallpaperService.resolveToLocalFile(mapUrl);
+  }
+  try {
+    final File? cached = (await PrismImageCache.instance.getFileFromCache(mapUrl))?.file;
+    if (cached != null && await cached.exists()) return cached;
+  } catch (_) {}
+  return PrismImageCache.instance.getSingleFile(mapUrl);
+}
+
 /// [subjectBoxFromDepth] for the depth map at [mapUrl]. Null when the map does not load in time or is flat.
 Future<PixelRect?> loadDepthSubjectBox(
   String mapUrl, {
@@ -66,7 +80,7 @@ Future<PixelRect?> loadDepthSubjectBox(
 }) async {
   final Stopwatch stopwatch = Stopwatch()..start();
   try {
-    final file = await WallpaperService.resolveToLocalFile(mapUrl).timeout(const Duration(seconds: 8));
+    final File file = await _resolveDepthMapFile(mapUrl).timeout(const Duration(seconds: 8));
     final ui.Codec codec = await ui.instantiateImageCodec(await file.readAsBytes(), targetWidth: _decodeWidth);
     try {
       final ui.Image image = (await codec.getNextFrame()).image;

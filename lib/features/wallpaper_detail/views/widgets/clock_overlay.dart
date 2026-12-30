@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -495,19 +496,40 @@ class _ClockOverlayState extends State<ClockOverlay> {
     }
     if (_link.startsWith('assets/')) return null;
     if (widget.wallpaperSource == WallpaperSource.prism) {
-      return wallpaperOfflineCopy(_displaySource);
+      final WallpaperDisplaySource display = _displaySource;
+      final File? offline = await wallpaperOfflineCopy(display);
+      if (offline != null) return offline;
+      return _cachedNetworkFile(display.bestLink, fullCache: display.full.isNotEmpty);
     }
     if (!isValidNetworkUrl(_link)) return null;
     try {
-      return await WallpaperService.resolveToLocalFile(
+      final File? local = await WallpaperService.resolveToLocalFile(
         _link,
         allowNetwork: false,
         wallpaperId: widget.wallpaperId,
         wallpaperSource: widget.wallpaperSource,
       );
+      if (local != null) return local;
     } catch (_) {
-      return null;
+      // Fall through to disk cache lookup below.
     }
+    return _cachedNetworkFile(_link, fullCache: true);
+  }
+
+  Future<File?> _cachedNetworkFile(String url, {required bool fullCache}) async {
+    if (!isValidNetworkUrl(url)) return null;
+    if (fullCache) {
+      final File? syncFile = PrismFullImageCache.getCachedFileSync(url);
+      if (syncFile != null && syncFile.existsSync()) return syncFile;
+    }
+    try {
+      final BaseCacheManager cache = fullCache ? PrismFullImageCache.instance : PrismImageCache.instance;
+      final File? cached = (await cache.getFileFromCache(url))?.file;
+      if (cached != null && cached.existsSync()) return cached;
+    } catch (_) {
+      // Cache read failures fall back to CachedNetworkImageProvider.
+    }
+    return null;
   }
 
   Future<void> _sampleText() async {

@@ -23,6 +23,7 @@ import 'package:Prism/core/widgets/spatial_tag.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/favourite_wallpaper_card.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/prefetch_tiles.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/user_search/data/search_filters.dart';
 import 'package:Prism/features/user_search/data/wallpaper_search_service.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_feed.dart';
@@ -421,89 +422,96 @@ class _SearchGridState extends State<SearchGrid> {
           }
           return false;
         },
-        child: CustomScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
-          slivers: <Widget>[
-            if (widget.isLocal)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(PrismSpace.md, PrismSpace.sm, PrismSpace.md, PrismSpace.xs),
-                  child: Text(context.l10n.accountSavedOnThisDevice, style: PrismTextStyles.caption(context)),
-                ),
-              ),
-            if (prismResults.isNotEmpty)
-              SliverToBoxAdapter(
-                child: _FromPrismRow(
-                  results: prismResults,
-                  onOpen: (grid, wallpaper, index) => _openPrismWallpaper(grid, wallpaper, index, prismResults),
-                  session: _impressions,
-                ),
-              ),
-            if (prismResults.isNotEmpty && results.isNotEmpty)
-              SliverToBoxAdapter(
-                child: PrismSectionHeader(
-                  title: context.l10n.searchMoreWallpapers,
-                  small: true,
-                  padding: const EdgeInsets.fromLTRB(
-                    PrismWallGrid.margin,
-                    PrismSpace.md,
-                    PrismWallGrid.margin,
-                    PrismSpace.xs,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: LowDataMode.enabled,
+          builder: (context, _, _) => CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            scrollCacheExtent: gridScrollCacheExtent(),
+            slivers: <Widget>[
+              if (widget.isLocal)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(PrismSpace.md, PrismSpace.sm, PrismSpace.md, PrismSpace.xs),
+                    child: Text(context.l10n.accountSavedOnThisDevice, style: PrismTextStyles.caption(context)),
                   ),
                 ),
-              ),
-            SliverPadding(
-              padding: PrismWallGrid.padding.copyWith(
-                top: PrismSpace.xxs,
-                bottom: widget.footer == null ? PrismSpace.bottomBarClearance : PrismSpace.md,
-              ),
-              sliver: SliverGrid(
-                gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight),
-                delegate: SliverChildBuilderDelegate((context, index) {
-                  if (showFooter && index == results.length) {
-                    return SeeMoreButton(seeMoreLoader: seeMoreLoader, failed: _loadMoreFailed, func: _requestNextPage);
-                  }
-                  final FeedItemEntity wallpaper = results[index];
-                  return WallpaperImpression(
-                    itemId: wallpaper.id,
-                    provider: wallpaper.source.name,
-                    surface: AnalyticsSurfaceValue.searchWallpaperScreen,
-                    source: 'search_results',
-                    index: index,
+              if (prismResults.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: _FromPrismRow(
+                    results: prismResults,
+                    onOpen: (grid, wallpaper, index) => _openPrismWallpaper(grid, wallpaper, index, prismResults),
                     session: _impressions,
-                    child: FavouriteWallpaperCard(
-                      item: wallpaper,
-                      child: PrismWallTile(
-                        key: ValueKey<String>(wallpaper.id),
-                        url: wallpaper.thumbnailUrl,
-                        fallbackUrl: wallpaper.fullUrl,
-                        cachedFullUrl: WallpaperDisplaySource.of(wallpaper).full,
-                        placeholderColor: placeholderColorOf(wallpaper, Theme.of(context).colorScheme.surface),
-                        memCacheHeight: decodeHeight,
-                        heroTag: prismHeroTag(this, index, wallpaper.id),
-                        semanticLabel: wallpaperSemanticLabel(_authorName(wallpaper), context.l10n),
-                        overlay: stackTags(<Widget?>[
-                          liveTagFor(kindOf(wallpaper)),
-                          depthTagFor(depthTierOf(wallpaper)),
-                          spatialTagFor(spatialOf(wallpaper)?.tier),
-                        ]),
-                        onTap: () {
-                          PrismHaptics.tap();
-                          _openWallpaper(context, wallpaper, index);
-                        },
-                      ),
+                  ),
+                ),
+              if (prismResults.isNotEmpty && results.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: PrismSectionHeader(
+                    title: context.l10n.searchMoreWallpapers,
+                    small: true,
+                    padding: const EdgeInsets.fromLTRB(
+                      PrismWallGrid.margin,
+                      PrismSpace.md,
+                      PrismWallGrid.margin,
+                      PrismSpace.xs,
                     ),
-                  );
-                }, childCount: results.length + (showFooter ? 1 : 0)),
-              ),
-            ),
-            if (widget.footer case final Widget Function(int) footer)
+                  ),
+                ),
               SliverPadding(
-                padding: const EdgeInsets.only(bottom: PrismSpace.bottomBarClearance),
-                sliver: SliverToBoxAdapter(child: footer(_results.length + widget.prismResults.length)),
+                padding: PrismWallGrid.padding.copyWith(
+                  top: PrismSpace.xxs,
+                  bottom: widget.footer == null ? PrismSpace.bottomBarClearance : PrismSpace.md,
+                ),
+                sliver: SliverGrid(
+                  gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight),
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    if (showFooter && index == results.length) {
+                      return SeeMoreButton(
+                        seeMoreLoader: seeMoreLoader,
+                        failed: _loadMoreFailed,
+                        func: _requestNextPage,
+                      );
+                    }
+                    final FeedItemEntity wallpaper = results[index];
+                    return WallpaperImpression(
+                      itemId: wallpaper.id,
+                      provider: wallpaper.source.name,
+                      surface: AnalyticsSurfaceValue.searchWallpaperScreen,
+                      source: 'search_results',
+                      index: index,
+                      session: _impressions,
+                      child: FavouriteWallpaperCard(
+                        item: wallpaper,
+                        child: PrismWallTile(
+                          key: ValueKey<String>(wallpaper.id),
+                          url: wallpaper.thumbnailUrl,
+                          fallbackUrl: wallpaper.fullUrl,
+                          cachedFullUrl: WallpaperDisplaySource.of(wallpaper).full,
+                          placeholderColor: placeholderColorOf(wallpaper, Theme.of(context).colorScheme.surface),
+                          memCacheHeight: decodeHeight,
+                          heroTag: prismHeroTag(this, index, wallpaper.id),
+                          semanticLabel: wallpaperSemanticLabel(_authorName(wallpaper), context.l10n),
+                          overlay: stackTags(<Widget?>[
+                            liveTagFor(kindOf(wallpaper)),
+                            depthTagFor(depthTierOf(wallpaper)),
+                            spatialTagFor(spatialOf(wallpaper)?.tier),
+                          ]),
+                          onTap: () {
+                            PrismHaptics.tap();
+                            _openWallpaper(context, wallpaper, index);
+                          },
+                        ),
+                      ),
+                    );
+                  }, childCount: results.length + (showFooter ? 1 : 0)),
+                ),
               ),
-          ],
+              if (widget.footer case final Widget Function(int) footer)
+                SliverPadding(
+                  padding: const EdgeInsets.only(bottom: PrismSpace.bottomBarClearance),
+                  sliver: SliverToBoxAdapter(child: footer(_results.length + widget.prismResults.length)),
+                ),
+            ],
+          ),
         ),
       ),
     );

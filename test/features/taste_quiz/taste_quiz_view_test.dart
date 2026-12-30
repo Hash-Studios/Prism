@@ -293,4 +293,25 @@ void main() {
     expect(find.text('3 of 6'), findsNothing);
     handle.dispose();
   });
+
+  testWidgets('checks PrismFullImageCache via getFileFromCache before streaming full preview', (tester) async {
+    final _QuizImageCache fullCache = _QuizImageCache();
+    when(() => fullCache.getFileFromCache(any())).thenAnswer((_) async => null);
+    when(
+      () => fullCache.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    ).thenAnswer((_) => const Stream<FileResponse>.empty());
+    PrismFullImageCache.testOverride = fullCache;
+    addTearDown(() => PrismFullImageCache.testOverride = null);
+
+    await pumpQuiz(tester);
+    await tester.pump();
+    await tester.pump();
+
+    verify(() => fullCache.getFileFromCache(any())).called(greaterThanOrEqualTo(2));
+  });
 }

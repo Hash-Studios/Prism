@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/error/failure.dart';
-import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/utils/image_colors.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/url_utils.dart';
@@ -21,7 +20,7 @@ class PaletteRepositoryImpl implements PaletteRepository {
     @ignoreParam Future<List<Color>> Function(File file)? extractColors,
     @ignoreParam int maxCacheEntries = _defaultMaxCacheEntries,
   }) : _cachedThumbnailFile = cachedThumbnailFile ?? _defaultCachedThumbnailFile,
-       _resolveFile = resolveFile ?? WallpaperService.resolveToLocalFile,
+       _resolveFile = resolveFile ?? _defaultResolveFile,
        _extractColors = extractColors ?? _defaultExtractColors,
        _maxCacheEntries = maxCacheEntries;
 
@@ -40,9 +39,21 @@ class PaletteRepositoryImpl implements PaletteRepository {
       final File? file = (await PrismImageCache.instance.getFileFromCache(url))?.file;
       if (file != null && file.existsSync()) return file;
     } catch (_) {
-      // Fall back to WallpaperService.resolveToLocalFile on cache read errors.
+      // Fall back to _defaultResolveFile on cache read errors.
     }
     return null;
+  }
+
+  static Future<File> _defaultResolveFile(String url) async {
+    if (isValidNetworkUrl(url)) {
+      return PrismImageCache.instance.getSingleFile(url);
+    }
+    final Uri? uri = Uri.tryParse(url);
+    final File local = File(uri?.scheme == 'file' ? uri!.toFilePath() : url);
+    if (!await local.exists()) {
+      throw FileSystemException('Local image file does not exist', local.path);
+    }
+    return local;
   }
 
   static Future<List<Color>> _defaultExtractColors(File file) async {

@@ -16,6 +16,8 @@ import 'package:Prism/features/ads/ads.dart';
 import 'package:Prism/features/category_feed/biz/bloc/category_feed_bloc.j.dart';
 import 'package:Prism/features/category_feed/domain/entities/category_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/collection_card.dart';
+import 'package:Prism/features/personalized_feed/views/widgets/prefetch_tiles.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
@@ -277,33 +279,36 @@ class _CollectionsGridState extends State<CollectionsGrid> {
       onRefresh: () {
         return refreshList(fromPull: true);
       },
-      child: CustomScrollView(
-        scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
-        physics: AlwaysScrollableScrollPhysics(parent: ScrollConfiguration.of(context).getScrollPhysics(context)),
-        slivers: <Widget>[
-          if (widget.header != null) SliverToBoxAdapter(child: widget.header),
-          if (collections.isEmpty && categories.isEmpty)
-            SliverFillRemaining(
-              child: GlintState(
-                kind: GlintStateKind.empty,
-                title: context.l10n.wallpaperCollectionsEmptyTitle,
-                body: context.l10n.wallpaperCollectionsEmptyBody,
-                actionLabel: context.l10n.wallpaperRefresh,
-                onAction: () => unawaited(refreshList()),
+      child: ValueListenableBuilder<bool>(
+        valueListenable: LowDataMode.enabled,
+        builder: (context, _, _) => CustomScrollView(
+          scrollCacheExtent: gridScrollCacheExtent(),
+          physics: AlwaysScrollableScrollPhysics(parent: ScrollConfiguration.of(context).getScrollPhysics(context)),
+          slivers: <Widget>[
+            if (widget.header != null) SliverToBoxAdapter(child: widget.header),
+            if (collections.isEmpty && categories.isEmpty)
+              SliverFillRemaining(
+                child: GlintState(
+                  kind: GlintStateKind.empty,
+                  title: context.l10n.wallpaperCollectionsEmptyTitle,
+                  body: context.l10n.wallpaperCollectionsEmptyBody,
+                  actionLabel: context.l10n.wallpaperRefresh,
+                  onAction: () => unawaited(refreshList()),
+                ),
               ),
-            ),
-          if (collections.isNotEmpty) _cards(collections),
-          if (categories.isNotEmpty) ...<Widget>[
-            SliverToBoxAdapter(
-              child: PrismSectionHeader(
-                title: context.l10n.wallpaperCategories,
-                padding: EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xl, PrismSpace.page, PrismSpace.sm),
+            if (collections.isNotEmpty) _cards(collections),
+            if (categories.isNotEmpty) ...<Widget>[
+              SliverToBoxAdapter(
+                child: PrismSectionHeader(
+                  title: context.l10n.wallpaperCategories,
+                  padding: EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xl, PrismSpace.page, PrismSpace.sm),
+                ),
               ),
-            ),
-            _cards(categories),
+              _cards(categories),
+            ],
+            const SliverToBoxAdapter(child: SizedBox(height: PrismSpace.bottomBarClearance)),
           ],
-          const SliverToBoxAdapter(child: SizedBox(height: PrismSpace.bottomBarClearance)),
-        ],
+        ),
       ),
     );
   }

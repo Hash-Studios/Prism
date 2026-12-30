@@ -643,7 +643,7 @@ class _FeedBrowserState extends State<_FeedBrowser> with SingleTickerProviderSta
   }
 
   void _prefetchNeighbours(int target) {
-    if (!mounted) return;
+    if (!mounted || LowDataMode.enabled.value) return;
     final int length = _tiles.length;
     for (final int index in <int>[target - 1, target + 1, target + 2]) {
       if (index < 0 || index >= length) continue;

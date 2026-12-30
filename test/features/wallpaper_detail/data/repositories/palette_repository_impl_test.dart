@@ -1,9 +1,16 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/features/wallpaper_detail/data/repositories/palette_repository_impl.dart';
+import 'package:file/local.dart' as local;
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
+
+class _MockCacheManager extends Mock implements BaseCacheManager {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -67,5 +74,40 @@ void main() {
     final result = await repository.generatePalette('download.png');
 
     expect(result.failure, isA<ValidationFailure>());
+  });
+
+  test('resolves network thumbnails via PrismImageCache.getSingleFile without touching PrismFullImageCache', () async {
+    final directory = await Directory.systemTemp.createTemp('palette-cache-test-');
+    addTearDown(() => directory.delete(recursive: true));
+    final File image = File('${directory.path}/thumb.png');
+    final ui.PictureRecorder recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(const ui.Color(0xff00aa44), ui.BlendMode.src);
+    final ui.Picture picture = recorder.endRecording();
+    final ui.Image uiImage = await picture.toImage(10, 10);
+    final png = (await uiImage.toByteData(format: ui.ImageByteFormat.png))!;
+    await image.writeAsBytes(png.buffer.asUint8List());
+    picture.dispose();
+    uiImage.dispose();
+
+    final _MockCacheManager thumbCache = _MockCacheManager();
+    final _MockCacheManager fullCache = _MockCacheManager();
+    PrismImageCache.testOverride = thumbCache;
+    PrismFullImageCache.testOverride = fullCache;
+    addTearDown(() {
+      PrismImageCache.testOverride = null;
+      PrismFullImageCache.testOverride = null;
+    });
+
+    const String url = 'https://img.prismwalls.com/previews/thumb-palette.jpg';
+    when(() => thumbCache.getFileFromCache(url)).thenAnswer((_) async => null);
+    when(() => thumbCache.getSingleFile(url)).thenAnswer((_) async => const local.LocalFileSystem().file(image.path));
+
+    final PaletteRepositoryImpl repo = PaletteRepositoryImpl();
+    final result = await repo.generatePalette(url);
+
+    expect(result.isSuccess, isTrue, reason: result.failure?.message);
+    expect(result.data?.dominantColorValue, 0xff00aa44);
+    verify(() => thumbCache.getSingleFile(url)).called(1);
+    verifyZeroInteractions(fullCache);
   });
 }

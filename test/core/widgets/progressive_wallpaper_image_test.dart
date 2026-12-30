@@ -14,6 +14,7 @@ import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file/local.dart' as local;
 import 'package:flutter/material.dart';
@@ -202,6 +203,7 @@ void main() {
   });
 
   tearDown(() async {
+    LowDataMode.enabled.value = false;
     ProgressiveWallpaperImage.offlineCopyOverride = null;
     PrismImageCache.testOverride = null;
     PrismFullImageCache.testOverride = null;
@@ -871,5 +873,81 @@ void main() {
     retry!();
     await _pumpUntil(tester, () => errorCallbacks == 2);
     expect(errorCallbacks, 2);
+  });
+
+  testWidgets('LowDataMode keeps thumbnail for unresizable originals instead of downloading full', (tester) async {
+    LowDataMode.enabled.value = true;
+    int thumbnailOnly = 0;
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: _display(
+            thumbnail: 'https://th.wallhaven.cc/orig/ab/ab1234.jpg',
+            full: 'https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg',
+          ),
+          onThumbnailOnly: () => thumbnailOnly++,
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => _painted(tester).contains('https://th.wallhaven.cc/orig/ab/ab1234.jpg'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    expect(wallCache.requests.containsKey('https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg'), isFalse);
+    expect(thumbnailOnly, 1);
+  });
+
+  testWidgets('LowDataMode caps Prism preview and Pexels originals to 600px WebP', (tester) async {
+    LowDataMode.enabled.value = true;
+    const String widePrismPreview =
+        'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&thumb=https%3A%2F%2Fimg%2Ft.jpg&fmt=webp&w=2560';
+    const String cappedPrismPreview =
+        'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&thumb=https%3A%2F%2Fimg%2Ft.jpg&fmt=webp&w=600';
+
+    await tester.pumpWidget(
+      _app(
+        const ProgressiveWallpaperImage(
+          display: WallpaperDisplaySource(
+            thumbnail: _thumb,
+            full: widePrismPreview,
+            id: 'p1',
+            source: WallpaperSource.prism,
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => _painted(tester).contains(cappedPrismPreview));
+
+    expect(wallCache.requests.containsKey(widePrismPreview), isFalse);
+    expect(wallCache.requests[cappedPrismPreview], 1);
+  });
+
+  testWidgets('precacheWallpaperDisplay reuses cached file without calling getSingleFile', (tester) async {
+    final File cached = File('${directory.path}/cached-full.png')..writeAsBytesSync(_png);
+    when(() => wallCache.manager.getFileFromCache(_full)).thenAnswer(
+      (_) async => FileInfo(
+        const local.LocalFileSystem().file(cached.path),
+        FileSource.Cache,
+        DateTime.now().add(const Duration(days: 7)),
+        _full,
+      ),
+    );
+    late BuildContext context;
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (BuildContext c) {
+            context = c;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+
+    await tester.runAsync(() => precacheWallpaperDisplay(context, _display(), includeFull: true));
+
+    verify(() => wallCache.manager.getFileFromCache(_full)).called(1);
+    verifyNever(() => wallCache.manager.getSingleFile(any()));
   });
 }

@@ -371,7 +371,7 @@ void main() {
   for (final thumbnail in <String, String>{
     'https://th.wallhaven.cc/small/21/profile.jpg': 'https://th.wallhaven.cc/orig/21/profile.jpg',
     'https://images.pexels.com/photos/1/tiny.jpg?fit=crop&w=200&h=280':
-        'https://images.pexels.com/photos/1/tiny.jpg?fit=max&w=200&h=280',
+        'https://images.pexels.com/photos/1/tiny.jpg?fit=max&w=200&fm=webp',
   }.entries) {
     testWidgets('normalizes the profile thumbnail ${thumbnail.key}', (tester) async {
       await pumpGrid(

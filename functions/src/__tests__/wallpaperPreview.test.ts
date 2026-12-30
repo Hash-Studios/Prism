@@ -302,13 +302,13 @@ function mockHttpResponse() {
   }};
 }
 
-test("a served preview requires origin revalidation, emits ETag + Vary, and returns 304 on matching If-None-Match", async (t) => {
+test("a served preview uses short private caching, emits ETag + Vary, and returns 304 on matching If-None-Match", async (t) => {
   const {store, url, original, originalReads, cacheReads} = await setup(t);
   const first = mockHttpResponse();
   await wallpaperPreview({method: "GET", query: {id: "asset", thumb: url}} as unknown as
     Parameters<typeof wallpaperPreview>[0], first.response as unknown as Parameters<typeof wallpaperPreview>[1]);
   assert.equal(first.result.status, 200);
-  assert.equal(first.result.headers["Cache-Control"], "private, no-cache, must-revalidate");
+  assert.equal(first.result.headers["Cache-Control"], "private, max-age=300, stale-while-revalidate=86400");
   assert.equal(first.result.headers["Vary"], "Accept");
   assert.equal(first.result.contentType, "image/jpeg");
   const expectedEtag = previewEtag(previewCacheObject("asset", original.sha256));
@@ -324,7 +324,7 @@ test("a served preview requires origin revalidation, emits ETag + Vary, and retu
       headers: {"if-none-match": inm}} as unknown as Parameters<typeof wallpaperPreview>[0],
     conditional.response as unknown as Parameters<typeof wallpaperPreview>[1]);
     assert.equal(conditional.result.status, 304);
-    assert.equal(conditional.result.headers["Cache-Control"], "private, no-cache, must-revalidate");
+    assert.equal(conditional.result.headers["Cache-Control"], "private, max-age=300, stale-while-revalidate=86400");
     assert.equal(conditional.result.headers["ETag"], expectedEtag);
     assert.equal(conditional.result.headers["Vary"], "Accept");
     assert.equal(conditional.result.body, undefined);

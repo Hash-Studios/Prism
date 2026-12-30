@@ -34,6 +34,7 @@ import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 /// The wall a watch set is made from, as the sheet needs it.
 @immutable
@@ -112,6 +113,7 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
   String? _shareCopy;
   ImageStream? _stream;
   ImageStreamListener? _listener;
+  int _loadGeneration = 0;
 
   static WatchSetStepValue _stepValue(_Step step) => switch (step) {
     _Step.pick => WatchSetStepValue.pick,
@@ -158,9 +160,11 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
     super.dispose();
   }
 
-  ImageProvider get _provider {
+  ImageProvider _providerFor(File? cachedFile) {
     final String url = widget.wall.previewUrl;
-    final ImageProvider base = isValidNetworkUrl(url)
+    final ImageProvider base = cachedFile != null
+        ? FileImage(cachedFile)
+        : isValidNetworkUrl(url)
         ? CachedNetworkImageProvider(
             url,
             cacheManager: isPrismWallpaperPreviewUrl(url) ? PrismFullImageCache.instance : PrismImageCache.instance,
@@ -183,7 +187,38 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
 
   void _loadImage() {
     _stopListening();
-    final ImageStream stream = _provider.resolve(ImageConfiguration.empty);
+    final int generation = ++_loadGeneration;
+    final String url = widget.wall.previewUrl;
+    if (!isValidNetworkUrl(url)) {
+      _resolveProvider(_providerFor(null));
+      return;
+    }
+    final File? syncCached = PrismFullImageCache.getCachedFileSync(url);
+    if (syncCached != null && syncCached.existsSync()) {
+      _resolveProvider(_providerFor(syncCached));
+      return;
+    }
+    final BaseCacheManager cache = isPrismWallpaperPreviewUrl(url)
+        ? PrismFullImageCache.instance
+        : PrismImageCache.instance;
+    final Future<FileInfo?> lookup;
+    try {
+      lookup = cache.getFileFromCache(url);
+    } catch (_) {
+      _resolveProvider(_providerFor(null));
+      return;
+    }
+    unawaited(
+      lookup.then<File?>((FileInfo? info) => info?.file).catchError((Object _) => null).then((File? cached) {
+        if (!mounted || generation != _loadGeneration) return;
+        final File? existing = cached != null && cached.existsSync() ? cached : null;
+        _resolveProvider(_providerFor(existing));
+      }),
+    );
+  }
+
+  void _resolveProvider(ImageProvider provider) {
+    final ImageStream stream = provider.resolve(ImageConfiguration.empty);
     final ImageStreamListener listener = ImageStreamListener(
       (ImageInfo info, _) {
         _stopListening();

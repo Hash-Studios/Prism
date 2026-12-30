@@ -5,13 +5,18 @@ import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
-/// How many tiles of a new page get their image fetched before the user scrolls to them (~1 screen ahead).
-const int kPrefetchTileCount = 10;
+/// How many tiles of a new page get their image fetched before the user scrolls to them.
+const int kPrefetchTileCount = 6;
 
 /// At most this many prefetch downloads run at once, across every grid.
-const int kPrefetchMaxConcurrent = 4;
+const int kPrefetchMaxConcurrent = 2;
+
+/// Viewport-relative scroll cache extent for wallpaper grids: half a screen normally, tighter in Data saver mode.
+ScrollCacheExtent gridScrollCacheExtent() =>
+    LowDataMode.enabled.value ? const ScrollCacheExtent.viewport(0.2) : const ScrollCacheExtent.viewport(0.5);
 
 final Queue<Future<void> Function()> _pending = Queue<Future<void> Function()>();
 int _inFlight = 0;

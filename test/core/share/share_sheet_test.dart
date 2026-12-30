@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/share/share_card.dart';
@@ -13,14 +14,19 @@ import 'package:Prism/core/share/share_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
+import 'package:file/local.dart' as local;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/wait_for_real_io.dart';
+
+class _MockShareCacheManager extends Mock implements BaseCacheManager {}
 
 const String _link = 'https://prismwalls.com/share?id=wall-1';
 
@@ -1322,6 +1328,46 @@ void main() {
           .toSet(),
       hasLength(1),
     );
+  });
+
+  testWidgets('reuses cached Prism preview via getFileFromCache without network revalidation', (tester) async {
+    final Map<ShareCardFormat, File> cards = await _writeCards(tester);
+    final File cachedFile = cards[ShareCardFormat.story]!;
+    const String previewUrl =
+        'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=w1&thumb=https%3A%2F%2Fimg%2Ft.jpg&fmt=webp&w=1170';
+    final _MockShareCacheManager fullCache = _MockShareCacheManager();
+    when(() => fullCache.getFileFromCache(previewUrl)).thenAnswer(
+      (_) async => FileInfo(
+        const local.LocalFileSystem().file(cachedFile.path),
+        FileSource.Cache,
+        DateTime.now().add(const Duration(days: 7)),
+        previewUrl,
+      ),
+    );
+    PrismFullImageCache.testOverride = fullCache;
+    addTearDown(() => PrismFullImageCache.testOverride = null);
+
+    await _openSheet(
+      tester,
+      ShareSheetServices(
+        render: (ShareCardFormat format, ShareCardContent content) async => cards[format]!,
+        instagramAvailable: () async => false,
+      ),
+      content: const ShareCardContent(imageUrl: previewUrl, link: _link, brandName: 'Prism'),
+    );
+
+    verify(() => fullCache.getFileFromCache(previewUrl)).called(1);
+    verifyNever(
+      () => fullCache.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    );
+    final Image previewImage = tester.widget<Image>(find.byKey(const ValueKey<String>('share-preview-thumb-story')));
+    expect(previewImage.image, isA<FileImage>());
+    await _closeSheet(tester);
   });
 }
 
