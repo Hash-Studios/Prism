@@ -49,9 +49,10 @@ class AppleAuth {
     return digest.toString();
   }
 
-  Future<SignInOutcome> signInWithApple() async {
+  Future<SignInOutcome> signInWithApple() => NamelessSession.holdFor(_signInWithApple);
+
+  Future<SignInOutcome> _signInWithApple() async {
     logger.i('signInWithApple start', tag: 'AppleAuth');
-    if (NamelessSession.pending case final Future<void> pending?) await pending;
     final SignInSession session = SignInSession();
     await _requireAuth();
     session.bindAuthenticatedUid(() => _auth.currentUser?.uid);

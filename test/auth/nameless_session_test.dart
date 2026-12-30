@@ -1,3 +1,5 @@
+// ignore_for_file: depend_on_referenced_packages
+
 import 'dart:async';
 
 import 'package:Prism/auth/nameless_session.dart';
@@ -12,6 +14,7 @@ import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/notifications/fcm_token_service.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/services.dart';
@@ -59,6 +62,9 @@ class _Auth extends Fake implements FirebaseAuth {
     if (error case final Object error?) throw error;
     return _Credential(user = _User(isAnonymous: true));
   }
+
+  @override
+  Future<void> signOut() async => user = null;
 }
 
 class _Messaging extends Fake implements FirebaseMessaging {
@@ -236,5 +242,50 @@ void main() {
   test('a profile stored by an older version is a real account', () {
     final Map<String, dynamic> json = profileUser().toJson()..remove('nameless');
     expect(PrismUsersV2.fromJson(json).hasAccount, isTrue);
+  });
+
+  test('an anonymous sign-in that ends after the time limit never replaces a real account', () {
+    fakeAsync((async) {
+      auth.gate = Completer<void>();
+      bool? made;
+      unawaited(NamelessSession.ensure(source: 'test').then((bool value) => made = value));
+      async.elapse(const Duration(seconds: 11));
+      expect(made, isFalse);
+
+      // The person signs in with Google, and then Firebase finishes the old call.
+      auth.user = _User(isAnonymous: false);
+      app_state.prismUser = profileUser();
+      auth.gate!.complete();
+      async.flushMicrotasks();
+
+      expect(auth.user?.isAnonymous, isNot(isTrue));
+      expect(app_state.prismUser.hasAccount, isTrue);
+    });
+  });
+
+  test('a late anonymous sign-in stays for a guest, and the next try uses it', () {
+    fakeAsync((async) {
+      auth.gate = Completer<void>();
+      unawaited(NamelessSession.ensure(source: 'test'));
+      async.elapse(const Duration(seconds: 11));
+      auth.gate!.complete();
+      async.flushMicrotasks();
+
+      expect(auth.user?.isAnonymous, isTrue);
+    });
+  });
+
+  test('no attempt starts while a real sign-in runs, so that sign-in stays the current one', () async {
+    late SignInSession signIn;
+    late bool made;
+    await NamelessSession.holdFor(() async {
+      signIn = SignInSession();
+      made = await NamelessSession.ensure(source: 'test');
+    });
+
+    expect(made, isFalse);
+    expect(auth.attempts, 0);
+    expect(signIn.isCurrent, isTrue);
+    expect(await NamelessSession.ensure(source: 'test'), isTrue, reason: 'It starts again after the sign-in');
   });
 }

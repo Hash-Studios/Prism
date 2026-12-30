@@ -154,6 +154,18 @@ void main() {
     expect(repo.signals, isEmpty);
   });
 
+  test('a nameless session sends no open or save signal, because the server refuses it', () async {
+    app_state.prismUser.nameless = true;
+    final PublicFolderCubit cubit = cubitFor();
+    addTearDown(cubit.close);
+
+    await cubit.load('f1', viewerId: 'u1');
+    cubit.recordSave();
+
+    expect(cubit.state.status, PublicFolderStatus.ready);
+    expect(repo.signals, isEmpty);
+  });
+
   test('a signed-in public folder records its open signal', () async {
     final PublicFolderCubit cubit = cubitFor();
     addTearDown(cubit.close);

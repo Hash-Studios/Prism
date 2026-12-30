@@ -27,6 +27,9 @@ Why not keep everything on the phone: originals are private files that the serve
 - `NamelessSession.ensure` (`lib/auth/nameless_session.dart`) makes the session. `completeSignIn` then does the same setup as for a real account, without a name, a username, follows or anything public. While the provider is off, `ensure` answers false, asks no more until the next start, and the app asks for sign-in as before.
 - `PrismUsersV2.loggedIn` means "has a session", also a nameless one. `hasAccount` means "signed in with Google, Apple or email". Use `requireSignedInAction` for what is private to the person, and `requireAccountAction` for what other people see. Social pages treat a nameless person like a guest.
 - Routes: `RouteAccess.session` and `owner` let a nameless session in, `account` does not.
+- Google, Apple and reviewer sign-in run inside `NamelessSession.holdFor`. It waits for a running attempt, and no attempt starts before the sign-in ends. Firebase can finish an anonymous sign-in after the 10 second limit: when the person has a real account by then, the app ends that late session, and the person signs in again.
+- A nameless person who signs in for a page keeps that page: the session change is not "another account" (`sessionOwnerLeft` in `lib/main.dart`).
+- The Leaderboard opens for a nameless person. The Following tab is empty for them and shows the global top rows.
 - A new install waits up to 4 seconds on the splash for the session, then opens on Home. When it gets none, it shows the welcome page. `onboarded_v2_new` is stored as false after sign-out and account deletion, so those people get the welcome page and can pick another account. A guest from an older version gets a session in the background at the next start.
 - The welcome page no longer shows the terms to everyone, so the sign-in sheet has the terms sentence (App Review 1.2).
 - When Firebase ends a nameless session, the app makes a new one and says nothing.

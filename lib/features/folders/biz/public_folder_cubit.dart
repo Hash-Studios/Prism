@@ -93,7 +93,7 @@ class PublicFolderCubit extends Cubit<PublicFolderState> {
     final ({String folderId, String viewerId})? request = _request;
     if (request != null &&
         request.viewerId.isNotEmpty &&
-        app_state.prismUser.loggedIn &&
+        app_state.prismUser.hasAccount &&
         app_state.prismUser.id == request.viewerId) {
       unawaited(_repository.recordSignal(request.folderId, FolderSignal.save));
     }
@@ -168,8 +168,8 @@ class PublicFolderCubit extends Cubit<PublicFolderState> {
         ),
       );
       // A quiet reload is the same visit, so only the first load counts as an open for discovery.
-      // The signal callable needs sign-in, so a guest open is not counted.
-      if (!keep && viewerId.isNotEmpty && app_state.prismUser.loggedIn && app_state.prismUser.id == viewerId) {
+      // The signal callable needs a real account, so a guest or nameless open is not counted.
+      if (!keep && viewerId.isNotEmpty && app_state.prismUser.hasAccount && app_state.prismUser.id == viewerId) {
         unawaited(_repository.recordSignal(folderId, FolderSignal.open));
       }
     } catch (error, stackTrace) {

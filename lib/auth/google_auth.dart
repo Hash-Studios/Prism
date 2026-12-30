@@ -169,9 +169,10 @@ class GoogleAuth {
     _googleSignInInitialized = true;
   }
 
-  Future<SignInOutcome> signInWithGoogle() async {
+  Future<SignInOutcome> signInWithGoogle() => NamelessSession.holdFor(_signInWithGoogle);
+
+  Future<SignInOutcome> _signInWithGoogle() async {
     logger.i('signInWithGoogle start', tag: 'GoogleAuth');
-    if (NamelessSession.pending case final Future<void> pending?) await pending;
     final SignInSession session = SignInSession();
     if (await _authOrWait() == null) {
       const FirebaseUnavailableException error = FirebaseUnavailableException();
@@ -264,8 +265,10 @@ class GoogleAuth {
 
   /// For Google Play review only. An email and password need no Google account on the reviewer's phone, which Play
   /// refuses. It never creates an account, and after the password it runs the same setup as [signInWithGoogle].
-  Future<SignInOutcome> signInAsReviewer({required String email, required String password}) async {
-    if (NamelessSession.pending case final Future<void> pending?) await pending;
+  Future<SignInOutcome> signInAsReviewer({required String email, required String password}) =>
+      NamelessSession.holdFor(() => _signInAsReviewer(email: email, password: password));
+
+  Future<SignInOutcome> _signInAsReviewer({required String email, required String password}) async {
     final SignInSession session = SignInSession();
     if (await _authOrWait() == null) throw const FirebaseUnavailableException();
     session.bindAuthenticatedUid(() => _auth.currentUser?.uid);

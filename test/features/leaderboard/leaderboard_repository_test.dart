@@ -190,6 +190,15 @@ void main() {
       expect(entries.map((entry) => entry.uid), <String>['me']);
     });
 
+    test('a nameless session follows nobody: an empty list, not a failure', () async {
+      app_state.prismUser.nameless = true;
+
+      final Result<List<LeaderboardEntry>> result = await repository.fetchFriends(const <String>[], _week);
+
+      expect(result.isSuccess, isTrue);
+      expect(result.data, isEmpty);
+    });
+
     test('a read error becomes a failure', () async {
       firestore.queryError = StateError('boom');
 

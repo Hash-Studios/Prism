@@ -24,6 +24,7 @@ abstract final class NamelessSession {
 
   static Future<bool>? _inFlight;
   static bool _turnedOff = false;
+  static int _realSignIns = 0;
 
   @visibleForTesting
   static FirebaseAuth? authOverride;
@@ -39,6 +40,7 @@ abstract final class NamelessSession {
   static void reset() {
     _inFlight = null;
     _turnedOff = false;
+    _realSignIns = 0;
     authOverride = null;
     messagingOverride = null;
     startForTesting = null;
@@ -53,12 +55,37 @@ abstract final class NamelessSession {
   /// True when the person has a session at the end: the one they had, or a new nameless one. Calls share one attempt.
   static Future<bool> ensure({required String source}) {
     if (app_state.prismUser.loggedIn) return Future<bool>.value(true);
+    if (_realSignIns > 0) return Future<bool>.value(false);
     return _inFlight ??= (startForTesting?.call() ?? _start(source)).whenComplete(() => _inFlight = null);
   }
 
-  /// The running attempt, or null. Google and Apple sign-in wait for it: Firebase would otherwise replace the account
-  /// they just signed in to with the nameless one. It never throws.
+  /// The running attempt, or null. Google and Apple sign-in wait for it in [holdFor]: Firebase would otherwise replace
+  /// the account they just signed in to with the nameless one. It never throws.
   static Future<void>? get pending => _inFlight?.then<void>((_) {}, onError: (Object _) {});
+
+  /// Google, Apple and reviewer sign-in run inside this. It waits for a running attempt, and no attempt starts before
+  /// the sign-in ends: a new attempt would end that sign-in.
+  static Future<T> holdFor<T>(Future<T> Function() signIn) async {
+    if (pending case final Future<void> pending?) await pending;
+    _realSignIns++;
+    try {
+      return await signIn();
+    } finally {
+      _realSignIns--;
+    }
+  }
+
+  /// Firebase can finish an anonymous sign-in after the time limit. It then replaces the account that the person
+  /// signed in to meanwhile, so that late session is ended. For a guest it stays, and the next try uses it.
+  static Future<void> _endIfLate(FirebaseAuth auth, Future<UserCredential> signIn) async {
+    try {
+      final User? late = (await signIn).user;
+      if (late == null || auth.currentUser?.uid != late.uid) return;
+      if (app_state.prismUser.hasAccount || _realSignIns > 0) await auth.signOut();
+    } catch (error) {
+      logger.w('The late nameless sign-in failed.', tag: 'Auth', error: error);
+    }
+  }
 
   static Future<bool> _start(String source) async {
     final Stopwatch stopwatch = Stopwatch()..start();
@@ -76,7 +103,16 @@ abstract final class NamelessSession {
       // An earlier start can have made the account and lost the connection before its record.
       final User? existing = auth.currentUser;
       if (existing != null && !existing.isAnonymous) return false;
-      final User? user = existing ?? (await auth.signInAnonymously().timeout(_limit)).user;
+      User? user = existing;
+      if (user == null) {
+        final Future<UserCredential> signIn = auth.signInAnonymously();
+        try {
+          user = (await signIn.timeout(_limit)).user;
+        } on TimeoutException {
+          unawaited(_endIfLate(auth, signIn));
+          rethrow;
+        }
+      }
       if (user == null) throw StateError('Firebase returned no nameless user.');
       session.acceptCredential(user);
       accepted = true;

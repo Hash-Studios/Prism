@@ -195,6 +195,14 @@ Future<void> startAdsAfterOnboarding({
   await startAds();
 }
 
+/// True when the person who waited for a page or a link is gone: sign-out, or another account. A nameless person who
+/// signs in is the same person, so the page they signed in for still opens.
+@visibleForTesting
+bool sessionOwnerLeft(SessionEntity previous, SessionEntity current) =>
+    previous.loggedIn &&
+    (!current.loggedIn || previous.userId != current.userId) &&
+    !(previous.nameless && current.hasAccount);
+
 @visibleForTesting
 bool shouldTriggerResumeThrottledTask({required DateTime lastRun, required DateTime now, required Duration throttle}) =>
     !now.isBefore(lastRun) && now.difference(lastRun) >= throttle;
@@ -1409,9 +1417,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
           listener: (context, state) => unawaited(_startAds()),
         ),
         BlocListener<SessionBloc, SessionState>(
-          listenWhen: (previous, current) =>
-              previous.session.loggedIn &&
-              (!current.session.loggedIn || previous.session.userId != current.session.userId),
+          listenWhen: (previous, current) => sessionOwnerLeft(previous.session, current.session),
           listener: (context, state) {
             _authContinuation.cancel();
             _deepLinkDispatcher.cancel();

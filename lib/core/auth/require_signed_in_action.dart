@@ -12,6 +12,7 @@ Future<bool> Function(BuildContext context) signedInActionSignIn = (context) =>
 
 /// How long a tap waits for a nameless session before it asks for sign-in.
 const Duration _namelessWait = Duration(seconds: 6);
+bool _waitingForNameless = false;
 
 /// For anything that is private to the person: saving, setting, favourites, private folders, coins, Pro. Makes a nameless
 /// session when there is none, and opens the sign-in sheet only when that fails. [title] names what the user wanted, such
@@ -20,7 +21,15 @@ Future<bool> requireSignedInAction(BuildContext context, {String? triggerSource,
   if (!context.mounted) return false;
   if (app_state.prismUser.loggedIn) return true;
   if (NamelessSession.canStart) {
-    final bool ready = await NamelessSession.ensure(source: 'action').timeout(_namelessWait, onTimeout: () => false);
+    // A second tap during the wait must not open a second sheet.
+    if (_waitingForNameless) return false;
+    _waitingForNameless = true;
+    final bool ready;
+    try {
+      ready = await NamelessSession.ensure(source: 'action').timeout(_namelessWait, onTimeout: () => false);
+    } finally {
+      _waitingForNameless = false;
+    }
     if (ready || !context.mounted) return ready && context.mounted;
   }
   return _openSignIn(context, triggerSource: triggerSource, title: title, done: () => app_state.prismUser.loggedIn);

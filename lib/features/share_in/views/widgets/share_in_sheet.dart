@@ -135,9 +135,11 @@ class _ShareInSheetState extends State<ShareInSheet> {
 
   Future<void> _pick(_Ready ready, ShareInAction action) async {
     if (_busy) return;
-    if (_isGuest) {
+    // Upload is for other people to see, so a nameless session is not enough for it.
+    final bool upload = action == ShareInAction.upload;
+    if (_isGuest || (upload && app_state.prismUser.nameless)) {
       setState(() => _busy = true);
-      final bool signedIn = await (widget.signIn ?? requireSignedInAction)(context);
+      final bool signedIn = await (widget.signIn ?? (upload ? requireAccountAction : requireSignedInAction))(context);
       if (!mounted) return;
       setState(() => _busy = false);
       if (!signedIn) return;

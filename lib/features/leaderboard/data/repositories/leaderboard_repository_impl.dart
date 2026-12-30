@@ -127,6 +127,8 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
     List<String> _legacyFollowingEmails,
     String currentWeekKey,
   ) async {
+    // A nameless session may open the page, follows nobody and has no row. The page then shows the global top rows.
+    if (app_state.prismUser.loggedIn && app_state.prismUser.nameless) return Result.success(const <LeaderboardEntry>[]);
     final String ownerAtStart = app_state.prismUser.hasAccount ? app_state.prismUser.id : '';
     final int generationAtStart = _friendGenerations[ownerAtStart] ?? 0;
     try {
