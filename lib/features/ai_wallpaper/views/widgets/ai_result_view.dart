@@ -271,17 +271,28 @@ class _AiResultHeroState extends State<AiResultHero> {
     final String? thumb = thumbnailUrl?.trim();
     final bool showProgressiveThumb = !hasLocalHero && thumb != null && thumb.isNotEmpty && thumb != url;
 
-    if (showProgressiveThumb) {
+    bool fullShown = false;
+    bool thumbShown = false;
+    Future<void> showThumb(String thumb) async {
       final ImageProvider thumbProvider = ResizeImage.resizeIfNeeded(
         (decodeWidth / 2).round().clamp(32, 1024),
         null,
         CachedNetworkImageProvider(thumb, cacheManager: PrismImageCache.instance),
       );
+      if (_shown != null) {
+        // Another take is on screen. It stays there until this thumbnail can replace it.
+        bool failed = false;
+        await precacheImage(thumbProvider, context, onError: (_, _) => failed = true);
+        if (!mounted || swap != _swap || fullShown || failed) return;
+      }
+      thumbShown = true;
       setState(() {
         _shownUrl = thumb;
         _shown = thumbProvider;
       });
     }
+
+    final Future<void> thumbLoad = showProgressiveThumb ? showThumb(thumb) : Future<void>.value();
 
     final ImageProvider provider = await _providerFor(url, decodeWidth, resolvedFile: localHero);
     if (!mounted || swap != _swap) return;
@@ -289,9 +300,14 @@ class _AiResultHeroState extends State<AiResultHero> {
       bool failed = false;
       await precacheImage(provider, context, onError: (_, _) => failed = true);
       if (!mounted || swap != _swap) return;
-      // The thumbnail on screen is better than a broken image.
-      if (failed && showProgressiveThumb) return;
+      if (failed) {
+        await thumbLoad;
+        if (!mounted || swap != _swap) return;
+        // The thumbnail on screen is better than a broken image. With neither, the error shows, not the other take.
+        if (thumbShown) return;
+      }
     }
+    fullShown = true;
     setState(() {
       _shownUrl = url;
       _shown = provider;

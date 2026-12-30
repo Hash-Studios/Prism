@@ -113,6 +113,8 @@ class QueuedAiGeneration {
     this.remixOf,
     this.challengeId,
     this.challengeTheme,
+    this.chargeStarted = false,
+    this.cancelled = false,
   });
 
   final String id;
@@ -129,6 +131,12 @@ class QueuedAiGeneration {
   final String? challengeId;
   final String? challengeTheme;
 
+  /// The coins of [id] may be spent. Set before the charge is sent, so it also holds when the answer is lost.
+  final bool chargeStarted;
+
+  /// The user cancelled it after [chargeStarted]. It stays on disk, out of sight, until its charge is settled.
+  final bool cancelled;
+
   bool get isDuoReveal => format == 'duo-reveal';
 
   /// The id of the request that replaces this one after its charge was refunded. It is always the same for one
@@ -139,8 +147,14 @@ class QueuedAiGeneration {
   }
 
   /// The same request under a new charge, for when the charge of [id] was refunded.
-  QueuedAiGeneration withId(String id) => QueuedAiGeneration(
-    id: id,
+  QueuedAiGeneration withId(String id) => _copy(id: id);
+
+  QueuedAiGeneration withChargeStarted() => _copy(chargeStarted: true);
+
+  QueuedAiGeneration asCancelled() => _copy(chargeStarted: chargeStarted, cancelled: true);
+
+  QueuedAiGeneration _copy({String? id, bool chargeStarted = false, bool cancelled = false}) => QueuedAiGeneration(
+    id: id ?? this.id,
     userId: userId,
     prompt: prompt,
     stylePreset: stylePreset,
@@ -153,6 +167,8 @@ class QueuedAiGeneration {
     remixOf: remixOf,
     challengeId: challengeId,
     challengeTheme: challengeTheme,
+    chargeStarted: chargeStarted,
+    cancelled: cancelled,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -169,6 +185,8 @@ class QueuedAiGeneration {
     if (remixOf != null) 'remixOf': remixOf,
     if (challengeId != null) 'challengeId': challengeId,
     if (challengeTheme != null) 'challengeTheme': challengeTheme,
+    if (chargeStarted) 'chargeStarted': true,
+    if (cancelled) 'cancelled': true,
   };
 
   static QueuedAiGeneration? fromJson(Map<String, Object?> json) {
@@ -190,6 +208,8 @@ class QueuedAiGeneration {
       remixOf: _nonEmpty(json['remixOf']),
       challengeId: _nonEmpty(json['challengeId']),
       challengeTheme: _nonEmpty(json['challengeTheme']),
+      chargeStarted: json['chargeStarted'] == true,
+      cancelled: json['cancelled'] == true,
     );
   }
 }

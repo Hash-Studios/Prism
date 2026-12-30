@@ -97,6 +97,13 @@ class AiGenerationRepositoryImpl {
   /// can both be older than the one being saved, so a retry or a fetch must not write either of them.
   final Map<String, int> _historySavesRunning = <String, int>{};
 
+  /// Counts the finished retry writes of each history record. A server answer from before one of them is out of date.
+  final Map<String, int> _historyRetryWrites = <String, int>{};
+
+  /// How long the incremental fetch may go without a full one. A record from another device can reach the server long
+  /// after it was made, and then it is older than the cursor.
+  static const Duration _fullHistoryInterval = Duration(hours: 24);
+
   Duration get _effectiveHistoryTimeout =>
       _requestTimeout < _remoteHistoryTimeout ? _requestTimeout : _remoteHistoryTimeout;
 
@@ -601,6 +608,7 @@ class AiGenerationRepositoryImpl {
               sourceTag: 'ai.history.retry_pending',
             )
             .timeout(_effectiveHistoryTimeout);
+        _historyRetryWrites[key] = (_historyRetryWrites[key] ?? 0) + 1;
         if (!_isCurrentGeneration(userId, generation)) break;
         await _markHistorySynced(record, generation, revision);
         if (revision == _historyRevision(key)) synced.add(record);
@@ -626,9 +634,12 @@ class AiGenerationRepositoryImpl {
     final int generation = _generationFor(userId);
     final Map<String, int> revisionsBefore = Map<String, int>.of(_historyRevisions);
     final Set<String> savingAtStart = _historySavesRunning.keys.toSet();
+    Map<String, int> retriesBefore = Map<String, int>.of(_historyRetryWrites);
     // A save that was still running at the start counts too: the server can answer with the copy from before it.
     bool changedSinceStart(String key) =>
-        savingAtStart.contains(key) || (revisionsBefore[key] ?? 0) != _historyRevision(key);
+        savingAtStart.contains(key) ||
+        (revisionsBefore[key] ?? 0) != _historyRevision(key) ||
+        (retriesBefore[key] ?? 0) != (_historyRetryWrites[key] ?? 0);
     final ({List<AiGenerationRecord> synced, List<AiGenerationRecord> pending}) localSplit =
         await _readLocalHistorySplit(userId: userId, limit: limit);
     if (!_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
@@ -639,6 +650,8 @@ class AiGenerationRepositoryImpl {
     final List<AiGenerationRecord> justSynced = await retryPendingHistorySync(userId: userId, limit: limit);
     if (!_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
 
+    // The retry above finished before the request below, so its own writes are in the answer.
+    retriesBefore = Map<String, int>.of(_historyRetryWrites);
     late final List<AiGenerationRecord> remote;
     try {
       remote = await _fetchRemoteHistory(userId: userId, limit: limit, createdAfter: cursor);
@@ -792,7 +805,12 @@ class AiGenerationRepositoryImpl {
   /// this device says nothing about the older records on the server.
   Future<DateTime?> _readHistoryCursor(String userId) async {
     try {
-      return parseDateTime((await _localStore.read(_historyCursorKey(userId)))?['newestCreatedAt'])?.toUtc();
+      final Map<String, Object?>? stored = await _localStore.read(_historyCursorKey(userId));
+      final int? fullAtMs = parseInt(stored?['fullAtMs']);
+      if (fullAtMs == null) return null;
+      final int ageMs = DateTime.now().millisecondsSinceEpoch - fullAtMs;
+      if (ageMs < 0 || ageMs >= _fullHistoryInterval.inMilliseconds) return null;
+      return parseDateTime(stored?['newestCreatedAt'])?.toUtc();
     } on Object {
       return null;
     }
@@ -808,8 +826,10 @@ class AiGenerationRepositoryImpl {
       if (newest == null || record.createdAt.isAfter(newest)) newest = record.createdAt;
     }
     if (newest == null || newest == previous) return;
+    final Map<String, Object?>? stored = previous == null ? null : await _localStore.read(_historyCursorKey(userId));
     await _localStore.write(_historyCursorKey(userId), <String, Object?>{
       'newestCreatedAt': newest.toUtc().toIso8601String(),
+      'fullAtMs': previous == null ? DateTime.now().millisecondsSinceEpoch : stored?['fullAtMs'],
     });
   }
 

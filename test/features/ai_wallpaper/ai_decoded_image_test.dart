@@ -126,6 +126,40 @@ void main() {
     ).called(greaterThan(0));
   });
 
+  testWidgets('switching takes keeps the old one on screen until the new thumbnail loads', (tester) async {
+    final File saved = File('${directory.path}/take.gif')
+      ..writeAsBytesSync(base64Decode('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='));
+    OfflineAssetStore.testOverride = _FileOrMissStore(saved);
+    final _MockCacheManager thumbCache = _MockCacheManager();
+    PrismImageCache.testOverride = thumbCache;
+    failImages(thumbCache);
+    final StreamController<FileResponse> full = StreamController<FileResponse>.broadcast();
+    addTearDown(full.close);
+    when(
+      () => fullCache.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    ).thenAnswer((_) => full.stream);
+    Future<void> show(Widget hero) async {
+      await tester.pumpWidget(MaterialApp(home: hero));
+      for (int i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await show(const AiResultHero(url: _FileOrMissStore.url));
+    await show(
+      const AiResultHero(url: 'https://example.com/take-2.png', thumbnailUrl: 'https://example.com/take-2.webp'),
+    );
+
+    final Image shown = tester.widget<Image>(find.byType(Image));
+    expect((shown.image as ResizeImage).imageProvider, isA<FileImage>());
+    expect(find.byIcon(Icons.broken_image_rounded), findsNothing);
+  });
+
   testWidgets('waits for local-file lookup before mounting CachedNetworkImage and uses PrismFullImageCache', (
     tester,
   ) async {

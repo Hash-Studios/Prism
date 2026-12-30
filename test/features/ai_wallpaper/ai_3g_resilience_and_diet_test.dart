@@ -14,6 +14,8 @@ import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/platform/live_activity_channel.dart';
+import 'package:Prism/core/platform/pigeon/prism_live_activity_api.g.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/ai_wallpaper/data/repositories/ai_generation_repository_impl.dart';
 import 'package:Prism/features/ai_wallpaper/data/repositories/photo_wallpaper_repository.dart';
@@ -154,6 +156,44 @@ class _UnwritablePendingStore extends _MemoryDurableStore {
   Future<void> write(String key, Map<String, Object?> value) async {
     if (key.startsWith('pending_job/')) throw const FileSystemException('disk is full');
     await super.write(key, value);
+  }
+}
+
+class _HeldLiveActivityApi extends PrismLiveActivityHostApi {
+  final Completer<String?> reply = Completer<String?>();
+  int starts = 0;
+
+  @override
+  Future<String?> startAiGeneration(AiActivityRequest request) {
+    starts++;
+    return reply.future;
+  }
+}
+
+class _SlowDraftStore extends _MemoryDurableStore {
+  final Completer<void> release = Completer<void>();
+
+  @override
+  Future<Map<String, Object?>?> read(String key) async {
+    if (key.startsWith('draft/')) await release.future;
+    return super.read(key);
+  }
+}
+
+/// Answers the next query with the rows from before [release].
+class _StaleAnswerFirestore extends FakeFirestoreClient {
+  Completer<void>? started;
+  final Completer<void> release = Completer<void>();
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    final List<T> rows = await super.query(spec, map);
+    final Completer<void>? held = started;
+    if (held != null && !held.isCompleted) {
+      held.complete();
+      await release.future;
+    }
+    return rows;
   }
 }
 
@@ -748,6 +788,58 @@ void main() {
 
       expect(firestore.querySpecs.last.filters.any((f) => f.field == 'createdAt'), isFalse);
       expect(result.map((r) => r.id), <String>['gen-new', 'gen-old']);
+    });
+
+    test('a fetch never puts an older server copy over a record that a retry just sent', () async {
+      final _MemoryDurableStore store = _MemoryDurableStore();
+      final AiGenerationRecord old = _sampleRecord(id: 'gen-a');
+      final _StaleAnswerFirestore firestore = _StaleAnswerFirestore()
+        ..onQuery = (_) => <FakeDocRow>[(id: old.id, data: old.toJson())];
+      getIt.registerSingleton<FirestoreClient>(firestore);
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient((_) async => http.Response('{}', 200)),
+        auth: _FakeAuth(),
+        localStore: store,
+      );
+      firestore.started = Completer<void>();
+      final Future<List<AiGenerationRecord>> fetch = repo.fetchFullHistory(userId: 'user-1');
+      await firestore.started!.future;
+      await store.write('history/user-1/gen-a', <String, Object?>{
+        ...old.copyWith(status: 'submitted').toJson(),
+        'createdAt': old.createdAt.toIso8601String(),
+        '_syncState': 'pending',
+      });
+      expect(await repo.retryPendingHistorySync(userId: 'user-1'), hasLength(1));
+      firestore.release.complete();
+
+      expect((await fetch).single.status, 'submitted');
+      expect(store.records['history/user-1/gen-a']?['status'], 'submitted');
+    });
+
+    test('a day after the last full fetch the history is fetched in full again', () async {
+      final _MemoryDurableStore store = _MemoryDurableStore();
+      final AiGenerationRecord known = _sampleRecord(id: 'gen-known', createdAt: DateTime.utc(2026, 10, 15));
+      final AiGenerationRecord late = _sampleRecord(id: 'gen-late', createdAt: DateTime.utc(2026, 10, 10));
+      List<AiGenerationRecord> server = <AiGenerationRecord>[known];
+      getIt.registerSingleton<FirestoreClient>(
+        FakeFirestoreClient()
+          ..onQuery = (FirestoreQuerySpec spec) => spec.filters.any((f) => f.field == 'createdAt')
+              ? <FakeDocRow>[]
+              : <FakeDocRow>[for (final AiGenerationRecord r in server) (id: r.id, data: r.toJson())],
+      );
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient((_) async => http.Response('{}', 200)),
+        auth: _FakeAuth(),
+        localStore: store,
+      );
+      await repo.fetchHistory(userId: 'user-1');
+      server = <AiGenerationRecord>[known, late];
+      expect((await repo.fetchHistory(userId: 'user-1')).map((r) => r.id), <String>['gen-known']);
+
+      final Map<String, Object?> cursor = store.records['history_cursor/user-1']!;
+      cursor['fullAtMs'] = (cursor['fullAtMs']! as int) - const Duration(hours: 24).inMilliseconds;
+
+      expect((await repo.fetchHistory(userId: 'user-1')).map((r) => r.id), <String>['gen-known', 'gen-late']);
     });
 
     test('a record deleted on the server stays gone after a full refresh', () async {
@@ -1425,6 +1517,194 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AiResultView), findsOneWidget);
       expect(await repo.loadPendingJobs(userId: 'user-1'), isEmpty);
+    });
+
+    /// Loses every answer to a spend until [answers] is true, as a dropped connection does.
+    Future<dynamic> Function(String, dynamic) lossySpend({
+      required bool Function() answers,
+      required List<Object?> spends,
+      required List<Object?> refunds,
+    }) => (String name, dynamic parameters) async {
+      final Map<Object?, Object?> data = parameters as Map<Object?, Object?>;
+      if (name == 'spendCoins') {
+        spends.add(data['requestId']);
+        if (!answers()) throw FirebaseFunctionsException(code: 'unavailable', message: 'lost');
+        return charged(parameters);
+      }
+      if (name != 'awardCoins') return <String, Object>{};
+      refunds.add(data['transactionId']);
+      return <String, Object>{'success': true, 'changed': true, 'currentBalance': 100, 'delta': 10};
+    };
+
+    Future<void> reconnect(WidgetTester tester, _ControllableConnectivity connectivity) async {
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a queued request keeps its charge id when the answer to the charge is lost', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final List<String> posts = <String>[];
+      final AiGenerationRepositoryImpl repo = echoRepo(_MemoryDurableStore(), posts);
+      await repo.enqueueGeneration(queuedItem('queued-aaa'));
+      bool answers = false;
+      final List<Object?> spends = <Object?>[];
+      final List<Object?> refunds = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: lossySpend(answers: () => answers, spends: spends, refunds: refunds),
+      );
+
+      await reconnect(tester, connectivity);
+      expect(posts, isEmpty);
+      expect((await repo.loadQueuedGenerations(userId: 'user-1')).single.id, 'queued-aaa');
+      expect(getIt<SettingsLocalDataSource>().get<String>('pendingAiRefunds', defaultValue: ''), isEmpty);
+
+      answers = true;
+      await reconnect(tester, connectivity);
+      expect(spends.toSet(), <Object?>{'queued-aaa'});
+      expect(posts, <String>['spend_user-1_queued-aaa']);
+      expect(refunds, isEmpty);
+      expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
+    });
+
+    testWidgets('cancelling a queued request that may be charged gives the coins back', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final List<String> posts = <String>[];
+      final AiGenerationRepositoryImpl repo = echoRepo(_MemoryDurableStore(), posts);
+      await repo.enqueueGeneration(queuedItem('queued-aaa').withChargeStarted());
+      final List<Object?> spends = <Object?>[];
+      final List<Object?> refunds = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: lossySpend(answers: () => true, spends: spends, refunds: refunds),
+      );
+
+      await tester.ensureVisible(find.text('Cancel'));
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('Prompt of queued-aaa'), findsNothing);
+      expect((await repo.loadQueuedGenerations(userId: 'user-1')).single.cancelled, isTrue);
+
+      await reconnect(tester, connectivity);
+      expect(refunds, <Object?>['spend_user-1_queued-aaa']);
+      expect(spends, isEmpty);
+      expect(posts, isEmpty);
+      expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
+    });
+
+    testWidgets('a queued request whose old charge the server refuses is made on a new one', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final List<Object?> posts = <Object?>[];
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient((http.Request request) async {
+          final Object? txId = (jsonDecode(request.body) as Map<String, dynamic>)['chargeTxId'];
+          posts.add(txId);
+          return txId == 'spend_user-1_queued-aaa'
+              ? http.Response(jsonEncode(<String, Object?>{'error': 'charge_invalid'}), 402)
+              : http.Response(jsonEncode(_workerSuccessPayload), 200);
+        }),
+        auth: _FakeAuth(),
+        localStore: _MemoryDurableStore(),
+      );
+      await repo.enqueueGeneration(queuedItem('queued-aaa').withChargeStarted());
+      final List<Object?> refunds = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: lossySpend(answers: () => true, spends: <Object?>[], refunds: refunds),
+      );
+
+      await reconnect(tester, connectivity);
+
+      expect(posts, <Object?>['spend_user-1_queued-aaa', 'spend_user-1_queued-aaa-r1']);
+      expect(refunds, <Object?>['spend_user-1_queued-aaa']);
+      expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
+      expect(find.byType(AiResultView), findsOneWidget);
+    });
+
+    testWidgets('leaving the page just before a queued request is sent keeps it on the same charge', (tester) async {
+      final PrismLiveActivityHostApi originalApi = LiveActivityChannel.api;
+      final bool Function() originalCheck = LiveActivityChannel.isSupportedPlatform;
+      final _HeldLiveActivityApi activity = _HeldLiveActivityApi();
+      LiveActivityChannel.api = activity;
+      LiveActivityChannel.isSupportedPlatform = () => true;
+      addTearDown(() {
+        LiveActivityChannel.api = originalApi;
+        LiveActivityChannel.isSupportedPlatform = originalCheck;
+      });
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final List<String> posts = <String>[];
+      final AiGenerationRepositoryImpl repo = echoRepo(_MemoryDurableStore(), posts);
+      await repo.enqueueGeneration(queuedItem('queued-aaa'));
+      final List<Object?> refunds = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: lossySpend(answers: () => true, spends: <Object?>[], refunds: refunds),
+      );
+      connectivity.setOnline(true);
+      for (int i = 0; i < 10 && activity.starts == 0; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(activity.starts, 1);
+
+      await tester.pumpWidget(const SizedBox());
+      activity.reply.complete(null);
+      await tester.pump(const Duration(seconds: 3));
+
+      final QueuedAiGeneration kept = (await repo.loadQueuedGenerations(userId: 'user-1')).single;
+      expect(kept.id, 'queued-aaa');
+      expect(kept.chargeStarted, isTrue);
+      expect(await repo.loadPendingJobs(userId: 'user-1'), isEmpty);
+      expect(posts, isEmpty);
+      expect(refunds, isEmpty, reason: 'the next try uses this charge');
+    });
+
+    testWidgets('a quality picked while the saved draft loads is kept', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: true);
+      addTearDown(connectivity.dispose);
+      final _SlowDraftStore store = _SlowDraftStore();
+      final AiGenerationRepositoryImpl repo = echoRepo(store, <String>[]);
+      await repo.saveComposeDraft(
+        userId: 'user-1',
+        draft: const AiComposeDraft(
+          prompt: 'Saved prompt',
+          stylePreset: AiStylePreset.ukiyoE,
+          qualityTier: AiQualityTier.balanced,
+        ),
+      );
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async => charged(parameters),
+      );
+      final Finder tier = find.text('Quality').last;
+      await tester.ensureVisible(tier);
+      await tester.tap(tier);
+      await tester.pump();
+
+      store.release.complete();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      final AiComposeDraft? draft = await repo.loadComposeDraft(userId: 'user-1');
+      expect(draft?.qualityTier, AiQualityTier.quality, reason: 'the pick made while loading wins');
+      expect(draft?.stylePreset, AiStylePreset.ukiyoE, reason: 'an untouched field is restored');
+      expect(draft?.prompt, 'Saved prompt');
     });
 
     testWidgets('a quality change right after typing still saves the prompt', (tester) async {

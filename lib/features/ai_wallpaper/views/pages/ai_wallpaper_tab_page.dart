@@ -166,6 +166,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   StreamSubscription<bool>? _connectivitySubscription;
   bool _ownerSyncScheduled = false;
   Timer? _draftSaveTimer;
+  bool _draftEditedWhileLoading = false;
   bool _reconcilingOfflineWork = false;
   String? _submittingQueuedId;
 
@@ -372,10 +373,18 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     } else {
       _remixLink = null;
     }
+    _draftEditedWhileLoading = false;
     unawaited(_hydratePrompt(owner));
   }
 
   Future<void> _hydratePrompt(String owner) async {
+    // The form as it was before the saved draft loaded. A field that differs later was changed by the user.
+    final AiStylePreset style = _selectedStyle;
+    final AiQualityTier tier = _selectedQualityTier;
+    final bool duo = _duoReveal;
+    final String folded = _foldedController.text;
+    final String revealed = _revealedController.text;
+    final AiRemixSeed? remix = _remixLink;
     try {
       final String? prompt = await _repository.loadPrompt(userId: owner);
       final AiComposeDraft? draft = await _safeLoadComposeDraft(owner);
@@ -389,12 +398,12 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         _settingPromptProgrammatically = true;
         try {
           setState(() {
-            _selectedStyle = draft.stylePreset;
-            _selectedQualityTier = draft.qualityTier;
-            _duoReveal = draft.duoReveal;
-            _foldedController.text = draft.foldedPrompt;
-            _revealedController.text = draft.revealedPrompt;
-            if (draft.remixSeed != null) {
+            if (_selectedStyle == style) _selectedStyle = draft.stylePreset;
+            if (_selectedQualityTier == tier) _selectedQualityTier = draft.qualityTier;
+            if (_duoReveal == duo) _duoReveal = draft.duoReveal;
+            if (_foldedController.text == folded) _foldedController.text = draft.foldedPrompt;
+            if (_revealedController.text == revealed) _revealedController.text = draft.revealedPrompt;
+            if (draft.remixSeed != null && identical(_remixLink, remix)) {
               _remixLink = draft.remixSeed;
             }
           });
@@ -405,12 +414,14 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       _promptLoadingOwner = '';
       _promptHydrated = true;
       if (_promptHasUserIntent) _schedulePromptSave(owner);
+      if (_draftEditedWhileLoading) _scheduleDraftSave(owner);
     } catch (error, stackTrace) {
       logger.w('Could not restore AI prompt', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
       if (mounted && owner == _localOwnerId && owner == _promptOwner) {
         _promptLoadingOwner = '';
         _promptHydrated = true;
         if (_promptHasUserIntent) _schedulePromptSave(owner);
+        if (_draftEditedWhileLoading) _scheduleDraftSave(owner);
       }
     }
   }
@@ -427,7 +438,10 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
 
   void _onComposeDraftChanged() {
     if (_settingPromptProgrammatically) return;
-    if (!_promptHydrated || _promptOwner != _localOwnerId) return;
+    if (!_promptHydrated || _promptOwner != _localOwnerId) {
+      _draftEditedWhileLoading = true;
+      return;
+    }
     _scheduleDraftSave(_promptOwner);
   }
 
@@ -570,6 +584,31 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     return true;
   }
 
+  static List<QueuedAiGeneration> _visibleQueue(List<QueuedAiGeneration> queue) =>
+      queue.where((QueuedAiGeneration item) => !item.cancelled).toList();
+
+  /// Gives back the charge of every cancelled request, and forgets the request once the server has answered for good.
+  Future<void> _settleCancelledRequests(String ownerId, {required bool Function() ownsSession}) async {
+    for (final QueuedAiGeneration item in await _safeLoadQueuedGenerations(ownerId)) {
+      if (!mounted || !ownsSession()) return;
+      if (!item.cancelled) continue;
+      final CoinMutationResult refund = await CoinsService.instance.rollbackAiGenerationReservation(
+        AiChargeMode.coinSpend,
+        sourceTag: 'coins.rollback.ai_queue_cancelled',
+        reservationTransactionId: CoinsService.spendTransactionId(userId: ownerId, requestId: item.id),
+        operationId: item.id,
+      );
+      if (!ownsSession()) return;
+      const Set<String> askAgain = <String>{
+        'refund_daily_limit',
+        'refund_denied_generation_in_progress',
+        'refund_evidence_unavailable',
+      };
+      if (CoinsService.aiRefundOutcome(refund) == 'pending' || askAgain.contains(refund.reason)) continue;
+      await _removeQueued(item);
+    }
+  }
+
   /// Keeps [queued] for a later try after its charge was given back. A refunded charge cannot pay for a new try, so
   /// the request gets a new charge id. The old request can stay on disk when the app closes or the delete fails: the
   /// next try then writes the same new id again, never a second copy that would be charged too.
@@ -624,7 +663,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     bool ownsSession() =>
         _isLoggedIn && app_state.prismUser.id == ownerId && ownerSession == CoinsService.instance.economySession;
     try {
-      final List<QueuedAiGeneration> queued = await _safeLoadQueuedGenerations(ownerId);
+      final List<QueuedAiGeneration> stored = await _safeLoadQueuedGenerations(ownerId);
+      final List<QueuedAiGeneration> queued = _visibleQueue(stored);
       if (!mounted || !ownsSession()) return;
       if (_queuedGenerations.length != queued.length ||
           !_queuedGenerations.every((item) => queued.any((q) => q.id == item.id))) {
@@ -639,10 +679,6 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
 
       final List<PendingAiJob> pendingJobs = await _safeLoadPendingJobs(ownerId);
       for (final PendingAiJob job in pendingJobs) {
-        // The app can close after a queued request became a pending job and before it left the queue.
-        for (final QueuedAiGeneration item in queued.where((item) => item.id == job.operationId)) {
-          await _removeQueued(item);
-        }
         if (_activeChargeIds.contains(job.chargeTxId)) continue;
         // Recovering an earlier job takes a while, and this one can finish on its own in that time.
         final List<PendingAiJob> stillPending = await _safeLoadPendingJobs(ownerId);
@@ -656,8 +692,11 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           shouldContinue: () => mounted && ownsSession(),
         );
         if (recovery == null || !mounted || !ownsSession()) continue;
+        // The app can close after a queued request became a pending job and before it left the queue.
+        final QueuedAiGeneration? stillQueued = stored.where((item) => item.id == job.operationId).firstOrNull;
         switch (recovery) {
           case AiChargeRecovered(:final AiGenerationRecord record):
+            if (stillQueued != null) await _removeQueued(stillQueued);
             CoinsService.instance.commitAiGenerationReservation(
               mode: job.chargeMode,
               coinsSpent: job.coinsSpent,
@@ -678,6 +717,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
               showGlintToast(context);
             }
           case AiChargeTerminalFailure():
+            if (stillQueued != null) await _removeQueued(stillQueued);
             await _safeClearPendingJob(ownerId, job.chargeTxId);
             if (!ownsSession()) return;
             await CoinsService.instance.rollbackAiGenerationReservation(
@@ -691,6 +731,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
             if (ageMs >= 15000) {
               await _safeClearPendingJob(ownerId, job.chargeTxId);
               if (!ownsSession()) return;
+              // The queue sends it again on the same charge.
+              if (stillQueued != null) continue;
               await CoinsService.instance.rollbackAiGenerationReservation(
                 job.chargeMode,
                 sourceTag: 'coins.rollback.ai_recovery_not_started',
@@ -708,12 +750,20 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         }
       }
 
+      await _settleCancelledRequests(ownerId, ownsSession: ownsSession);
       final Set<String> submitted = <String>{};
       while (mounted && ownsSession() && !_loadingGeneration) {
         final List<QueuedAiGeneration> waiting = await _safeLoadQueuedGenerations(ownerId);
         if (!mounted || !ownsSession() || _loadingGeneration) return;
-        setState(() => _queuedGenerations = waiting);
-        final QueuedAiGeneration? next = waiting.where((item) => !submitted.contains(item.id)).firstOrNull;
+        // A request whose charge is still being recovered must not be sent a second time.
+        final Set<String?> recovering = <String?>{
+          for (final PendingAiJob job in await _safeLoadPendingJobs(ownerId)) job.operationId,
+        };
+        if (!mounted || !ownsSession() || _loadingGeneration) return;
+        setState(() => _queuedGenerations = _visibleQueue(waiting));
+        final QueuedAiGeneration? next = _queuedGenerations
+            .where((item) => !submitted.contains(item.id) && !recovering.contains(item.id))
+            .firstOrNull;
         if (next == null || !await _submitQueuedGeneration(next)) return;
         submitted.add(next.id);
       }
@@ -769,8 +819,17 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   }
 
   Future<void> _cancelQueuedGeneration(QueuedAiGeneration queued) async {
-    if (queued.id == _submittingQueuedId) return;
-    await _removeQueued(queued);
+    final List<QueuedAiGeneration> stored = await _safeLoadQueuedGenerations(queued.userId);
+    if (!mounted || queued.id == _submittingQueuedId) return;
+    final QueuedAiGeneration current = stored.where((item) => item.id == queued.id).firstOrNull ?? queued;
+    if (!current.chargeStarted) {
+      await _removeQueued(queued);
+      return;
+    }
+    // The coins may be spent, and this entry is the only trace of that charge.
+    if (!await _safeEnqueueGeneration(current.asCancelled()) || !mounted) return;
+    setState(() => _queuedGenerations = _queuedGenerations.where((item) => item.id != queued.id).toList());
+    unawaited(_reconcileOfflineWork());
   }
 
   bool get _isRolloutEligible => aiRolloutEligible(
@@ -931,7 +990,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         if (!mounted || !isCurrentLoad()) return;
         setState(() {
           _historyFailed = local.isEmpty;
-          _queuedGenerations = queued;
+          _queuedGenerations = _visibleQueue(queued);
         });
         if (userInitiated) toasts.error(context.l10n.economyAiOfflineSavedHistory);
         return;
@@ -1263,6 +1322,10 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       return false;
     }
 
+    if (queued != null && !queued.chargeStarted && !await _safeEnqueueGeneration(queued.withChargeStarted())) {
+      if (mounted) setState(() => _loadingGeneration = false);
+      return false;
+    }
     final reservation = await CoinsService.instance.reserveForAiGeneration(
       qualityTier: qualityTier,
       requestId: queued?.id,
@@ -1273,6 +1336,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       String refundOutcome = 'not_required';
       if (reservation.refundPending) {
         refundOutcome = 'pending';
+      } else if (queued != null) {
+        // It stays queued, and the next try uses the same charge.
       } else if (reservation.success && ownsSession()) {
         final CoinMutationResult rollback = await CoinsService.instance.rollbackAiGenerationReservation(
           reservation.mode,
@@ -1282,7 +1347,6 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         );
         refundOutcome = CoinsService.aiRefundOutcome(rollback, charged: reservation.coinsSpent > 0);
       }
-      if (queued != null && refundOutcome != 'not_required' && ownsSession()) await _requeueWithNewCharge(queued);
       if (ownsSession()) {
         analytics.track(
           AiGenerateFailedEvent(
@@ -1323,9 +1387,13 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           stage: 'reserve',
         ),
       );
-      toasts.error(context.l10n.economyAiChargeUnconfirmed);
+      if (queued == null) {
+        toasts.error(context.l10n.economyAiChargeUnconfirmed);
+      } else {
+        // The next try repeats the same charge id, so the charge counts once whether or not it went through.
+        toasts.info(context.l10n.accountWaitingToSync);
+      }
       setState(() => _loadingGeneration = false);
-      if (queued != null) await _requeueWithNewCharge(queued);
       return false;
     }
     if (!reservation.success || reservation.mode == AiChargeMode.insufficient) {
@@ -1369,6 +1437,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     bool generationFailed = false;
     AiGenerationActivity? liveActivity;
     PendingAiJob? pendingJob;
+    bool pendingJobSaved = false;
     Future<void>? pendingJobCleared;
     try {
       final ColorScheme colors = Theme.of(context).colorScheme;
@@ -1396,8 +1465,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           challengeId: challengeLink?.id,
           challengeTheme: challengeLink?.theme,
         );
-        final bool saved = await _safeSavePendingJob(pendingJob);
-        if (queued != null && saved) await _removeQueued(queued);
+        pendingJobSaved = await _safeSavePendingJob(pendingJob);
       }
       liveActivity = await LiveActivityChannel.startAiGeneration(
         AiActivityRequest(
@@ -1416,6 +1484,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         await liveActivity?.cancel();
         if (ownsSession()) {
           if (pendingJob != null) await _safeClearPendingJob(ownerId, pendingJob.chargeTxId);
+          // It stays queued, and the next try uses the same charge.
+          if (queued != null) return false;
           final CoinMutationResult rollback = await CoinsService.instance.rollbackAiGenerationReservation(
             reservation.mode,
             sourceTag: 'coins.rollback.ai_screen',
@@ -1423,7 +1493,6 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
             operationId: operationId,
           );
           if (!ownsSession()) return true;
-          if (queued != null) await _requeueWithNewCharge(queued);
           analytics.track(
             AiGenerateFailedEvent(
               error: 'aborted',
@@ -1445,6 +1514,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         return true;
       }
 
+      if (queued != null && pendingJobSaved) await _removeQueued(queued);
       _generationsStarted++;
       analytics.track(
         AiGenerateStartedEvent(
@@ -1650,6 +1720,14 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           stage: 'generate',
         ),
       );
+      final bool refunded = refundOutcome == 'refunded' || refundOutcome == 'already_refunded';
+      if (queued != null && queued.chargeStarted && refunded && ownsSession()) {
+        // The server takes a charge for 15 minutes only, so a repeat of an older one fails without a try. Its coins are
+        // back, and the request gets one more try on a new charge.
+        await _requeueWithNewCharge(queued);
+        generationFailed = false;
+        return true;
+      }
       if (mounted) {
         final String message = aiGenerateFailureMessage(context.l10n, error);
         final String localizedRefundState = switch (refundOutcome) {
