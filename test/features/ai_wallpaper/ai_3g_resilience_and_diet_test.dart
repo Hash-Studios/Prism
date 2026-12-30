@@ -521,11 +521,11 @@ void main() {
   });
 
   group('silence-based transfer tolerance and temp file cleanup', () {
-    test('aiResolveAsset completes slow 3G download as long as progress keeps arriving past silenceTimeout', () async {
-      final Directory dir = await Directory.systemTemp.createTemp('ai-slow-3g-');
-      addTearDown(() => dir.delete(recursive: true));
+    testWidgets('aiResolveAsset completes slow 3G download as long as progress keeps arriving past silenceTimeout', (
+      tester,
+    ) async {
       final _MockCacheFile downloaded = _MockCacheFile();
-      when(() => downloaded.path).thenReturn('${dir.path}/done.jpg');
+      when(() => downloaded.path).thenReturn('/slow-3g/done.jpg');
       final _MockCacheManager cache = _MockCacheManager();
       final StreamController<FileResponse> controller = StreamController<FileResponse>();
       addTearDown(controller.close);
@@ -542,15 +542,16 @@ void main() {
       );
 
       // Total transfer duration (~1.2s) exceeds silenceTimeout (1s), but chunks arrive every 400ms.
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       controller.add(DownloadProgress('https://prismwalls.com/api/ai/assets/ai/full/slow.jpg', 1000, 300));
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       controller.add(DownloadProgress('https://prismwalls.com/api/ai/assets/ai/full/slow.jpg', 1000, 700));
-      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await tester.pump(const Duration(milliseconds: 400));
       controller.add(FileInfo(downloaded, FileSource.Online, DateTime.now().add(const Duration(days: 1)), 'slow.jpg'));
+      await tester.pump();
 
       final File result = await future;
-      expect(result.path, '${dir.path}/done.jpg');
+      expect(result.path, '/slow-3g/done.jpg');
     });
 
     test('aiResolveAsset aborts with TimeoutException when transfer stalls silently', () async {
