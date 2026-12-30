@@ -20,8 +20,8 @@ final class RemixesLoading extends RemixesState {
   const RemixesLoading();
 }
 
-/// [remixes] holds at most 24 walls the viewer may open. [total] is the larger of the original's remix count and the
-/// number of visible remixes found.
+/// [remixes] holds at most [WallRemixRepository.remixLimit] walls the viewer may open. [total] is the larger of
+/// the original's remix count and the number of visible remixes found.
 final class RemixesLoaded extends RemixesState {
   const RemixesLoaded(this.remixes, this.total);
 
@@ -34,12 +34,12 @@ final class RemixesEmpty extends RemixesState {
   const RemixesEmpty();
 }
 
-/// The remixes of one original that the viewer may open. Pages past hidden remixes until 24 are visible.
+/// The remixes of one original that the viewer may open. Pages past hidden remixes until one page is visible.
 @injectable
 class RemixesCubit extends Cubit<RemixesState> {
   RemixesCubit(this._repository) : super(const RemixesLoading());
 
-  static const int _showLimit = 24;
+  static const int _showLimit = WallRemixRepository.remixLimit;
   static const int _maxPages = 4;
 
   final WallRemixRepository _repository;
@@ -49,12 +49,16 @@ class RemixesCubit extends Cubit<RemixesState> {
   Future<void> load(PrismWallpaper original, {WallViewer? viewer}) async {
     if (isClosed) return;
     final int loadVersion = ++_loadVersion;
+    final String docId = original.firestoreDocumentId?.trim() ?? '';
+    if (original.remixCount <= 0 || docId.isEmpty) {
+      emit(const RemixesEmpty());
+      return;
+    }
     emit(const RemixesLoading());
     try {
       final WallViewer resolvedViewer = viewer ?? await _currentViewer();
       if (isClosed || loadVersion != _loadVersion) return;
-      final String docId = original.firestoreDocumentId?.trim() ?? '';
-      final PrismWallpaper? verified = await _repository.fetchApprovedWall(docId);
+      final PrismWallpaper? verified = original.review == true ? original : await _repository.fetchApprovedWall(docId);
       if (isClosed || loadVersion != _loadVersion) return;
       if (verified == null || !resolvedViewer.canFullyView(verified)) {
         emit(const RemixesEmpty());

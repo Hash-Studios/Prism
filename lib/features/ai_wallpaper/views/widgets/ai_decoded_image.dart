@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -12,12 +13,14 @@ class AiDecodedImage extends StatefulWidget {
     required this.logicalWidth,
     required this.logicalHeight,
     this.filterQuality = FilterQuality.medium,
+    this.useThumbnailCache = false,
   });
 
   final String url;
   final double logicalWidth;
   final double logicalHeight;
   final FilterQuality filterQuality;
+  final bool useThumbnailCache;
 
   @override
   State<AiDecodedImage> createState() => _AiDecodedImageState();
@@ -71,7 +74,7 @@ class _AiDecodedImageState extends State<AiDecodedImage> {
 
   Widget _network(ColorScheme scheme, int width, int height) => CachedNetworkImage(
     imageUrl: widget.url,
-    cacheManager: PrismFullImageCache.instance,
+    cacheManager: widget.useThumbnailCache ? PrismImageCache.instance : PrismFullImageCache.instance,
     fit: BoxFit.cover,
     memCacheWidth: width,
     memCacheHeight: height,

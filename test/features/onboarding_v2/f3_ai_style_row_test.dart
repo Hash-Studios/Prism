@@ -1,6 +1,8 @@
 // ignore_for_file: depend_on_referenced_packages
 
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -10,6 +12,7 @@ import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/views/pages/f3_ai_generate_page.dart';
 import 'package:Prism/l10n/generated/app_localizations.dart';
 import 'package:bloc_test/bloc_test.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -126,4 +129,37 @@ void main() {
       expect(row.bottom, lessThanOrEqualTo(preview.top));
     });
   }
+
+  testWidgets('renders already-downloaded local file via Image.file instead of re-fetching watermarkedImageUrl', (
+    tester,
+  ) async {
+    final Directory dir = Directory.systemTemp.createTempSync('f3-local-ai-');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final File localFile = File('${dir.path}/generated.gif')
+      ..writeAsBytesSync(base64Decode('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='));
+
+    final OnboardingV2State successState = OnboardingV2State.initial().copyWith(
+      step: OnboardingV2Step.aiGenerate,
+      aiData: OnboardingAiData(
+        prompt: 'Misty mountain peaks',
+        stylePreset: AiStylePreset.nature,
+        status: AiGenerateStatus.success,
+        imageUrl: localFile.path,
+        thumbnailUrl: 'https://example.com/watermarked-full.png',
+      ),
+    );
+
+    await pumpPage(tester, successState);
+
+    final Finder previewImages = find.descendant(
+      of: find.byKey(const ValueKey('success')),
+      matching: find.byType(Image),
+    );
+    expect(previewImages, findsOneWidget);
+    expect(tester.widget<Image>(previewImages).image, isA<FileImage>());
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('success')), matching: find.byType(CachedNetworkImage)),
+      findsNothing,
+    );
+  });
 }

@@ -1,4 +1,6 @@
-import 'package:Prism/core/cache/prism_full_image_cache.dart';
+import 'dart:io';
+
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/widgets/glint/glint.dart';
 import 'package:Prism/features/ai_wallpaper/views/ai_wallpaper_helpers.dart';
@@ -148,7 +150,8 @@ class _PreviewArea extends StatelessWidget {
         AiGenerateStatus.loading => const _LoadingView(key: ValueKey('loading')),
         AiGenerateStatus.success => _ResultImage(
           key: const ValueKey('success'),
-          imageUrl: aiData.thumbnailUrl ?? aiData.imageUrl ?? '',
+          imageUrl: aiData.imageUrl ?? '',
+          fallbackUrl: aiData.thumbnailUrl ?? '',
         ),
         AiGenerateStatus.failure => const _FailureView(key: ValueKey('failure')),
       },
@@ -212,25 +215,43 @@ class _LoadingView extends StatelessWidget {
 }
 
 class _ResultImage extends StatelessWidget {
-  const _ResultImage({super.key, required this.imageUrl});
+  const _ResultImage({super.key, required this.imageUrl, this.fallbackUrl = ''});
 
   final String imageUrl;
+  final String fallbackUrl;
+
+  static bool _isNetworkUrl(String value) => value.startsWith('http://') || value.startsWith('https://');
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: CachedNetworkImage(
-        imageUrl: imageUrl,
-        cacheManager: PrismFullImageCache.instance,
+    final String localOrPrimary = imageUrl.trim();
+    final String fallback = fallbackUrl.trim();
+    final Widget child;
+    if (localOrPrimary.isNotEmpty && !_isNetworkUrl(localOrPrimary)) {
+      child = Image.file(
+        File(localOrPrimary),
         fit: BoxFit.cover,
         width: double.infinity,
         height: double.infinity,
-        fadeInDuration: context.motion(PrismDurations.fast),
-        errorWidget: (_, _, _) => const _FailureView(),
-      ),
-    );
+        errorBuilder: (_, _, _) =>
+            fallback.isNotEmpty && _isNetworkUrl(fallback) ? _networkImage(context, fallback) : const _FailureView(),
+      );
+    } else {
+      final String networkUrl = _isNetworkUrl(fallback) ? fallback : localOrPrimary;
+      child = networkUrl.isNotEmpty ? _networkImage(context, networkUrl) : const _FailureView();
+    }
+    return ClipRRect(borderRadius: BorderRadius.circular(20), child: child);
   }
+
+  Widget _networkImage(BuildContext context, String url) => CachedNetworkImage(
+    imageUrl: url,
+    cacheManager: PrismImageCache.instance,
+    fit: BoxFit.cover,
+    width: double.infinity,
+    height: double.infinity,
+    fadeInDuration: context.motion(PrismDurations.fast),
+    errorWidget: (_, _, _) => const _FailureView(),
+  );
 }
 
 class _FailureView extends StatelessWidget {

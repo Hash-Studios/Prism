@@ -160,10 +160,11 @@ class AiGenerationThumb extends StatelessWidget {
             child: ClipRRect(
               borderRadius: radius,
               child: AiDecodedImage(
-                url: record.displayUrl(isPremium: isPremium),
+                url: record.thumbnailDisplayUrl(isPremium: isPremium),
                 logicalWidth: width,
                 logicalHeight: height,
                 filterQuality: FilterQuality.low,
+                useThumbnailCache: true,
               ),
             ),
           ),

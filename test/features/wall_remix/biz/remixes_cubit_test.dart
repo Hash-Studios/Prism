@@ -86,7 +86,7 @@ void main() {
     final RemixesLoaded loaded = state as RemixesLoaded;
     expect(loaded.remixes.map((PrismWallpaper wall) => wall.id), <String>['c1', 'c2']);
     expect(loaded.total, 30);
-    expect(repository.cursors, <String?>[null, 'blocked-23']);
+    expect(repository.cursors, <String?>[null, 'blocked-${WallRemixRepository.remixLimit - 1}']);
   });
 
   test('drops every remix with an author UID when the block list is unknown', () async {
@@ -167,5 +167,55 @@ void main() {
     final RemixesState state = cubit.state;
     expect(state, isA<RemixesLoaded>());
     expect((state as RemixesLoaded).remixes.map((PrismWallpaper wall) => wall.id), <String>['current']);
+  });
+
+  test('skips querying remixes and approved wall when original.remixCount == 0', () async {
+    int approvedCalls = 0;
+    int remixCalls = 0;
+    final _ScriptedRepository repository = _ScriptedRepository(
+      onFetchRemixes: (String docId, String? cursor) async {
+        remixCalls++;
+        return const <PrismWallpaper>[];
+      },
+      onFetchApproved: (String docId) async {
+        approvedCalls++;
+        return original;
+      },
+    );
+    final RemixesCubit cubit = RemixesCubit(repository);
+    addTearDown(cubit.close);
+
+    await cubit.load(
+      remixWall(id: 'zero', docId: 'doc-zero', remixCount: 0),
+      viewer: _viewer(),
+    );
+
+    expect(cubit.state, isA<RemixesEmpty>());
+    expect(approvedCalls, 0);
+    expect(remixCalls, 0);
+  });
+
+  test('reuses already-approved original without calling fetchApprovedWall', () async {
+    int approvedCalls = 0;
+    final _ScriptedRepository repository = _ScriptedRepository(
+      onFetchRemixes: (String docId, String? cursor) async => <PrismWallpaper>[
+        remixWall(id: 'r1', docId: 'r1-doc', authorName: 'Remixer', authorUid: 'uid-remixer'),
+      ],
+      onFetchApproved: (String docId) async {
+        approvedCalls++;
+        return original;
+      },
+    );
+    final RemixesCubit cubit = RemixesCubit(repository);
+    addTearDown(cubit.close);
+
+    await cubit.load(
+      remixWall(id: 'orig', docId: 'doc-orig', review: true, remixCount: 2),
+      viewer: _viewer(),
+    );
+
+    expect(approvedCalls, 0);
+    expect(cubit.state, isA<RemixesLoaded>());
+    expect((cubit.state as RemixesLoaded).remixes.map((w) => w.id), <String>['r1']);
   });
 }

@@ -18,6 +18,7 @@ class AiGenerationRecord {
     required this.height,
     required this.imageUrl,
     required this.watermarkedImageUrl,
+    this.thumbnailUrl,
     required this.chargeMode,
     required this.coinsSpent,
     required this.status,
@@ -56,6 +57,7 @@ class AiGenerationRecord {
   final int height;
   final String imageUrl;
   final String watermarkedImageUrl;
+  final String? thumbnailUrl;
   final AiChargeMode chargeMode;
   final int coinsSpent;
   final String status;
@@ -69,6 +71,12 @@ class AiGenerationRecord {
   final String? challengeTheme;
 
   String displayUrl({required bool isPremium}) => isPremium ? imageUrl : watermarkedImageUrl;
+
+  String thumbnailDisplayUrl({required bool isPremium}) {
+    final String? thumb = thumbnailUrl?.trim();
+    if (thumb != null && thumb.isNotEmpty) return thumb;
+    return displayUrl(isPremium: isPremium);
+  }
 
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
@@ -89,6 +97,7 @@ class AiGenerationRecord {
       'height': height,
       'imageUrl': imageUrl,
       'watermarkedImageUrl': watermarkedImageUrl,
+      if (thumbnailUrl != null) 'thumbnailUrl': thumbnailUrl,
       'chargeMode': chargeMode.value,
       'coinsSpent': coinsSpent,
       'status': status,
@@ -103,6 +112,8 @@ class AiGenerationRecord {
 
   factory AiGenerationRecord.fromJson(Map<String, dynamic> json, {String? fallbackId}) {
     DateTime parseDate(Object? raw) => parseDateTime(raw)?.toUtc() ?? DateTime.now().toUtc();
+    final Object? rawImageUrls = json['imageUrls'];
+    final Object? nestedThumb = rawImageUrls is Map ? rawImageUrls['thumbnailUrl'] : null;
 
     return AiGenerationRecord(
       id: parseString(json['id'] ?? fallbackId),
@@ -122,6 +133,7 @@ class AiGenerationRecord {
       height: parseInt(json['height']) ?? 0,
       imageUrl: parseString(json['imageUrl']),
       watermarkedImageUrl: parseString(json['watermarkedImageUrl'] ?? json['imageUrl']),
+      thumbnailUrl: _nonEmptyOrNull(json['thumbnailUrl'] ?? nestedThumb),
       chargeMode: AiChargeMode.fromValue(json['chargeMode']?.toString()),
       coinsSpent: parseInt(json['coinsSpent']) ?? 0,
       status: parseString(json['status'], fallback: 'success'),
@@ -162,6 +174,7 @@ class AiGenerationRecord {
       height: height,
       imageUrl: imageUrl,
       watermarkedImageUrl: watermarkedImageUrl,
+      thumbnailUrl: thumbnailUrl,
       chargeMode: chargeMode ?? this.chargeMode,
       coinsSpent: coinsSpent ?? this.coinsSpent,
       status: status ?? this.status,

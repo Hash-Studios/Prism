@@ -16,8 +16,9 @@ class WallRemixRepository {
   final FirestoreClient _firestoreClient;
   final UserBlockRepository _userBlockRepository;
 
-  static const int remixLimit = 24;
+  static const int remixLimit = 8;
   static const Duration _timeout = Duration(seconds: 10);
+  static const int _cacheWindowMs = 30000;
 
   /// Approved remixes of the wall with Firestore id [originalDocId], newest first. Pass the last row's Firestore id as
   /// [startAfterDocId] to read the next page.
@@ -35,7 +36,8 @@ class WallRemixRepository {
             orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
             limit: remixLimit,
             startAfterDocId: startAfterDocId,
-            cachePolicy: FirestoreCachePolicy.serverOnly,
+            cachePolicy: FirestoreCachePolicy.diskFirst,
+            dedupeWindowMs: _cacheWindowMs,
           ),
           (data, docId) => PrismWallDocDto.fromJson(data).toDomain(docId: docId),
         )
@@ -55,7 +57,8 @@ class WallRemixRepository {
               const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
             ],
             limit: 1,
-            cachePolicy: FirestoreCachePolicy.serverOnly,
+            cachePolicy: FirestoreCachePolicy.memoryFirst,
+            dedupeWindowMs: _cacheWindowMs,
           ),
           (data, id) => PrismWallDocDto.fromJson(data).toDomain(docId: id),
         )

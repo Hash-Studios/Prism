@@ -251,7 +251,7 @@ void main() {
   });
 
   testWidgets('hides remixes when the original is no longer available to the viewer', (tester) async {
-    final original = remixWall(id: 'orig', docId: 'doc-orig', remixCount: 1);
+    final original = remixWall(id: 'orig', docId: 'doc-orig', review: null, remixCount: 1);
     final _MappedRemixRepository repository = _MappedRemixRepository(
       <String, List<PrismWallpaper>>{
         'doc-orig': <PrismWallpaper>[
