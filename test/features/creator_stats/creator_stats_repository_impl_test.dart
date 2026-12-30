@@ -47,9 +47,11 @@ Map<String, Object?> _statsV2Fixture({
   int approvedWallCount = 1,
   List<String> wallIds = const <String>['one'],
   String? nextCursor,
+  String? snapshotId,
+  int firstWeek = 36,
 }) {
-  final DateTime start = DateTime.utc(2026, 8, 31);
-  final List<String> weekIds = List<String>.generate(8, (int i) => '2026-W${36 + i}');
+  final DateTime start = DateTime.utc(2026, 8, 31).add(Duration(days: (firstWeek - 36) * 7));
+  final List<String> weekIds = List<String>.generate(8, (int i) => '2026-W${firstWeek + i}');
   final List<String> weekStarts = List<String>.generate(
     8,
     (int i) => start.add(Duration(days: i * 7)).toIso8601String(),
@@ -64,6 +66,7 @@ Map<String, Object?> _statsV2Fixture({
     'timezone': 'UTC',
     'generatedAt': asOf,
     'asOf': asOf,
+    if (snapshotId != null) 'snapshotId': snapshotId,
     'metricOrder': <String>[for (final StatsMetric m in StatsMetric.values) m.name],
     'weekIds': weekIds,
     'weekStarts': weekStarts,
@@ -197,7 +200,7 @@ void main() {
     expect(stats.sales.walls['w1']?.coins, 100);
   });
 
-  test('requests v2 with limit 30, sends ifAsOf on revalidation, and handles notModified', () async {
+  test('requests every wall in v2, sends ifSnapshot on revalidation, and handles notModified', () async {
     DateTime now = DateTime.utc(2026, 11, 1, 12);
     final List<Map<String, Object?>> sentRequests = <Map<String, Object?>>[];
     final CreatorStatsRepositoryImpl repo = CreatorStatsRepositoryImpl.withRequestCaller((
@@ -205,20 +208,20 @@ void main() {
     ) async {
       sentRequests.add(Map<String, Object?>.from(req));
       if (sentRequests.length == 1) {
-        return _statsV2Fixture(views: 120, asOf: '2026-10-21T12:00:00.000Z');
+        return _statsV2Fixture(views: 120, snapshotId: 'snap-1');
       }
       return <String, Object?>{'schemaVersion': 2, 'notModified': true, 'asOf': '2026-10-21T12:00:00.000Z'};
     }, clock: () => now);
 
     final CreatorStats initial = await repo.fetch();
-    expect(sentRequests.single, <String, Object?>{'schemaVersion': 2, 'limit': 30});
+    expect(sentRequests.single, <String, Object?>{'schemaVersion': 2});
     expect(initial.totals[StatsMetric.views], 120);
 
-    // Expire TTL -> revalidates with ifAsOf -> server returns notModified -> refreshes TTL without re-downloading.
+    // Expire TTL -> revalidates with ifSnapshot -> server returns notModified -> refreshes TTL without re-downloading.
     now = now.add(const Duration(minutes: 6));
     final CreatorStats revalidated = await repo.fetch();
     expect(sentRequests, hasLength(2));
-    expect(sentRequests.last, <String, Object?>{'schemaVersion': 2, 'limit': 30, 'ifAsOf': '2026-10-21T12:00:00.000Z'});
+    expect(sentRequests.last, <String, Object?>{'schemaVersion': 2, 'ifSnapshot': 'snap-1'});
     expect(revalidated.totals[StatsMetric.views], 120);
 
     // Within renewed 5-minute TTL -> served from memory without another callable call.
@@ -255,36 +258,32 @@ void main() {
     expect(sentRequests, hasLength(2));
   });
 
-  test('falls back gracefully from v2+ifAsOf -> v2 -> v1 on older servers', () async {
-    // 1. Server with v2 but without ifAsOf (rejects ifAsOf with invalid-argument).
-    DateTime now = DateTime.utc(2026, 11, 1, 12);
-    final List<Map<String, Object?>> v2LegacyRequests = <Map<String, Object?>>[];
-    final CreatorStatsRepositoryImpl v2LegacyRepo = CreatorStatsRepositoryImpl.withRequestCaller((
+  test('fetchMore starts again when a new week began between the pages', () async {
+    int firstPages = 0;
+    final CreatorStatsRepositoryImpl repo = CreatorStatsRepositoryImpl.withRequestCaller((
       Map<String, Object?> req,
     ) async {
-      v2LegacyRequests.add(Map<String, Object?>.from(req));
-      if (req.containsKey('ifAsOf')) {
-        throw FirebaseFunctionsException(code: 'invalid-argument', message: 'ifAsOf not supported');
+      if (req['cursor'] == null && ++firstPages == 1) {
+        return _statsV2Fixture(approvedWallCount: 2, wallIds: const <String>['w1'], nextCursor: 'cursor_p2');
       }
-      return _statsV2Fixture(views: v2LegacyRequests.length * 10);
-    }, clock: () => now);
+      return _statsV2Fixture(
+        asOf: '2026-10-26T00:01:00.000Z',
+        approvedWallCount: 2,
+        wallIds: <String>[if (req['cursor'] == null) 'w1' else 'w2'],
+        nextCursor: req['cursor'] == null ? 'cursor_p2' : null,
+        firstWeek: 37,
+      );
+    });
 
-    await v2LegacyRepo.fetch();
-    now = now.add(const Duration(minutes: 6));
-    final CreatorStats retried = await v2LegacyRepo.fetch();
-    expect(v2LegacyRequests, <Map<String, Object?>>[
-      <String, Object?>{'schemaVersion': 2, 'limit': 30},
-      <String, Object?>{'schemaVersion': 2, 'limit': 30, 'ifAsOf': '2026-10-21T12:00:00.000Z'},
-      <String, Object?>{'schemaVersion': 2, 'limit': 30},
-    ]);
-    expect(retried.totals[StatsMetric.views], 30);
+    await repo.fetch(limit: 1);
+    final CreatorStats? restarted = await repo.fetchMore(limit: 1);
+    expect(firstPages, 2);
+    expect(restarted!.walls.map((WallStats w) => w.wallId), <String>['w1']);
+    expect(restarted.weeks.first.week, '2026-W37');
+    expect(restarted.nextCursor, 'cursor_p2');
+  });
 
-    // Subsequent revalidation remembers server lacks ifAsOf and skips it.
-    now = now.add(const Duration(minutes: 6));
-    await v2LegacyRepo.fetch();
-    expect(v2LegacyRequests.last, <String, Object?>{'schemaVersion': 2, 'limit': 30});
-
-    // 2. Server with v1 only (rejects schemaVersion: 2 with invalid-argument).
+  test('falls back to v1 on a server without v2', () async {
     final List<Map<String, Object?>> v1Requests = <Map<String, Object?>>[];
     final CreatorStatsRepositoryImpl v1OnlyRepo = CreatorStatsRepositoryImpl.withRequestCaller((
       Map<String, Object?> req,
@@ -299,22 +298,22 @@ void main() {
     final CreatorStats v1Stats = await v1OnlyRepo.fetch();
     expect(v1Stats.totals[StatsMetric.views], 55);
     expect(v1Requests, <Map<String, Object?>>[
-      <String, Object?>{'schemaVersion': 2, 'limit': 30},
+      <String, Object?>{'schemaVersion': 2},
       <String, Object?>{},
     ]);
   });
 
-  test('persists snapshots in DurableJsonStore for instant offline-first SWR rendering', () async {
+  test('keeps a snapshot on disk for a warm restart and for when the server cannot be reached', () async {
     final Directory tempDir = await Directory.systemTemp.createTemp('creator_stats_swr_');
     addTearDown(() => tempDir.delete(recursive: true));
     final DurableJsonStore store = DurableJsonStore('creator_stats_test', directory: tempDir);
 
-    DateTime now = DateTime.utc(2026, 11, 1, 12);
+    DateTime now = DateTime.utc(2026, 10, 21, 12);
     int remoteCalls = 0;
     final CreatorStatsRepositoryImpl firstSession = CreatorStatsRepositoryImpl.withRequestCaller(
       (Map<String, Object?> _) async {
         remoteCalls++;
-        return _statsV2Fixture(views: 111, asOf: '2026-10-21T12:00:00.000Z');
+        return _statsV2Fixture(views: 111, snapshotId: 'snap-1');
       },
       clock: () => now,
       store: store,
@@ -338,31 +337,63 @@ void main() {
     expect(fromDiskFresh.totals[StatsMetric.views], 111);
     expect(remoteCalls, 1);
 
-    // Cold app restart AFTER 5-minute TTL: returns stale disk snapshot immediately (SWR) and revalidates in background.
+    // Cold app restart after the 5-minute TTL while offline: the disk snapshot is the answer.
     now = now.add(const Duration(minutes: 10));
-    final Completer<Map<String, Object?>> bgRequest = Completer<Map<String, Object?>>();
-    final Completer<Object?> bgReply = Completer<Object?>();
-    final CreatorStatsRepositoryImpl staleRestart = CreatorStatsRepositoryImpl.withRequestCaller(
-      (Map<String, Object?> req) {
-        remoteCalls++;
-        bgRequest.complete(Map<String, Object?>.from(req));
-        return bgReply.future;
+    final CreatorStatsRepositoryImpl offlineRestart = CreatorStatsRepositoryImpl.withRequestCaller(
+      (Map<String, Object?> _) async => throw StateError('offline'),
+      clock: () => now,
+      store: store,
+    );
+    expect((await offlineRestart.fetch()).totals[StatsMetric.views], 111);
+
+    // In a new week the snapshot would show last week as this week, so the screen shows its error state.
+    final CreatorStatsRepositoryImpl nextWeekRestart = CreatorStatsRepositoryImpl.withRequestCaller(
+      (Map<String, Object?> _) async => throw StateError('offline'),
+      clock: () => DateTime.utc(2026, 10, 26),
+      store: store,
+    );
+    await expectLater(nextWeekRestart.fetch(), throwsStateError);
+
+    // The first restart while online: the screen gets the new numbers, not the old ones.
+    Map<String, Object?>? request;
+    final CreatorStatsRepositoryImpl onlineRestart = CreatorStatsRepositoryImpl.withRequestCaller(
+      (Map<String, Object?> req) async {
+        request = req;
+        return _statsV2Fixture(views: 222);
       },
       clock: () => now,
       store: store,
     );
+    expect((await onlineRestart.fetch()).totals[StatsMetric.views], 222);
+    expect(request?['ifSnapshot'], 'snap-1');
+  });
 
-    final CreatorStats instantStale = await staleRestart.fetch();
-    expect(instantStale.totals[StatsMetric.views], 111);
-    final Map<String, Object?> revalReq = await bgRequest.future;
-    expect(revalReq['ifAsOf'], '2026-10-21T12:00:00.000Z');
+  test('a switch of account while the disk is read never stores the new account under the old one', () async {
+    final Directory tempDir = await Directory.systemTemp.createTemp('creator_stats_switch_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('creator_stats_test', directory: tempDir);
+    final Completer<void> gate = Completer<void>();
+    final List<String> callers = <String>[];
+    final CreatorStatsRepositoryImpl repo = CreatorStatsRepositoryImpl.withRequestCaller((
+      Map<String, Object?> _,
+    ) async {
+      final String caller = app_state.prismUser.id;
+      callers.add(caller);
+      if (callers.length == 1) await gate.future;
+      return _statsV2Fixture(views: caller == 'creator-1' ? 1 : 2);
+    }, store: store);
 
-    // Background revalidation completes with fresher numbers and updates memory + disk.
-    bgReply.complete(_statsV2Fixture(views: 222, asOf: '2026-10-21T12:12:00.000Z'));
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-
-    final CreatorStats updated = await staleRestart.fetch();
-    expect(updated.totals[StatsMetric.views], 222);
-    expect(remoteCalls, 2);
+    final Future<CreatorStats> first = repo.fetch();
+    app_state.prismUser.id = 'creator-2';
+    while (callers.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    app_state.prismUser.id = 'creator-1';
+    final Future<CreatorStats> back = repo.fetch();
+    gate.complete();
+    await first;
+    expect((await back).totals[StatsMetric.views], 1);
+    expect((await repo.fetch()).totals[StatsMetric.views], 1);
+    expect(callers, <String>['creator-2', 'creator-1']);
   });
 }

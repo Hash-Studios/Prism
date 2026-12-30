@@ -30,7 +30,7 @@ class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
   /// Matches the server-side 5-minute snapshot cache (`CACHE_MS = 5 * 60000`).
   static const Duration cacheTtl = Duration(minutes: 5);
 
-  /// Default page size for compact v2 requests (`limit: 30` saves ~85% bytes for large creator catalogs).
+  /// Page size for [fetchMore].
   static const int defaultPageLimit = 30;
 
   final Future<Object?> Function(Map<String, Object?> request) _call;
@@ -39,7 +39,6 @@ class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
   final Map<String, _CachedCreatorStats> _cache = <String, _CachedCreatorStats>{};
   final Map<String, Future<CreatorStats>> _inFlight = <String, Future<CreatorStats>>{};
   bool _serverSupportsV2 = true;
-  bool _serverSupportsIfAsOf = true;
 
   static Future<Object?> _callable(Map<String, Object?> request) async =>
       (await appFunctions.httpsCallable('getCreatorStats').call<Object?>(request)).data;
@@ -48,30 +47,31 @@ class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
 
   static String _diskKey(String uid) => 'v2::$uid';
 
+  /// Without a [limit] the server sends every wall, which the screen needs to rank them.
   @override
-  Future<CreatorStats> fetch({bool forceRefresh = false, String? cursor, int limit = defaultPageLimit}) async {
+  Future<CreatorStats> fetch({bool forceRefresh = false, String? cursor, int? limit}) async {
     final String uid = _viewerUid;
     if (cursor != null) {
       return _fetchCursorPage(cursor: cursor, limit: limit);
     }
 
     final DateTime now = _clock();
-    final _CachedCreatorStats? memCached = _cache[uid];
+    _CachedCreatorStats? memCached = _cache[uid];
     if (!forceRefresh && memCached != null && now.difference(memCached.cachedAt) <= cacheTtl) {
       return memCached.stats;
     }
 
-    // Cold memory: hydrate from DurableJsonStore for instant offline-first SWR rendering.
+    // Cold memory: a fresh disk snapshot needs no call, and an older one is the answer when the call fails.
     if (!forceRefresh && memCached == null && _store != null && uid.isNotEmpty) {
       final _CachedCreatorStats? diskCached = await _readDiskSnapshot(uid);
-      if (diskCached != null && _viewerUid == uid) {
+      // The account changed during the read, so a call now would answer for the new one.
+      if (_viewerUid != uid) return fetch(limit: limit);
+      if (diskCached != null) {
         _cache[uid] = diskCached;
         if (now.difference(diskCached.cachedAt) <= cacheTtl) {
           return diskCached.stats;
         }
-        // Stale disk snapshot: return immediately and revalidate in the background via ifAsOf.
-        unawaited(_startRevalidation(uid: uid, prior: diskCached, limit: limit).then<void>((_) {}, onError: (_) {}));
-        return diskCached.stats;
+        memCached = diskCached;
       }
     }
 
@@ -90,6 +90,10 @@ class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
     if (current == null || cursor == null || cursor.isEmpty) return null;
 
     final CreatorStats nextPage = await _fetchCursorPage(cursor: cursor, limit: limit);
+    // A new UTC week started between the pages, so their weekly counts do not line up.
+    if (nextPage.weeks.first.week != current.stats.weeks.first.week) {
+      return fetch(forceRefresh: true, limit: limit);
+    }
     final CreatorStats merged = _mergePage(current.stats, nextPage);
     if (_viewerUid == uid) {
       final DateTime now = _clock();
@@ -103,7 +107,7 @@ class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
   Future<CreatorStats> _startRevalidation({
     required String uid,
     required _CachedCreatorStats? prior,
-    required int limit,
+    required int? limit,
     bool allowStaleFallback = false,
   }) {
     final Future<CreatorStats>? existing = _inFlight[uid];
@@ -121,7 +125,7 @@ class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
     return request;
   }
 
-  Future<CreatorStats> _fetchCursorPage({required String cursor, required int limit}) async {
+  Future<CreatorStats> _fetchCursorPage({required String cursor, required int? limit}) async {
     final Object? raw = await _callWithCompat(limit: limit, cursor: cursor);
     return parseCreatorStats(raw);
   }
@@ -129,12 +133,12 @@ class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
   Future<CreatorStats> _fetchRemote({
     required String uid,
     required _CachedCreatorStats? prior,
-    required int limit,
+    required int? limit,
     required bool allowStaleFallback,
   }) async {
-    final String? ifAsOf = prior?.stats.asOf.toUtc().toIso8601String();
+    final String? ifSnapshot = prior?.rawPayload['snapshotId'] as String?;
     try {
-      final Object? raw = await _callWithCompat(limit: limit, ifAsOf: ifAsOf);
+      final Object? raw = await _callWithCompat(limit: limit, ifSnapshot: ifSnapshot);
       final DateTime now = _clock();
 
       if (prior != null && _isNotModifiedResponse(raw, expectedAsOf: prior.stats.asOf)) {
@@ -153,42 +157,34 @@ class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
       }
       return stats;
     } catch (_) {
-      if (allowStaleFallback && _store != null && prior != null && _viewerUid == uid) {
+      // Not after its newest week ended: the screen would show that week as this week.
+      if (allowStaleFallback &&
+          _store != null &&
+          prior != null &&
+          _viewerUid == uid &&
+          _clock().isBefore(prior.stats.weeks.last.endExclusive)) {
         return prior.stats;
       }
       rethrow;
     }
   }
 
-  Future<Object?> _callWithCompat({required int limit, String? cursor, String? ifAsOf}) async {
+  Future<Object?> _callWithCompat({required int? limit, String? cursor, String? ifSnapshot}) async {
     if (!_serverSupportsV2) {
       return _call(const <String, Object?>{});
     }
 
-    final bool sendIfAsOf = ifAsOf != null && cursor == null && _serverSupportsIfAsOf;
     final Map<String, Object?> v2Request = <String, Object?>{
       'schemaVersion': 2,
-      'limit': limit,
+      if (limit != null) 'limit': limit,
       if (cursor != null) 'cursor': cursor,
-      if (sendIfAsOf) 'ifAsOf': ifAsOf,
+      if (ifSnapshot != null) 'ifSnapshot': ifSnapshot,
     };
 
     try {
       return await _call(v2Request);
     } on FirebaseFunctionsException catch (error) {
       if (error.code != 'invalid-argument') rethrow;
-
-      // Older v2 servers (PR #949 before ifAsOf) reject `ifAsOf` with invalid-argument: retry v2 without it.
-      if (sendIfAsOf) {
-        _serverSupportsIfAsOf = false;
-        try {
-          return await _call(<String, Object?>{'schemaVersion': 2, 'limit': limit});
-        } on FirebaseFunctionsException catch (v2Error) {
-          if (v2Error.code != 'invalid-argument') rethrow;
-          _serverSupportsV2 = false;
-          return _call(const <String, Object?>{});
-        }
-      }
 
       // Older v1-only servers reject `schemaVersion: 2` with invalid-argument: fall back to legacy `{}`.
       if (cursor != null) rethrow;
@@ -232,7 +228,6 @@ class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
   void clearCache() {
     _cache.clear();
     _serverSupportsV2 = true;
-    _serverSupportsIfAsOf = true;
   }
 }
 
