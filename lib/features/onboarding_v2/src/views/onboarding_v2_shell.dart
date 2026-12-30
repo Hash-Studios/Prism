@@ -99,7 +99,6 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
   late final TapGestureRecognizer _privacyTap;
   final SettingsLocalDataSource _settingsLocal = getIt<SettingsLocalDataSource>();
   bool _imagesPrecached = false;
-  bool _termsAccepted = false;
   bool _signingOut = false;
   WaitingLink? _waitingLink;
   int _waitingLinkToken = 0;
@@ -139,8 +138,6 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
     DeepLinkStartupGate.waitingLink.addListener(_onWaitingLinkChanged);
     unawaited(_onWaitingLinkChanged());
     AppSoundManager.instance.playOnboardingSwoosh();
-    // Once accepted, don't ask again on a later onboarding run (e.g. after logout).
-    _termsAccepted = _settingsLocal.get<bool>(OnboardingV2Config.termsAcceptedKey, defaultValue: false);
     _legalTap = TapGestureRecognizer()
       ..onTap = () => launchUrl(Uri.parse(OnboardingV2Config.termsUrl), mode: LaunchMode.externalApplication);
     _privacyTap = TapGestureRecognizer()
@@ -191,7 +188,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
           NotificationPermissionPromptService.instance.homeHeldOn.value = DateTime.now();
         } else if (_bloc.state.wallpaperData.status == FirstWallpaperStatus.success) {
           unawaited(
-            NotificationPermissionPromptService.instance.askOnFirstHome(
+            NotificationPermissionPromptService.instance.askOnHome(
               () => navigator.currentContext,
               sourceTag: 'onboarding_v2.first_home',
             ),
@@ -400,10 +397,11 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
     }
   }
 
-  void _setTermsAccepted(bool accepted) {
-    if (accepted && !_termsAccepted) unawaited(analytics.track(const TermsAcceptedEvent()));
-    setState(() => _termsAccepted = accepted);
-    _settingsLocal.set(OnboardingV2Config.termsAcceptedKey, accepted);
+  /// The first tap on a welcome button records the agreement on this phone. Later taps change nothing.
+  void _recordTermsAgreed() {
+    if (_settingsLocal.get<bool>(OnboardingV2Config.termsAcceptedKey, defaultValue: false)) return;
+    unawaited(analytics.track(const TermsAcceptedEvent()));
+    _settingsLocal.set(OnboardingV2Config.termsAcceptedKey, true);
   }
 
   void _handleBrowseWithoutAccount() {
@@ -475,8 +473,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
       child: WaitingLinkBanner(
         link: _waitingLink,
         child: F0AuthPage(
-          termsAccepted: _termsAccepted,
-          onTermsChanged: _setTermsAccepted,
+          onTermsAgreed: _recordTermsAgreed,
           legalTap: _legalTap,
           privacyTap: _privacyTap,
           onGoogle: _handleGoogleSignIn,

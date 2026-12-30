@@ -8465,9 +8465,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get onboardingSkipLower => 'Pular';
 
   @override
-  String get onboardingTermsRequired => 'Concorde primeiro com os Termos e a Política de Privacidade.';
-
-  @override
   String get onboardingTryAgainLower => 'Tente novamente';
 
   @override
@@ -25640,9 +25637,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get onboardingSkipLower => 'Pular';
-
-  @override
-  String get onboardingTermsRequired => 'Concorde primeiro com os Termos e a Política de Privacidade.';
 
   @override
   String get onboardingTryAgainLower => 'Tente novamente';

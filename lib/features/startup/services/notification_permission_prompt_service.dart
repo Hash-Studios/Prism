@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_session_manager.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -27,6 +28,16 @@ class NotificationPermissionPromptService {
 
   static const String _legacyPromptedPrefKey = 'notificationPermissionPromptedV1';
   static const String _promptedPrefKey = 'notificationPermissionPromptedV2';
+  static const String _declinedAtPrefKey = 'notificationPermissionNotNowAt';
+
+  /// How many wallpapers someone opens in a session, without setting or saving one, before Prism asks.
+  static const int browsedWallpapers = 3;
+
+  /// After "Not now", browsing does not ask again for this long. A set or a save still can.
+  static const Duration declinedGap = Duration(days: 14);
+
+  /// Another prompt, such as the daily sheet, keeps this one away for a while.
+  static const Duration promptGap = Duration(minutes: 2);
   SettingsLocalDataSource get _settings => getIt<SettingsLocalDataSource>();
 
   /// Android reports denied until POST_NOTIFICATIONS is granted, even before the first ask.
@@ -66,9 +77,9 @@ class NotificationPermissionPromptService {
 
   bool holdsHome(DateTime now) => DateUtils.isSameDay(homeHeldOn.value, now);
 
-  /// Asks once on the first Home after the person set a wallpaper in onboarding. Holds Home before it builds, so the
+  /// Asks on Home, first after the person set a wallpaper in onboarding. Holds Home before it builds, so the
   /// daily sheet cannot come first, and lets go when no sheet showed. A link or a paywall goes first.
-  Future<void> askOnFirstHome(BuildContext? Function() navigatorContext, {required String sourceTag}) async {
+  Future<void> askOnHome(BuildContext? Function() navigatorContext, {required String sourceTag}) async {
     homeHeldOn.value = DateTime.now();
     try {
       if (!await DeepLinkStartupGate.whenStartupEnds()) return;
@@ -80,6 +91,31 @@ class NotificationPermissionPromptService {
       logger.w('The notification question after onboarding failed.', tag: 'Push', error: error, stackTrace: stackTrace);
     } finally {
       if (!StartupModalSlot.shown.value) homeHeldOn.value = null;
+    }
+  }
+
+  bool _askingAfterBrowsing = false;
+
+  /// Asks someone back on Home who looks around but sets and saves nothing. Without this, most new people were never
+  /// asked. Call it when a wallpaper page closes.
+  Future<void> askAfterBrowsing(
+    BuildContext? Function() navigatorContext, {
+    @visibleForTesting int? wallpapersViewed,
+  }) async {
+    final int viewed = wallpapersViewed ?? AnalyticsSessionManager.instance.wallpapersViewed;
+    if (_askingAfterBrowsing || viewed < browsedWallpapers) return;
+    if (!_settings.isOpen || StartupModalSlot.shown.value) return;
+    final DateTime now = DateTime.now();
+    final int declinedAt = _settings.get<int>(_declinedAtPrefKey, defaultValue: 0);
+    if (now.difference(DateTime.fromMillisecondsSinceEpoch(declinedAt)) < declinedGap) return;
+    final DateTime? lastPrompt = StartupModalSlot.lastPromptAt.value;
+    if (lastPrompt != null && now.difference(lastPrompt) < promptGap) return;
+    if (!_homeIsFree()) return;
+    _askingAfterBrowsing = true;
+    try {
+      await askOnHome(navigatorContext, sourceTag: 'notifications.permission_after_browsing');
+    } finally {
+      _askingAfterBrowsing = false;
     }
   }
 
@@ -152,6 +188,7 @@ class NotificationPermissionPromptService {
     );
     if (requested == null) {
       if (softPromptDismissed) {
+        await _settings.set(_declinedAtPrefKey, DateTime.now().millisecondsSinceEpoch);
         await analytics.track(
           TomorrowHookPermissionResultEvent(
             result: EventResultValue.cancelled,

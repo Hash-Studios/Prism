@@ -185,6 +185,18 @@ void main() {
     expect((bloc.state as WallpaperDetailLoaded).canonicalRefreshing, isTrue);
     expect(tester.state(destination), same(heroState));
     expect(find.byType(WallpaperActionBar), findsOneWidget);
+    // The buttons work before the refresh ends. Only the route may hold taps back, while it opens.
+    final Finder bar = find.byType(WallpaperActionBar);
+    bool insidePage(Element element) =>
+        element.findAncestorWidgetOfExactType<WallpaperDetailScreen>() != null &&
+        find.descendant(of: find.byWidget(element.widget), matching: bar).evaluate().isNotEmpty;
+    expect(
+      find.byElementPredicate(
+        (element) =>
+            element.widget is IgnorePointer && (element.widget as IgnorePointer).ignoring && insidePage(element),
+      ),
+      findsNothing,
+    );
     expect(
       tester
           .widget<AbsorbPointer>(find.ancestor(of: destination, matching: find.byType(AbsorbPointer)).first)

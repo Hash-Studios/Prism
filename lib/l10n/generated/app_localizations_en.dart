@@ -8174,9 +8174,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingSkipLower => 'Skip';
 
   @override
-  String get onboardingTermsRequired => 'Please agree to the Terms and Privacy policy first.';
-
-  @override
   String get onboardingTryAgainLower => 'Try again';
 
   @override

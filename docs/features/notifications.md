@@ -2,6 +2,7 @@
 
 ## Platform notes
 
+- Prism asks for the permission after a set or a save, on the first Home after an onboarding wallpaper, and on Home after the third wallpaper page of a session (`askAfterBrowsing`). The last one is there because most new people set nothing: in December 2026, 62 of 80 new Android users were never asked. After "Not now", browsing does not ask again for 14 days. It waits 2 minutes after another prompt, and the daily sheet stays closed for the rest of that day. Someone who goes back to Search or Collections is asked the next time they close a wallpaper onto Home.
 - Android: the OS permission can be `denied` before the first ask, so the app can ask again. The banner opens the app notification settings.
 - iOS: `provisional` access delivers quietly, so the app can still ask for full access. The banner opens `app-settings:`. The app badge clears natively when the app becomes active (`ios/Runner/AppDelegate.swift`). The server no longer sets `aps.badge`.
 - Every notification type is free. Campaign pushes can target the `premium` or `free` topic (`syncPushTopics`).

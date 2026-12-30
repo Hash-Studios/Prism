@@ -318,7 +318,7 @@ void main() {
 
     testOnIOS('asks, and keeps Home for that day only', (tester) async {
       final context = await host(tester);
-      final asked = service.askOnFirstHome(() => context, sourceTag: 'onboarding');
+      final asked = service.askOnHome(() => context, sourceTag: 'onboarding');
       expect(service.holdsHome(DateTime.now()), isTrue, reason: 'held before Home builds');
       await arriveHome(tester);
       expect(find.text('Get the Wall of the Day'), findsOneWidget);
@@ -334,17 +334,66 @@ void main() {
     testOnIOS('a link that opens goes first', (tester) async {
       final context = await host(tester);
       DailyMomentPresentationGate.instance.deepLinkActive = true;
-      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
+      unawaited(service.askOnHome(() => context, sourceTag: 'onboarding'));
       await arriveHome(tester);
 
       expect(find.text('Get the Wall of the Day'), findsNothing);
       expect(service.holdsHome(DateTime.now()), isFalse);
     });
 
+    group('after browsing', () {
+      Future<void> browse(WidgetTester tester, BuildContext context, {int wallpapers = 3}) async {
+        unawaited(service.askAfterBrowsing(() => context, wallpapersViewed: wallpapers));
+        await arriveHome(tester);
+      }
+
+      testOnIOS('asks on Home after the third wallpaper, once', (tester) async {
+        final context = await host(tester);
+        await browse(tester, context, wallpapers: 2);
+        expect(find.text('Get the Wall of the Day'), findsNothing);
+
+        await browse(tester, context);
+        expect(find.text('Get the Wall of the Day'), findsOneWidget);
+        await tester.tap(find.text('Not now'));
+        await settle(tester);
+        expect(event().sourceTag, 'notifications.permission_after_browsing');
+        expect(service.holdsHome(DateTime.now()), isTrue, reason: 'the daily sheet does not follow it');
+      });
+
+      testOnIOS('waits two weeks after Not now, while a set can still ask', (tester) async {
+        final context = await host(tester);
+        final int day = const Duration(days: 1).inMilliseconds;
+        final int now = DateTime.now().millisecondsSinceEpoch;
+        await settings.set('notificationPermissionNotNowAt', now - 13 * day);
+        await browse(tester, context);
+        expect(find.text('Get the Wall of the Day'), findsNothing);
+
+        await settings.set('notificationPermissionNotNowAt', now - 15 * day);
+        await browse(tester, context);
+        expect(find.text('Get the Wall of the Day'), findsOneWidget);
+        await tester.tap(find.text('Not now'));
+        await settle(tester);
+        StartupModalSlot.reset();
+
+        await browse(tester, context);
+        expect(find.text('Get the Wall of the Day'), findsNothing);
+        unawaited(service.maybePromptAfterValueAction(context, sourceTag: 'set'));
+        await arriveHome(tester);
+        expect(find.text('Get the Wall of the Day'), findsOneWidget);
+      });
+
+      testOnIOS('does not follow another prompt at once', (tester) async {
+        final context = await host(tester);
+        StartupModalSlot.markPromptShown();
+        await browse(tester, context);
+        expect(find.text('Get the Wall of the Day'), findsNothing);
+      });
+    });
+
     testOnIOS('someone already asked is not asked again', (tester) async {
       await settings.set('notificationPermissionPromptedV2', true);
       final context = await host(tester);
-      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
+      unawaited(service.askOnHome(() => context, sourceTag: 'onboarding'));
       await arriveHome(tester);
 
       expect(find.text('Get the Wall of the Day'), findsNothing);
@@ -354,7 +403,7 @@ void main() {
     testOnIOS('another startup sheet that already showed counts as the one sheet of the session', (tester) async {
       StartupModalSlot.tryClaim();
       final context = await host(tester);
-      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
+      unawaited(service.askOnHome(() => context, sourceTag: 'onboarding'));
       await arriveHome(tester);
 
       expect(find.text('Get the Wall of the Day'), findsNothing);
@@ -364,7 +413,7 @@ void main() {
     testOnIOS('never opens while a paywall is active', (tester) async {
       final context = await host(tester);
       DailyMomentPresentationGate.instance.purchaseActive = true;
-      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding'));
+      unawaited(service.askOnHome(() => context, sourceTag: 'onboarding'));
       await arriveHome(tester);
 
       expect(find.text('Get the Wall of the Day'), findsNothing);
@@ -384,7 +433,7 @@ void main() {
         AdConsent.instance = AdConsent(requestTracking: () => tracking.future);
         final context = await host(tester);
         bool done = false;
-        unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding').then((_) => done = true));
+        unawaited(service.askOnHome(() => context, sourceTag: 'onboarding').then((_) => done = true));
         await arriveHome(tester);
         block();
         tracking.complete(true);
@@ -400,7 +449,7 @@ void main() {
     testOnIOS('keeps Home held when requestPermission fails after the soft prompt showed', (tester) async {
       throwOnRequestPermission = true;
       final context = await host(tester);
-      final asked = service.askOnFirstHome(() => context, sourceTag: 'onboarding');
+      final asked = service.askOnHome(() => context, sourceTag: 'onboarding');
       await arriveHome(tester);
       expect(find.text('Get the Wall of the Day'), findsOneWidget);
       await tester.tap(find.text('Turn on notifications'));
@@ -414,7 +463,7 @@ void main() {
       hangSettings = true;
       final context = await host(tester);
       bool done = false;
-      unawaited(service.askOnFirstHome(() => context, sourceTag: 'onboarding').then((_) => done = true));
+      unawaited(service.askOnHome(() => context, sourceTag: 'onboarding').then((_) => done = true));
       await arriveHome(tester);
       expect(service.holdsHome(DateTime.now()), isTrue);
 
@@ -447,9 +496,7 @@ void main() {
       gate.markBootstrapCompleted();
       bool done = false;
       unawaited(
-        service
-            .askOnFirstHome(() => router.navigatorKey.currentContext, sourceTag: 'onboarding')
-            .then((_) => done = true),
+        service.askOnHome(() => router.navigatorKey.currentContext, sourceTag: 'onboarding').then((_) => done = true),
       );
       unawaited(router.replaceAll(<PageRouteInfo>[const DashboardRoute()]));
       await arriveHome(tester);
@@ -480,7 +527,7 @@ void main() {
       );
       await tester.pump();
       gate.markBootstrapCompleted();
-      unawaited(service.askOnFirstHome(() => router.navigatorKey.currentContext, sourceTag: 'onboarding'));
+      unawaited(service.askOnHome(() => router.navigatorKey.currentContext, sourceTag: 'onboarding'));
       unawaited(router.replaceAll(<PageRouteInfo>[const DashboardRoute()]));
       await arriveHome(tester);
       expect(DeepLinkStartupGate.isHomeOnTop, isTrue);
@@ -515,7 +562,7 @@ void main() {
       );
       await tester.pump();
       gate.markBootstrapCompleted();
-      final asked = service.askOnFirstHome(() => router.navigatorKey.currentContext, sourceTag: 'onboarding');
+      final asked = service.askOnHome(() => router.navigatorKey.currentContext, sourceTag: 'onboarding');
       unawaited(router.replaceAll(<PageRouteInfo>[const DashboardRoute()]));
       await arriveHome(tester);
       expect(find.text('Get the Wall of the Day'), findsOneWidget);
@@ -541,9 +588,7 @@ void main() {
       gate.markBootstrapCompleted();
       bool done = false;
       unawaited(
-        service
-            .askOnFirstHome(() => router.navigatorKey.currentContext, sourceTag: 'onboarding')
-            .then((_) => done = true),
+        service.askOnHome(() => router.navigatorKey.currentContext, sourceTag: 'onboarding').then((_) => done = true),
       );
       unawaited(router.replaceAll(<PageRouteInfo>[const DashboardRoute()]));
       await arriveHome(tester);

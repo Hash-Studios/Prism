@@ -90,6 +90,7 @@ import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.
 import 'package:Prism/features/public_profile/domain/creator_label.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
+import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/features/theme_mode/biz/bloc/theme_bloc.j.dart';
 import 'package:Prism/features/theme_mode/domain/custom_accent.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
@@ -1433,6 +1434,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     }
   }
 
+  /// The app's navigator, read here because a closed page has no way to it.
+  NavigatorState? _navigator;
+
   /// The header and the phone preview pick their action outside the [CreatorWallGate]s.
   void _onUnlocksChanged() {
     if (mounted) setState(() {});
@@ -1483,6 +1487,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   void didChangeDependencies() {
     super.didChangeDependencies();
     _routeIsCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    _navigator = Navigator.maybeOf(context, rootNavigator: true);
     final Animation<double>? animation = ModalRoute.of(context)?.animation;
     if (!identical(animation, _routeAnimation)) {
       _routeAnimation?.removeStatusListener(_onRouteAnimationStatus);
@@ -1533,6 +1538,13 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
 
   @override
   void dispose() {
+    if (_navigator case final NavigatorState navigator) {
+      unawaited(
+        NotificationPermissionPromptService.instance.askAfterBrowsing(
+          () => navigator.mounted ? navigator.context : null,
+        ),
+      );
+    }
     CreatorWallUnlocks.instance.changes.removeListener(_onUnlocksChanged);
     _flushDwell();
     _dwellSession.dispose();
@@ -3510,13 +3522,12 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       ],
     );
     // A priced creator wall the user has not unlocked shows the unlock button in place of Save, Set and Download.
-    final bool pendingCanonical = state.canonicalRefreshing && entity.source == WallpaperSource.prism;
     final bool noOriginal = _noOriginal(state);
     final bool withheld = _withheld(state);
-    _saveAction = hideSetWallpaperUi && !noOriginal && !pendingCanonical
+    _saveAction = hideSetWallpaperUi && !noOriginal
         ? (label, fixes) => downloadButton(label: label, expand: true, fixes: fixes)
         : null;
-    _headerSave = hideSetWallpaperUi && !noOriginal && !pendingCanonical
+    _headerSave = hideSetWallpaperUi && !noOriginal
         ? () => downloadButton(label: context.l10n.wallpaperSave, compact: true)
         : null;
     final String saveLabel = live == null ? context.l10n.wallpaperSaveToPhotos : context.l10n.liveWallSetPoster;
@@ -3545,119 +3556,113 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                     stillOnly: playsLive == false,
                   ),
           );
+    // The buttons work while the wall refreshes. The server checks the price and access of every Set and Save again.
     // The bar keeps 8 at its end. This brings Save in to the page margin, in line with the rows under it.
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: _sheetHPad - 8),
-      child: IgnorePointer(
-        ignoring: pendingCanonical,
-        child: AnimatedOpacity(
-          duration: context.motion(PrismDurations.fast),
-          opacity: pendingCanonical ? 0.55 : 1.0,
-          child: _withLiveSupport(
-            live == null || hideSetWallpaperUi || withheld ? null : _liveVideoSupport ??= _probeLiveVideo(),
-            (playsLive) => CreatorWallGate(
-              wall: creatorWall,
-              builder: (context, access) => WallpaperActionBar(
-                primary: !withheld && access.locked
-                    ? WallpaperBarAction(
-                        label: context.l10n.creatorWallUnlockButton(creatorWall!.creatorPrice),
-                        child: CreatorWallUnlockButton(
-                          wall: creatorWall,
-                          checking: access == CreatorWallAccess.checking,
-                          onUnlocked: () {
-                            if (mounted) setState(() {});
+      child: _withLiveSupport(
+        live == null || hideSetWallpaperUi || withheld ? null : _liveVideoSupport ??= _probeLiveVideo(),
+        (playsLive) => CreatorWallGate(
+          wall: creatorWall,
+          builder: (context, access) => WallpaperActionBar(
+            primary: !withheld && access.locked
+                ? WallpaperBarAction(
+                    label: context.l10n.creatorWallUnlockButton(creatorWall!.creatorPrice),
+                    child: CreatorWallUnlockButton(
+                      wall: creatorWall,
+                      checking: access == CreatorWallAccess.checking,
+                      onUnlocked: () {
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  )
+                : primary(playsLive),
+            secondary: [
+              if (!hideSetWallpaperUi && !access.locked && !withheld)
+                WallpaperBarAction(label: context.l10n.wallpaperDownload, child: downloadButton()),
+              if (hideSetWallpaperUi && live != null && !access.locked && !withheld)
+                WallpaperBarAction(
+                  label: context.l10n.liveWallSaveVideo,
+                  child: LiveSaveVideoButton(live: live),
+                ),
+            ],
+            actions: [
+              WallpaperBarAction(
+                label: context.l10n.wallpaperFavourite,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FeatureHint(
+                      id: HintId.folderHold,
+                      enabled: app_state.prismUser.loggedIn,
+                      child: PressScale(
+                        child: FavouriteWallpaperButton(
+                          wall: FavouriteWallEntity.fromFeedItem(entity),
+                          trash: false,
+                          onFavourited: () {
+                            _didFavourite = true;
+                            _recordTaste(TasteAction.favourite, entity);
+                            _actedOn(entity);
                           },
                         ),
-                      )
-                    : primary(playsLive),
-                secondary: [
-                  if (!hideSetWallpaperUi && !access.locked && !withheld)
-                    WallpaperBarAction(label: context.l10n.wallpaperDownload, child: downloadButton()),
-                  if (hideSetWallpaperUi && live != null && !access.locked && !withheld)
-                    WallpaperBarAction(
-                      label: context.l10n.liveWallSaveVideo,
-                      child: LiveSaveVideoButton(live: live),
-                    ),
-                ],
-                actions: [
-                  WallpaperBarAction(
-                    label: context.l10n.wallpaperFavourite,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        FeatureHint(
-                          id: HintId.folderHold,
-                          enabled: app_state.prismUser.loggedIn,
-                          child: PressScale(
-                            child: FavouriteWallpaperButton(
-                              wall: FavouriteWallEntity.fromFeedItem(entity),
-                              trash: false,
-                              onFavourited: () {
-                                _didFavourite = true;
-                                _recordTaste(TasteAction.favourite, entity);
-                                _actedOn(entity);
-                              },
-                            ),
-                          ),
-                        ),
-                        // The published total sits beside the heart.
-                        ..._favouriteCount(context, entity),
-                      ],
-                    ),
-                  ),
-                  if (_commentsWall(entity) case final CommentsWall wall)
-                    WallpaperBarAction(
-                      label: context.l10n.commentsAction,
-                      child: CommentsButton(wall: wall),
-                    ),
-                  WallpaperBarAction(
-                    label: context.l10n.wallpaperShare,
-                    child: ShareButton(
-                      id: entity.id,
-                      source: entity.source,
-                      url: entity.fullUrl,
-                      thumbUrl: entity.thumbnailUrl,
-                      creator: entity.wallpaperCore.authorName,
-                      palette: _sharePalette(entity),
-                      duoReveal: isDuoWallpaper(entity),
-                      onShareTapped: () {
-                        _didShare = true;
-                        _recordTaste(TasteAction.share, entity);
-                      },
-                      createLink: (id, source, url, thumbUrl) => createDynamicLink(
-                        id,
-                        source,
-                        url,
-                        thumbUrl,
-                        l10n: context.l10n,
-                        title: previewTitle,
-                        core: entity.wallpaperCore,
                       ),
                     ),
-                  ),
-                  if (_remixSeedOf(state) case final AiRemixSeed seed)
-                    WallpaperBarAction(
-                      label: context.l10n.wallRemixActionTooltip,
-                      child: RemixActionButton(seed: seed),
-                    ),
-                  if (!access.locked && !withheld)
-                    WallpaperBarAction(
-                      label: context.l10n.wallpaperEdit,
-                      child: EditButton(
-                        url: source,
-                        wallpaperId: entity.id,
-                        wallpaperSource: localFile == null ? entity.source : WallpaperSource.downloaded,
-                        // The editor can save its source as it is, so it gets the lossless copy.
-                        prepareSource: variant?.prepare ?? localSource,
-                        prepareAuthorized: variant?.prepareAuthorized,
-                        isPremiumContent: premiumContent,
-                        owned: ownedWall,
-                        onEditTapped: () => _didEdit = true,
-                      ),
-                    ),
-                ],
+                    // The published total sits beside the heart.
+                    ..._favouriteCount(context, entity),
+                  ],
+                ),
               ),
-            ),
+              if (_commentsWall(entity) case final CommentsWall wall)
+                WallpaperBarAction(
+                  label: context.l10n.commentsAction,
+                  child: CommentsButton(wall: wall),
+                ),
+              WallpaperBarAction(
+                label: context.l10n.wallpaperShare,
+                child: ShareButton(
+                  id: entity.id,
+                  source: entity.source,
+                  url: entity.fullUrl,
+                  thumbUrl: entity.thumbnailUrl,
+                  creator: entity.wallpaperCore.authorName,
+                  palette: _sharePalette(entity),
+                  duoReveal: isDuoWallpaper(entity),
+                  onShareTapped: () {
+                    _didShare = true;
+                    _recordTaste(TasteAction.share, entity);
+                  },
+                  createLink: (id, source, url, thumbUrl) => createDynamicLink(
+                    id,
+                    source,
+                    url,
+                    thumbUrl,
+                    l10n: context.l10n,
+                    title: previewTitle,
+                    core: entity.wallpaperCore,
+                  ),
+                ),
+              ),
+              if (_remixSeedOf(state) case final AiRemixSeed seed)
+                WallpaperBarAction(
+                  label: context.l10n.wallRemixActionTooltip,
+                  child: RemixActionButton(seed: seed),
+                ),
+              if (!access.locked && !withheld)
+                WallpaperBarAction(
+                  label: context.l10n.wallpaperEdit,
+                  child: EditButton(
+                    url: source,
+                    wallpaperId: entity.id,
+                    wallpaperSource: localFile == null ? entity.source : WallpaperSource.downloaded,
+                    // The editor can save its source as it is, so it gets the lossless copy.
+                    prepareSource: variant?.prepare ?? localSource,
+                    prepareAuthorized: variant?.prepareAuthorized,
+                    isPremiumContent: premiumContent,
+                    owned: ownedWall,
+                    onEditTapped: () => _didEdit = true,
+                  ),
+                ),
+            ],
           ),
         ),
       ),

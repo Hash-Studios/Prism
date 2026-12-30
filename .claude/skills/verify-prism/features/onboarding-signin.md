@@ -4,8 +4,8 @@ Reach it: `/onboarding/v2`. Cold start with no session (`launch --fresh`), or ta
 
 - `launch --fresh` signs out the shared QA account. Only the human can sign back in. Ask before using it.
 - Do not complete OAuth. Both provider buttons open real Google or Apple sign-in. There is no anonymous shortcut. Do not fake one.
-- Guest path works without OAuth: check the terms box, tap `Browse without an account`.
-- The F0 buttons stay tappable without the terms box, but only shake the row and show a toast.
+- Guest path works without OAuth: tap `Browse without an account`.
+- Any button on F0 agrees to the terms. There is no box to tick.
 - CTA labels are lowercase (`app_en.arb` `onboarding*` keys). Match them exactly. Welcome labels keep sentence case.
 - Following a creator in the starter pack follows a real account: ask first.
 - The onboarding AI step is separate from the AI page (`/ai`).

@@ -1,7 +1,5 @@
 import 'package:Prism/core/auth/guest_browsing_policy.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/utils/status.dart';
-import 'package:Prism/core/widgets/animated/shake_once.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/categories/category_cover.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
@@ -13,7 +11,6 @@ import 'package:Prism/features/onboarding_v2/src/views/widgets/welcome_staggered
 import 'package:Prism/global/svg_assets.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/jam_icons_icons.dart';
-import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -24,13 +21,11 @@ enum _Provider { apple, google }
 
 /// Step 0: the welcome art, the pitch and the sign-in buttons. The art sits behind this page, in the shell.
 ///
-/// The terms box comes before the buttons, so people meet it first. Every button is live. Tapping one while the box is
-/// empty shakes the terms row and says why.
+/// The terms sentence comes before the buttons, so people meet it first. Tapping any button is the agreement.
 class F0AuthPage extends StatefulWidget {
   const F0AuthPage({
     super.key,
-    required this.termsAccepted,
-    required this.onTermsChanged,
+    required this.onTermsAgreed,
     required this.legalTap,
     required this.privacyTap,
     required this.onGoogle,
@@ -39,8 +34,8 @@ class F0AuthPage extends StatefulWidget {
     this.onReviewer,
   });
 
-  final bool termsAccepted;
-  final ValueChanged<bool> onTermsChanged;
+  /// Runs before every button's own action.
+  final VoidCallback onTermsAgreed;
   final TapGestureRecognizer legalTap;
   final TapGestureRecognizer privacyTap;
   final VoidCallback onGoogle;
@@ -56,22 +51,10 @@ class F0AuthPage extends StatefulWidget {
 }
 
 class _F0AuthPageState extends State<F0AuthPage> {
-  final ShakeController _shake = ShakeController();
   _Provider? _provider;
 
-  @override
-  void dispose() {
-    _shake.dispose();
-    super.dispose();
-  }
-
-  void _gated(BuildContext context, VoidCallback action, {_Provider? provider}) {
-    if (!widget.termsAccepted) {
-      _shake.shake();
-      PrismHaptics.warning();
-      toasts.error(context.l10n.onboardingTermsRequired);
-      return;
-    }
+  void _agreeAnd(VoidCallback action, {_Provider? provider}) {
+    widget.onTermsAgreed();
     setState(() => _provider = provider);
     action();
   }
@@ -144,7 +127,7 @@ class _F0AuthPageState extends State<F0AuthPage> {
                                   excludeFromSemantics: true,
                                   onLongPress: widget.onReviewer == null || recovery != null
                                       ? null
-                                      : () => _gated(context, widget.onReviewer!),
+                                      : () => _agreeAnd(widget.onReviewer!),
                                   child: Text(context.l10n.onboardingWelcomeHeadline, style: headline),
                                 ),
                               ),
@@ -158,15 +141,7 @@ class _F0AuthPageState extends State<F0AuthPage> {
                             if (recovery == null) ...<Widget>[
                               WelcomeStaggeredFade(
                                 delay: PrismDurations.stagger * 3,
-                                child: ShakeOnce(
-                                  controller: _shake,
-                                  child: OnboardingTermsRow(
-                                    accepted: widget.termsAccepted,
-                                    onChanged: widget.onTermsChanged,
-                                    legalTap: widget.legalTap,
-                                    privacyTap: widget.privacyTap,
-                                  ),
-                                ),
+                                child: OnboardingTermsRow(legalTap: widget.legalTap, privacyTap: widget.privacyTap),
                               ),
                               const SizedBox(height: PrismSpace.sm),
                             ],
@@ -206,7 +181,7 @@ class _F0AuthPageState extends State<F0AuthPage> {
                                           loading: busy && _provider == _Provider.apple,
                                           onPressed: busy
                                               ? null
-                                              : () => _gated(context, widget.onApple, provider: _Provider.apple),
+                                              : () => _agreeAnd(widget.onApple, provider: _Provider.apple),
                                         ),
                                         const SizedBox(height: PrismSpace.sm),
                                       ],
@@ -217,12 +192,12 @@ class _F0AuthPageState extends State<F0AuthPage> {
                                         loading: busy && _provider != _Provider.apple,
                                         onPressed: busy
                                             ? null
-                                            : () => _gated(context, widget.onGoogle, provider: _Provider.google),
+                                            : () => _agreeAnd(widget.onGoogle, provider: _Provider.google),
                                       ),
                                       if (guestBrowsingAllowed)
                                         WelcomeTextButton(
                                           label: context.l10n.onboardingBrowseGuest,
-                                          onPressed: busy ? null : () => _gated(context, widget.onBrowse),
+                                          onPressed: busy ? null : () => _agreeAnd(widget.onBrowse),
                                         ),
                                     ],
                                   );
