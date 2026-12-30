@@ -288,4 +288,29 @@ void main() {
     expect(signIn.isCurrent, isTrue);
     expect(await NamelessSession.ensure(source: 'test'), isTrue, reason: 'It starts again after the sign-in');
   });
+
+  test('a real sign-in also waits for an attempt that another caller starts after the first one', () async {
+    app_state.prismUser = createGuestPrismUser();
+    auth
+      ..user = null
+      ..error = FirebaseAuthException(code: 'network-request-failed');
+    final Completer<void> first = auth.gate = Completer<void>();
+    final Completer<void> second = Completer<void>();
+    unawaited(
+      NamelessSession.ensure(source: 'test').then<bool>((_) {
+        auth.gate = second;
+        return NamelessSession.ensure(source: 'test');
+      }),
+    );
+    bool? quiet;
+    final Future<void> held = NamelessSession.holdFor(() async {
+      quiet = NamelessSession.pending == null;
+    });
+    first.complete();
+    await pumpEventQueue();
+    second.complete();
+    await held;
+
+    expect(quiet, isTrue);
+  });
 }

@@ -153,6 +153,54 @@ void main() {
     });
   }
 
+  testWidgets('a second request while the sheet is open uses that sheet, and only the second page opens', (
+    tester,
+  ) async {
+    final original = signedInActionSignIn;
+    addTearDown(() => signedInActionSignIn = original);
+    await pumpRouter(tester);
+    app_state.prismUser
+      ..loggedIn = true
+      ..nameless = true;
+    final sheets = <Completer<bool>>[];
+    signedInActionSignIn = (_) => (sheets..add(Completer<bool>())).last.future;
+    unawaited(router.push(destination));
+    await tester.pumpAndSettle();
+    final first = continuation.pendingNavigation;
+    unawaited(router.pushPath('/parent/a/child/7'));
+    await tester.pumpAndSettle();
+
+    expect(sheets, hasLength(1));
+    expect(await first, isFalse);
+    app_state.prismUser.nameless = false;
+    sheets.single.complete(true);
+    await tester.pumpAndSettle();
+
+    expect(router.topRoute.name, 'ChildRoute');
+    expect(router.stackData.where((route) => route.name == 'GuardedRoute'), isEmpty);
+    expect(continuation.pendingNavigation, isNull);
+  });
+
+  testWidgets('sign-out while the sheet is open drops the page, also when the sheet then says yes', (tester) async {
+    final original = signedInActionSignIn;
+    addTearDown(() => signedInActionSignIn = original);
+    await pumpRouter(tester);
+    app_state.prismUser
+      ..loggedIn = true
+      ..nameless = true;
+    final sheet = Completer<bool>();
+    signedInActionSignIn = (_) => sheet.future;
+    unawaited(router.push(destination));
+    await tester.pumpAndSettle();
+    continuation.cancel();
+    app_state.prismUser.nameless = false;
+    sheet.complete(true);
+    await tester.pumpAndSettle();
+
+    expect(router.current.name, DashboardRoute.name);
+    expect(continuation.pendingNavigation, isNull);
+  });
+
   testWidgets('a guarded request from a post-frame callback opens sign-in without another event', (tester) async {
     await pumpRouter(tester);
     tester.binding.addPostFrameCallback((_) => unawaited(router.push(destination)));

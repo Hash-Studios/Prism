@@ -66,7 +66,10 @@ abstract final class NamelessSession {
   /// Google, Apple and reviewer sign-in run inside this. It waits for a running attempt, and no attempt starts before
   /// the sign-in ends: a new attempt would end that sign-in.
   static Future<T> holdFor<T>(Future<T> Function() signIn) async {
-    if (pending case final Future<void> pending?) await pending;
+    // A loop: a caller that waited for the same attempt can start the next one first.
+    for (Future<void>? running = pending; running != null; running = pending) {
+      await running;
+    }
     _realSignIns++;
     try {
       return await signIn();
