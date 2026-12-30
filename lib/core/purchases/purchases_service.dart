@@ -238,11 +238,20 @@ class PurchasesService {
     SettingsLocalDataSource? settings,
     Future<String> Function()? customerId,
   }) async {
+    // Empty when the customer cannot be read. The tag still goes out, but no marker is read or saved.
+    Future<String> currentCustomer() async {
+      try {
+        return (await customerId?.call())?.trim() ?? '';
+      } catch (_) {
+        return '';
+      }
+    }
+
     if (isIOS) await enableAdServices();
     if (!await firebaseReady()) return;
     final String instanceId = (await appInstanceId())?.trim() ?? '';
     if (instanceId.isEmpty) return;
-    final String customer = (await customerId?.call())?.trim() ?? '';
+    final String customer = await currentCustomer();
     final String storageKey = '$_firebaseInstanceIdTaggedPrefix$customer';
     if (customer.isNotEmpty &&
         settings != null &&
@@ -253,7 +262,7 @@ class PurchasesService {
     await setFirebaseAppInstanceId(instanceId);
     if (customer.isEmpty || settings == null) return;
     // The SDK tags whoever is current, so an account switch during the write leaves this customer unmarked.
-    if ((await customerId?.call())?.trim() == customer && settings.isOpen) {
+    if (await currentCustomer() == customer && settings.isOpen) {
       unawaited(settings.set(storageKey, instanceId).catchError((Object _) {}));
     }
   }

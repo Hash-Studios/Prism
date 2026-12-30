@@ -591,6 +591,22 @@ void main() {
     expect(tagged.skip(2), <String>['b', 'a']);
   });
 
+  test('ad attribution still tags when the customer ID cannot be read, and saves no marker', () async {
+    final InMemoryLocalStore store = InMemoryLocalStore();
+    final List<String> tagged = <String>[];
+    await PurchasesService.tagAdAttribution(
+      isIOS: false,
+      enableAdServices: () async {},
+      firebaseReady: () async => true,
+      appInstanceId: () async => 'firebase-id',
+      setFirebaseAppInstanceId: (String id) async => tagged.add(id),
+      settings: SettingsLocalDataSource(store),
+      customerId: () async => throw PlatformException(code: 'unknown'),
+    );
+    expect(tagged, <String>['firebase-id']);
+    expect(store.data, isEmpty);
+  });
+
   test('a guest entitlement check that fails stays due until RevenueCat answers', () async {
     final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
     getIt.registerSingleton<SettingsLocalDataSource>(settings);

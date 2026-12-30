@@ -95,7 +95,10 @@ class MetaAttribution {
 
   /// Request removal of every ID that can qualify a customer for Meta delivery.
   static const Map<String, String> _clearedKeys = <String, String>{r'$fbAnonId': '', r'$gpsAdId': '', r'$idfa': ''};
-  static const String _clearedMarkerPrefix = 'meta_attribution.cleared.';
+
+  /// Holds the last customer whose identifiers were cleared. One value for the install, so an allowed launch can
+  /// remove it without knowing which customer the identifiers reach.
+  static const String _clearedCustomerKey = 'meta_attribution.clearedCustomer';
 
   final Future<bool> Function() _flagEnabled;
   final bool Function() _configured;
@@ -195,40 +198,36 @@ class MetaAttribution {
     }
   }
 
-  /// Null when the customer is unknown. Then no marker is read or written, and the clear always runs.
-  Future<String?> _clearedKeyForCurrentCustomer() async {
-    final Future<String> Function()? customerId = _customerId;
-    if (customerId == null) return null;
+  /// Empty when the customer is unknown. Then the clear always runs and is not remembered.
+  Future<String> _currentCustomer() async {
     try {
-      final String id = (await customerId()).trim();
-      return id.isEmpty ? null : '$_clearedMarkerPrefix$id';
+      return (await _customerId?.call())?.trim() ?? '';
     } catch (_) {
-      return null;
+      return '';
     }
   }
 
   Future<void> _tagOnce() async {
     final MetaGate gate = await _gate.future;
     final SettingsLocalDataSource? settings = _settings?.call();
-    final String? clearedKey = await _clearedKeyForCurrentCustomer();
-    final bool marked =
-        settings != null &&
-        settings.isOpen &&
-        clearedKey != null &&
-        settings.get<bool>(clearedKey, defaultValue: false);
+    final String cleared = settings?.get<String>(_clearedCustomerKey, defaultValue: '') ?? '';
     if (gate == MetaGate.allowed) {
-      // Before the identifiers go out, so a run that stops halfway cannot leave them set and marked as cleared.
-      if (marked) await _safely('reset the cleared marker', () => settings.delete(clearedKey));
+      // Before the identifiers go out, so no run can leave them set on a customer that is marked as cleared.
+      if (cleared.isNotEmpty &&
+          !await _safely('reset the cleared marker', () => settings!.delete(_clearedCustomerKey))) {
+        return;
+      }
       final String id = _anonymousId;
       if (id.isNotEmpty) await _safely('set the Meta anonymous ID', () => _setFBAnonymousID(id));
       await _safely('collect device identifiers', _collectDeviceIdentifiers);
     } else if (gate.refused) {
-      if (marked) return;
-      final bool cleared = await _safely('clear the Meta identifiers', () => _setAttributes(_clearedKeys));
-      if (!cleared || settings == null || clearedKey == null) return;
+      final String customer = await _currentCustomer();
+      if (customer.isNotEmpty && customer == cleared) return;
+      if (!await _safely('clear the Meta identifiers', () => _setAttributes(_clearedKeys))) return;
+      if (settings == null || customer.isEmpty) return;
       // An account switch during the write sends the clear to the new customer, so this one is not marked.
-      if (await _clearedKeyForCurrentCustomer() == clearedKey && settings.isOpen) {
-        unawaited(settings.set(clearedKey, true).catchError((Object _) {}));
+      if (await _currentCustomer() == customer && settings.isOpen) {
+        unawaited(settings.set(_clearedCustomerKey, customer).catchError((Object _) {}));
       }
     }
   }

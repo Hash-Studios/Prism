@@ -322,6 +322,70 @@ void main() {
     expect(cleared, <String>['u2', 'u1']);
   });
 
+  group('a refused launch still clears a customer that was cleared before', () {
+    late InMemoryLocalStore store;
+    late List<String> sent;
+    late String customer;
+    late bool customerKnown;
+    void Function()? duringSend;
+
+    setUp(() {
+      store = InMemoryLocalStore();
+      sent = <String>[];
+      customer = 'u1';
+      customerKnown = true;
+      duringSend = null;
+    });
+
+    Future<void> launch({required bool allowed}) async {
+      final MetaAttribution meta = MetaAttribution(
+        flagEnabled: () async => true,
+        configured: () => true,
+        tracking: () async => allowed,
+        adIdAllowed: () async => true,
+        consentNotRequired: () async => true,
+        activateSdk: () async => 'anon',
+        logAppOpen: () async {},
+        setFBAnonymousID: (String _) async {
+          duringSend?.call();
+          sent.add('set $customer');
+        },
+        setAttributes: (Map<String, String> _) async => sent.add('clear $customer'),
+        collectDeviceIdentifiers: () async {},
+        settings: () => SettingsLocalDataSource(store),
+        customerId: () async => customerKnown ? customer : throw PlatformException(code: 'unknown'),
+      );
+      await meta.start();
+      await meta.tagCustomer();
+    }
+
+    test('when the allowed launch could not read the customer', () async {
+      await launch(allowed: false);
+      customerKnown = false;
+      await launch(allowed: true);
+      customerKnown = true;
+      await launch(allowed: false);
+      expect(sent, <String>['clear u1', 'set u1', 'clear u1']);
+    });
+
+    test('when the identifiers landed on it during an account switch', () async {
+      customer = 'u2';
+      await launch(allowed: false);
+      customer = 'u1';
+      duringSend = () => customer = 'u2';
+      await launch(allowed: true);
+      await launch(allowed: false);
+      expect(sent, <String>['clear u2', 'set u2', 'clear u2']);
+    });
+
+    test('and no identifier goes out while the marker cannot be reset', () async {
+      await launch(allowed: false);
+      store = _UndeletableStore()..data.addAll(store.data);
+      await launch(allowed: true);
+      expect(sent, <String>['clear u1']);
+    });
+  });
+
   test('a failed clear never escapes', () async {
     final meta = MetaAttribution(
       flagEnabled: () async => true,
@@ -598,4 +662,9 @@ void main() {
     }
     expect(users, <String>['lib/core/purchases/meta_attribution.dart']);
   });
+}
+
+class _UndeletableStore extends InMemoryLocalStore {
+  @override
+  Future<void> delete(String key) async => throw StateError('delete failed for $key');
 }
