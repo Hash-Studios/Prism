@@ -69,10 +69,10 @@ packages:
     dependency: "direct main"
     description:
       name: async_wallpaper
-      sha256: "8106ab9398f1637f4408980018102aeae0c616304d3291944e1ecb17bc3fbeac"
+      sha256: "14e0e4c92ccb034dfa433cddde673b0a68b0a363e1a3c4268d324fcc2be7fe07"
       url: "https://pub.dev"
     source: hosted
-    version: "3.8.1"
+    version: "3.9.0"
   audioplayers:
     dependency: "direct main"
     description:
