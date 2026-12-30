@@ -283,23 +283,16 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
 
   Future<void> _onStarted(_Started event, Emitter<FoldersState> emit, _FolderSession session) async {
     final bool sameUser = event.userId == state.userId;
-    FoldersState base = sameUser ? state : FoldersState.initial().copyWith(userId: event.userId);
-    bool paintedCached = sameUser && state.folders.isNotEmpty;
-    if (!paintedCached && _repository is FoldersRepositoryImpl) {
+    emit(
+      (sameUser ? state : FoldersState.initial().copyWith(userId: event.userId)).copyWith(
+        status: LoadStatus.loading,
+        failure: null,
+        queuedWriteFailure: null,
+      ),
+    );
+    if (state.folders.isEmpty && _repository is FoldersRepositoryImpl) {
       final List<FolderEntity>? cached = await session.wait(_repository.readCachedFolders(event.userId));
-      if (cached != null) {
-        paintedCached = true;
-        base = base.copyWith(
-          status: LoadStatus.success,
-          folders: _sorted(cached),
-          failure: null,
-          queuedWriteFailure: null,
-        );
-        emit(base);
-      }
-    }
-    if (!paintedCached) {
-      emit(base.copyWith(status: LoadStatus.loading, failure: null, queuedWriteFailure: null));
+      if (cached != null) emit(state.copyWith(status: LoadStatus.success, folders: _sorted(cached)));
     }
     final Result<List<FolderEntity>> result = await session.wait(_repository.fetchFolders(event.userId));
     result.fold(
@@ -314,20 +307,19 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
           membershipStatus: const {},
         ),
       ),
-      onFailure: (failure) {
-        if (!paintedCached) emit(state.copyWith(status: LoadStatus.failure, failure: failure));
-      },
+      // Offline, the repository answers from its snapshot, so a failure here is a real one.
+      onFailure: (failure) => emit(state.copyWith(status: LoadStatus.failure, failure: failure)),
     );
-    _finish(emit, event.operationId, failure: paintedCached && result.isFailure ? null : result.failure);
+    _finish(emit, event.operationId, failure: result.failure);
   }
 
   Future<void> _onFolderOpened(_FolderOpened event, Emitter<FoldersState> emit, _FolderSession session) async {
     final String id = event.folderId;
-    bool paintedCached = state.items.containsKey(id);
-    if (!paintedCached && state.userId.isNotEmpty && _repository is FoldersRepositoryImpl) {
+    emit(state.copyWith(itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.loading}));
+    if (!state.items.containsKey(id) && state.userId.isNotEmpty && _repository is FoldersRepositoryImpl) {
       final List<FolderItem>? cachedItems = await session.wait(_repository.readCachedItems(id, userId: state.userId));
       if (cachedItems != null) {
-        paintedCached = true;
+        // The page shows these walls at once. The status stays loading, so no edit starts from an old snapshot.
         final List<FavouriteWallEntity> walls = <FavouriteWallEntity>[for (final FolderItem i in cachedItems) i.wall];
         emit(
           state.copyWith(
@@ -339,13 +331,9 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
                   if (item.sectionId case final String sectionId) folderItemKey(item.wall): sectionId,
               },
             },
-            itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.success},
           ),
         );
       }
-    }
-    if (!paintedCached) {
-      emit(state.copyWith(itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.loading}));
     }
     // Only fetch all folders when the list isn't loaded yet, the folder isn't known, or an explicit refresh was requested.
     final bool known = state.folder(id) != null;
@@ -354,10 +342,8 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
     if (shouldFetchFolders) {
       final Result<List<FolderEntity>> folders = await session.wait(_repository.fetchFolders(state.userId));
       if (folders.failure case final failure? when !known) {
-        if (!paintedCached) {
-          emit(state.copyWith(itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.failure}));
-        }
-        _finish(emit, event.operationId, failure: paintedCached ? null : failure);
+        emit(state.copyWith(itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.failure}));
+        _finish(emit, event.operationId, failure: failure);
         return;
       }
       if (folders.data case final List<FolderEntity> list) {
@@ -372,10 +358,8 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
     }
     final Result<List<FolderItem>?> result = await session.wait(_repository.fetchItems(id, userId: state.userId));
     if (result.failure case final Failure failure) {
-      if (!paintedCached) {
-        emit(state.copyWith(itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.failure}));
-      }
-      _finish(emit, event.operationId, failure: paintedCached ? null : failure);
+      emit(state.copyWith(itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.failure}));
+      _finish(emit, event.operationId, failure: failure);
       return;
     }
     final List<FolderItem>? items = result.data;

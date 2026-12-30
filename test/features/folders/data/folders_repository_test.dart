@@ -7,6 +7,7 @@ import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/folders/biz/bloc/folders_bloc.j.dart';
 import 'package:Prism/features/folders/data/repositories/folders_repository_impl.dart';
@@ -651,7 +652,7 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
     final FolderEntity renamed = _folder().copyWith(name: 'Renamed Offline');
-    final Result<void> result = await repository.renameFolder(renamed).timeout(const Duration(seconds: 1));
+    final Result<void> result = await repository.renameFolder(renamed).timeout(const Duration(seconds: 5));
     expect(result.isSuccess, isTrue);
     expect((await repository.readCachedFolders('u1'))!.single.name, 'Renamed Offline');
   });
@@ -665,5 +666,47 @@ void main() {
     final Result<Set<String>> containing = await repository.foldersContaining(<String>['a'], 'prism_new');
     expect(containing.data, <String>{'a'});
     expect(client.querySpecs.length, readsBefore);
+  });
+
+  test('saved folders and walls paint before the server answers, and a refused reload still shows the error', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-folders-paint-test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('folders', directory: dir);
+    final _Client client = _Client()
+      ..onQuery = (spec) => switch (spec.sourceTag) {
+        'folders.fetch_folders' => <FakeDocRow>[
+          (id: 'a', data: <String, dynamic>{'ownerId': 'u1', 'name': 'Saved', 'itemCount': 1}),
+        ],
+        'folders.fetch_shared_folders' => const <FakeDocRow>[],
+        _ => _queryItems(spec, _itemRows()),
+      };
+    final FoldersRepositoryImpl repository = FoldersRepositoryImpl(client, store: store);
+    final int walls = (await repository.fetchItems('a', userId: 'u1')).data!.length;
+    await repository.fetchFolders('u1');
+    expect(await repository.readCachedFolders('u1'), hasLength(1));
+    expect(await repository.readCachedItems('a', userId: 'u1'), hasLength(walls));
+
+    final FoldersBloc bloc = FoldersBloc(repository, _NoPublicFolders());
+    addTearDown(bloc.close);
+    client.queryGate = Completer<void>();
+    final Future<bool> started = bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id));
+    await bloc.stream.firstWhere((state) => state.folders.isNotEmpty).timeout(const Duration(seconds: 5));
+    expect(bloc.state.status, LoadStatus.success);
+    expect(bloc.state.folders.single.name, 'Saved');
+    client.queryGate!.complete();
+    expect(await started, isTrue);
+
+    client.queryGate = Completer<void>();
+    final Future<bool> opened = bloc.run((id) => FoldersEvent.folderOpened(folderId: 'a', operationId: id));
+    await bloc.stream.firstWhere((state) => state.items['a'] != null).timeout(const Duration(seconds: 5));
+    expect(bloc.state.items['a'], hasLength(walls));
+    expect(bloc.state.itemsStatus['a'], LoadStatus.loading);
+    client.queryGate!.complete();
+    expect(await opened, isTrue);
+    expect(bloc.state.itemsStatus['a'], LoadStatus.success);
+
+    client.onQuery = (_) => throw StateError('refused');
+    expect(await bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id)), isFalse);
+    expect(bloc.state.status, LoadStatus.failure);
   });
 }

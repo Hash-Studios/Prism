@@ -582,9 +582,13 @@ class FoldersRepositoryImpl implements FoldersRepository {
 
   static Map<String, Object?> _folderItemToSnapshot(FolderItem item) {
     final FavouriteWallEntity wall = item.wall;
-    final Map<String, Object?> doc = favouriteWallToDoc(wall.withPinnedAt(null)).cast<String, Object?>();
     return <String, Object?>{
-      ...doc,
+      // The store writes JSON, which has no dates.
+      for (final MapEntry<String, dynamic> field in favouriteWallToDoc(wall.withPinnedAt(null)).entries)
+        field.key: switch (field.value) {
+          final DateTime date => date.toUtc().toIso8601String(),
+          final Object? value => value,
+        },
       'docId': folderItemKey(wall),
       if (wall case PrismFavouriteWall(:final wallpaper))
         'wallpaperDocumentId': wallpaper.firestoreDocumentId ?? wall.id,
