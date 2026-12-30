@@ -91,6 +91,23 @@ class _FailingDayNightPathStore extends InMemorySharedPreferencesStore {
   }
 }
 
+/// Holds the first write of a publish, before the new paths are saved.
+class _HeldPathStore extends InMemorySharedPreferencesStore {
+  _HeldPathStore() : super.withData(<String, Object>{});
+
+  final Completer<void> reached = Completer<void>();
+  final Completer<void> release = Completer<void>();
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    if (key.startsWith('flutter.offline.native_asset_paths.') && !reached.isCompleted) {
+      reached.complete();
+      await release.future;
+    }
+    return super.setValue(valueType, key, value);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -240,6 +257,36 @@ void main() {
       expect(path.basename(published as String), path.basename(newer.path));
     },
   );
+
+  test('a save cannot evict a wall while the publish saves its path', () async {
+    final OfflineAssetStore offline = OfflineAssetStore(
+      directory: Directory(path.join(root.path, 'prism', 'offline', 'assets')),
+      maxRetainedAssets: 2,
+    );
+    OfflineAssetStore.testOverride = offline;
+    File image(String name) =>
+        File(path.join(root.path, name))..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, ...utf8.encode(name)]);
+    final File day = await offline.retain(_httpsDay.fullUrl, file: image('day'));
+    final File night = await offline.retain(_httpsNight.fullUrl, file: image('night'));
+    final _HeldPathStore held = _HeldPathStore();
+    SharedPreferencesStorePlatform.instance = held;
+    SharedPreferences.resetStatic();
+
+    final Future<void> publishing = repository.publish(DayNightPair(day: _httpsDay, night: _httpsNight));
+    await held.reached.future;
+    final Future<void> refused = expectLater(
+      offline.retain('other', file: image('other')),
+      throwsA(isA<OfflineAssetStoreLimitException>()),
+    );
+    // Real file work, so give the save time to evict a wall if nothing holds it off.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    held.release.complete();
+    await publishing;
+    await refused;
+
+    expect(day.existsSync(), isTrue);
+    expect(night.existsSync(), isTrue);
+  });
 
   test('a slower earlier publish cannot replace a later enabled edit', () async {
     final Completer<void> releaseFirst = Completer<void>();

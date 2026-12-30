@@ -646,6 +646,32 @@ void main() {
         expect(await newer.exists(), isTrue);
       });
 
+      test('counts toward the asset limit of a later save while a newer copy is next to it', () async {
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 3);
+        await store.retain('https://example.test/day.jpg', file: image('newer'));
+        await store.retain('d', file: image('d'));
+
+        expect((await store.localPaths()).keys, unorderedEquals(<String>['https://example.test/day.jpg', 'd']));
+        expect(await wall.exists(), isTrue);
+      });
+
+      for (final (String name, Future<void> Function(OfflineAssetStore store) drop)
+          in <(String, Future<void> Function(OfflineAssetStore))>[
+            ('a lookup', (store) => store.lookup('https://example.test/day.jpg')),
+            ('a remove', (store) => store.remove('https://example.test/day.jpg')),
+          ]) {
+        test('does not count any more after $name deletes its damaged file', () async {
+          final int others = await File('${root.path}/b.jpg').length() + await File('${root.path}/c.jpg').length();
+          wall.writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 1]);
+          final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+          expect(await store.storedBytes, others + 4);
+
+          await drop(store);
+          expect(await wall.exists(), isFalse);
+          expect(await store.storedBytes, others);
+        });
+      }
+
       test('refuses a newer copy that has no room next to the published one', () async {
         final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
         await expectLater(

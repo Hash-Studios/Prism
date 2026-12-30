@@ -336,7 +336,7 @@ class OfflineAssetStore {
       final file = record == null ? null : _fileForRecord(record);
       await manifest.delete(source);
       _untrackEntry(source);
-      if (file != null && await _isConfinedRetainedFile(file) && await file.exists()) await file.delete();
+      await _deleteDropped(file);
     });
   }
 
@@ -553,8 +553,16 @@ class OfflineAssetStore {
     }
     await manifest.delete(source);
     _untrackEntry(source);
-    if (file != null && await _isConfinedRetainedFile(file) && await file.exists()) await file.delete();
+    await _deleteDropped(file);
   });
+
+  /// Deletes the file of a dropped record. The sweep counts a damaged file of a published wall as preserved, so that
+  /// ends here too.
+  Future<void> _deleteDropped(File? file) async {
+    if (file == null || !await _isConfinedRetainedFile(file)) return;
+    if (await file.exists()) await file.delete();
+    _preserved.remove(path.basename(file.path));
+  }
 
   Future<int> _validatedImageLength(File file) async {
     final length = await file.length();
