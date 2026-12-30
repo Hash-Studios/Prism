@@ -627,6 +627,25 @@ void main() {
       expect(find.byType(SetWallpaperButton), findsNothing);
     });
 
+    testWidgets('a remove that ends after the grid is gone does not use its selection', (tester) async {
+      createToolsBloc(<FavouriteWallEntity>[prismFav('a'), prismFav('b')]);
+      final Completer<Result<bool>> removing = Completer<Result<bool>>();
+      when(() => clearUseCase(any())).thenAnswer((_) => removing.future);
+      await pumpLoaded(tester);
+      await selectWithHold(tester, find.byType(FavouriteTileImage).first);
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('Remove from favourites'));
+      await tester.pump();
+
+      await tester.pumpWidget(const SizedBox());
+      removing.complete(Result.success(true));
+      await tester.pump();
+      await tester.pump();
+
+      verify(() => clearUseCase(any())).called(1);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('selecting one favourite and tapping Set opens the Set screen', (tester) async {
       final List<SetScreenRequest> opened = <SetScreenRequest>[];
       final original = SetWallpaperFlow.screenOpener;

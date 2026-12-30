@@ -127,6 +127,8 @@ class _EditButtonState extends State<EditButton> {
     // A refresh can remove this button after the original is paid for, so the edit then finishes from the page.
     final BuildContext page = ModalRoute.of(context)?.subtreeContext ?? context;
     final StackRouter? router = StackRouterScope.of(context)?.controller;
+    // A failure after the account changed says nothing to the new account.
+    bool sameAccount() => app_state.prismUser.loggedIn && app_state.prismUser.id == owner;
     PrismHaptics.tap();
     setState(() {
       isLoading = true;
@@ -149,7 +151,9 @@ class _EditButtonState extends State<EditButton> {
       }
     } catch (_) {
       if (mounted) setState(() => isLoading = false);
-      if (mounted && _sameWall(widget, tap)) toasts.error(l10n.coreCouldNotLoadWallpaperForEditing);
+      if (mounted && _sameWall(widget, tap) && sameAccount()) {
+        toasts.error(l10n.coreCouldNotLoadWallpaperForEditing);
+      }
       return;
     }
     // The original can be paid for by now, so the edit finishes even when another variant is on screen.
@@ -198,11 +202,11 @@ class _EditButtonState extends State<EditButton> {
         await router?.push(WallpaperFilterRoute(filePath: file.path));
       }
     } on TimeoutException {
-      if (page.mounted) {
+      if (page.mounted && sameAccount()) {
         toasts.error(l10n.coreWallpaperLoadTimedOut);
       }
     } catch (_) {
-      if (page.mounted) {
+      if (page.mounted && sameAccount()) {
         toasts.error(l10n.coreCouldNotLoadWallpaperForEditing);
       }
     } finally {

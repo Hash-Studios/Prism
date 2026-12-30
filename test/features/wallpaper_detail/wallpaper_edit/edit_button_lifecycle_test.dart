@@ -361,6 +361,68 @@ void main() {
     );
   }
 
+  for (final String step in <String>['grant', 'download']) {
+    testWidgets('an edit that fails after the account changed during the $step tells the new account nothing', (
+      tester,
+    ) async {
+      final backend = CoinsTestBackend();
+      await backend.install();
+      final grant = Completer<Map<String, dynamic>>();
+      final download = Completer<Never>();
+      bool downloading = false;
+      backend.onCall = (name, input) async {
+        if (name != 'resolveOriginalAccess') return CoinsTestBackend.claimPayload;
+        if (input['mode'] == 'quote') {
+          return <String, dynamic>{'status': 'quoted', 'requiredCoins': 0, 'currentBalance': 100};
+        }
+        return grant.future;
+      };
+      when(() => cacheManager.getSingleFile(any())).thenAnswer((_) {
+        downloading = true;
+        return download.future;
+      });
+      final List<Object?> errors = <Object?>[];
+      messenger.setMockMethodCallHandler(toastChannel, (call) async {
+        final Object? message = call.method == 'showToast' ? (call.arguments as Map<Object?, Object?>)['msg'] : null;
+        if (message != null && message != 'Loading wallpaper') errors.add(message);
+        return true;
+      });
+      final router = _MockStackRouter();
+      await tester.pumpWidget(_host(router, '', source: WallpaperSource.prism, wallpaperId: 'left-$step'));
+      await tester.tap(find.byType(EditButton));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      void changeAccount() => app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'another-user'
+        ..loggedIn = true;
+
+      if (step == 'grant') changeAccount();
+      grant.complete(<String, dynamic>{
+        'status': 'granted',
+        'url': 'https://signed.test/left.gif',
+        'expiresAt': DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+        'currentBalance': 95,
+        'chargedCoins': 5,
+        'basis': 'coins',
+      });
+      if (step == 'download') {
+        await waitForRealIo(tester, () => downloading, reason: 'the original download starts');
+        changeAccount();
+        download.completeError(StateError('The download failed.'));
+      }
+      await waitForRealIo(
+        tester,
+        () => !tester.widget<CircularMenuButton>(find.byType(CircularMenuButton)).isLoading,
+        reason: 'the edit ends',
+      );
+
+      expect(errors, isEmpty);
+      verifyNever(() => router.push(any()));
+      await tester.pump(const Duration(seconds: 2));
+    });
+  }
+
   testWidgets('keeps another editor source and removes only its own session after the route closes', (tester) async {
     final Directory editDirectory = Directory('${directory.path}/prism_edit')..createSync();
     final File activeSource = File('${editDirectory.path}/source_active.img')..writeAsBytesSync(<int>[9, 8, 7]);

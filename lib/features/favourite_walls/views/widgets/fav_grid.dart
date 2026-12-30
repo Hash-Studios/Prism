@@ -129,8 +129,10 @@ class _FavouriteGridState extends State<FavouriteGrid> {
   }
 
   void _exitSelection() {
+    // A remove can end after the grid is gone, and the selection is disposed with it.
+    if (!mounted) return;
     _selectionNotifier.value = const <String>{};
-    if (!mounted || !_selecting) return;
+    if (!_selecting) return;
     setState(() => _selecting = false);
   }
 
