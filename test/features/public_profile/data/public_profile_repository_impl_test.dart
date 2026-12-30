@@ -1916,6 +1916,86 @@ void main() {
       expect(await users(restarted), 5);
     });
 
+    test('a saved relation page keeps its age after a restart', () async {
+      DateTime now = DateTime.utc(2026, 12, 1, 12);
+      PublicProfileRepositoryImpl open() => PublicProfileRepositoryImpl(client, blocks, clock: () => now);
+      Future<Result<RelationPage>> page(PublicProfileRepositoryImpl from) =>
+          from.fetchRelationPage(profileUid: 'P', kind: UserRelationKind.followers);
+      client.onQuery = _relationQuery(_relationEdges().take(5).toList());
+      final PublicProfileRepositoryImpl first = open();
+      await page(first);
+      await first.flushPendingSnapshotWrites();
+
+      now = now.add(const Duration(minutes: 4));
+      final PublicProfileRepositoryImpl restarted = open();
+      await page(restarted);
+      final int before = client.querySpecs.length;
+      now = now.add(const Duration(minutes: 2));
+      expect((await page(restarted)).data!.users, hasLength(5));
+      await pumpEventQueue();
+
+      expect(client.querySpecs.length, greaterThan(before));
+    });
+
+    test('an older background read does not replace a refreshed relation page', () async {
+      DateTime now = DateTime.utc(2026, 12, 1, 12);
+      final PublicProfileRepositoryImpl timedRepo = PublicProfileRepositoryImpl(client, blocks, clock: () => now);
+      Future<Result<RelationPage>> page({bool refresh = false}) =>
+          timedRepo.fetchRelationPage(profileUid: 'P', kind: UserRelationKind.followers, refresh: refresh);
+      final List<FakeDocRow> Function(FirestoreQuerySpec) old = _relationQuery(_relationEdges().take(5).toList());
+      client.onQuery = old;
+      await page();
+      await timedRepo.flushPendingSnapshotWrites();
+      now = now.add(const Duration(minutes: 6));
+
+      final Completer<void> gate = Completer<void>();
+      final Completer<void> started = Completer<void>();
+      client.delayedQuery = (spec) async {
+        if (!started.isCompleted) started.complete();
+        await gate.future;
+        return old(spec);
+      };
+      await page();
+      await started.future;
+      client.delayedQuery = null;
+      client.onQuery = _relationQuery(_relationEdges().take(2).toList());
+      expect((await page(refresh: true)).data!.users, hasLength(2));
+      gate.complete();
+      await pumpEventQueue();
+      await timedRepo.flushPendingSnapshotWrites();
+
+      expect((await page()).data!.users, hasLength(2));
+    });
+
+    test('a follow that ends after an account change drops the pages of the account that followed', () async {
+      final Completer<void> callable = Completer<void>();
+      final PublicProfileRepositoryImpl followRepo = PublicProfileRepositoryImpl(
+        client,
+        blocks,
+        setFollow: (_, _) => callable.future,
+      );
+      client.onQuery = _relationQuery(_relationEdges().take(2).toList());
+      for (final String viewer in <String>['switch-b', 'switch-a']) {
+        app_state.prismUser = profileUser(id: viewer);
+        await followRepo.fetchRelationPage(profileUid: 'P', kind: UserRelationKind.followers);
+      }
+      final Future<Result<void>> following = followRepo.follow(
+        currentUserId: 'switch-a',
+        currentUserEmail: '',
+        targetUserId: 'u01',
+        targetUserEmail: '',
+      );
+      app_state.prismUser = profileUser(id: 'switch-b');
+      callable.complete();
+      await following;
+      await followRepo.flushPendingSnapshotWrites();
+
+      final Iterable<String> keys = (await DurableJsonStore(
+        'public_profiles',
+      ).readAll()).keys.where((key) => key.contains('relation_page'));
+      expect(keys.single, contains('switch-b'));
+    });
+
     test('a relation refresh reads the server and reports a failure', () async {
       client.onQuery = _relationQuery(_relationEdges().take(5).toList());
       Future<Result<RelationPage>> page({bool refresh = false}) =>

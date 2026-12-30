@@ -82,6 +82,13 @@ class PlaceRepository {
     return rows.nonNulls.firstOrNull;
   }
 
+  /// The newest canvas as the server has it now. It throws when the server cannot be read.
+  Future<PlaceCanvas?> latestFromServer() async {
+    final PlaceCanvas? canvas = await _queryLatest(cachePolicy: FirestoreCachePolicy.serverOnly, dedupeWindowMs: 0);
+    _persistCanvasSnapshot(_latestSnapshotKey, canvas);
+    return canvas;
+  }
+
   /// One week's canvas, or null when it does not exist.
   Future<PlaceCanvas?> canvasForWeek(String weekKey) => _client.getById<PlaceCanvas?>(
     FirebaseCollections.placeCanvases,
@@ -121,6 +128,7 @@ class PlaceRepository {
   void _persistCanvasSnapshot(String key, PlaceCanvas? canvas) {
     if (canvas == null || canvas.status == PlaceStatus.removed) {
       unawaited(_snapshots.delete(key).catchError((Object _) {}));
+      if (canvas != null) unawaited(_forgetRemovedCanvas(canvas.weekKey));
       return;
     }
     unawaited(
@@ -138,6 +146,17 @@ class PlaceRepository {
           })
           .catchError((Object _) {}),
     );
+  }
+
+  /// A canvas that was taken down must not come back from the other saved copy.
+  Future<void> _forgetRemovedCanvas(String weekKey) async {
+    try {
+      for (final String key in const <String>[_latestSnapshotKey, _latestFrozenSnapshotKey]) {
+        if ((await _snapshots.read(key))?['weekKey'] == weekKey) await _snapshots.delete(key);
+      }
+    } catch (_) {
+      // Best-effort, like the snapshots themselves.
+    }
   }
 
   Future<PlaceCanvas?> _readCanvasSnapshot(String key) async {

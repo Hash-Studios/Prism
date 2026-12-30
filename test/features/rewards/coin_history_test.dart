@@ -105,6 +105,26 @@ void main() {
       expect((await fresh).items.single.id, 'tx-1');
     });
 
+    test('an empty answer without the server keeps the saved history', () async {
+      final Directory tmpDir = await Directory.systemTemp.createTemp('prism-coin-history-test-');
+      addTearDown(() => tmpDir.delete(recursive: true));
+      final DurableJsonStore store = DurableJsonStore('coin_history_test', directory: tmpDir);
+      firestore.onQuery = (_) => <FakeDocRow>[_row(0)];
+      final repository = CoinHistoryRepository(client: firestore, snapshotStore: store);
+      await repository.fetchPage();
+      await pumpEventQueue();
+
+      firestore.onQuery = (spec) =>
+          spec.cachePolicy == FirestoreCachePolicy.serverOnly ? throw StateError('offline') : const <FakeDocRow>[];
+      await expectLater(repository.fetchPage(forceNetwork: true), throwsStateError);
+      expect((await repository.readCachedFirstPage())?.items, hasLength(1));
+
+      firestore.onQuery = (_) => const <FakeDocRow>[];
+      expect((await repository.fetchPage(forceNetwork: true)).items, isEmpty);
+      await pumpEventQueue();
+      expect(await repository.readCachedFirstPage(), isNull);
+    });
+
     test('a page that arrives after the history was cleared is not saved', () async {
       final Directory tmpDir = await Directory.systemTemp.createTemp('prism-coin-history-test-');
       addTearDown(() => tmpDir.delete(recursive: true));

@@ -104,6 +104,29 @@ void main() {
     expect(spec.cachePolicy, FirestoreCachePolicy.serverOnly);
   });
 
+  test('a canvas that was taken down does not come back from the saved final wall', () async {
+    final Directory tmpDir = await Directory.systemTemp.createTemp('prism-place-repo-test-');
+    addTearDown(() => tmpDir.delete(recursive: true));
+    final _SpecFirestore firestore = _SpecFirestore();
+    final PlaceRepository repo = PlaceRepository.withCaller(
+      firestore,
+      (_, _) async => null,
+      snapshots: DurableJsonStore('place_repo_test', directory: tmpDir),
+      clock: () => DateTime.fromMillisecondsSinceEpoch(1500),
+    );
+    await repo.latestFrozen();
+    firestore.rowData = <String, dynamic>{'status': 'removed', 'startsAt': 1000, 'endsAt': 2000};
+    await repo.latest();
+    final Stopwatch waited = Stopwatch()..start();
+    firestore.queryError = StateError('offline');
+    Object? error;
+    while (error == null && waited.elapsed < const Duration(seconds: 5)) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await repo.latestFrozen().then<void>((_) {}, onError: (Object e) => error = e);
+    }
+    expect(error, isA<StateError>());
+  });
+
   test('latest asks the server when the saved canvas is an old frozen week', () async {
     final _SpecFirestore firestore = _SpecFirestore();
     await PlaceRepository.withCaller(

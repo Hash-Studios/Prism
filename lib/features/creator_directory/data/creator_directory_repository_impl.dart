@@ -235,7 +235,11 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
           _blocks.loadBlockedCreators(),
         ).wait;
         final List<CreatorDirectoryEntry> visibleEntries = _filterVisible(entries, blocked, viewer);
-        final _LoadedDirectoryCreators loaded = await _withWallsAndDtos(visibleEntries);
+        // Offline, any other policy can answer with a part of the walls, and that part would replace the saved page.
+        final _LoadedDirectoryCreators loaded = await _withWallsAndDtos(
+          visibleEntries,
+          cachePolicy: FirestoreCachePolicy.serverOnly,
+        );
         // After an account change the block list can be the new viewer's.
         if (_viewer != viewer || blocked is! KnownBlockedCreators) return;
         final int? nextRank = entries.length < limit ? null : entries.last.rank;
@@ -329,6 +333,8 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
           final Object? docId = rawWall['docId'];
           final Object? docData = rawWall['doc'];
           if (docId is! String || docId.isEmpty || docData is! Map) continue;
+          // The premium list can have changed since the page was saved.
+          if (_hasPremiumCollection(docData['collections'])) continue;
           walls.add(PrismWallDocDto.fromJson(toJsonMap(docData)).toDomain(docId: docId));
         }
         if (walls.isNotEmpty) {
@@ -374,7 +380,8 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
             (_, docId) => docId,
           ),
       ]);
-      final Set<String> followed = batches.expand((rows) => rows).toSet();
+      final Set<String> found = batches.expand((rows) => rows).toSet();
+      final Set<String> followed = _withSessionFollows(uids, found);
       // [uids] is only a part of the list, so keep what is known about the others.
       final Set<String> saved = await savedFollowed ?? <String>{};
       if (_clearedViewers.contains(viewer)) return followed;
@@ -389,11 +396,15 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
       );
       return followed;
     } catch (_) {
-      final Set<String> known = await savedFollowed ?? const <String>{};
-      // A follow or unfollow from this session is newer than the saved list.
-      return uids.where((uid) => creatorFollowChanges.following(uid) ?? known.contains(uid)).toSet();
+      final Set<String>? saved = await savedFollowed;
+      return _withSessionFollows(uids, _followedByViewerCache[viewer] ?? saved ?? const <String>{});
     }
   }
+
+  /// The [uids] in [known], with the follows and unfollows of this session on top. Those are newer than a saved list
+  /// or an SDK cache answer.
+  static Set<String> _withSessionFollows(List<String> uids, Set<String> known) =>
+      uids.where((uid) => creatorFollowChanges.following(uid) ?? known.contains(uid)).toSet();
 
   static String _followedDiskKey(String viewer) => 'v1::followed::$viewer';
 
@@ -596,12 +607,19 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
       .where((e) => e.uid != viewer && !BlockedCreatorsFilter.hidesCreatorUid(e.uid, blocked))
       .toList(growable: false);
 
+  /// True also when the list cannot be read, so a wall that may be premium stays out.
+  static bool _hasPremiumCollection(Object? collections) =>
+      collections is! List || collections.any((c) => c is! String || app_state.premiumCollections.contains(c.trim()));
+
   /// Loads every creator's top walls in parallel `in` chunks. A wall removed since the job ran is left out, and a
   /// creator with no walls left is dropped.
   Future<List<DirectoryCreator>> _withWalls(List<CreatorDirectoryEntry> entries) async =>
       (await _withWallsAndDtos(entries)).creators;
 
-  Future<_LoadedDirectoryCreators> _withWallsAndDtos(List<CreatorDirectoryEntry> entries) async {
+  Future<_LoadedDirectoryCreators> _withWallsAndDtos(
+    List<CreatorDirectoryEntry> entries, {
+    FirestoreCachePolicy cachePolicy = FirestoreCachePolicy.memoryFirst,
+  }) async {
     final List<String> ids = <String>{for (final e in entries) ...e.wallIds}.toList(growable: false);
     final Map<String, ({String docId, PrismWallDocDto doc, PrismWallpaper wall})> walls =
         <String, ({String docId, PrismWallDocDto doc, PrismWallpaper wall})>{};
@@ -622,7 +640,7 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
                       ),
                       const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
                     ],
-                    cachePolicy: FirestoreCachePolicy.memoryFirst,
+                    cachePolicy: cachePolicy,
                   ),
                   (data, docId) => (
                     docId: docId,
@@ -630,10 +648,7 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
                         data['is_streak_exclusive'] == true ||
                             data['dropReserved'] == true ||
                             (data['dropWeek'] != null && data['dropWeek'] != '') ||
-                            data['collections'] is! List ||
-                            (data['collections']! as List).any(
-                              (c) => c is! String || app_state.premiumCollections.contains(c.trim()),
-                            )
+                            _hasPremiumCollection(data['collections'])
                         ? null
                         : PrismWallDocDto.fromJson(data),
                   ),

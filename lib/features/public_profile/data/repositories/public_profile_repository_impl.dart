@@ -62,6 +62,10 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
 
   /// Goes up with every follow and unfollow. A relation read that started before one is not saved.
   int _followEpoch = 0;
+
+  /// Relation reads in start order, and the newest saved one per page, so an older read never replaces a newer one.
+  int _relationReadCount = 0;
+  final Map<String, int> _savedRelationReads = <String, int>{};
   int? _wallSession;
   bool _loggedWallSnapshotWriteError = false;
   static const int _profileReadDedupeMs = 30000;
@@ -264,12 +268,18 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     return hit;
   }
 
-  void _putRelationPageCache(String key, RelationPage page, Set<String> blockedUids) {
+  bool _claimRelationSave(String key, int read) {
+    if (read < (_savedRelationReads[key] ?? 0)) return false;
+    _savedRelationReads[key] = read;
+    return true;
+  }
+
+  void _putRelationPageCache(String key, RelationPage page, Set<String> blockedUids, {DateTime? savedAt}) {
     _relationPageCache.remove(key);
     _relationPageCache[key] = _CachedRelationPage(
       page: page,
       blockedUids: blockedUids,
-      expiresAt: _clock().add(_relationPageCacheTtl),
+      expiresAt: (savedAt ?? _clock()).add(_relationPageCacheTtl),
     );
     if (_relationPageCache.length > _relationPageCacheSize) {
       _relationPageCache.remove(_relationPageCache.keys.first);
@@ -1002,12 +1012,13 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
   }) {
     if (!_relationPageRevalidating.add(memKey)) return;
     final int epoch = _followEpoch;
+    final int read = ++_relationReadCount;
     unawaited(() async {
       try {
         final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
         if (blocked is! KnownBlockedCreators || _snapshotOwner != owner) return;
         final RelationPage fresh = await _fetchRelationPageRemote(uid: uid, kind: kind, blocked: blocked);
-        if (_snapshotOwner != owner || epoch != _followEpoch) return;
+        if (_snapshotOwner != owner || epoch != _followEpoch || !_claimRelationSave(memKey, read)) return;
         _putRelationPageCache(memKey, fresh, blocked.uids);
         await _writeSnapshot(
           owner,
@@ -1039,6 +1050,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     final String memKey = '$owner::${kind.name}::$uid';
     final String diskKey = '${_relationPagePrefix(owner)}${kind.name}:$uid';
     final int epoch = _followEpoch;
+    final int read = ++_relationReadCount;
     try {
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
       if (cursor == null && !refresh) {
@@ -1051,7 +1063,14 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
           final RelationPage filtered = _filterRelationPage(diskHit.page, blocked);
           final int ageMs = _clock().millisecondsSinceEpoch - diskHit.cachedAtMs;
           final bool fresh = ageMs >= 0 && ageMs < _relationPageCacheTtl.inMilliseconds;
-          if (epoch == _followEpoch) _putRelationPageCache(memKey, diskHit.page, diskHit.blockedUids);
+          if (fresh && epoch == _followEpoch) {
+            _putRelationPageCache(
+              memKey,
+              diskHit.page,
+              diskHit.blockedUids,
+              savedAt: DateTime.fromMillisecondsSinceEpoch(diskHit.cachedAtMs),
+            );
+          }
           if (!fresh && blocked is KnownBlockedCreators) {
             _revalidateRelationPageInBackground(owner: owner, uid: uid, kind: kind, memKey: memKey, diskKey: diskKey);
           }
@@ -1062,7 +1081,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
         return Result.error(const ServerFailure('Unable to load blocked creators.'));
       }
       final RelationPage page = await _fetchRelationPageRemote(uid: uid, kind: kind, blocked: blocked, cursor: cursor);
-      if (cursor == null && _snapshotOwner == owner && epoch == _followEpoch) {
+      if (cursor == null && _snapshotOwner == owner && epoch == _followEpoch && _claimRelationSave(memKey, read)) {
         _putRelationPageCache(memKey, page, blocked.uids);
         unawaited(
           _writeSnapshot(
@@ -1152,7 +1171,8 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
   /// Any saved page can hold the follow button state of [target], so all pages of this viewer go.
   void _forgetRelationPages(String viewer, String target) {
     _followEpoch++;
-    final String owner = _snapshotOwner;
+    // Not the current owner: the account can change while the callable runs.
+    final String owner = viewer;
     _relationPageCache.removeWhere((key, _) => key.startsWith('$owner::'));
     _relationSearchCache.removeWhere((key, _) => key.startsWith('$owner::'));
     // The follow callable writes on the server, so the client does not drop these reads by itself.

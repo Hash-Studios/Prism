@@ -782,8 +782,11 @@ class CoinsService with WidgetsBindingObserver {
     if (_economyUserId == userId) {
       _resetEconomy('');
     }
-    await _economySnapshots.clearForUser(userId);
-    await CoinHistoryRepository.clearForUser(userId);
+    try {
+      await _economySnapshots.clearForUser(userId);
+    } finally {
+      await CoinHistoryRepository.clearForUser(userId);
+    }
   }
 
   @visibleForTesting

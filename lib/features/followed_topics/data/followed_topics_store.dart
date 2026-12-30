@@ -135,21 +135,32 @@ class FollowedTopicsStore extends ChangeNotifier {
   Future<void> _load(String uid) async {
     final int generation = _seenGenerations[uid] ?? 0;
     try {
-      final (List<FollowedTopic>, Object?)? session = await _firestore.getById(
-        '${FirebaseCollections.usersV2}/$uid/private',
-        'session',
-        (data, _) => (_parseTopics(data[topicsField]), data[offsetField]),
-        sourceTag: 'followed_topics.load',
-      );
+      (List<FollowedTopic>, Object?) parse(Map<String, dynamic> data, String _) =>
+          (_parseTopics(data[topicsField]), data[offsetField]);
+      (List<FollowedTopic>, Object?)? session;
+      bool confirmed = true;
+      try {
+        session = await _firestore.getFromServer(
+          _sessionPath(uid),
+          'session',
+          parse,
+          sourceTag: 'followed_topics.load',
+        );
+      } catch (_) {
+        // The list on screen is at least as good as the SDK cache.
+        if (_loadedFor == uid) rethrow;
+        confirmed = false;
+        session = await _firestore.getById(_sessionPath(uid), 'session', parse, sourceTag: 'followed_topics.load');
+      }
       final Map<String, int>? news = await _readNews();
       if (!app_state.prismUser.loggedIn ||
           app_state.prismUser.id != uid ||
           generation != (_seenGenerations[uid] ?? 0)) {
         return;
       }
-      // A failed news read keeps the known news and saves no sync time, so the next refresh tries again.
+      // Without a server answer for both reads there is no sync time, so the next refresh tries again.
       final Map<String, int> latest = news ?? (_loadedFor == uid ? _latestMs : const <String, int>{});
-      final int syncedAtMs = news == null ? 0 : _clock().millisecondsSinceEpoch;
+      final int syncedAtMs = news == null || !confirmed ? 0 : _clock().millisecondsSinceEpoch;
       _topics = session?.$1 ?? const <FollowedTopic>[];
       _latestMs = latest;
       _loadedFor = uid;
@@ -168,7 +179,8 @@ class FollowedTopicsStore extends ChangeNotifier {
       await _persistLocalCache(uid, _confirmedTopics(uid), _latestMs, syncedAtMs: syncedAtMs, generation: generation);
       notifyListeners();
       // The user changed time zone since the last write: move the daily push to the new 16:00.
-      if ((_topics.isNotEmpty && session?.$2 != _deviceOffset) || (_topics.isEmpty && session?.$2 != null)) {
+      final Object? offset = session?.$2;
+      if (confirmed && ((_topics.isNotEmpty && offset != _deviceOffset) || (_topics.isEmpty && offset != null))) {
         await _syncOffset(uid, generation);
       }
     } catch (error, stackTrace) {

@@ -30,6 +30,9 @@ class _FailingWritesFirestore extends FakeFirestoreClient implements FirestoreUn
   bool failUnfollow = false;
   bool failNews = false;
 
+  /// The connection comes back between the session read and the news read.
+  bool sessionServerDown = false;
+
   /// What the SDK disk cache still holds for the u1 session. Only a cache-first read returns it.
   Map<String, dynamic>? diskSession;
   final List<String> operations = <String>[];
@@ -64,7 +67,7 @@ class _FailingWritesFirestore extends FakeFirestoreClient implements FirestoreUn
     String id,
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
-  }) => offlineWithCache
+  }) => offlineWithCache || (sessionServerDown && collection != 'topicNews')
       ? Future<T?>.error(StateError('offline'))
       : getById<T>(collection, id, map, sourceTag: sourceTag);
 
@@ -622,6 +625,28 @@ void main() {
     firestore.operations.clear();
     await store.refresh();
     expect(firestore.operations, contains('followed_topics.news:topicNews'));
+  });
+
+  test('a session from the SDK cache does not start the cooldown, and never replaces the list on screen', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    void session(List<String> keys) => firestore.docs['usersv2/u1/private'] = <String, Map<String, dynamic>>{
+      'session': <String, dynamic>{'followedTopics': keys, 'followedTopicsOffset': deviceOffset},
+    };
+    session(<String>[]);
+    firestore.sessionServerDown = true;
+    final FollowedTopicsStore store = newStore();
+    await store.ensureLoaded();
+    expect(store.topics, isEmpty);
+
+    session(<String>[pastel.key]);
+    firestore.sessionServerDown = false;
+    await store.refresh();
+    expect(store.topics, <FollowedTopic>[pastel]);
+
+    session(<String>[]);
+    firestore.sessionServerDown = true;
+    await store.refresh(force: true);
+    expect(store.topics, <FollowedTopic>[pastel]);
   });
 
   test('a restart shows a topic again when its queued unfollow failed', () async {

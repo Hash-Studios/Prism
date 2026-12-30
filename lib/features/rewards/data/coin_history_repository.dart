@@ -173,19 +173,28 @@ class CoinHistoryRepository {
   Future<CoinHistoryBatch> fetchPage({String? startAfterDocId, bool forceNetwork = false}) async {
     final String uid = _userId();
     final int clearCount = _clearCounts[uid.trim()] ?? 0;
-    final List<CoinTransactionEntry> items = await (_client ?? firestoreClient).query<CoinTransactionEntry>(
-      FirestoreQuerySpec(
-        collection: FirebaseCollections.coinTransactions,
-        sourceTag: 'coin_history.page',
-        filters: <FirestoreFilter>[FirestoreFilter(field: 'userId', op: FirestoreFilterOp.isEqualTo, value: uid)],
-        orderBy: <FirestoreOrderBy>[const FirestoreOrderBy(field: 'createdAt', descending: true)],
-        limit: pageSize,
-        startAfterDocId: startAfterDocId,
-        cachePolicy: forceNetwork ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
-        dedupeWindowMs: forceNetwork ? 0 : _pageDedupeWindowMs,
-      ),
-      (data, docId) => CoinTransactionEntry.fromJson(data, fallbackId: docId),
+    Future<List<CoinTransactionEntry>> read(FirestoreCachePolicy cachePolicy, int dedupeWindowMs) =>
+        (_client ?? firestoreClient).query<CoinTransactionEntry>(
+          FirestoreQuerySpec(
+            collection: FirebaseCollections.coinTransactions,
+            sourceTag: 'coin_history.page',
+            filters: <FirestoreFilter>[FirestoreFilter(field: 'userId', op: FirestoreFilterOp.isEqualTo, value: uid)],
+            orderBy: <FirestoreOrderBy>[const FirestoreOrderBy(field: 'createdAt', descending: true)],
+            limit: pageSize,
+            startAfterDocId: startAfterDocId,
+            cachePolicy: cachePolicy,
+            dedupeWindowMs: dedupeWindowMs,
+          ),
+          (data, docId) => CoinTransactionEntry.fromJson(data, fallbackId: docId),
+        );
+    List<CoinTransactionEntry> items = await read(
+      forceNetwork ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
+      forceNetwork ? 0 : _pageDedupeWindowMs,
     );
+    if (items.isEmpty && startAfterDocId == null) {
+      // Offline, an empty SDK cache also answers with no rows. Only the server can say that the history is empty.
+      items = await read(FirestoreCachePolicy.serverOnly, 0);
+    }
     final CoinHistoryBatch batch = CoinHistoryBatch(
       items: items.where((CoinTransactionEntry e) => e.delta != 0).toList(growable: false),
       hasMore: items.length >= pageSize,

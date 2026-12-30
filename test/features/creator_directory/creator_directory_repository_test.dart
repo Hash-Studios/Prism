@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
@@ -30,9 +31,15 @@ class _FakeFirestore extends Fake implements FirestoreClient {
   final List<FirestoreQuerySpec> specs = <FirestoreQuerySpec>[];
   Object? queryError;
 
+  /// The connection is gone for the wall reads. The SDK cache has no walls.
+  bool wallsOffline = false;
+
   /// Offline, the SDK answers a normal query from its cache. Only a server read fails.
   bool offlineWithCache = false;
   Completer<void>? gate;
+
+  /// A query that starts while this is set waits for it and then fails.
+  Completer<void>? failGate;
 
   List<_Row> _rows(String collection) {
     if (collection == 'creatorDirectory') return directory;
@@ -59,7 +66,15 @@ class _FakeFirestore extends Fake implements FirestoreClient {
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
     specs.add(spec);
     if (queryError != null) throw queryError!;
+    if (wallsOffline && spec.collection == FirebaseCollections.walls) {
+      if (spec.cachePolicy == FirestoreCachePolicy.serverOnly) throw StateError('offline');
+      return <T>[];
+    }
     if (offlineWithCache && spec.cachePolicy == FirestoreCachePolicy.serverOnly) throw StateError('offline');
+    if (failGate case final Completer<void> failing) {
+      await failing.future;
+      throw StateError('offline');
+    }
     await gate?.future;
     final List<_Row> rows = <_Row>[
       for (final _Row row in _rows(spec.collection))
@@ -527,6 +542,65 @@ void main() {
         }
 
         expect(await uidsOf(open(serve(<String>[]))), isEmpty);
+      });
+
+      test('a refresh that loses the connection before the walls keeps the saved page', () async {
+        expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
+        now = now.add(const Duration(minutes: 31));
+        expect(await uidsOf(open(serve(<String>['a', 'b'])..wallsOffline = true)), <String>['a', 'b']);
+        await pumpEventQueue();
+
+        expect(await snapshots.readAll(), hasLength(1));
+      });
+
+      test('a saved wall whose collection is premium now stays out', () async {
+        final _FakeFirestore firestore = _FakeFirestore(
+          directory: <_Row>[
+            _dir('a', 1, walls: const <String>['w-a']),
+            _dir('b', 2, walls: const <String>['w-b']),
+          ],
+          walls: <_Row>[
+            _wall('w-a'),
+            (
+              id: 'doc-w-b',
+              data: <String, dynamic>{
+                ..._wall('w-b').data,
+                'collections': <String>['neon'],
+              },
+            ),
+          ],
+        );
+        expect(await uidsOf(open(firestore)), <String>['a', 'b']);
+
+        final MapEntry<String, Map<String, Object?>> saved = (await snapshots.readAll()).entries.single;
+        final String json = jsonEncode(saved.value).replaceAll('neon', app_state.premiumCollections.first);
+        await snapshots.write(saved.key, Map<String, Object?>.from(jsonDecode(json) as Map));
+        expect(await uidsOf(open(firestore)), <String>['a']);
+      });
+
+      test('a failed follow lookup uses what another lookup found meanwhile', () async {
+        final _FakeFirestore firestore = _FakeFirestore(directory: const <_Row>[], following: const <String>['a']);
+        final CreatorDirectoryRepositoryImpl repo = open(firestore);
+        firestore.failGate = Completer<void>();
+        final Future<Set<String>> failing = repo.followedAmong(<String>['a', 'b']);
+        await pumpEventQueue();
+        final Completer<void> gate = firestore.failGate!;
+        firestore.failGate = null;
+        expect(await repo.followedAmong(<String>['a']), <String>{'a'});
+        gate.complete();
+
+        expect(await failing, <String>{'a'});
+      });
+
+      test('a follow from this session wins over an older answer', () async {
+        addTearDown(() => creatorFollowChanges.resetForViewer(''));
+        creatorFollowChanges.record('a', true);
+        creatorFollowChanges.record('b', false);
+        final CreatorDirectoryRepositoryImpl repo = open(
+          _FakeFirestore(directory: const <_Row>[], following: const <String>['b', 'c']),
+        );
+
+        expect(await repo.followedAmong(<String>['a', 'b', 'c']), <String>{'a', 'c'});
       });
 
       test('a slow disk read does not put the old page over a refreshed one', () async {
