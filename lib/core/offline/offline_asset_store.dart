@@ -183,7 +183,10 @@ class OfflineAssetStore {
   Future<File?> _promote(String source, File file, int bytes) async {
     final _RetainedEntry? current = _entries[source];
     if (current == null || current.file.path != file.path) return current?.file;
-    final int accessedAt = _nextAccessMicros();
+    // Some file systems keep only whole seconds. A whole second after every earlier access survives that, and later
+    // accesses come after it, so the order never depends on how precise the file system is.
+    const int second = Duration.microsecondsPerSecond;
+    final int accessedAt = _lastAccessMicros = (_nextAccessMicros() ~/ second + 1) * second;
     _trackEntry(source, file, bytes, accessedAt);
     try {
       // Not the clock, which can be behind the recorded times after the user moves it back.

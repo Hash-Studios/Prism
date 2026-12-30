@@ -13,6 +13,13 @@ import 'package:http/testing.dart';
 ShortLinkResolver _resolverFor(Future<http.Response> Function(http.Request request) handler) =>
     ShortLinkResolver(client: MockClient(handler));
 
+class _UndeletableStore extends DurableJsonStore {
+  _UndeletableStore(super.name, {super.directory});
+
+  @override
+  Future<void> delete(String key) async => throw const FileSystemException('read-only');
+}
+
 void main() {
   for (final canonical in <Object>[
     'https://prismwalls.com/l/abc',
@@ -312,5 +319,31 @@ void main() {
     ShortLinkResolver.clearCacheForTesting();
     expect(await resolver().resolve('abc'), isA<ShortLinkResolved>());
     expect(calls, 3);
+  });
+
+  test('a gone link stays closed when its disk entry cannot be deleted', () async {
+    final Directory tempDir = await Directory.systemTemp.createTemp('prism-short-links-undeletable-');
+    addTearDown(() async {
+      ShortLinkResolver.clearCacheForTesting();
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    final DurableJsonStore disk = _UndeletableStore('short_links', directory: tempDir);
+    DateTime now = DateTime(2026, 12, 30, 12);
+    int calls = 0;
+    final MockClient client = MockClient((_) async {
+      calls++;
+      if (calls == 1) {
+        return http.Response(jsonEncode(<String, String>{'canonical_url': 'https://prismwalls.com/user/akshay'}), 200);
+      }
+      if (calls == 2) return http.Response('', 404);
+      throw const SocketException('offline');
+    });
+    final ShortLinkResolver resolver = ShortLinkResolver(client: client, diskStore: disk, clock: () => now);
+    await resolver.resolve('abc');
+    now = now.add(const Duration(minutes: 31));
+    expect(await resolver.resolve('abc'), isA<ShortLinkFailed>());
+
+    expect(await disk.read('abc'), isNotNull);
+    expect(await resolver.resolve('abc'), isA<ShortLinkFailed>());
   });
 }

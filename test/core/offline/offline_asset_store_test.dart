@@ -457,9 +457,10 @@ void main() {
       final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
       final File a = await store.retain('a', file: image('a'));
       final File b = await store.retain('b', file: image('b'));
-      // The file system keeps modified times in whole seconds on some platforms.
-      await Future<void>.delayed(const Duration(milliseconds: 1100));
       expect((await store.lookupRetained('a'))?.path, a.path);
+      // Some file systems keep only whole seconds, so the same second must be enough.
+      final int seconds = a.lastModifiedSync().millisecondsSinceEpoch ~/ 1000;
+      a.setLastModifiedSync(DateTime.fromMillisecondsSinceEpoch(seconds * 1000));
 
       final restarted = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
       await restarted.retain('c', file: image('c'));

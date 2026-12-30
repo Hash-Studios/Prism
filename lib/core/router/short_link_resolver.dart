@@ -126,7 +126,7 @@ class ShortLinkResolver {
   }) async {
     _ResolvedShortLink? staleEntry = staleMemory;
     final DurableJsonStore? disk = _resolveDiskStore();
-    if (staleEntry == null && disk != null) {
+    if (staleEntry == null && disk != null && !store.gone.contains(shortCode)) {
       final _ResolvedShortLink? diskEntry = await _readDiskEntry(disk, shortCode);
       if (diskEntry != null) {
         if (_isFresh(diskEntry)) {
@@ -170,6 +170,7 @@ class ShortLinkResolver {
         // The link is gone, so a later network failure must not bring the old destination back.
         if (response.statusCode == 404 || response.statusCode == 410) {
           store.entries.remove(shortCode);
+          store.gone.add(shortCode);
           try {
             await disk?.delete(shortCode);
           } catch (_) {}
@@ -264,6 +265,9 @@ class _ResolvedShortLink {
 
 class _ShortLinkResolveStore {
   final LinkedHashMap<String, _ResolvedShortLink> entries = LinkedHashMap<String, _ResolvedShortLink>();
+
+  /// Codes that the server no longer knows. Their disk entry is never read again, even when its delete failed.
+  final Set<String> gone = <String>{};
   final Map<String, Future<ShortLinkResult>> inFlight = <String, Future<ShortLinkResult>>{};
 
   _ResolvedShortLink? peek(String code) => entries[code];
@@ -276,6 +280,7 @@ class _ShortLinkResolveStore {
   }
 
   void writeEntry(String code, _ResolvedShortLink entry, {required int maxEntries}) {
+    gone.remove(code);
     entries.remove(code);
     if (entries.length >= maxEntries) {
       entries.remove(entries.keys.first);
