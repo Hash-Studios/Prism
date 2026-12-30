@@ -140,7 +140,7 @@ void main() {
   });
 
   testWidgets('prefetches the thumbnails below the first screen, up to 6', (tester) async {
-    tester.view.physicalSize = const Size(400, 800);
+    tester.view.physicalSize = const Size(400, 400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final _MockCacheManager cache = _MockCacheManager();
@@ -193,10 +193,11 @@ void main() {
       await tester.pump();
     }
 
-    // 3 columns on a 400 x 800 screen: 9 tiles are on the first screen. The half-screen cache extent mounts through
-    // tile 14, and kPrefetchTileCount == 6 also ends there, so nothing past tile 14 is fetched.
-    expect(fetched, contains('https://example.com/w14-thumb.jpg'));
-    expect(fetched, isNot(contains('https://example.com/w15-thumb.jpg')));
+    // 3 columns on a 400 x 400 screen: tiles 0-5 are on the first screen and the half-screen cache extent mounts
+    // through tile 8. The 6 prefetched tiles are 6-11, so only the prefetch can fetch tiles 9-11.
+    expect(find.byKey(const ValueKey<String>('w8'), skipOffstage: false), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('w9'), skipOffstage: false), findsNothing);
+    expect(fetched.toSet(), <String>{for (int i = 0; i < 12; i++) 'https://example.com/w$i-thumb.jpg'});
   });
 
   testWidgets('does not show See more for an empty first page', (tester) async {
