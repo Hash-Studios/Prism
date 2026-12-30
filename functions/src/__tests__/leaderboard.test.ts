@@ -26,12 +26,13 @@ test("entries carry the shaped fields, the equipped frame and the rank from life
   ]);
 });
 
-test("deleted users are left out and the order is kept", () => {
+test("deleted and nameless users are left out and the order is kept", () => {
   const entries = leaderboardEntries([
     {id: "a", data: {xpWeek: {xp: 50}}},
     {id: "gone", data: {deleted: true, xpWeek: {xp: 40}}},
+    {id: "phone", data: {nameless: true, xpWeek: {xp: 35}}},
     {id: "c", data: {xpWeek: {xp: 30}}},
-  ], aged("a", "gone", "c"), DEFAULT_ECONOMY, NOW);
+  ], aged("a", "gone", "phone", "c"), DEFAULT_ECONOMY, NOW);
   assert.deepEqual(entries.map((e) => e.uid), ["a", "c"]);
 });
 
@@ -81,12 +82,13 @@ function stubUsersQuery(t: TestContext, rows: Array<{id: string; data: Record<st
   return asked;
 }
 
-test("the snapshot queries 100 candidates for this week and writes the week doc and current", async (t) => {
+test("the snapshot queries 500 candidates for this week and writes the week doc and current", async (t) => {
   resetEconomyCache();
   const store = installFakeDb(t);
   const asked = stubUsersQuery(t, [
     {id: "a", data: {name: "Ann", xp: 600, xpWeek: {weekKey: KEY, xp: 300}, cosmetics: {frame: "frame_ring"}}},
     {id: "gone", data: {deleted: true, xpWeek: {weekKey: KEY, xp: 200}}},
+    {id: "phone", data: {nameless: true, xpWeek: {weekKey: KEY, xp: 150}}},
     {id: "b", data: {name: "Bea", username: "bea", xp: 100, xpWeek: {weekKey: KEY, xp: 100}}},
   ]);
   const authAsked: string[][] = [];
@@ -98,7 +100,7 @@ test("the snapshot queries 100 candidates for this week and writes the week doc 
   assert.deepEqual(asked, [
     ["where", "xpWeek.weekKey", "==", KEY],
     ["orderBy", "xpWeek.xp", "desc"],
-    ["limit", 100],
+    ["limit", 500],
   ]);
   assert.deepEqual(authAsked, [["a", "b"]]);
   const week = store.get(`leaderboards/${KEY}`);

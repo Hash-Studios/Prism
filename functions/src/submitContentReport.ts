@@ -1,6 +1,7 @@
 import * as crypto from "node:crypto";
 import * as admin from "firebase-admin";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {isNameless} from "./callerAccount";
 import {logger} from "firebase-functions/v2";
 import {parseCommentTarget} from "./comments";
 import {db, readDailyCount, CALLABLE_REGIONS, utcDateString} from "./common";
@@ -118,6 +119,10 @@ export const submitContentReport = onCall(
     }
 
     const contentType = normalizeContentType(request.data?.contentType);
+    // Everyone may report their own AI output. Three reports put a public wall on hold, so those need a real account.
+    if (isNameless(request.auth) && !OWNER_ONLY_CONTENT_TYPES.has(contentType)) {
+      throw new HttpsError("unauthenticated", "Sign in to submit a report.");
+    }
     const targetFirestoreDocId = normalizeTargetDocId(request.data?.targetFirestoreDocId);
     const reason = normalizeReason(request.data?.reason);
     const details = normalizeDetails(request.data?.details);

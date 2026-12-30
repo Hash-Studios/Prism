@@ -1,5 +1,6 @@
 import * as admin from "firebase-admin";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {coinTransactionDoc, db, int, readDailyCount, CALLABLE_REGIONS, str, utcDateString} from "./common";
 import {
   DEFAULT_ECONOMY, type EconomyConfig, grantXp, isPrice, loadEconomy, nextFreeSave, proPrice, type WheelSegment, weightedPick,
@@ -1112,7 +1113,9 @@ export const spendCoins = onCall(spendCoinsOptions, async (request: CallableRequ
 });
 
 export const processReferral = onCall(CALLABLE_OPTIONS, async (request: CallableRequest<{inviterUserId?: unknown}>) => {
-  const callerUid = uid(request);
+  // Invite coins need a real account, or one phone could invite itself again and again.
+  const callerUid = accountUid(request.auth);
+  if (!callerUid) throw new HttpsError("unauthenticated", "Sign in to use an invite.");
   const inviterUid = requiredDocumentId(request.data?.inviterUserId, "inviterUserId");
   if (callerUid === inviterUid) throw new HttpsError("invalid-argument", "You cannot refer yourself.");
   let callerAuth: admin.auth.UserRecord;

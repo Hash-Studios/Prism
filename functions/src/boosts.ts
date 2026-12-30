@@ -1,5 +1,6 @@
 import * as admin from "firebase-admin";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {isValidRequestId} from "./coinsCallables";
 import {coinTransactionDoc, db, int, CALLABLE_REGIONS, str} from "./common";
 import {loadEconomy} from "./economy";
@@ -25,7 +26,7 @@ interface BoostResponse {
 export const boostWall = onCall(
   {region: CALLABLE_REGIONS, cors: true},
   async (request: CallableRequest<{wallId?: unknown; requestId?: unknown}>): Promise<BoostResponse> => {
-    const uid = str(request.auth?.uid);
+    const uid = str(accountUid(request.auth));
     if (!uid) throw new HttpsError("unauthenticated", "You must be signed in to boost a wallpaper.");
     const wallId = str(request.data?.wallId);
     if (wallId === "" || wallId.length > 200 || wallId.includes("/")) {

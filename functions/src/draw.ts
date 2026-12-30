@@ -7,6 +7,7 @@ import {
   type CallableRequest,
 } from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
+import {accountUid} from "./callerAccount";
 import {duplicateSpendResponse, isValidRequestId} from "./coinsCallables";
 import {coinTransactionDoc, db, REGION, CALLABLE_REGIONS, str} from "./common";
 import {loadEconomy, weekBounds, weekKey, weightedPick} from "./economy";
@@ -103,7 +104,7 @@ const num = (value: unknown) =>
 export const buyDrawTicket = onCall(
   {region: CALLABLE_REGIONS, cors: true},
   async (request: CallableRequest<{ requestId?: unknown }>) => {
-    const callerUid = request.auth?.uid?.trim() ?? "";
+    const callerUid = accountUid(request.auth)?.trim() ?? "";
     if (!callerUid) {
       throw new HttpsError("unauthenticated", "Sign in to buy a draw ticket.");
     }

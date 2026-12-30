@@ -7,8 +7,9 @@ import {type EconomyConfig, loadEconomy, rankFor, weekKey} from "./economy";
 const USERS = "usersv2";
 const LEADERBOARDS = "leaderboards";
 const TOP = 50;
-// Extra rows so the board still holds 50 after deleted and new accounts are left out.
-const CANDIDATES = 100;
+// Extra rows so the board still holds 50 after deleted, nameless and new accounts are left out.
+// ponytail: when nameless accounts fill more than 450 of the top rows, the board gets short. Then add a stored flag to query on.
+const CANDIDATES = 500;
 const AUTH_BATCH = 100;
 const MIN_ACCOUNT_AGE_MS = 7 * 86_400_000;
 
@@ -49,7 +50,7 @@ export function leaderboardEntries(
   return docs
     .filter(({id, data}) => {
       const created = createdMs.get(id);
-      return data.deleted !== true && created !== undefined && Number.isFinite(created) &&
+      return data.deleted !== true && data.nameless !== true && created !== undefined && Number.isFinite(created) &&
         nowMs - created >= MIN_ACCOUNT_AGE_MS;
     })
     .slice(0, TOP)
@@ -77,7 +78,7 @@ export async function runSnapshotLeaderboard(nowMs: number): Promise<void> {
     .limit(CANDIDATES)
     .get();
   const docs = snap.docs.map((doc) => ({id: doc.id, data: doc.data()}));
-  const createdMs = await leaderboardIo.accountCreatedMs(docs.filter((d) => d.data.deleted !== true).map((d) => d.id));
+  const createdMs = await leaderboardIo.accountCreatedMs(docs.filter((d) => d.data.deleted !== true && d.data.nameless !== true).map((d) => d.id));
   const entries = leaderboardEntries(docs, createdMs, config, nowMs);
   const board = {weekKey: key, updatedAt: admin.firestore.Timestamp.fromMillis(nowMs), entries};
   await db.collection(LEADERBOARDS).doc(key).set(board);

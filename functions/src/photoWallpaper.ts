@@ -603,7 +603,7 @@ export const createPhotoWallpaper = onCall({
   secrets: [falKey, ...r2Secrets],
 }, async (request): Promise<PhotoJobResult & {balance?: number}> => {
   const uid = request.auth?.uid;
-  if (!uid || request.auth?.token.firebase?.sign_in_provider === "anonymous") {
+  if (!uid) {
     throw new HttpsError("unauthenticated", "Sign in to make a wallpaper from a photo.");
   }
   const data = (request.data ?? {}) as Record<string, unknown>;
@@ -662,7 +662,7 @@ export const getPhotoWallpaper = onCall({region: CALLABLE_REGIONS, timeoutSecond
   async (request): Promise<(PhotoJobResult & {balance?: number}) | {jobId: string; state: "running"; balance?: number} |
     {state: "unknown"}> => {
     const uid = request.auth?.uid;
-    if (!uid || request.auth?.token.firebase?.sign_in_provider === "anonymous") {
+    if (!uid) {
       throw new HttpsError("unauthenticated", "Sign in to see your photo wallpaper.");
     }
     const requestId = (request.data as Record<string, unknown> | undefined)?.requestId;

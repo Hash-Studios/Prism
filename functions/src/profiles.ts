@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
+import {accountUid} from "./callerAccount";
 import {db, CALLABLE_REGIONS, US_REGION} from "./common";
 import {removeAllFolderFollows, removeOwnerPublicFolders} from "./publicFolders";
 import {CREATOR_DIRECTORY} from "./creatorDirectory";
@@ -88,6 +89,8 @@ export async function syncPublicProfile(uid: string): Promise<boolean> {
       tx.delete(db.collection(CREATOR_DIRECTORY).doc(uid));
       return true;
     }
+    // A nameless account is private to its phone: no public profile, so nobody can find or follow it.
+    if (sourceSnap.data()?.nameless === true) return false;
     if (sourceSnap.data()?.creatorDirectoryOptOut === true) tx.delete(db.collection(CREATOR_DIRECTORY).doc(uid));
     const count = profileSnap.data()?.followerCount;
     const followingCount = profileSnap.data()?.followingCount;
@@ -108,6 +111,8 @@ export async function syncPublicProfile(uid: string): Promise<boolean> {
 export const projectUserProfile = onDocumentWritten(
   {document: "usersv2/{uid}", region: US_REGION, retry: true, maxInstances: 2},
   async (event) => {
+    // Coins and streaks write this document often. Skip the reads when there is nothing to publish.
+    if (event.data?.after.data()?.nameless === true) return;
     const shouldCleanFolders = await syncPublicProfile(event.params.uid);
     if (shouldCleanFolders) {
       await removeOwnerPublicFolders(event.params.uid);
@@ -188,7 +193,7 @@ export async function applyFollowEdge(
 export const setFollow = onCall(
   {region: CALLABLE_REGIONS, cors: true, maxInstances: 3},
   async (request: CallableRequest<{targetUid?: unknown; following?: unknown}>): Promise<{ok: true}> => {
-    const callerUid = request.auth?.uid;
+    const callerUid = accountUid(request.auth);
     if (!callerUid) throw new HttpsError("unauthenticated", "Sign in to follow users.");
     const targetUid = uidFrom(request.data?.targetUid);
     if (callerUid === targetUid) throw new HttpsError("invalid-argument", "You cannot follow yourself.");

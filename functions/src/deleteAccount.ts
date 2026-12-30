@@ -3,6 +3,7 @@ import {PHOTO_SEARCH_RATE} from "./photoSearchLabels";
 import {removeChallengeVotesForAccount} from "./weeklyChallenges";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {logger} from "firebase-functions/v2";
+import {isNameless} from "./callerAccount";
 import {db, CALLABLE_REGIONS, str} from "./common";
 import {closeCreatorProgressForDeletion} from "./creatorProgressDeletion";
 import {verifiedEmailForUid} from "./wallAuthor";
@@ -137,7 +138,8 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
 
   const authTimeS = request.auth?.token?.auth_time;
   const nowS = Date.now() / 1000;
-  if (typeof authTimeS !== "number" || nowS - authTimeS > RECENT_LOGIN_WINDOW_S) {
+  // A nameless account has nothing to sign in with again. Only the phone that made it can delete it.
+  if (!isNameless(request.auth) && (typeof authTimeS !== "number" || nowS - authTimeS > RECENT_LOGIN_WINDOW_S)) {
     throw new HttpsError("failed-precondition", "requires-recent-login");
   }
 
