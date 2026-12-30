@@ -82,6 +82,7 @@ class NetworkQualityMonitor {
   Stream<List<int>> measure(Stream<List<int>> body) {
     final Stopwatch transfer = Stopwatch();
     int? bytes;
+    bool ended = false;
     late final StreamSubscription<List<int>> source;
     late final StreamController<List<int>> controller;
     controller = StreamController<List<int>>(
@@ -95,6 +96,7 @@ class NetworkQualityMonitor {
         },
         onError: controller.addError,
         onDone: () {
+          ended = true;
           transfer.stop();
           recordTransfer(bytes: bytes ?? 0, elapsed: transfer.elapsed);
           unawaited(controller.close());
@@ -108,7 +110,8 @@ class NetworkQualityMonitor {
         if (bytes != null) transfer.start();
         source.resume();
       },
-      onCancel: () => source.cancel(),
+      // The reader gets the end of the body only after this future, so a body that ended must not return one.
+      onCancel: () => ended ? null : source.cancel(),
     );
     return controller.stream;
   }

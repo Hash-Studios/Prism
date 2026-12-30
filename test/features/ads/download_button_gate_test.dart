@@ -3269,6 +3269,29 @@ void main() {
       expect(spendCalls, isEmpty);
     });
 
+    testWidgets('an account switch during the cache lookup after preparation saves nothing', (tester) async {
+      backend.originalAssets['wall-1'] = (premium: false, coins: 20);
+      OfflineAssetStore.testOverride = _SwitchingAccountAssetStore(
+        directory: Directory('${tempDir.path}/prepared-switch'),
+        onLookup: () {
+          if (prepared.isEmpty) return;
+          app_state.prismUser = app_constants.createGuestPrismUser()
+            ..id = 'account-b'
+            ..loggedIn = true;
+        },
+      );
+      addTearDown(() => OfflineAssetStore.testOverride = null);
+      await pump(tester, source: WallpaperSource.prism, set: watchSet());
+      await tapSave(tester);
+      await tester.tap(find.text('Download').last);
+      await settle(tester);
+      await settleCleanup(tester);
+
+      expect(prepared, hasLength(1));
+      expect(app_state.prismUser.id, 'account-b');
+      expect(savedNames(), isEmpty);
+    });
+
     testWidgets('an account switch during the desktop cache lookup does not save the desktop file', (tester) async {
       backend.originalAssets['wall-1'] = (premium: false, coins: 20);
       OfflineAssetStore.testOverride = _SwitchingAccountAssetStore(

@@ -39,7 +39,7 @@ const Duration _liveVideoSilenceTimeout = Duration(seconds: 20);
 const Duration _liveVideoMaxTotalTimeout = Duration(seconds: 300);
 
 /// Downloads a live wall's MP4 to the temp folder. A file kept from an earlier tap is reused, and an interrupted
-/// download resumes from its `.part` file via `Range` + `If-Range` when supported by the server.
+/// download resumes from its `.part` file via `Range` + `If-Range` when this app run knows the validator of its bytes.
 Future<File> downloadLiveVideo(
   String url, {
   @visibleForTesting Duration silenceTimeout = _liveVideoSilenceTimeout,
@@ -86,6 +86,13 @@ String? _extractIfRangeValidator(Map<String, String> headers) {
   return null;
 }
 
+/// Whether a 206 is still the version that [kept] names, because a server can send a range without checking `If-Range`.
+bool _isSameVersion(String kept, Map<String, String> headers) {
+  final String? served = _extractIfRangeValidator(headers);
+  // An ETag and a date cannot be compared.
+  return served == null || served == kept || served.startsWith('"') != kept.startsWith('"');
+}
+
 ({int start, int end, int? total})? _parseContentRange(String? header) {
   if (header == null) return null;
   final RegExpMatch? match = _contentRangeRe.firstMatch(header.trim());
@@ -121,14 +128,14 @@ Future<File> _downloadLiveVideoAttempt({
   final http.Client client = PrismHttpClient.client;
   final Stopwatch elapsed = Stopwatch()..start();
   int existingBytes = 0;
-  if (allowRange) {
-    final FileStat partStat = await partFile.stat();
-    if (partStat.type == FileSystemEntityType.file && partStat.size > 0 && partStat.size < LiveUploadLimits.maxBytes) {
-      existingBytes = partStat.size;
-    } else if (partStat.type == FileSystemEntityType.file) {
-      await _deleteQuietly(partFile);
-      _partIfRange.remove(partFile.path);
-    }
+  // A part left by an earlier app run has no validator, so its bytes could be from another version of the video.
+  final String? validator = allowRange ? _partIfRange[partFile.path] : null;
+  final FileStat partStat = await partFile.stat();
+  if (validator != null &&
+      partStat.type == FileSystemEntityType.file &&
+      partStat.size > 0 &&
+      partStat.size < LiveUploadLimits.maxBytes) {
+    existingBytes = partStat.size;
   } else {
     await _deleteQuietly(partFile);
     _partIfRange.remove(partFile.path);
@@ -136,12 +143,11 @@ Future<File> _downloadLiveVideoAttempt({
 
   final Completer<void> abort = Completer<void>();
   final http.AbortableRequest request = http.AbortableRequest('GET', uri, abortTrigger: abort.future);
+  // A range counts encoded bytes, so the kept bytes must never be decoded ones.
+  request.headers['Accept-Encoding'] = 'identity';
   if (existingBytes > 0) {
     request.headers['Range'] = 'bytes=$existingBytes-';
-    final String? validator = _partIfRange[partFile.path];
-    if (validator != null && validator.isNotEmpty) {
-      request.headers['If-Range'] = validator;
-    }
+    request.headers['If-Range'] = validator!;
   }
 
   RandomAccessFile? output;
@@ -152,7 +158,6 @@ Future<File> _downloadLiveVideoAttempt({
   int transferredBytes = 0;
   bool hasFirstChunk = false;
   int length = 0;
-  bool supportsRange = false;
   bool discardPart = false;
   bool openedPart = false;
   String? responseValidator;
@@ -176,22 +181,19 @@ Future<File> _downloadLiveVideoAttempt({
     final ({int start, int end, int? total})? range = isPartial
         ? _parseContentRange(response.headers['content-range'])
         : null;
-    // Without a total nothing proves that the resumed file is complete, so it restarts like a refused range.
+    // Without a total nothing proves that the resumed file is complete, so it restarts like a refused range. So does a
+    // range of another version.
     final bool restart =
         (existingBytes > 0 && response.statusCode == HttpStatus.requestedRangeNotSatisfiable) ||
-        (range != null && range.total == null);
+        (range != null && range.total == null) ||
+        (isPartial && !_isSameVersion(validator!, response.headers));
     if (!restart) {
       if (response.statusCode != HttpStatus.ok && !isPartial) {
         discardPart = response.statusCode >= 400 && response.statusCode < 500;
         throw HttpException('Live video download failed with ${response.statusCode}', uri: uri);
       }
 
-      responseValidator =
-          _extractIfRangeValidator(response.headers) ?? (isPartial ? _partIfRange[partFile.path] : null);
-      supportsRange =
-          isPartial ||
-          responseValidator != null ||
-          (response.headers['accept-ranges']?.toLowerCase().contains('bytes') ?? false);
+      responseValidator = _extractIfRangeValidator(response.headers) ?? (isPartial ? validator : null);
 
       int? expectedTotal;
       if (isPartial) {
@@ -221,7 +223,6 @@ Future<File> _downloadLiveVideoAttempt({
       }
 
       chunks = StreamIterator<List<int>>(response.stream);
-      unread = null;
       while (true) {
         final Duration remainingTotal = maxTotalTimeout - elapsed.elapsed;
         if (remainingTotal <= Duration.zero) {
@@ -229,6 +230,8 @@ Future<File> _downloadLiveVideoAttempt({
         }
         final Duration stepTimeout = remainingTotal < silenceTimeout ? remainingTotal : silenceTimeout;
         if (hasFirstChunk) transfer.start();
+        // Cancelling [chunks] frees the connection only once it has started to read.
+        unread = null;
         final bool hasChunk = await chunks.moveNext().timeout(stepTimeout);
         transfer.stop();
         if (!hasChunk) break;
@@ -270,10 +273,8 @@ Future<File> _downloadLiveVideoAttempt({
     // The attempt failed before it wrote anything, so the bytes kept from an earlier one are still good.
     final bool keptUntouched = !discardPart && length == 0 && !openedPart && existingBytes > 0;
     if (keptUntouched) rethrow;
-    if (!discardPart && length > 0 && supportsRange) {
-      if (responseValidator != null) {
-        _partIfRange[partFile.path] = responseValidator;
-      }
+    if (!discardPart && length > 0 && responseValidator != null) {
+      _partIfRange[partFile.path] = responseValidator;
     } else {
       _partIfRange.remove(partFile.path);
       await _deleteQuietly(partFile);

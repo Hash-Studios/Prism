@@ -1,9 +1,11 @@
 // ignore_for_file: depend_on_referenced_packages
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/core/cache/prism_live_video_cache.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/live_wall_actions.dart';
+import 'package:crypto/crypto.dart';
 import 'package:file/local.dart' as local_fs;
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -424,6 +426,74 @@ void main() {
       }, () => client);
       expect(requests.last.headers['Range'], 'bytes=40-');
       expect(requests.last.headers['If-Range'], '"v1"');
+    });
+
+    test('a part left by an earlier app run is never joined to the video that the server has now', () async {
+      const String leftUrl = 'https://cdn.example.com/left-by-earlier-run.mp4';
+      final File part = File('${directory.path}/prism_live_${sha256.convert(utf8.encode(leftUrl))}.mp4.part')
+        ..writeAsBytesSync(List<int>.filled(40, 0xEE));
+      final MockClient client = MockClient.streaming(
+        (http.BaseRequest request, _) async => request.headers.containsKey('Range')
+            ? http.StreamedResponse(
+                Stream<List<int>>.value(body.sublist(40)),
+                206,
+                contentLength: 60,
+                headers: const <String, String>{'content-range': 'bytes 40-99/100', 'etag': '"v2"'},
+              )
+            : complete(),
+      );
+
+      await http.runWithClient(() async {
+        expect(await (await downloadLiveVideo(leftUrl)).readAsBytes(), body);
+      }, () => client);
+      expect(await part.exists(), isFalse);
+    });
+
+    test('a 206 of another version restarts instead of joining two videos', () async {
+      final List<int> newer = List<int>.filled(100, 7);
+      final List<http.BaseRequest> requests = <http.BaseRequest>[];
+      final MockClient client = clientFor(requests, <Future<http.StreamedResponse> Function(http.BaseRequest)>[
+        (_) async => http.StreamedResponse(
+          Stream<List<int>>.value(newer.sublist(40)),
+          206,
+          contentLength: 60,
+          headers: const <String, String>{'content-range': 'bytes 40-99/100', 'etag': '"v2"'},
+        ),
+        (_) async => http.StreamedResponse(Stream<List<int>>.value(newer), 200, contentLength: 100),
+      ]);
+
+      await http.runWithClient(() async {
+        await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+        expect(await (await downloadLiveVideo(url)).readAsBytes(), newer);
+      }, () => client);
+      expect(requests, hasLength(3));
+    });
+
+    test('every request asks for unencoded bytes, because a range counts encoded ones', () async {
+      final List<http.BaseRequest> requests = <http.BaseRequest>[];
+      final MockClient client = clientFor(requests, <Future<http.StreamedResponse> Function(http.BaseRequest)>[
+        (_) async => complete(),
+      ]);
+
+      await http.runWithClient(() async {
+        await expectLater(downloadLiveVideo(url), throwsA(isA<SocketException>()));
+        await downloadLiveVideo(url);
+      }, () => client);
+      expect(requests.map((http.BaseRequest r) => r.headers['Accept-Encoding']), <String>['identity', 'identity']);
+    });
+
+    test('running out of time before the first read frees the connection', () async {
+      bool cancelled = false;
+      final StreamController<List<int>> unread = StreamController<List<int>>(onCancel: () => cancelled = true);
+      final MockClient client = MockClient.streaming(
+        (_, _) async => http.StreamedResponse(unread.stream, 200, contentLength: 100),
+      );
+
+      await http.runWithClient(() async {
+        await expectLater(downloadLiveVideo(url, maxTotalTimeout: Duration.zero), throwsA(isA<TimeoutException>()));
+      }, () => client);
+      await pumpEventQueue();
+      expect(cancelled, isTrue);
     });
   });
 }

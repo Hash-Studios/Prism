@@ -129,6 +129,17 @@ void main() {
       expect(monitor.estimatedBytesPerSec, greaterThan(128 * 1024));
     });
 
+    testWidgets('the end of a body reaches the reader without a wait for the source to be cancelled', (tester) async {
+      bool done = false;
+      NetworkQualityMonitor()
+          .measure(Stream<List<int>>.value(<int>[1]))
+          .listen((List<int> _) {}, onDone: () => done = true);
+
+      await tester.pump();
+
+      expect(done, isTrue);
+    });
+
     test('a slow body is still measured as slow', () async {
       final NetworkQualityMonitor monitor = NetworkQualityMonitor();
       Stream<List<int>> slow() async* {

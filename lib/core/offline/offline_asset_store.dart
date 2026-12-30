@@ -115,8 +115,7 @@ class OfflineAssetStore {
     if (_undecodable.contains(source)) return null;
     final _RetainedEntry? known = _entries[source];
     if (known != null && await _hasBytes(known.file, known.bytes) && await _verifiedFile(known.file)) {
-      await _promote(source, known.file, known.bytes);
-      return known.file;
+      return _promote(source, known.file, known.bytes);
     }
     if (_isReady && !_entries.containsKey(source)) {
       return null;
@@ -142,8 +141,7 @@ class OfflineAssetStore {
     final File? file = _fileForRecord(record);
     final Object? bytes = record['bytes'];
     if (file != null && bytes is int && await _matchesRecord(file, record)) {
-      if (promote) await _promote(source, file, bytes);
-      return file;
+      return promote ? _promote(source, file, bytes) : file;
     }
     await _discardRecord(source, record, file);
     return null;
@@ -165,7 +163,6 @@ class OfflineAssetStore {
   }
 
   void _trackEntry(String source, File file, int bytes, int accessedAtMicros) {
-    _undecodable.remove(source);
     final _RetainedEntry? previous = _entries.remove(source);
     if (previous != null) {
       _trackedBytes -= previous.bytes;
@@ -174,18 +171,22 @@ class OfflineAssetStore {
     _trackedBytes += bytes;
   }
 
-  /// Marks [source] as the most recently used. The file's modified time keeps that across restarts, which is much
-  /// cheaper than a manifest write on every lookup.
-  Future<void> _promote(String source, File file, int bytes) async {
+  /// Marks [source] as the most recently used and returns its file. The file's modified time keeps that across restarts,
+  /// which is much cheaper than a manifest write on every lookup.
+  ///
+  /// [source] can change while its file is checked: a removed one stays removed, and a newer copy wins.
+  Future<File?> _promote(String source, File file, int bytes) async {
     final _RetainedEntry? current = _entries[source];
-    // A copy that replaced this file while it was checked is the newer entry.
-    if (current != null && current.file.path != file.path) return;
-    _trackEntry(source, file, bytes, _nextAccessMicros());
+    if (current == null || current.file.path != file.path) return current?.file;
+    final int accessedAt = _nextAccessMicros();
+    _trackEntry(source, file, bytes, accessedAt);
     try {
-      await file.setLastModified(DateTime.now());
+      // Not the clock, which can be behind the recorded times after the user moves it back.
+      await file.setLastModified(DateTime.fromMicrosecondsSinceEpoch(accessedAt));
     } on FileSystemException {
-      return;
+      return file;
     }
+    return file;
   }
 
   void _untrackEntry(String source) {
@@ -366,6 +367,7 @@ class OfflineAssetStore {
         'bytes': sourceLength,
         'accessedAt': accessedAt,
       });
+      _undecodable.remove(source);
       _trackEntry(source, destination, sourceLength, accessedAt);
     } catch (_) {
       try {

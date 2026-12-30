@@ -102,9 +102,10 @@ internal object PrismImageTransfer {
                 }
                 commitPart(partFile, file)
             } catch (retryError: IOException) {
-                partFile.delete()
                 retryError.addSuppressed(error)
                 throw retryError
+            } finally {
+                partFile.delete()
             }
         }
     }
@@ -123,6 +124,11 @@ internal object PrismImageTransfer {
         val lastModified = connection.getHeaderField("Last-Modified")?.trim()
         return lastModified?.takeIf { it.isNotEmpty() }
     }
+
+    /** Whether a 206 is still the version that [kept] names, because a server can send a range without checking `If-Range`. */
+    private fun isSameVersion(kept: String, served: String?): Boolean =
+        // An ETag and a date cannot be compared.
+        served == null || served == kept || served.startsWith('"') != kept.startsWith('"')
 
     /** The full image size from a `Content-Range` that starts at [expectedStart], or null when it does not prove one. */
     private fun contentRangeTotal(header: String?, expectedStart: Long): Long? {
@@ -143,7 +149,6 @@ internal object PrismImageTransfer {
         val existingBytes = if (allowRange && partFile.isFile) partFile.length() else 0L
         // Without a validator the server cannot say that the image is still the one that the kept bytes came from.
         val resumeValidator = validator?.takeIf { it.isNotBlank() && existingBytes in 1L until MAX_IMAGE_BYTES }
-        val canResume = resumeValidator != null
         val headers = buildMap {
             // A range counts encoded bytes, so the kept bytes must never be decoded ones.
             put(ACCEPT_ENCODING, "identity")
@@ -154,8 +159,12 @@ internal object PrismImageTransfer {
         }
         val connection = openConnection(link, headers)
         try {
-            extractValidator(connection)?.let(onValidator)
-            val isPartial = canResume && connection.responseCode == HttpURLConnection.HTTP_PARTIAL
+            val served = extractValidator(connection)
+            served?.let(onValidator)
+            val isPartial = resumeValidator != null && connection.responseCode == HttpURLConnection.HTTP_PARTIAL
+            if (isPartial && !isSameVersion(resumeValidator, served)) {
+                throw ResumeFailedException("The image changed since the kept bytes")
+            }
             val expected = connection.contentLengthLong
             val resumedTotal = if (isPartial) {
                 contentRangeTotal(connection.getHeaderField("Content-Range"), existingBytes)

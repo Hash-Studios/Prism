@@ -287,4 +287,28 @@ internal class PrismImageTransferTest {
 
         assertEquals(listOf<String?>("identity", "identity"), encodings)
     }
+
+    @Test
+    fun `a resumed range of another version is downloaded again from the start`() {
+        val link = serveResume { output ->
+            output.head("206 Partial Content", 3096, "ETag: \"wall-v2\"", "Content-Range: bytes 1000-4095/${body.size}")
+            output.write(ByteArray(3096))
+        }
+
+        PrismImageTransfer.download(link, file)
+
+        assertEquals(3, requests.get())
+        assertArrayEquals(body, file.readBytes())
+    }
+
+    @Test
+    fun `a retry that is redirected to an unsupported address leaves no partial file`() {
+        val link = serveResume { output ->
+            output.write("HTTP/1.1 302 Found\r\nLocation: ftp://example.com/x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+        }
+
+        assertThrows(IllegalArgumentException::class.java) { PrismImageTransfer.download(link, file) }
+
+        assertEquals(false, File(file.parentFile, "${file.name}.part").exists())
+    }
 }

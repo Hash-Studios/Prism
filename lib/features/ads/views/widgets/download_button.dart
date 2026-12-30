@@ -1290,6 +1290,10 @@ class _DownloadButtonState extends State<DownloadButton> {
         } catch (error, stackTrace) {
           logger.w('Could not reuse cached original after set prepare', error: error, stackTrace: stackTrace);
         }
+        if (!_ownerStillMatches(tap)) {
+          _cancelAfterAccountSwitch();
+          return false;
+        }
       }
     }
     bool setDesktopSaved = false;

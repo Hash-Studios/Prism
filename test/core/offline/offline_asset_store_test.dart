@@ -490,5 +490,56 @@ void main() {
       expect(await a.exists(), isFalse);
       expect(await store.localPaths(), <String, String>{'b': b.path});
     });
+
+    test('a lookup that ends after a remove does not bring the file back', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+      for (int i = 0; i < 40; i++) {
+        await store.retain('wall', file: image('wall', 5));
+        final Future<void> removed = Future<void>.delayed(Duration(microseconds: i * 40), () => store.remove('wall'));
+        await Future.wait(<Future<void>>[
+          removed,
+          for (int j = 0; j < 6; j++)
+            Future<void>.delayed(
+              Duration(microseconds: j * 150),
+              () => j.isEven ? store.lookupRetained('wall') : store.lookup('wall'),
+            ),
+        ]);
+
+        expect(store.lookupSync('wall'), isNull, reason: 'round $i');
+        expect(await store.storedBytes, 0, reason: 'round $i');
+      }
+    });
+
+    test('a lookup does not show a file again that could not be decoded', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+      await store.retain('broken', file: image('broken', 5));
+      store.evictFromSyncIndex('broken');
+
+      await store.lookup('broken');
+      expect(store.lookupSync('broken'), isNull);
+
+      final File replacement = await store.retain('broken', file: image('good', 6));
+      expect(store.lookupSync('broken')?.path, replacement.path);
+    });
+
+    test('a lookup keeps its place after the user moves the clock back', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+      final File a = await store.retain('a', file: image('a'));
+      final File b = await store.retain('b', file: image('b'));
+      final manifest = DurableJsonStore('asset_manifest', directory: assets);
+      final int tomorrow = DateTime.now().add(const Duration(days: 1)).microsecondsSinceEpoch;
+      for (final (String key, int accessedAt) in <(String, int)>[('a', tomorrow), ('b', tomorrow + 1)]) {
+        await manifest.write(key, <String, Object?>{...(await manifest.read(key))!, 'accessedAt': accessedAt});
+      }
+
+      await OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2).lookupRetained('a');
+      final restarted = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+      await restarted.lookupRetained('a');
+      final again = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+      await again.retain('c', file: image('c'));
+
+      expect(await a.exists(), isTrue);
+      expect(await b.exists(), isFalse);
+    });
   });
 }
