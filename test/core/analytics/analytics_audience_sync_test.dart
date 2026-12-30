@@ -420,11 +420,13 @@ void main() {
         appLocale: 'en_US',
       );
 
-      expect(client.superProperties['theme_mode'], 'dark');
-      expect(client.superProperties['app_locale'], 'en_US');
-      expect(client.onceSuperProperties['install_cohort_week'], '2026-W52');
+      expect(client.peopleProperties['theme_mode'], 'dark');
+      expect(client.peopleProperties['app_locale'], 'en_US');
+      expect(client.peopleOnceProperties['install_cohort_week'], '2026-W52');
+      expect(client.superProperties.keys, unorderedEquals(<String>['logged_in', 'is_premium', 'subscription_tier']));
+      expect(client.onceSuperProperties, isEmpty);
 
-      // Sign out triggers Mixpanel reset() -> invalidates audience sync -> next sync restores super properties!
+      // Sign out resets Mixpanel and invalidates audience sync, so the next account gets every property again.
       await identitySync.sync(
         loggedIn: false,
         userId: '',
@@ -432,18 +434,27 @@ void main() {
         isPremium: false,
         sourceTag: 'test_sign_out',
       );
-      expect(client.superProperties.containsKey('theme_mode'), isFalse);
+      client.peopleProperties.clear();
+      client.peopleOnceProperties.clear();
 
+      await identitySync.sync(
+        loggedIn: true,
+        userId: 'user_b',
+        subscriptionTier: 'free',
+        isPremium: false,
+        sourceTag: 'test_sign_in_b',
+      );
       await audienceSync.sync(
-        ownerId: 'guest',
+        ownerId: 'user_b',
         firstLaunchAt: DateTime.utc(2026, 12, 22),
         installSource: 'google_play',
         themeMode: 'dark',
         appLocale: 'en_US',
       );
-      expect(client.superProperties['theme_mode'], 'dark');
-      expect(client.superProperties['app_locale'], 'en_US');
-      expect(client.onceSuperProperties['install_cohort_week'], '2026-W52');
+      expect(client.peopleProperties['theme_mode'], 'dark');
+      expect(client.peopleProperties['app_locale'], 'en_US');
+      expect(client.peopleOnceProperties['install_cohort_week'], '2026-W52');
+      expect(client.superProperties['logged_in'], '1');
     });
   });
 }

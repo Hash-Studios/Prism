@@ -1607,8 +1607,12 @@ void main() {
     expect(find.byType(WallpaperTile).evaluate().length, before);
   });
 
-  testWidgets('the tiles the screen builds are reported as shown, once, after a second', (tester) async {
+  testWidgets('the tiles the screen builds are reported as shown in one batch, a second after the dwell', (
+    tester,
+  ) async {
     await pumpScreen(tester);
+    // A tile counts after a 1 s dwell, then the bloc batches the seen tiles for another second.
+    await tester.pump(const Duration(seconds: 1));
     verifyNever(() => feedRepository.recordShown(any()));
 
     await tester.pump(const Duration(seconds: 1));
