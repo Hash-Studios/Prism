@@ -2070,6 +2070,45 @@ void main() {
       expect(find.byKey(const ValueKey<String>('my-icons')), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+    testWidgets('a plain preview of a local file prepares it for Set', (tester) async {
+      final List<String?> prepared = <String?>[];
+      aw.AsyncWallpaper.debugSetPrewarmHandler((request) async {
+        prepared.add(request.source.filePath);
+        return true;
+      });
+      await _pumpPreview(tester);
+      expect(prepared, <String>[_previewPath]);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('a plain preview with file true and a network URL does not prewarm it', (tester) async {
+      const String link = 'https://example.test/not-local.jpg';
+      assets.mapSource(link, File(_previewPath));
+      final List<String?> prepared = <String?>[];
+      aw.AsyncWallpaper.debugSetPrewarmHandler((request) async {
+        prepared.add(request.source.filePath);
+        return true;
+      });
+      await tester.pumpWidget(
+        const MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ClockOverlay(link: link, file: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(prepared, isEmpty);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('a plain preview of a local file does not prewarm on iOS', (tester) async {
+      final List<String?> prepared = <String?>[];
+      aw.AsyncWallpaper.debugSetPrewarmHandler((request) async {
+        prepared.add(request.source.filePath);
+        return true;
+      });
+      await _pumpPreview(tester);
+      expect(prepared, isEmpty);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     testWidgets('Android plain preview sets lock, home and both through the Set button', (tester) async {
       app_state.prismUser = app_constants.createGuestPrismUser()
         ..id = 'clock-preview-user'

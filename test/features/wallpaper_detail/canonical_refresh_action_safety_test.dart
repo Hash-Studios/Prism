@@ -276,6 +276,79 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets('a set that is already paid for finishes when a refresh replaces the button', (tester) async {
+    app_state.prismUser = profileUser(id: backend.userId)..coins = 100;
+    assets.mapSource('https://signed.test/wall-a', assets.createImageSync('paid.png'));
+    final Completer<Map<String, dynamic>> grantGate = Completer<Map<String, dynamic>>();
+    int charges = 0;
+    backend.onCall = (String name, Map<String, dynamic> params) async {
+      if (name != 'resolveOriginalAccess') return CoinsTestBackend.claimPayload;
+      if (params['mode'] == 'quote') {
+        return <String, dynamic>{
+          'status': 'quoted',
+          'assetId': 'wall-a',
+          'action': 'set',
+          'requiredCoins': 5,
+          'currentBalance': 100,
+          'basis': 'coins',
+        };
+      }
+      charges++;
+      return grantGate.future;
+    };
+    final ValueNotifier<String> wallId = ValueNotifier<String>('wall-a');
+    addTearDown(wallId.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ValueListenableBuilder<String>(
+            valueListenable: wallId,
+            builder: (_, String id, _) => id == 'wall-b'
+                ? const SizedBox()
+                : SetWallpaperButton(
+                    url: '',
+                    wallpaperId: id,
+                    wallpaperSource: WallpaperSource.prism,
+                    isPremiumContent: true,
+                    target: WallpaperTarget.home,
+                    label: 'Set',
+                  ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Set'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+    await tester.tap(find.text('Set as wallpaper').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(charges, 1);
+
+    wallId.value = 'wall-b';
+    await tester.pump();
+    expect(find.byType(SetWallpaperButton), findsNothing);
+    grantGate.complete(<String, dynamic>{
+      'status': 'granted',
+      'url': 'https://signed.test/wall-a',
+      'expiresAt': DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+      'currentBalance': 95,
+      'chargedCoins': 5,
+      'basis': 'coins',
+    });
+    for (int i = 0; i < 20 && client.applied.isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+
+    expect(client.applied, hasLength(1));
+    await tester.pump(const Duration(seconds: 10));
+  });
+
   testWidgets('SetWallpaperButton blocks a second tap while sign-in is pending', (tester) async {
     app_state.prismUser = app_constants.createGuestPrismUser();
     final Completer<bool> signInCompleter = Completer<bool>();

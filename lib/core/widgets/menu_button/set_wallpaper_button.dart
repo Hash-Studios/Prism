@@ -190,8 +190,10 @@ class SetWallpaperFlow {
     bool sameOwner() => _isSignedInOwner(owner) && CoinsService.instance.economySession == ownerSession;
     String? authorizedUrl;
     String? authorizedOriginalUrl;
-    // Before the original is paid for, another wallpaper under the button stops the set. After that it always finishes.
-    bool stillActive() => _isSignedInOwner(owner) && (authorizedOriginalUrl != null || (isActive?.call() ?? true));
+    // Before the original is paid for, another wallpaper under the button, or no button at all, stops the set. After that
+    // it always finishes.
+    bool stillActive() =>
+        _isSignedInOwner(owner) && (authorizedOriginalUrl != null || (context.mounted && (isActive?.call() ?? true)));
     if (!stillActive()) return null;
     void offerPro() {
       if (paywallSource == null || !page.mounted || !sameOwner()) return;
@@ -265,7 +267,7 @@ class SetWallpaperFlow {
           owned: owned,
           isActive: stillActive,
         );
-        if (!context.mounted || !_isSignedInOwner(owner)) return null;
+        if (!_isSignedInOwner(owner)) return null;
         authorizedOriginalUrl = authorized;
         if (authorized == null || prepareAuthorized == null) return authorizedUrl = authorized;
         return authorizedUrl = await runPrepareSource(() => prepareAuthorized(authorized), l10n: l10n);
@@ -286,6 +288,10 @@ class SetWallpaperFlow {
       return source;
     }
 
+    // A colour variation sets a rendered copy, so the picture itself is not what Set will use.
+    if (choice == null && prepareAuthorized == null) {
+      unawaited(WallpaperService.prewarm(url, wallpaperId: wallpaperId, wallpaperSource: wallpaperSource));
+    }
     choice ??= await openScreen(
       context,
       SetScreenRequest(
@@ -309,14 +315,18 @@ class SetWallpaperFlow {
         },
       ),
     );
-    if (choice == null || !context.mounted || !stillActive()) {
+    if (choice == null || !stillActive()) {
       await choice?.placed?.discard();
       return null;
     }
+    // A refresh can replace the button after the original is paid for, also under the pair picker, so what is left uses
+    // the page. Before that, [stillActive] stops a set whose button is gone.
+    final BuildContext host = page.mounted ? page : context;
     if (choice.kind == SetChoiceKind.pair) {
+      if (!host.mounted) return null;
       return thenOfferPro(
         _pair(
-          context,
+          host,
           url: url,
           thumbnailUrl: thumbnailUrl,
           recordHistory: recordHistory,
@@ -335,8 +345,9 @@ class SetWallpaperFlow {
         ),
       );
     }
-    final String? source = context.mounted ? await authorize(context) : null;
-    if (source == null || !context.mounted || !stillActive()) {
+    // A kept authorization needs no page.
+    final String? source = host.mounted ? await authorize(host) : await authorization;
+    if (source == null || !stillActive()) {
       await choice.placed?.discard();
       return authorizationFailure;
     }
@@ -359,16 +370,19 @@ class SetWallpaperFlow {
       } else {
         originalHistorySource = original;
       }
-      if (!context.mounted || !_isSignedInOwner(owner)) {
+      if (!_isSignedInOwner(owner)) {
         await choice.placed?.discard();
         return null;
       }
     }
     return thenOfferPro(
       apply(
-        context,
+        // The page can be gone after the original is paid for; apply then reports through the messenger.
+        // ignore: use_build_context_synchronously
+        context.mounted ? context : page,
         url: source,
         choice: choice,
+        localizations: l10n,
         thumbnailUrl: thumbnailUrl,
         recordHistory: recordHistory,
         onBusy: onBusy,
@@ -664,6 +678,7 @@ class SetWallpaperFlow {
       authorizedHomeUrl: authorizedHomeUrl,
       preparedHomeSource: preparedHomeSource,
       onRetrySuccess: onRetrySuccess,
+      isActive: isActive,
     );
   }
 
@@ -689,13 +704,18 @@ class SetWallpaperFlow {
     String? authorizedHomeUrl,
     String? preparedHomeSource,
     VoidCallback? onRetrySuccess,
+    bool Function()? isActive,
   }) async {
     final owner = app_state.prismUser.id;
     onBusy?.call(true);
     WallpaperSetResult? home = homeDone;
     WallpaperSetResult? lock;
     try {
-      final grants = await OriginalAccessService.instance.resolvePair(protectedAssets, maxCoins: maxCoins);
+      final grants = await OriginalAccessService.instance.resolvePair(
+        protectedAssets,
+        maxCoins: maxCoins,
+        isActive: isActive,
+      );
       final String? grantedHomeUrl = authorizedHomeUrl ?? grants[wallpaperId];
       final String? grantedLockUrl = grants[pick.candidate.wallpaperId];
       final List<String> resolvedUrls = await Future.wait<String>(<Future<String>>[
@@ -790,6 +810,8 @@ class SetWallpaperFlow {
           historySource: pick.candidate.fullUrl,
         );
       }
+    } on OriginalAccessCancelled {
+      return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
     } catch (error, stackTrace) {
       if (!_isSignedInOwner(owner)) return const WallpaperSetResult(WallpaperSetStatus.cancelled, '');
       final WallpaperSetResult failure = await _preparationFailure(error, stackTrace);
@@ -1099,6 +1121,8 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
     WallpaperSetResult? result;
     if (!_isSignedInOwner(owner)) return;
     final OriginalTapPrice? price = _price;
+    // A paid set finishes after a refresh replaced this button, so what follows the set uses the page.
+    final BuildContext page = ModalRoute.of(context)?.subtreeContext ?? context;
     _flowActive = true;
     try {
       result = await SetWallpaperFlow.run(
@@ -1123,7 +1147,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
         onBusy: (busy) {
           if (mounted) setState(() => isLoading = busy);
         },
-        onRetrySuccess: () => unawaited(_afterSet(tap, owner)),
+        onRetrySuccess: () => unawaited(_afterSet(tap, owner, page)),
       );
     } catch (e, st) {
       logger.e('Set wallpaper failed', error: e, stackTrace: st);
@@ -1137,15 +1161,18 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
       unawaited(RatePromptService.instance.recordFailure());
     }
     if (result?.isSuccess ?? false) {
-      await _afterSet(tap, owner);
+      // _afterSet checks the page before it uses it.
+      // ignore: use_build_context_synchronously
+      await _afterSet(tap, owner, page);
     }
   }
 
   /// Reports a wallpaper that was set, now or by a retry, and opens at most one question.
-  Future<void> _afterSet(SetWallpaperButton tap, String owner) async {
-    if (!mounted) return;
-    // [SetWallpaperButton.onSet] can remove this button, as it does in a selection bar, so the questions use the page.
-    final BuildContext page = ModalRoute.of(context)?.subtreeContext ?? context;
+  ///
+  /// [SetWallpaperButton.onSet] can remove this button, as it does in a selection bar, and a refresh can replace it
+  /// before the set ends, so this needs only [page].
+  Future<void> _afterSet(SetWallpaperButton tap, String owner, BuildContext page) async {
+    if (!page.mounted || !_isSignedInOwner(owner)) return;
     tap.onSet?.call();
     if (!page.mounted || !_isSignedInOwner(owner)) return;
     if (await FirstWallpaperPaywall.maybeShow(page, source: 'first_wallpaper_set')) {

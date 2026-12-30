@@ -54,6 +54,7 @@ Widget _host(
   Future<String> Function(String)? prepareAuthorized,
   WallpaperSource? source = WallpaperSource.wallhaven,
   String? wallpaperId,
+  bool hidden = false,
 }) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
   supportedLocales: AppLocalizations.supportedLocales,
@@ -62,13 +63,15 @@ Widget _host(
     controller: router,
     stateHash: 0,
     child: Scaffold(
-      body: EditButton(
-        url: url,
-        wallpaperId: wallpaperId,
-        wallpaperSource: source,
-        prepareSource: prepareSource,
-        prepareAuthorized: prepareAuthorized,
-      ),
+      body: hidden
+          ? const SizedBox()
+          : EditButton(
+              url: url,
+              wallpaperId: wallpaperId,
+              wallpaperSource: source,
+              prepareSource: prepareSource,
+              prepareAuthorized: prepareAuthorized,
+            ),
     ),
   ),
 );
@@ -281,6 +284,142 @@ void main() {
       verifyNever(() => router.push(any()));
       expect(tester.widget<CircularMenuButton>(find.byType(CircularMenuButton)).isLoading, isFalse);
       await tester.pump(const Duration(seconds: 1));
+    });
+  }
+
+  for (final (bool prepares, bool removed) in <(bool, bool)>[
+    (true, false),
+    (false, false),
+    (true, true),
+    (false, true),
+  ]) {
+    final String id = '$prepares-$removed';
+    testWidgets(
+      'a granted edit opens the editor when the ${removed ? 'button goes away' : 'wall changes'} meanwhile (prepares: $prepares)',
+      (tester) async {
+        final backend = CoinsTestBackend();
+        await backend.install();
+        final grant = Completer<Map<String, dynamic>>();
+        final calls = <Map<String, dynamic>>[];
+        backend.onCall = (name, input) async {
+          if (name != 'resolveOriginalAccess') return CoinsTestBackend.claimPayload;
+          calls.add(input);
+          if (input['mode'] == 'quote') {
+            return <String, dynamic>{'status': 'quoted', 'requiredCoins': 0, 'currentBalance': 100};
+          }
+          return grant.future;
+        };
+        final downloaded = (await tester.runAsync(() async {
+          final file = await IOFileSystem(directory.path).createFile('granted.gif');
+          await file.writeAsBytes(base64Decode(_tinyGif));
+          return file;
+        }))!;
+        when(() => cacheManager.getSingleFile(any())).thenAnswer((_) async => downloaded);
+        final router = _MockStackRouter();
+        final List<String> opened = <String>[];
+        when(() => router.push(any())).thenAnswer((invocation) async {
+          opened.add((invocation.positionalArguments.single as WallpaperFilterRoute).args!.filePath);
+          return null;
+        });
+        final List<String> preparedFrom = <String>[];
+        Widget wall(String id, {bool hidden = false}) => _host(
+          router,
+          '',
+          source: WallpaperSource.prism,
+          wallpaperId: id,
+          hidden: hidden,
+          prepareAuthorized: prepares
+              ? (source) async {
+                  preparedFrom.add('$id $source');
+                  return downloaded.path;
+                }
+              : null,
+        );
+        await tester.pumpWidget(wall('granted-a-$id'));
+        await tester.tap(find.byType(EditButton));
+        for (int i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+        expect(calls.where((call) => call['mode'] != 'quote'), hasLength(1));
+
+        await tester.pumpWidget(wall('granted-b-$id', hidden: removed));
+        grant.complete(<String, dynamic>{
+          'status': 'granted',
+          'url': 'https://signed.test/a.gif',
+          'expiresAt': DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+          'currentBalance': 95,
+          'chargedCoins': 5,
+          'basis': 'coins',
+        });
+        await waitForRealIo(tester, () => opened.isNotEmpty, reason: 'the editor opens on the granted wall');
+
+        expect(opened, hasLength(1));
+        if (prepares) expect(preparedFrom, <String>['granted-a-$id https://signed.test/a.gif']);
+        expect(calls.map((call) => call['assetId']).toSet(), <String>{'granted-a-$id'});
+        await tester.pump(const Duration(seconds: 2));
+      },
+    );
+  }
+
+  for (final String step in <String>['grant', 'download']) {
+    testWidgets('an edit that fails after the account changed during the $step tells the new account nothing', (
+      tester,
+    ) async {
+      final backend = CoinsTestBackend();
+      await backend.install();
+      final grant = Completer<Map<String, dynamic>>();
+      final download = Completer<Never>();
+      bool downloading = false;
+      backend.onCall = (name, input) async {
+        if (name != 'resolveOriginalAccess') return CoinsTestBackend.claimPayload;
+        if (input['mode'] == 'quote') {
+          return <String, dynamic>{'status': 'quoted', 'requiredCoins': 0, 'currentBalance': 100};
+        }
+        return grant.future;
+      };
+      when(() => cacheManager.getSingleFile(any())).thenAnswer((_) {
+        downloading = true;
+        return download.future;
+      });
+      final List<Object?> errors = <Object?>[];
+      messenger.setMockMethodCallHandler(toastChannel, (call) async {
+        final Object? message = call.method == 'showToast' ? (call.arguments as Map<Object?, Object?>)['msg'] : null;
+        if (message != null && message != 'Loading wallpaper') errors.add(message);
+        return true;
+      });
+      final router = _MockStackRouter();
+      await tester.pumpWidget(_host(router, '', source: WallpaperSource.prism, wallpaperId: 'left-$step'));
+      await tester.tap(find.byType(EditButton));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      void changeAccount() => app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'another-user'
+        ..loggedIn = true;
+
+      if (step == 'grant') changeAccount();
+      grant.complete(<String, dynamic>{
+        'status': 'granted',
+        'url': 'https://signed.test/left.gif',
+        'expiresAt': DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+        'currentBalance': 95,
+        'chargedCoins': 5,
+        'basis': 'coins',
+      });
+      if (step == 'download') {
+        await waitForRealIo(tester, () => downloading, reason: 'the original download starts');
+        changeAccount();
+        download.completeError(StateError('The download failed.'));
+      }
+      await waitForRealIo(
+        tester,
+        () => !tester.widget<CircularMenuButton>(find.byType(CircularMenuButton)).isLoading,
+        reason: 'the edit ends',
+      );
+
+      expect(errors, isEmpty);
+      verifyNever(() => router.push(any()));
+      await tester.pump(const Duration(seconds: 2));
     });
   }
 

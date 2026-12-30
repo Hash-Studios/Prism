@@ -112,9 +112,9 @@ void main() {
       Future<OriginalAccessQuote> quote() => pair
           ? service.quotePair(['home', 'lock'])
           : service.quote(wallpaperId: 'wall', action: OriginalAccessAction.set);
-      Future<void> acquire() async {
+      Future<void> acquire({bool Function()? isActive}) async {
         if (pair) {
-          await service.resolvePair(['home', 'lock'], maxCoins: 10);
+          await service.resolvePair(['home', 'lock'], maxCoins: 10, isActive: isActive);
         } else {
           await service.resolve(
             url: '',
@@ -122,6 +122,7 @@ void main() {
             wallpaperSource: WallpaperSource.prism,
             action: OriginalAccessAction.set,
             maxCoins: 10,
+            isActive: isActive,
           );
         }
       }
@@ -165,6 +166,28 @@ void main() {
           settings.get<int?>('originalAccess.alice.$id.set.until'),
           clock.add(const Duration(minutes: 5)).millisecondsSinceEpoch,
         );
+      });
+
+      test('an acquisition cancelled before its request does not start the deadline of the next one', () async {
+        await quote();
+        await expectLater(acquire(isActive: () => false), throwsA(isA<OriginalAccessCancelled>()));
+        expect(calls, hasLength(1));
+        clock = now.add(const Duration(minutes: 4));
+        await quote();
+        clock = now.add(const Duration(minutes: 6));
+        await acquire();
+        expect(calls.map((input) => input['requestId']).toSet(), hasLength(1));
+      });
+
+      test('a cancel after a sent acquisition keeps its request id and deadline', () async {
+        await acquire();
+        final id = pair ? 'pair:home,lock' : 'wall';
+        final int? deadline = settings.get<int?>('originalAccess.alice.$id.set.until');
+        clock = now.add(const Duration(minutes: 1));
+        await expectLater(acquire(isActive: () => false), throwsA(isA<OriginalAccessCancelled>()));
+        expect(settings.get<int?>('originalAccess.alice.$id.set.until'), deadline);
+        await acquire();
+        expect(calls.map((input) => input['requestId']).toSet(), hasLength(1));
       });
 
       test('quoting after an expired acquisition starts a fresh consent operation', () async {

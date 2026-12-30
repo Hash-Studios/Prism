@@ -84,7 +84,11 @@ class NotificationPermissionPromptService {
 
   /// Asks on Home, first after the person set a wallpaper in onboarding. Holds Home before it builds, so the
   /// daily sheet cannot come first, and lets go when no sheet showed. A link or a paywall goes first.
-  Future<void> askOnHome(BuildContext? Function() navigatorContext, {required String sourceTag}) async {
+  Future<void> askOnHome(
+    BuildContext? Function() navigatorContext, {
+    required String sourceTag,
+    bool Function() canShow = _homeIsFree,
+  }) async {
     if (_askingOnHome || _prompting) return;
     _askingOnHome = true;
     final DateTime? previousHold = homeHeldOn.value;
@@ -95,7 +99,7 @@ class NotificationPermissionPromptService {
       final BuildContext? context = navigatorContext();
       if (context == null || !context.mounted) return;
       _askingOnHome = false;
-      await maybePromptAfterValueAction(context, sourceTag: sourceTag, canShow: _homeIsFree);
+      await maybePromptAfterValueAction(context, sourceTag: sourceTag, canShow: canShow);
     } catch (error, stackTrace) {
       logger.w('The notification question after onboarding failed.', tag: 'Push', error: error, stackTrace: stackTrace);
     } finally {
@@ -124,10 +128,14 @@ class NotificationPermissionPromptService {
     final DateTime now = DateTime.now();
     final int declinedAt = settings.get<int>(_declinedAtPrefKey, defaultValue: 0);
     if (declinedAt > 0 && now.difference(DateTime.fromMillisecondsSinceEpoch(declinedAt)) < declinedGap) return;
+    if (!_homeIsQuiet()) return;
+    await askOnHome(navigatorContext, sourceTag: 'notifications.permission_after_browsing', canShow: _homeIsQuiet);
+  }
+
+  /// Free, and no other prompt showed in the last [promptGap].
+  static bool _homeIsQuiet() {
     final DateTime? lastPrompt = StartupModalSlot.lastPromptAt.value;
-    if (lastPrompt != null && now.difference(lastPrompt) < promptGap) return;
-    if (!_homeIsFree()) return;
-    await askOnHome(navigatorContext, sourceTag: 'notifications.permission_after_browsing');
+    return _homeIsFree() && (lastPrompt == null || DateTime.now().difference(lastPrompt) >= promptGap);
   }
 
   static bool _homeIsFree() =>
