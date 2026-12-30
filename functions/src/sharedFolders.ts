@@ -3,6 +3,7 @@ import {randomInt} from "node:crypto";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
+import {accountUid} from "./callerAccount";
 import {db, CALLABLE_REGIONS, readDailyCount, REGION, str, utcDateString} from "./common";
 import {notificationCopyPayload} from "./notificationCatalog";
 import {sendToUser} from "./notificationHelper";
@@ -162,7 +163,7 @@ async function blockedWithAny(tx: Tx, uid: string, others: string[]): Promise<bo
 }
 
 function requireUid(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
+  const uid = accountUid(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to use shared folders.");
   return uid;
 }
@@ -219,7 +220,8 @@ export interface FolderInvitePreview {
 export const getFolderInvite = onCall(
   {region: CALLABLE_REGIONS, cors: true},
   async (request: CallableRequest<{code?: unknown}>): Promise<FolderInvitePreview> => {
-    const uid = request.auth?.uid;
+    // A nameless account sees what a guest sees: it must sign in to join.
+    const uid = accountUid(request.auth);
     const code = inviteCodeFrom(request.data?.code);
     if (uid && await publicFolderDeps.authDisabled(uid)) return {status: "not_found"};
     return db.runTransaction(async (tx) => {

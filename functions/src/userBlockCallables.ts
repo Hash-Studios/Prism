@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {logger} from "firebase-functions/v2";
+import {accountUid} from "./callerAccount";
 import {db, readDailyCount, CALLABLE_REGIONS, utcDateString} from "./common";
 import {applyFollowEdge} from "./profiles";
 import {removeFolderFollowsBetween} from "./publicFolders";
@@ -88,7 +89,7 @@ export const blockUser = onCall(
     cors: true,
   },
   async (request: CallableRequest<{targetUserId?: string}>): Promise<OkResponse> => {
-    const callerUid = request.auth?.uid;
+    const callerUid = accountUid(request.auth);
     if (!callerUid) {
       throw new HttpsError("unauthenticated", "Sign in to block a user.");
     }
@@ -240,7 +241,7 @@ export const unblockUser = onCall(
     cors: true,
   },
   async (request: CallableRequest<{targetUserId?: string}>): Promise<OkResponse> => {
-    const callerUid = request.auth?.uid;
+    const callerUid = accountUid(request.auth);
     if (!callerUid) {
       throw new HttpsError("unauthenticated", "Sign in to unblock a user.");
     }

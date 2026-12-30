@@ -2,6 +2,9 @@
 const P = 'demo-prism', B = `http://${process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080'}/v1/projects/${P}/databases/(default)/documents`;
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const tok = (uid, email, verified = true) => `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: uid, user_id: uid, email, email_verified: verified, iat: 1, exp: 9999999999, aud: P, iss: `https://securetoken.google.com/${P}` })}.`;
+const anonymousTok = (uid, identities = {}) => `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: uid, user_id: uid, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600, firebase: { sign_in_provider: 'anonymous', identities } })}.`;
+// Any shape of the `firebase` claim, to keep isNameless the same as in functions/src/callerAccount.ts.
+const firebaseTok = (uid, firebase) => `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ sub: uid, user_id: uid, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600, ...(firebase === undefined ? {} : { firebase }) })}.`;
 const arr = (xs) => ({ arrayValue: { values: xs.map((s) => ({ stringValue: s })) } });
 const coinState = (fields) => ({ coinState: { mapValue: { fields } } });
 const depth = (tier) => ({ mapValue: { fields: {
@@ -1500,7 +1503,28 @@ const cases = [
   ['owner cannot write creatorSales', () => req('PATCH', 'creatorSales/b', { total: { integerValue: '0' } }, Bu), 403],
   ['signed-in user cannot read creatorWallSaleDaily', () => req('GET', 'creatorWallSaleDaily/W1_2026-11-20', null, Bu), 403],
   ['signed-in user cannot write creatorWallSaleDaily', () => req('PATCH', 'creatorWallSaleDaily/W1_2026-11-20', { count: { integerValue: '0' } }, Bu), 403],
+  ['a nameless account creates its own marked record', () => req('PATCH', 'usersv2/phone1', { id: str('phone1'), nameless: { booleanValue: true } }, N1), 200],
+  ['a nameless account cannot create an unmarked record', () => req('PATCH', 'usersv2/phone2', { id: str('phone2') }, N2), 403],
+  ['a nameless account cannot create a public name', () => req('PATCH', 'usersv2/phone2', { id: str('phone2'), nameless: { booleanValue: true }, name: str('Spam') }, N2), 403],
+  ['a nameless account cannot ask for a username', () => req('PATCH', 'usersv2/phone2', { id: str('phone2'), nameless: { booleanValue: true }, usernameCandidate: str('spam') }, N2), 403],
+  ['a nameless account cannot add a public bio later', () => req('PATCH', 'usersv2/phone1', { bio: str('Buy now') }, N1, ['bio']), 403],
+  ['a nameless account cannot clear its own mark', () => req('PATCH', 'usersv2/phone1', { nameless: { booleanValue: false } }, N1, ['nameless']), 403],
+  ['a nameless account saves its interests', () => req('PATCH', 'usersv2/phone1', { interestCategories: arr(['Space']) }, N1, ['interestCategories']), 200],
+  ['a nameless account saves a favourite', () => req('PATCH', 'usersv2/phone1/images/abc', { id: str('abc'), provider: str('Prism') }, N1), 200],
+  ['a nameless account makes a private folder', () => commitDocs(N1, [['folders/nf1', folderFields('phone1')]]), 200],
+  ['a nameless account cannot read another record', () => req('GET', 'usersv2/a', null, N1), 403],
+  ['a nameless account cannot post a wall', () => req('PATCH', 'walls/nameless-wall', { email: str(''), review: { booleanValue: false } }, N1), 403],
+  ['a real account cannot mark itself nameless', () => req('PATCH', 'usersv2/real1', { id: str('real1'), nameless: { booleanValue: true } }, tok('real1', 'r@x.com')), 403],
+  ['an account that linked Google counts as real', () => req('PATCH', 'usersv2/phone1', { bio: str('Hello') }, anonymousTok('phone1', { 'google.com': ['1'] }), ['bio']), 200],
+  ['a token that says anonymous and lists no identities is nameless', () => req('PATCH', 'usersv2/shape1', { id: str('shape1') }, firebaseTok('shape1', { sign_in_provider: 'anonymous' })), 403],
+  ['a token that says anonymous and lists no identities creates a marked record', () => req('PATCH', 'usersv2/shape1', { id: str('shape1'), nameless: { booleanValue: true } }, firebaseTok('shape1', { sign_in_provider: 'anonymous' })), 200],
+  ['a custom-token account is real', () => req('PATCH', 'usersv2/shape2', { id: str('shape2'), nameless: { booleanValue: true } }, firebaseTok('shape2', { sign_in_provider: 'custom', identities: {} })), 403],
+  ['a custom-token account creates an unmarked record', () => req('PATCH', 'usersv2/shape2', { id: str('shape2'), name: str('Sam') }, firebaseTok('shape2', { sign_in_provider: 'custom', identities: {} })), 200],
+  ['a token with an empty firebase claim is real', () => req('PATCH', 'usersv2/shape3', { id: str('shape3'), name: str('Sam') }, firebaseTok('shape3', {})), 200],
+  ['a token with no firebase claim is real', () => req('PATCH', 'usersv2/shape4', { id: str('shape4'), name: str('Sam') }, firebaseTok('shape4', undefined)), 200],
+  ['a linked account cannot mark a new record nameless', () => req('PATCH', 'usersv2/shape5', { id: str('shape5'), nameless: { booleanValue: true } }, anonymousTok('shape5', { 'apple.com': ['1'] })), 403],
 ];
+const N1 = anonymousTok('phone1'), N2 = anonymousTok('phone2');
 await seed();
 let bad = 0;
 for (const [name, run, want] of cases) { const got = await run(); if (got !== want) bad++; console.log(`${got === want ? 'PASS' : 'FAIL'} ${name}: ${got} (want ${want})`); }

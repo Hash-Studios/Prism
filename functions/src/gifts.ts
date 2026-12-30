@@ -5,6 +5,7 @@ import {
   onCall,
   type CallableRequest,
 } from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {isValidRequestId} from "./coinsCallables";
 import {
   coinTransactionDoc,
@@ -56,7 +57,7 @@ export const giftPremiumPass = onCall(
   async (
     request: CallableRequest<{ recipientUid?: unknown; requestId?: unknown }>,
   ): Promise<GiftResponse> => {
-    const uid = str(request.auth?.uid);
+    const uid = str(accountUid(request.auth));
     if (!uid) {
       throw new HttpsError(
         "unauthenticated",

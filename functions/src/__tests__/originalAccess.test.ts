@@ -287,12 +287,21 @@ test("Remote Config reclassification invalidates earlier receipt retries", async
   assert.equal(store.get("usersv2/user")?.coins, 100 - DEFAULT_ECONOMY.spend.premiumWallpaperDownload);
 });
 
-test("original access refuses guests, anonymous auth and invalid inputs", async (t) => {
+test("a nameless account gets a standard wall with its free saves, then with its own coins", async (t) => {
+  const store = setup(t, {collections: ["nature"]}, {nameless: true, coins: 10}, {graceDownloadsUsed: 2});
+  const phone = {uid: "user", token: {firebase: {sign_in_provider: "anonymous", identities: {}}}};
+  const basis = async (requestId: string) => {
+    const result = await resolveOriginalAccess.run(request({requestId}, phone));
+    return result.status === "granted" ? [result.basis, result.chargedCoins] : result.status;
+  };
+  assert.deepEqual(await basis("request_001"), ["grace", 0]);
+  assert.deepEqual(await basis("request_002"), ["coins", DEFAULT_ECONOMY.spend.wallpaperDownload]);
+  assert.equal(store.get("usersv2/user")?.coins, 0);
+});
+
+test("original access refuses callers with no session and invalid inputs", async (t) => {
   setup(t);
   await assert.rejects(() => resolveOriginalAccess.run(request({}, null)), {code: "unauthenticated"});
-  await assert.rejects(() => resolveOriginalAccess.run(request({}, {uid: "user", token: {
-    firebase: {sign_in_provider: "anonymous"},
-  }})), {code: "unauthenticated"});
   await assert.rejects(() => resolveOriginalAccess.run(request({action: "share"})), {code: "invalid-argument"});
 });
 

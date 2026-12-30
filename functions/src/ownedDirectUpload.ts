@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import {createHash, randomUUID} from "node:crypto";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {isActiveContentOwner} from "./authoredContentUid";
 import {CALLABLE_REGIONS, db, readDailyCount, utcDateString} from "./common";
 import {isValidGithubPath, isWallSubmissionUpload, weekStartUtc} from "./githubContent";
@@ -701,10 +702,10 @@ export async function completeOwnedUpload(
 
 export const requestOwnedUploadUrl = onCall(
   {region: CALLABLE_REGIONS, cors: true, secrets: r2Secrets, timeoutSeconds: 30},
-  async (request: CallableRequest<unknown>) => createOwnedUploadUrl(request.auth?.uid ?? "", request.data),
+  async (request: CallableRequest<unknown>) => createOwnedUploadUrl(accountUid(request.auth) ?? "", request.data),
 );
 
 export const finalizeOwnedUpload = onCall(
   {region: CALLABLE_REGIONS, cors: true, secrets: r2Secrets, timeoutSeconds: 120, memory: "512MiB", concurrency: 4},
-  async (request: CallableRequest<unknown>) => completeOwnedUpload(request.auth?.uid ?? "", request.data),
+  async (request: CallableRequest<unknown>) => completeOwnedUpload(accountUid(request.auth) ?? "", request.data),
 );

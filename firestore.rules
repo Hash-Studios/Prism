@@ -20,6 +20,18 @@ service cloud.firestore {
       return isAdmin() || isAdminEmail();
     }
 
+    // The account the app makes by itself before the person signs in (Firebase anonymous sign-in). Once Google or
+    // Apple is linked, the token lists that identity. The same check is isNameless in functions/src/callerAccount.ts.
+    function isNameless() {
+      let firebase = request.auth.token.get('firebase', {});
+      return firebase.get('sign_in_provider', '') == 'anonymous' && firebase.get('identities', {}).size() == 0;
+    }
+
+    // What other people see. A nameless account has none of it. The server clears `nameless` at sign-in.
+    function publicIdentityKeys() {
+      return ['name', 'username', 'usernameCandidate', 'profilePhoto', 'coverPhoto', 'bio', 'links'];
+    }
+
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
     }
@@ -57,6 +69,8 @@ service cloud.firestore {
       return isOwner(userId)
           && request.resource.data.id is string
           && request.resource.data.id == userId
+          && request.resource.data.get('nameless', false) == isNameless()
+          && (!isNameless() || !request.resource.data.keys().hasAny(publicIdentityKeys()))
           && (!('email' in request.resource.data)
               || (hasAuthEmail() && request.resource.data.email == authEmail())
               || (!hasAuthEmail() && request.resource.data.email == ''))
@@ -447,7 +461,9 @@ service cloud.firestore {
             'lastAppOpenAt', 'appOpenTimezoneOffsetMinutes', 'themePrefs', 'creatorDirectoryOptOut', 'layoutPrefs', 'showProBadge'
           ]) && ownerCoinStateOk() && ownerAppOpenOk() && ownerThemePrefsOk() && ownerDirectoryOptOutOk()
             && ownerProBadgeOk()
-            && ownerLayoutPrefsOk())
+            && ownerLayoutPrefsOk()
+            && (!isNameless()
+                || !request.resource.data.diff(resource.data).affectedKeys().hasAny(publicIdentityKeys())))
           || isConfiguredAdmin();
       allow delete: if isConfiguredAdmin();
 
