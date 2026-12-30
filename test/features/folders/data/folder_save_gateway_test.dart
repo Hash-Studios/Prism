@@ -170,7 +170,8 @@ void main() {
     temporary = await Directory.systemTemp.createTemp('folder-gateway-test-');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('plugins.flutter.io/path_provider'),
-      (call) async => temporary.path,
+      // No documents folder: PerformanceProbe writes its log there unawaited, which can also race the tearDown delete.
+      (call) async => call.method == 'getApplicationDocumentsDirectory' ? null : temporary.path,
     );
     oldHttp = HttpOverrides.current;
     http = _Http();
