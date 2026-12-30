@@ -284,6 +284,72 @@ void main() {
     });
   }
 
+  for (final prepares in <bool>[true, false]) {
+    testWidgets('a granted edit opens the editor when the wall changes meanwhile (prepares: $prepares)', (
+      tester,
+    ) async {
+      final backend = CoinsTestBackend();
+      await backend.install();
+      final grant = Completer<Map<String, dynamic>>();
+      final calls = <Map<String, dynamic>>[];
+      backend.onCall = (name, input) async {
+        if (name != 'resolveOriginalAccess') return CoinsTestBackend.claimPayload;
+        calls.add(input);
+        if (input['mode'] == 'quote') {
+          return <String, dynamic>{'status': 'quoted', 'requiredCoins': 0, 'currentBalance': 100};
+        }
+        return grant.future;
+      };
+      final downloaded = (await tester.runAsync(() async {
+        final file = await IOFileSystem(directory.path).createFile('granted.gif');
+        await file.writeAsBytes(base64Decode(_tinyGif));
+        return file;
+      }))!;
+      when(() => cacheManager.getSingleFile(any())).thenAnswer((_) async => downloaded);
+      final router = _MockStackRouter();
+      final List<String> opened = <String>[];
+      when(() => router.push(any())).thenAnswer((invocation) async {
+        opened.add((invocation.positionalArguments.single as WallpaperFilterRoute).args!.filePath);
+        return null;
+      });
+      final List<String> preparedFrom = <String>[];
+      Widget wall(String id) => _host(
+        router,
+        '',
+        source: WallpaperSource.prism,
+        wallpaperId: id,
+        prepareAuthorized: prepares
+            ? (source) async {
+                preparedFrom.add('$id $source');
+                return downloaded.path;
+              }
+            : null,
+      );
+      await tester.pumpWidget(wall('granted-a-$prepares'));
+      await tester.tap(find.byType(EditButton));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(calls.where((call) => call['mode'] != 'quote'), hasLength(1));
+
+      await tester.pumpWidget(wall('granted-b-$prepares'));
+      grant.complete(<String, dynamic>{
+        'status': 'granted',
+        'url': 'https://signed.test/a.gif',
+        'expiresAt': DateTime.now().add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+        'currentBalance': 95,
+        'chargedCoins': 5,
+        'basis': 'coins',
+      });
+      await waitForRealIo(tester, () => opened.isNotEmpty, reason: 'the editor opens on the granted wall');
+
+      expect(opened, hasLength(1));
+      if (prepares) expect(preparedFrom, <String>['granted-a-true https://signed.test/a.gif']);
+      expect(calls.map((call) => call['assetId']).toSet(), <String>{'granted-a-$prepares'});
+      await tester.pump(const Duration(seconds: 2));
+    });
+  }
+
   testWidgets('keeps another editor source and removes only its own session after the route closes', (tester) async {
     final Directory editDirectory = Directory('${directory.path}/prism_edit')..createSync();
     final File activeSource = File('${editDirectory.path}/source_active.img')..writeAsBytesSync(<int>[9, 8, 7]);

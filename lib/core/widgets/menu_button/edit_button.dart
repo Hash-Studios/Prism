@@ -140,11 +140,7 @@ class _EditButtonState extends State<EditButton> {
         owned: widget.owned,
         isActive: () => mounted && _sameWall(widget, tap),
       );
-      if (url == null ||
-          !mounted ||
-          !_sameWall(widget, tap) ||
-          !app_state.prismUser.loggedIn ||
-          owner != app_state.prismUser.id) {
+      if (url == null || !mounted || !app_state.prismUser.loggedIn || owner != app_state.prismUser.id) {
         if (mounted) setState(() => isLoading = false);
         return;
       }
@@ -153,6 +149,7 @@ class _EditButtonState extends State<EditButton> {
       if (mounted && _sameWall(widget, tap)) toasts.error(l10n.coreCouldNotLoadWallpaperForEditing);
       return;
     }
+    // The original can be paid for by now, so the edit finishes even when another variant is on screen.
     toasts.success(l10n.coreLoadingWallpaper, haptic: false);
     final String authorizedUrl = url;
     final Future<String> Function()? prepare = tap.prepareAuthorized == null
@@ -164,10 +161,7 @@ class _EditButtonState extends State<EditButton> {
       setState(() {
         isLoading = false;
       });
-      if (prepared != null &&
-          _sameWall(widget, tap) &&
-          app_state.prismUser.loggedIn &&
-          app_state.prismUser.id == owner) {
+      if (prepared != null && app_state.prismUser.loggedIn && app_state.prismUser.id == owner) {
         await context.router.push(WallpaperFilterRoute(filePath: prepared));
       }
       return;
@@ -180,7 +174,7 @@ class _EditButtonState extends State<EditButton> {
         wallpaperSource: tap.wallpaperSource,
       ).timeout(const Duration(seconds: 30));
       final List<int> bytes = await source.readAsBytes();
-      if (!mounted || !_sameWall(widget, tap) || !app_state.prismUser.loggedIn || owner != app_state.prismUser.id) {
+      if (!mounted || !app_state.prismUser.loggedIn || owner != app_state.prismUser.id) {
         return;
       }
       if (bytes.isEmpty) {
@@ -202,7 +196,7 @@ class _EditButtonState extends State<EditButton> {
       setState(() {
         isLoading = false;
       });
-      if (_sameWall(widget, tap) && app_state.prismUser.loggedIn && app_state.prismUser.id == owner) {
+      if (app_state.prismUser.loggedIn && app_state.prismUser.id == owner) {
         await context.router.push(WallpaperFilterRoute(filePath: file.path));
       }
     } on TimeoutException {

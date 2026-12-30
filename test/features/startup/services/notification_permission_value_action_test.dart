@@ -390,6 +390,19 @@ void main() {
         expect(find.text('Get the Wall of the Day'), findsNothing);
       });
 
+      testOnIOS('does not follow a prompt that opened and closed while it was getting ready', (tester) async {
+        final Completer<bool> tracking = Completer<bool>();
+        AdConsent.instance = AdConsent(requestTracking: () => tracking.future);
+        final context = await host(tester);
+        await browse(tester, context);
+
+        await StartupModalSlot.holdWhile(() async {});
+        tracking.complete(true);
+        await arriveHome(tester);
+
+        expect(find.text('Get the Wall of the Day'), findsNothing);
+      });
+
       testOnIOS('does not drop an existing Home hold when the user already answered', (tester) async {
         await settings.set('notificationPermissionPromptedV2', true);
         final DateTime existingHold = DateTime.now();

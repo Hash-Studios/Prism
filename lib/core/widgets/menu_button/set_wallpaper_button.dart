@@ -190,8 +190,10 @@ class SetWallpaperFlow {
     bool sameOwner() => _isSignedInOwner(owner) && CoinsService.instance.economySession == ownerSession;
     String? authorizedUrl;
     String? authorizedOriginalUrl;
-    // Before the original is paid for, another wallpaper under the button stops the set. After that it always finishes.
-    bool stillActive() => _isSignedInOwner(owner) && (authorizedOriginalUrl != null || (isActive?.call() ?? true));
+    // Before the original is paid for, another wallpaper under the button, or no button at all, stops the set. After that
+    // it always finishes.
+    bool stillActive() =>
+        _isSignedInOwner(owner) && (authorizedOriginalUrl != null || (context.mounted && (isActive?.call() ?? true)));
     if (!stillActive()) return null;
     void offerPro() {
       if (paywallSource == null || !page.mounted || !sameOwner()) return;
@@ -265,7 +267,7 @@ class SetWallpaperFlow {
           owned: owned,
           isActive: stillActive,
         );
-        if (!context.mounted || !_isSignedInOwner(owner)) return null;
+        if (!_isSignedInOwner(owner)) return null;
         authorizedOriginalUrl = authorized;
         if (authorized == null || prepareAuthorized == null) return authorizedUrl = authorized;
         return authorizedUrl = await runPrepareSource(() => prepareAuthorized(authorized), l10n: l10n);
@@ -309,14 +311,17 @@ class SetWallpaperFlow {
         },
       ),
     );
-    if (choice == null || !context.mounted || !stillActive()) {
+    if (choice == null || !stillActive()) {
       await choice?.placed?.discard();
       return null;
     }
+    // A refresh can replace the button after the original is paid for, so what is left uses the page.
+    final BuildContext host = context.mounted ? context : page;
     if (choice.kind == SetChoiceKind.pair) {
+      if (!host.mounted) return null;
       return thenOfferPro(
         _pair(
-          context,
+          host,
           url: url,
           thumbnailUrl: thumbnailUrl,
           recordHistory: recordHistory,
@@ -335,8 +340,9 @@ class SetWallpaperFlow {
         ),
       );
     }
-    final String? source = context.mounted ? await authorize(context) : null;
-    if (source == null || !context.mounted || !stillActive()) {
+    // A kept authorization needs no page.
+    final String? source = host.mounted ? await authorize(host) : await authorization;
+    if (source == null || !stillActive()) {
       await choice.placed?.discard();
       return authorizationFailure;
     }
@@ -359,16 +365,19 @@ class SetWallpaperFlow {
       } else {
         originalHistorySource = original;
       }
-      if (!context.mounted || !_isSignedInOwner(owner)) {
+      if (!_isSignedInOwner(owner)) {
         await choice.placed?.discard();
         return null;
       }
     }
     return thenOfferPro(
       apply(
-        context,
+        // The page can be gone after the original is paid for; apply then reports through the messenger.
+        // ignore: use_build_context_synchronously
+        context.mounted ? context : page,
         url: source,
         choice: choice,
+        localizations: l10n,
         thumbnailUrl: thumbnailUrl,
         recordHistory: recordHistory,
         onBusy: onBusy,

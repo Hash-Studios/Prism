@@ -322,7 +322,8 @@ Future<OriginalAccessQuote?> quoteOriginalWithConsent(
   return null;
 }
 
-/// [isActive] stops the flow before it charges, for a caller with its own Cancel button.
+/// [isActive] stops the flow before it charges, for a caller with its own Cancel button. A granted original is returned
+/// even when [context] is gone, because it can be paid for, so check [context] before you use it again.
 Future<String?> resolveOriginalWithConsent(
   BuildContext context, {
   required String url,
@@ -373,7 +374,7 @@ Future<String?> resolveOriginalWithConsent(
         desktopVersion: desktopVersion,
         isActive: () => context.mounted && active(),
       );
-      return context.mounted && _isSignedInOwner(owner) ? resolved : null;
+      return _isSignedInOwner(owner) ? resolved : null;
     } on OriginalAccessCancelled {
       return null;
     } on OriginalAccessInsufficientBalance catch (error) {
@@ -410,7 +411,7 @@ Future<String?> resolveOriginalWithConsent(
         desktopVersion: desktopVersion,
         isActive: () => context.mounted && active(),
       );
-      return context.mounted && _isSignedInOwner(owner) ? resolved : null;
+      return _isSignedInOwner(owner) ? resolved : null;
     } on OriginalAccessCancelled {
       return null;
     } on OriginalAccessInsufficientBalance {
