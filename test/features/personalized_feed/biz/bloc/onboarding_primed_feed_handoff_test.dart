@@ -235,6 +235,14 @@ void main() {
     expect(visiblePages.first, <String>['primed-result']);
     expect(bloc.state.items.map((item) => item.id), <String>['primed-result']);
     expect(firestore.freshCalls, 1);
+
+    // Refresh before Home records any impressions, so the prime key has not changed.
+    final Future<PersonalizedFeedState> refreshed = bloc.stream
+        .skipWhile((state) => state.status != LoadStatus.loading)
+        .firstWhere((state) => state.status == LoadStatus.success && !state.isRefreshing);
+    bloc.add(const PersonalizedFeedEvent.refreshRequested());
+    await refreshed;
+    expect(firestore.freshCalls, 2);
   });
 
   test('a slow empty favourites seed after timeout does not invalidate the primed page', () async {

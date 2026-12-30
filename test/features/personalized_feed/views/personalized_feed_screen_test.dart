@@ -261,13 +261,20 @@ void main() {
       () => feedRepository.fetchFollowing(
         page: any(named: 'page'),
         forceRefresh: any(named: 'forceRefresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
       ),
     ).thenAnswer((_) async => Result.success(_page(<String>[])));
     when(
-      () => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh')),
+      () => feedRepository.fetchPopular(
+        forceRefresh: any(named: 'forceRefresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
+      ),
     ).thenAnswer((_) async => Result.success(_page(<String>['pop1', 'pop2'])));
     when(
-      () => prismRepository.fetchFeed(refresh: any(named: 'refresh')),
+      () => prismRepository.fetchFeed(
+        refresh: any(named: 'refresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
+      ),
     ).thenAnswer((_) async => Result.success(<PrismWallpaper>[_wall('late1')]));
     when(() => prismRepository.hasMore).thenReturn(false);
     when(
@@ -606,6 +613,7 @@ void main() {
       () => feedRepository.fetchFollowing(
         page: any(named: 'page'),
         forceRefresh: any(named: 'forceRefresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
       ),
     ).thenAnswer((_) async {
       if (!settings.get<bool>('showAiWallpapers', defaultValue: true)) {
@@ -613,13 +621,23 @@ void main() {
       }
       return Result.success(mixedPage('following'));
     });
-    when(() => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) async {
+    when(
+      () => feedRepository.fetchPopular(
+        forceRefresh: any(named: 'forceRefresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
+      ),
+    ).thenAnswer((_) async {
       if (!settings.get<bool>('showAiWallpapers', defaultValue: true)) {
         return Result.error(const NetworkFailure('offline'));
       }
       return Result.success(mixedPage('popular'));
     });
-    when(() => prismRepository.fetchFeed(refresh: any(named: 'refresh'))).thenAnswer((_) async {
+    when(
+      () => prismRepository.fetchFeed(
+        refresh: any(named: 'refresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
+      ),
+    ).thenAnswer((_) async {
       if (!settings.get<bool>('showAiWallpapers', defaultValue: true)) {
         return Result.error(const NetworkFailure('offline'));
       }
@@ -1243,7 +1261,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
-    verify(() => prismRepository.fetchFeed(refresh: true)).called(1);
+    verify(() => prismRepository.fetchFeed(refresh: true, allowSavedFallback: false)).called(1);
     verifyNever(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh')));
   });
 
@@ -2545,7 +2563,12 @@ void main() {
 
     testWidgets('returning to a shorter tab clamps the offset without bouncing past the end', (tester) async {
       int popularCalls = 0;
-      when(() => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) async {
+      when(
+        () => feedRepository.fetchPopular(
+          forceRefresh: any(named: 'forceRefresh'),
+          allowSavedFallback: any(named: 'allowSavedFallback'),
+        ),
+      ).thenAnswer((_) async {
         popularCalls++;
         final int count = popularCalls == 1 ? 60 : 2;
         return Result.success(_page(List<String>.generate(count, (i) => 'pop$i')));

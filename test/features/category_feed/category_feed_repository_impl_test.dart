@@ -384,6 +384,39 @@ void main() {
       expect(cache.snapshots['category/wallhaven.search.nature.100.100.portrait'], same(saved));
     });
 
+    test('background revalidation does not discard a saved page from load-more', () async {
+      when(() => prism.fetchByCategory('Nature')).thenAnswer((_) async => Result.success(<PrismWallpaper>[]));
+      await repository.fetchCategoryFeed(category: nature, refresh: true);
+      final String key = cache.snapshots.keys.single;
+      final FeedSnapshot initial = cache.snapshots[key]!;
+      cache.snapshots[key] = FeedSnapshot(
+        payload: initial.payload,
+        cachedAtUtc: DateTime.now().toUtc().subtract(const Duration(hours: 1)),
+        ttlHours: initial.ttlHours,
+      );
+      final pendingPrism = Completer<Result<List<PrismWallpaper>>>();
+      when(() => prism.fetchByCategory('Nature')).thenAnswer((_) => pendingPrism.future);
+      when(
+        () => wallhaven.fetchFeed(categoryName: nature.searchQuery, refresh: false, categories: 100, purity: 100),
+      ).thenAnswer((_) async => Result.success(<WallhavenWallpaper>[_wall('page-2')]));
+      clearInteractions(wallhaven);
+
+      final opened = await repository.fetchCategoryFeed(category: nature, refresh: true, preferCache: true);
+      expect(opened.data?.isStale, isTrue);
+      await pumpEventQueue();
+      verify(
+        () => wallhaven.fetchFeed(categoryName: nature.searchQuery, refresh: true, categories: 100, purity: 100),
+      ).called(1);
+      final next = await repository.fetchCategoryFeed(category: nature, refresh: false);
+      expect(next.data?.items.single.id, 'page-2');
+
+      pendingPrism.complete(Result.success(<PrismWallpaper>[prismWall('revalidated')]));
+      await pumpEventQueue();
+
+      final reopened = await repository.fetchCategoryFeed(category: nature, refresh: true, preferCache: true);
+      expect(reopened.data?.items.map((item) => item.id), <String>['a', 'page-2']);
+    });
+
     test('a wall that is in both lists shows once, in its Prism place', () async {
       when(
         () => prism.fetchByCategory('Nature'),

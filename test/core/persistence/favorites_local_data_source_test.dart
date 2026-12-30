@@ -4,7 +4,9 @@ import 'dart:isolate';
 
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
+import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -110,6 +112,102 @@ void main() {
 
     expect(walls.single.source, WallpaperSource.prism);
     expect(walls.single.syncStatus, FavouriteSyncStatus.synced);
+  });
+
+  test('persistHydratedWalls saves price changes with the same document ID and thumbnail', () async {
+    final lean = prismFav('prism', favouritedAt: DateTime.utc(2026));
+    final first = await source.mergeServerWallSnapshot('owner', [lean]);
+    final second = await source.mergeServerWallSnapshot('owner', [lean]);
+
+    await source.persistHydratedWalls('owner', [_canonical(creatorPrice: 10)], basedOn: first);
+    expect(((await source.readWallSnapshot('owner')).single as PrismFavouriteWall).wallpaper.creatorPrice, 10);
+    final pinnedAt = DateTime.utc(2026, 1, 2);
+    await source.updateWallSnapshot('owner', (current) => [current.single.withPinnedAt(pinnedAt)]);
+    await source.persistHydratedWalls('owner', [_canonical(creatorPrice: 20)], basedOn: second);
+
+    final restarted = FavoritesLocalDataSource(
+      InMemoryLocalStore(),
+      durableStore: DurableJsonStore('favorites-lock-test', directory: directory),
+    );
+    final wall = (await restarted.readWallSnapshot('owner')).single as PrismFavouriteWall;
+    expect(wall.wallpaper.creatorPrice, 20);
+    expect(wall.pinnedAt, pinnedAt);
+  });
+
+  test('a restarted merge retains canonical data on a pending add and uses operation metadata', () async {
+    final canonical = _canonical(creatorPrice: 10);
+    final operationTime = DateTime.utc(2026, 1, 2);
+    final pinTime = DateTime.utc(2026, 1, 3);
+    await source.updateWallSnapshot('owner', (_) => [canonical]);
+    await source.createFavouriteOperation(
+      'owner',
+      canonical.key,
+      desired: true,
+      wall: Map<String, Object?>.from(favouriteWallToDoc(canonical))
+        ..['favouritedAt'] = operationTime
+        ..['pinnedAt'] = pinTime,
+    );
+    final restarted = FavoritesLocalDataSource(
+      InMemoryLocalStore(),
+      durableStore: DurableJsonStore('favorites-lock-test', directory: directory),
+    );
+    final merged = await restarted.mergeServerWallSnapshot('owner', [prismFav('prism')]);
+    final wall = merged.single as PrismFavouriteWall;
+    expect(wall.wallpaper.creatorPrice, 10);
+    expect(wall.wallpaper.isStreakExclusive, isTrue);
+    expect(wall.wallpaper.isAiGenerated, isTrue);
+    expect(wall.favouritedAt, operationTime);
+    expect(wall.pinnedAt, pinTime);
+    expect(wall.syncStatus, FavouriteSyncStatus.pending);
+    final restored = (await restarted.readWallSnapshot('owner')).single as PrismFavouriteWall;
+    expect(restored.wallpaper.creatorPrice, 10);
+  });
+
+  test('re-adding a canonical favourite starts a new hydration TTL after removal', () async {
+    final store = DurableJsonStore('favorites-lock-test', directory: directory);
+    await source.updateWallSnapshot('owner', (_) => [_canonical(creatorPrice: 10)]);
+    final manifest = (await store.read('owner::snapshot'))!;
+    final shardKey = 'owner::snapshot:${manifest['generation']}:0';
+    final shard = (await store.read(shardKey))!;
+    final docs = (shard['walls']! as List<Object?>).cast<Map<String, Object?>>();
+    final timestamp = DateTime.now().toUtc().subtract(const Duration(hours: 23));
+    docs.single['hydratedAtUtc'] = timestamp.toIso8601String();
+    await store.write(shardKey, shard);
+
+    Future<DateTime> persistedTimestamp() async {
+      final current = (await store.read('owner::snapshot'))!;
+      final record = (await store.read('owner::snapshot:${current['generation']}:0'))!;
+      final wall = (record['walls']! as List<Object?>).single! as Map<String, Object?>;
+      return DateTime.parse(wall['hydratedAtUtc']! as String);
+    }
+
+    await source.updateWallSnapshot('owner', (current) => current);
+    expect(await persistedTimestamp(), timestamp, reason: 'Snapshot rewrites must not extend the TTL.');
+    await source.updateWallSnapshot('owner', (_) => []);
+    await source.updateWallSnapshot('owner', (_) => [_canonical(creatorPrice: 20)]);
+    expect(await persistedTimestamp(), isNot(timestamp));
+
+    final restored = (await source.readWallSnapshot('owner')).single as PrismFavouriteWall;
+    expect(restored.wallpaper.creatorPrice, 20);
+  });
+
+  test('a pending lookup cannot overwrite a removed and re-added favourite with the same timestamp', () async {
+    final lookup = Completer<PrismFavouriteWall>();
+    final initial = await source.mergeServerWallSnapshot('owner', [
+      prismFav('prism', favouritedAt: DateTime.utc(2026)),
+    ]);
+    final persist = lookup.future.then((wall) => source.persistHydratedWalls('owner', [wall], basedOn: initial));
+    await source.updateWallSnapshot('owner', (_) => []);
+    final readded = _canonical(creatorPrice: 20, thumbnail: 'https://example.com/new-thumb.jpg');
+    await source.updateWallSnapshot('owner', (_) => [readded]);
+
+    lookup.complete(_canonical(creatorPrice: 10));
+    await persist;
+
+    final restored = (await source.readWallSnapshot('owner')).single as PrismFavouriteWall;
+    expect(restored.wallpaper.thumbnailUrl, readded.thumbnailUrl);
+    expect(restored.wallpaper.creatorPrice, 20);
+    expect(restored.favouritedAt, readded.favouritedAt);
   });
 
   test('multi-shard snapshots retain unicode, dates and pins, then remove old shards', () async {
@@ -432,3 +530,24 @@ class _BackgroundOnlyJson {
     return 'background';
   }
 }
+
+PrismFavouriteWall _canonical({
+  required int creatorPrice,
+  String thumbnail = 'https://example.com/current-thumb.jpg',
+}) => PrismFavouriteWall(
+  id: 'prism',
+  favouritedAt: DateTime.utc(2026),
+  wallpaper: PrismWallpaper(
+    core: WallpaperCore(
+      id: 'prism',
+      source: WallpaperSource.prism,
+      fullUrl: 'https://example.com/wall.jpg',
+      thumbnailUrl: thumbnail,
+    ),
+    firestoreDocumentId: 'published-prism',
+    review: true,
+    creatorPrice: creatorPrice,
+    isStreakExclusive: true,
+    isAiGenerated: true,
+  ),
+);

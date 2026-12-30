@@ -2,6 +2,7 @@
 
 import 'dart:async';
 
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/firestore/firestore_telemetry.dart';
 import 'package:Prism/core/firestore/firestore_tracked_client.dart';
@@ -180,6 +181,62 @@ void main() {
     when(() => limitedQuery.get()).thenAnswer((_) async => _snapshot(['x', 'y', 'z']));
 
     expect(await client.query<String>(limited, (data, id) => id), <String>['x', 'y', 'z']);
+  });
+
+  test('joined diskFirst reads fall back offline without changing the memoryFirst policy', () async {
+    const diskFirst = FirestoreQuerySpec(
+      collection: 'walls',
+      sourceTag: 'test.join_disk',
+      cachePolicy: FirestoreCachePolicy.diskFirst,
+      limit: 3,
+    );
+    const memoryFirst = FirestoreQuerySpec(
+      collection: 'walls',
+      sourceTag: 'test.join_memory',
+      cachePolicy: FirestoreCachePolicy.memoryFirst,
+      limit: 3,
+    );
+    final limited = _MockLimitedQuery();
+    final server = Completer<QuerySnapshot<Map<String, Object?>>>();
+    when(() => collection.limit(3)).thenReturn(limited);
+    when(() => limited.get(any(that: predicate<GetOptions?>(_isCache)))).thenAnswer((_) async => snapA);
+    when(() => limited.get()).thenAnswer((_) => server.future);
+
+    final first = expectLater(client.query<String>(diskFirst, (_, id) => id), completion(['a']));
+    final joined = expectLater(client.query<String>(diskFirst, (_, id) => id), completion(['a']));
+    await pumpEventQueue();
+    final memory = expectLater(client.query<String>(memoryFirst, (_, id) => id), throwsA(isA<FirestoreError>()));
+    await pumpEventQueue();
+    verify(() => limited.get()).called(1);
+    server.completeError(FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'));
+    await Future.wait([first, joined, memory]);
+  });
+
+  test('an allowed short disk page does not answer callers waiting for a complete page', () async {
+    const partial = FirestoreQuerySpec(
+      collection: 'walls',
+      sourceTag: 'test.partial',
+      cachePolicy: FirestoreCachePolicy.diskFirst,
+      limit: 2,
+      allowPartialDiskPage: true,
+    );
+    const complete = FirestoreQuerySpec(
+      collection: 'walls',
+      sourceTag: 'test.complete',
+      cachePolicy: FirestoreCachePolicy.diskFirst,
+      limit: 2,
+    );
+    final limited = _MockLimitedQuery();
+    final server = Completer<QuerySnapshot<Map<String, Object?>>>();
+    when(() => collection.limit(2)).thenReturn(limited);
+    when(() => limited.get(any(that: predicate<GetOptions?>(_isCache)))).thenAnswer((_) async => snapA);
+    when(() => limited.get()).thenAnswer((_) => server.future);
+
+    expect(await client.query<String>(partial, (_, id) => id), ['a']);
+    final completed = expectLater(client.query<String>(complete, (_, id) => id), completion(['a', 'b']));
+    server.complete(_snapshot(['a', 'b']));
+    await completed;
+    verify(() => limited.get()).called(1);
   });
 
   test('diskFirst skips background refresh while fresh and revalidates once stale', () async {

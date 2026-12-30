@@ -45,6 +45,7 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
   final WallhavenWallpaperRepository _wallhavenRepository;
   final PexelsWallpaperRepository _pexelsRepository;
   final Map<String, int> _generations = <String, int>{};
+  final Map<String, int> _savedPageRevisions = <String, int>{};
   final Map<String, Future<Result<CategoryFeedPage>>> _inFlightFeeds = <String, Future<Result<CategoryFeedPage>>>{};
 
   static const int _feedTtlHours = 6;
@@ -227,6 +228,7 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     required int generation,
   }) async {
     bool isCurrent() => _generations[scope] == generation;
+    final int savedPageRevision = _savedPageRevisions[scope] ?? 0;
     final UserBlockRepository? blockRepository = getIt.isRegistered<UserBlockRepository>()
         ? getIt<UserBlockRepository>()
         : null;
@@ -257,7 +259,8 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
         isStale: providerPage.isStale,
       );
       if (!isCurrent()) return;
-      if (_canWriteCache(blockRepository, blocksAtStart)) {
+      // Do not replace a snapshot that load-more has extended while Prism-first was pending.
+      if ((_savedPageRevisions[scope] ?? 0) == savedPageRevision && _canWriteCache(blockRepository, blocksAtStart)) {
         await _writeCache(category, page, append: false, isCurrent: isCurrent);
       }
       if (isCurrent()) _remember(page.items);
@@ -452,9 +455,11 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
       hasMore: page.hasMore,
       ttlHours: _feedTtlHours,
     );
+    final String scope = _scopeFor(category);
+    if (append) _savedPageRevisions[scope] = (_savedPageRevisions[scope] ?? 0) + 1;
     return _feedCacheLocal.write(
       source: 'category',
-      scope: _scopeFor(category),
+      scope: scope,
       ttlHours: _feedTtlHours,
       payload: <String, Object?>{'items': encodedItems, 'hasMore': page.hasMore},
     );

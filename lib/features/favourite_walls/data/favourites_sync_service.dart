@@ -169,7 +169,7 @@ class FavouritesSyncService {
     if (!isFromCache) {
       unawaited(
         _favoritesLocal
-            .persistHydratedWalls(uid, hydrated)
+            .persistHydratedWalls(uid, hydrated, basedOn: merged)
             .catchError((Object e) => logger.w('Persisting hydrated favourites failed: $e', tag: 'Favourites')),
       );
     }

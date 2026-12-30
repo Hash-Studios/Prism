@@ -5,6 +5,7 @@ import 'dart:async';
 import 'package:Prism/auth/badge_model.dart';
 import 'package:Prism/auth/transaction_model.dart';
 import 'package:Prism/auth/user_model.dart';
+import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/debug/in_memory_log_sink.dart';
 import 'package:Prism/core/error/failure.dart';
@@ -18,6 +19,7 @@ import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/ai_content_filter.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -29,11 +31,14 @@ import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.da
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/favourite_walls/domain/repositories/favourite_walls_repository.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
+import 'package:Prism/features/personalized_feed/biz/bloc/following_feed_bloc.j.dart';
+import 'package:Prism/features/personalized_feed/biz/bloc/popular_feed_bloc.j.dart';
 import 'package:Prism/features/personalized_feed/data/feed_impression_store.dart';
 import 'package:Prism/features/personalized_feed/data/personalized_feed_repository_impl.dart';
 import 'package:Prism/features/personalized_feed/domain/entities/personalized_feed_page.dart';
 import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:Prism/features/pexels_feed/domain/repositories/pexels_wallpaper_repository.dart';
+import 'package:Prism/features/prism_feed/biz/bloc/paged_feed_bloc.j.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/wallhaven_feed/domain/repositories/wallhaven_wallpaper_repository.dart';
@@ -45,6 +50,7 @@ import 'package:firebase_core_platform_interface/test.dart';
 import 'package:firebase_remote_config_platform_interface/firebase_remote_config_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/fake_app_analytics.dart';
 import '../../../support/fake_feed_cache_local_data_source.dart';
 import '../../../support/in_memory_local_store.dart';
 
@@ -3466,6 +3472,7 @@ void main() {
           await pumpEventQueue();
 
           expect(result.data!.items, hasLength(12));
+          expect(result.data!.hasMore, isTrue);
           expect(result.data!.isStale, isTrue);
           final saved = await repository.readCachedFollowing();
           expect(saved!.items, hasLength(12));
@@ -3485,6 +3492,38 @@ void main() {
           expect(result.data!.isStale, isTrue);
           expect((await repository.readCachedPopular())!.isStale, isTrue);
         });
+      }
+
+      for (final bool following in <bool>[true, false]) {
+        test(
+          'an offline ${following ? 'Following' : 'Popular'} refresh keeps the active feed and reports failure',
+          () async {
+            AnalyticsRuntime.instance = FakeAppAnalytics();
+            addTearDown(AnalyticsRuntime.reset);
+            final PagedFeedBloc bloc = following ? FollowingFeedBloc(repository) : PopularFeedBloc(repository);
+            addTearDown(bloc.close);
+            bloc.add(const PagedFeedEvent.started());
+            await pumpEventQueue();
+            if (following) {
+              bloc.add(const PagedFeedEvent.fetchMoreRequested());
+              await pumpEventQueue();
+            }
+            final before = bloc.state;
+            expect(before.items, hasLength(following ? 24 : 2));
+            expect(before.page, following ? 2 : 1);
+            firestore.offline = true;
+
+            bloc.add(const PagedFeedEvent.refreshRequested());
+            await pumpEventQueue();
+
+            expect(bloc.state.items, before.items);
+            expect(bloc.state.page, before.page);
+            expect(bloc.state.hasMore, before.hasMore);
+            expect(bloc.state.status, LoadStatus.success);
+            expect(bloc.state.actionStatus, ActionStatus.failure);
+            expect(bloc.state.failure, isA<ServerFailure>());
+          },
+        );
       }
 
       test('Following without a saved page or follow list fails offline instead of looking empty', () async {
@@ -3512,6 +3551,21 @@ void main() {
         expect((await reopened.fetchFollowing(page: 3)).data!.items.map((item) => item.id), <String>[
           for (int i = 24; i < 30; i++) 'a-uid-$i',
         ]);
+      });
+
+      test('a saved Following page resets the cursor of the previous bloc on the same repository', () async {
+        await repository.fetchFollowing(page: 1);
+        await repository.fetchFollowing(page: 2);
+        await pumpEventQueue();
+
+        final List<String> saved = await ids(repository.readCachedFollowing());
+        expect(saved, List<String>.generate(12, (i) => 'a-uid-$i'));
+        final next = (await repository.fetchFollowing(page: 2)).data!;
+        expect(
+          <String>{...saved, ...next.items.map((item) => item.id)},
+          <String>{for (int i = 0; i < 24; i++) 'a-uid-$i'},
+        );
+        expect(next.hasMore, isTrue);
       });
 
       test('an offline next Following page fails, and the retry continues from the same wall', () async {

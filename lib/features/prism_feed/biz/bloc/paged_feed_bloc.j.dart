@@ -53,8 +53,9 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
   /// Optional disk-cached page 1 shown immediately on start (SWR).
   Future<PersonalizedFeedPage?> readCachedPage() async => null;
 
-  /// Explicit pull-to-refresh for page 1. Defaults to [loadPage(1)].
-  Future<Result<PersonalizedFeedPage>> refreshPage() => loadPage(1);
+  /// Loads page one. A saved fallback is useful only if no items are on screen.
+  Future<Result<PersonalizedFeedPage>> loadFirstPage({required bool forceRefresh, required bool allowSavedFallback}) =>
+      loadPage(1);
 
   @override
   Future<void> close() {
@@ -80,10 +81,18 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
 
   /// Hidden AI walls can thin out or empty whole pages. While they leave fewer than [_minVisibleItems] visible walls,
   /// the request fetches the next page too, up to [_maxHiddenPages] pages. A later page that fails keeps what loaded.
-  Future<_VisiblePageLoad> _loadVisiblePage(int first, int loadVersion, {bool forceRefresh = false}) async {
+  Future<_VisiblePageLoad> _loadVisiblePage(
+    int first,
+    int loadVersion, {
+    bool forceRefresh = false,
+    bool allowSavedFallback = true,
+    PersonalizedFeedPage? saved,
+  }) async {
     final bool hideAiAtStart = _hidesAi;
-    final Result<PersonalizedFeedPage> firstResult = (forceRefresh && first == 1)
-        ? await refreshPage()
+    final Result<PersonalizedFeedPage> firstResult = saved != null
+        ? Result.success(saved)
+        : first == 1
+        ? await loadFirstPage(forceRefresh: forceRefresh, allowSavedFallback: allowSavedFallback)
         : await loadPage(first);
     final PersonalizedFeedPage? firstPage = firstResult.data;
     if (firstPage == null) return _VisiblePageLoad(result: firstResult, page: first);
@@ -144,7 +153,12 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
           fromCache: true,
           isStale: cached.isStale,
         );
-        if (!cached.isStale) return;
+        if (!cached.isStale) {
+          if (cached.hasMore && _hidesAi && shown < _minVisibleItems) {
+            await _load(emit, saved: cached);
+          }
+          return;
+        }
       }
       await _load(emit);
     }
@@ -153,19 +167,25 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
   Future<void> _onRefreshRequested(_RefreshRequested event, Emitter<PagedFeedState> emit) =>
       _load(emit, forceRefresh: true);
 
-  Future<void> _load(Emitter<PagedFeedState> emit, {bool forceRefresh = false}) async {
+  Future<void> _load(Emitter<PagedFeedState> emit, {bool forceRefresh = false, PersonalizedFeedPage? saved}) async {
     final int loadVersion = ++_loadVersion;
     final bool hadItems = state.items.isNotEmpty;
     emit(
       state.copyWith(
-        status: LoadStatus.loading,
+        status: saved == null ? LoadStatus.loading : LoadStatus.success,
         actionStatus: ActionStatus.inProgress,
-        isFetchingMore: false,
+        isFetchingMore: saved != null,
         failure: null,
       ),
     );
     final Stopwatch stopwatch = Stopwatch()..start();
-    final _VisiblePageLoad visiblePage = await _loadVisiblePage(1, loadVersion, forceRefresh: forceRefresh);
+    final _VisiblePageLoad visiblePage = await _loadVisiblePage(
+      1,
+      loadVersion,
+      forceRefresh: forceRefresh,
+      allowSavedFallback: !hadItems,
+      saved: saved,
+    );
     if (loadVersion != _loadVersion || _isClosing || emit.isDone) return;
     final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     visiblePage.result.fold(
@@ -175,6 +195,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
           state.copyWith(
             status: LoadStatus.success,
             actionStatus: ActionStatus.success,
+            isFetchingMore: false,
             page: visiblePage.page,
             items: page.items,
             hasMore: page.hasMore,
@@ -196,6 +217,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
           state.copyWith(
             status: hadItems || partialPage != null ? LoadStatus.success : LoadStatus.failure,
             actionStatus: ActionStatus.failure,
+            isFetchingMore: false,
             page: partialPage == null ? state.page : visiblePage.page,
             items: partialPage?.items ?? state.items,
             hasMore: partialPage?.hasMore ?? state.hasMore,

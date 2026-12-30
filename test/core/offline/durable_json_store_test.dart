@@ -355,9 +355,64 @@ void main() {
     });
   });
 
+  for (final batch in [false, true]) {
+    final mode = batch ? 'batch' : 'single';
+    test('$mode writes to a full protected store preserve pending operations', () async {
+      final store = DurableJsonStore('favourites_ops', directory: root, maxRecordsLimit: 1);
+      const operation = <String, Object?>{'status': 'pending'};
+      await store.write('owner::op:first', operation);
+      await expectLater(
+        batch ? store.writeBatch({'owner::op:second': operation}) : store.write('owner::op:second', operation),
+        throwsA(isA<DurableJsonStoreLimitException>()),
+      );
+      expect(await store.readAll(), {'owner::op:first': operation});
+    });
+
+    test('$mode writes over the byte limit preserve pending operations', () async {
+      final store = DurableJsonStore('favourites_ops', directory: root, maxStoreBytesLimit: 150);
+      final operation = <String, Object?>{'status': 'pending', 'wall': 'x' * 50};
+      await store.write('owner::op:first', operation);
+      await expectLater(
+        batch ? store.writeBatch({'owner::op:second': operation}) : store.write('owner::op:second', operation),
+        throwsA(isA<DurableJsonStoreLimitException>()),
+      );
+      expect(await store.readAll(), {'owner::op:first': operation});
+    });
+
+    test('$mode rejects oversized payloads without evicting existing records', () async {
+      final store = DurableJsonStore('walls', directory: root, evictOnLimit: true, maxRecordsLimit: batch ? 2 : 1);
+      const saved = <String, Object?>{'value': 'saved'};
+      final large = <String, Object?>{'value': 'x' * DurableJsonStore.maxRecordBytes};
+      await store.write('saved', saved);
+      await expectLater(
+        batch ? store.writeBatch({'small': saved, 'large': large}) : store.write('large', large),
+        throwsA(isA<DurableJsonRecordTooLargeException>()),
+      );
+      expect(await store.readAll(), {'saved': saved});
+    });
+
+    test('$mode rejects an impossible byte budget without evicting existing records', () async {
+      final store = DurableJsonStore(
+        'walls',
+        directory: root,
+        evictOnLimit: true,
+        maxRecordsLimit: batch ? 2 : 1,
+        maxStoreBytesLimit: 150,
+      );
+      const saved = <String, Object?>{'value': 'saved'};
+      final large = <String, Object?>{'value': 'x' * (batch ? 55 : 150)};
+      await store.write('saved', saved);
+      await expectLater(
+        batch ? store.writeBatch({'new1': large, 'new2': large}) : store.write('large', large),
+        throwsA(isA<DurableJsonStoreLimitException>()),
+      );
+      expect(await store.readAll(), {'saved': saved});
+    });
+  }
+
   group('LRU eviction', () {
     test('evicts the least-recently-used record when hitting the record limit', () async {
-      final store = DurableJsonStore('walls', directory: root, maxRecordsLimit: 3);
+      final store = DurableJsonStore('walls', directory: root, evictOnLimit: true, maxRecordsLimit: 3);
       await store.write('k1', <String, Object?>{'v': 1});
       await store.write('k2', <String, Object?>{'v': 2});
       await store.write('k3', <String, Object?>{'v': 3});
@@ -373,8 +428,24 @@ void main() {
       expect(await store.read('k4'), <String, Object?>{'v': 4});
     });
 
+    test('a read after reopen counts toward eviction before the first write', () async {
+      final store = DurableJsonStore('walls', directory: root, evictOnLimit: true, maxRecordsLimit: 3);
+      for (var index = 1; index <= 3; index++) {
+        final key = 'k$index';
+        await store.write(key, <String, Object?>{'v': index});
+        final recordId = sha256.convert(utf8.encode(key)).toString();
+        await File(path.join(root.path, '$recordId.json')).setLastModified(DateTime.utc(2026, 1, index));
+      }
+
+      final reopened = DurableJsonStore('walls', directory: root, evictOnLimit: true, maxRecordsLimit: 3);
+      expect(await reopened.read('k1'), {'v': 1});
+      await reopened.write('k4', <String, Object?>{'v': 4});
+
+      expect((await reopened.readAll()).keys, unorderedEquals(['k1', 'k3', 'k4']));
+    });
+
     test('evicts oldest records when hitting the store byte limit instead of throwing', () async {
-      final store = DurableJsonStore('walls', directory: root, maxStoreBytesLimit: 300);
+      final store = DurableJsonStore('walls', directory: root, evictOnLimit: true, maxStoreBytesLimit: 300);
       await store.write('a', <String, Object?>{'v': '1' * 90});
       await store.write('b', <String, Object?>{'v': '2' * 90});
       expect(await store.read('a'), isNotNull);

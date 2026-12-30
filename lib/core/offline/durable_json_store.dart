@@ -15,16 +15,22 @@ class DurableJsonRecord {
   final int valueBytes;
 }
 
+typedef _PendingRecord = (String key, String id, Map<String, Object?> value, int temporaryId);
+typedef _EncodedRecord = (String key, String id, Uint8List bytes, int valueBytes, int temporaryId);
+
 class DurableJsonStore {
+  /// Only enable [evictOnLimit] for refetchable data. Durable user records must fail on capacity instead.
   DurableJsonStore(
     String name, {
     Directory? directory,
+    bool evictOnLimit = false,
     @visibleForTesting int? maxRecordsLimit,
     @visibleForTesting int? maxStoreBytesLimit,
     @visibleForTesting this.beforeReadContents,
     @visibleForTesting this.beforeDelete,
   }) : _name = _validateName(name),
        _directoryOverride = directory,
+       _evictOnLimit = evictOnLimit,
        _maxRecords = maxRecordsLimit ?? maxRecords,
        _maxStoreBytes = maxStoreBytesLimit ?? maxStoreBytes;
 
@@ -40,6 +46,7 @@ class DurableJsonStore {
 
   final String _name;
   final Directory? _directoryOverride;
+  final bool _evictOnLimit;
   final int _maxRecords;
   final int _maxStoreBytes;
 
@@ -51,6 +58,7 @@ class DurableJsonStore {
   Future<void> _writeTail = Future<void>.value();
   Future<Directory>? _dirFuture;
   Map<String, int>? _fileSizes;
+  final Set<String> _pendingTouches = <String>{};
   int _totalBytes = 0;
   DateTime? _dirModified;
 
@@ -129,51 +137,16 @@ class DurableJsonStore {
 
   Future<void> write(String key, Map<String, Object?> value) {
     _validateKey(key);
-    final Map<String, Object?> snapshot = _cloneJsonMap(value);
-    final String recordId = _recordId(key);
+    final _PendingRecord pending = (key, _recordId(key), _cloneJsonMap(value), _temporaryId++);
     return _serialize(() async {
       final Directory directory = await _directory();
-      int currentOtherBytes = await _prepareSingleWrite(directory, recordId);
+      final _EncodedRecord encoded = await compute(_encodeRecord, pending, debugLabel: 'durableJson.encode');
+      final (_, recordId, bytes, _, temporaryId) = encoded;
+      await _prepareWrite(directory, <String>{recordId}, bytes.length, checkTargetSize: true);
       try {
-        var (int writtenBytes, DateTime? dirModified) = await compute(_encodeAndWriteRecord, (
-          directory.path,
-          key,
-          recordId,
-          snapshot,
-          _temporaryId++,
-          currentOtherBytes,
-          _maxStoreBytes,
-        ), debugLabel: 'durableJson.write');
-        if (writtenBytes < 0) {
-          final int neededBytes = -writtenBytes;
-          currentOtherBytes = await _evictForByteBudget(
-            directory,
-            excludeIds: <String>{recordId},
-            neededBytes: neededBytes,
-          );
-          if (currentOtherBytes + neededBytes > _maxStoreBytes) {
-            throw const DurableJsonStoreLimitException('The JSON store has reached its byte limit.');
-          }
-          (writtenBytes, dirModified) = await compute(_encodeAndWriteRecord, (
-            directory.path,
-            key,
-            recordId,
-            snapshot,
-            _temporaryId++,
-            currentOtherBytes,
-            _maxStoreBytes,
-          ), debugLabel: 'durableJson.write');
-          if (writtenBytes < 0) {
-            throw const DurableJsonStoreLimitException('The JSON store has reached its byte limit.');
-          }
-        }
-        final Map<String, int>? sizes = _fileSizes;
-        if (sizes != null) {
-          final int previous = sizes.remove(recordId) ?? 0;
-          sizes[recordId] = writtenBytes;
-          _totalBytes = _totalBytes - previous + writtenBytes;
-          _dirModified = dirModified;
-        }
+        await directory.create(recursive: true);
+        await _atomicWrite(directory.path, recordId, temporaryId, bytes);
+        await _updateStats(directory, <String, int>{recordId: bytes.length});
       } catch (_) {
         _invalidateStats();
         rethrow;
@@ -181,73 +154,50 @@ class DurableJsonStore {
     });
   }
 
-  /// Writes multiple records in a single serialized isolate batch, returning
-  /// each key's UTF-8 encoded value byte length.
+  /// Writes multiple records in a serialized batch, returning each key's UTF-8 encoded value byte length.
   Future<Map<String, int>> writeBatch(Map<String, Map<String, Object?>> entries) {
     if (entries.isEmpty) {
       return Future<Map<String, int>>.value(const <String, int>{});
     }
-    final List<(String, String, Map<String, Object?>, int)> prepared = <(String, String, Map<String, Object?>, int)>[];
+    final List<_PendingRecord> pending = <_PendingRecord>[];
     for (final MapEntry<String, Map<String, Object?>> entry in entries.entries) {
       _validateKey(entry.key);
-      prepared.add((entry.key, _recordId(entry.key), _cloneJsonMap(entry.value), _temporaryId++));
+      pending.add((entry.key, _recordId(entry.key), _cloneJsonMap(entry.value), _temporaryId++));
     }
     return _serialize(() async {
       final Directory directory = await _directory();
-      final List<String> recordIds = <String>[for (final entry in prepared) entry.$2];
-      int baseOtherBytes = await _prepareBatchWrite(directory, recordIds);
+      final (encoded, totalBytes) = await compute(_encodeBatch, (
+        pending,
+        _maxStoreBytes,
+      ), debugLabel: 'durableJson.encodeBatch');
+      await _prepareWrite(directory, <String>{for (final entry in encoded) entry.$2}, totalBytes);
       try {
-        var (
-          Map<String, int> writtenFileSizes,
-          Map<String, int> writtenValueSizes,
-          DateTime? dirModified,
-          Object? firstError,
-          int neededBatchBytes,
-        ) = await compute(_encodeAndWriteBatch, (
-          directory.path,
-          prepared,
-          baseOtherBytes,
-          _maxStoreBytes,
-        ), debugLabel: 'durableJson.writeBatch');
-        if (neededBatchBytes > 0) {
-          baseOtherBytes = await _evictForByteBudget(
-            directory,
-            excludeIds: recordIds.toSet(),
-            neededBytes: neededBatchBytes,
+        await directory.create(recursive: true);
+        final Map<String, int> writtenFileSizes = <String, int>{};
+        final Map<String, int> writtenValueSizes = <String, int>{};
+        Object? firstError;
+        for (var offset = 0; offset < encoded.length; offset += _writeBatchConcurrency) {
+          final int end = (offset + _writeBatchConcurrency).clamp(0, encoded.length);
+          await Future.wait(
+            encoded.sublist(offset, end).map((entry) async {
+              final (key, recordId, bytes, valueBytes, temporaryId) = entry;
+              try {
+                await _atomicWrite(directory.path, recordId, temporaryId, bytes);
+                writtenFileSizes[recordId] = bytes.length;
+                writtenValueSizes[key] = valueBytes;
+              } catch (error) {
+                firstError ??= error;
+              }
+            }),
           );
-          if (baseOtherBytes + neededBatchBytes > _maxStoreBytes) {
-            throw const DurableJsonStoreLimitException('The JSON store has reached its byte limit.');
-          }
-          final List<(String, String, Map<String, Object?>, int)> retryPrepared =
-              <(String, String, Map<String, Object?>, int)>[
-                for (final (key, recordId, val, _) in prepared) (key, recordId, val, _temporaryId++),
-              ];
-          (writtenFileSizes, writtenValueSizes, dirModified, firstError, neededBatchBytes) = await compute(
-            _encodeAndWriteBatch,
-            (directory.path, retryPrepared, baseOtherBytes, _maxStoreBytes),
-            debugLabel: 'durableJson.writeBatch',
-          );
-          if (neededBatchBytes > 0) {
-            throw const DurableJsonStoreLimitException('The JSON store has reached its byte limit.');
-          }
+          if (firstError != null) break;
         }
-        final Map<String, int>? sizes = _fileSizes;
-        if (sizes != null) {
-          if (dirModified != null) {
-            for (final MapEntry<String, int> entry in writtenFileSizes.entries) {
-              final int previous = sizes.remove(entry.key) ?? 0;
-              sizes[entry.key] = entry.value;
-              _totalBytes = _totalBytes - previous + entry.value;
-            }
-            _dirModified = dirModified;
-          } else {
-            _invalidateStats();
-          }
-        }
-        if (firstError != null) {
+        await _updateStats(directory, writtenFileSizes);
+        final Object? error = firstError;
+        if (error != null) {
           throw DurableJsonBatchWriteException(
             writtenValueSizes: Map<String, int>.unmodifiable(writtenValueSizes),
-            cause: firstError,
+            cause: error,
           );
         }
         return writtenValueSizes;
@@ -260,86 +210,50 @@ class DurableJsonStore {
     });
   }
 
+  Future<void> _updateStats(Directory directory, Map<String, int> writtenSizes) async {
+    final Map<String, int>? sizes = _fileSizes;
+    if (sizes == null) return;
+    try {
+      _dirModified = (await directory.stat()).modified;
+    } on FileSystemException {
+      _invalidateStats();
+      return;
+    }
+    for (final MapEntry<String, int> entry in writtenSizes.entries) {
+      final int previous = sizes.remove(entry.key) ?? 0;
+      sizes[entry.key] = entry.value;
+      _totalBytes += entry.value - previous;
+    }
+  }
+
   static Uint8List _maybeCompress(Uint8List rawBytes) {
     if (rawBytes.length <= gzipThresholdBytes) return rawBytes;
     final Uint8List compressed = Uint8List.fromList(gzip.encode(rawBytes));
     return compressed.length < rawBytes.length ? compressed : rawBytes;
   }
 
-  static Future<(int, DateTime?)> _encodeAndWriteRecord(
-    (String, String, String, Map<String, Object?>, int, int, int) request,
-  ) async {
-    final (directoryPath, key, recordId, value, temporaryId, currentOtherBytes, storeByteLimit) = request;
+  static _EncodedRecord _encodeRecord(_PendingRecord request) {
+    final (key, recordId, value, temporaryId) = request;
     final Uint8List rawBytes = utf8.encode(jsonEncode(<String, Object?>{'key': key, 'value': value}));
     if (rawBytes.length > maxRecordBytes) {
       throw const DurableJsonRecordTooLargeException();
     }
-    final Uint8List bytes = _maybeCompress(rawBytes);
-    if (bytes.length > storeByteLimit) {
-      throw const DurableJsonStoreLimitException('The JSON store has reached its byte limit.');
-    }
-    if (currentOtherBytes + bytes.length > storeByteLimit) {
-      return (-bytes.length, null);
-    }
-    final Directory directory = Directory(directoryPath);
-    await directory.create(recursive: true);
-    await _atomicWrite(directory.path, recordId, temporaryId, bytes);
-    final DateTime dirModified = (await directory.stat()).modified;
-    return (bytes.length, dirModified);
+    return (key, recordId, _maybeCompress(rawBytes), _valueBytesFromFileSize(key, rawBytes.length), temporaryId);
   }
 
-  static Future<(Map<String, int>, Map<String, int>, DateTime?, Object?, int)> _encodeAndWriteBatch(
-    (String, List<(String, String, Map<String, Object?>, int)>, int, int) request,
-  ) async {
-    final (directoryPath, entries, baseOtherBytes, storeByteLimit) = request;
-    final List<(String, String, int, Uint8List, int)> encoded = <(String, String, int, Uint8List, int)>[];
-    var totalBatchBytes = 0;
-    for (final (key, recordId, value, temporaryId) in entries) {
-      final Uint8List rawBytes = utf8.encode(jsonEncode(<String, Object?>{'key': key, 'value': value}));
-      if (rawBytes.length > maxRecordBytes) {
-        throw const DurableJsonRecordTooLargeException();
-      }
-      final Uint8List bytes = _maybeCompress(rawBytes);
-      totalBatchBytes += bytes.length;
-      if (totalBatchBytes > storeByteLimit) {
+  static (List<_EncodedRecord>, int) _encodeBatch((List<_PendingRecord>, int) request) {
+    final (pending, storeByteLimit) = request;
+    final List<_EncodedRecord> encoded = <_EncodedRecord>[];
+    var totalBytes = 0;
+    for (final _PendingRecord entry in pending) {
+      final _EncodedRecord record = _encodeRecord(entry);
+      totalBytes += record.$3.length;
+      if (totalBytes > storeByteLimit) {
         throw const DurableJsonStoreLimitException('The JSON store has reached its byte limit.');
       }
-      encoded.add((key, recordId, temporaryId, bytes, _valueBytesFromFileSize(key, rawBytes.length)));
+      encoded.add(record);
     }
-    if (baseOtherBytes + totalBatchBytes > storeByteLimit) {
-      return (const <String, int>{}, const <String, int>{}, null, null, totalBatchBytes);
-    }
-    final Directory directory = Directory(directoryPath);
-    await directory.create(recursive: true);
-    final Map<String, int> writtenFileSizes = <String, int>{};
-    final Map<String, int> writtenValueSizes = <String, int>{};
-    Object? firstError;
-    for (var offset = 0; offset < encoded.length; offset += _writeBatchConcurrency) {
-      final int end = offset + _writeBatchConcurrency < encoded.length
-          ? offset + _writeBatchConcurrency
-          : encoded.length;
-      final List<(String, String, int, Uint8List, int)> chunk = encoded.sublist(offset, end);
-      await Future.wait(
-        chunk.map((item) async {
-          final (key, recordId, temporaryId, bytes, valueBytes) = item;
-          try {
-            await _atomicWrite(directory.path, recordId, temporaryId, bytes);
-            writtenFileSizes[recordId] = bytes.length;
-            writtenValueSizes[key] = valueBytes;
-          } catch (error) {
-            firstError ??= error;
-          }
-        }),
-      );
-      if (firstError != null) break;
-    }
-    DateTime? dirModified;
-    try {
-      dirModified = (await directory.stat()).modified;
-    } on FileSystemException {
-      dirModified = null;
-    }
-    return (writtenFileSizes, writtenValueSizes, dirModified, firstError, 0);
+    return (encoded, totalBytes);
   }
 
   static Future<void> _atomicWrite(String directoryPath, String recordId, int temporaryId, Uint8List bytes) async {
@@ -366,6 +280,7 @@ class DurableJsonStore {
       final file = File(path.join(directory.path, '$recordId.json'));
       if (await file.exists()) {
         await file.delete();
+        _pendingTouches.remove(recordId);
         final Map<String, int>? sizes = _fileSizes;
         if (sizes != null) {
           final int? removed = sizes.remove(recordId);
@@ -423,6 +338,7 @@ class DurableJsonStore {
           if (outcome == null) continue;
           final (String key, String recordId, bool removedFromDisk) = outcome;
           deletedKeys.add(key);
+          _pendingTouches.remove(recordId);
           if (removedFromDisk) {
             deletedAny = true;
           }
@@ -449,6 +365,7 @@ class DurableJsonStore {
 
   Future<void> clear() => _serialize(() async {
     final directory = await _directory();
+    _pendingTouches.clear();
     if (!await directory.exists()) {
       _fileSizes = <String, int>{};
       _totalBytes = 0;
@@ -473,8 +390,13 @@ class DurableJsonStore {
   });
 
   void _touchRecord(String recordId) {
+    if (!_evictOnLimit) return;
     final Map<String, int>? sizes = _fileSizes;
-    if (sizes == null) return;
+    if (sizes == null) {
+      _pendingTouches.remove(recordId);
+      _pendingTouches.add(recordId);
+      return;
+    }
     final int? bytes = sizes.remove(recordId);
     if (bytes != null) {
       sizes[recordId] = bytes;
@@ -514,133 +436,75 @@ class DurableJsonStore {
     }
   }
 
-  Future<int> _evictForByteBudget(
-    Directory directory, {
-    required Set<String> excludeIds,
-    required int neededBytes,
+  Future<void> _prepareWrite(
+    Directory directory,
+    Set<String> recordIds,
+    int writtenBytes, {
+    bool checkTargetSize = false,
   }) async {
-    final Map<String, int>? sizes = _fileSizes;
-    if (sizes == null) return _totalBytes;
-    var excludedBytes = 0;
-    for (final String id in excludeIds) {
-      excludedBytes += sizes[id] ?? 0;
-    }
-    var otherBytes = _totalBytes - excludedBytes;
-    if (otherBytes + neededBytes <= _maxStoreBytes) return otherBytes;
-    final List<String> toEvict = <String>[];
-    for (final MapEntry<String, int> entry in sizes.entries) {
-      if (otherBytes + neededBytes <= _maxStoreBytes) break;
-      if (excludeIds.contains(entry.key)) continue;
-      if (!_isEvictableRecord(entry.key, entry.value)) continue;
-      toEvict.add(entry.key);
-      otherBytes -= entry.value;
-    }
-    await _evictRecordIds(directory, toEvict);
-    final Map<String, int>? updatedSizes = _fileSizes;
-    if (updatedSizes == null) return _totalBytes;
-    var updatedExcluded = 0;
-    for (final String id in excludeIds) {
-      updatedExcluded += updatedSizes[id] ?? 0;
-    }
-    return _totalBytes - updatedExcluded;
-  }
+    const recordLimit = DurableJsonStoreLimitException('The JSON store has reached its record limit.');
+    const byteLimit = DurableJsonStoreLimitException('The JSON store has reached its byte limit.');
+    if (recordIds.length > _maxRecords) throw recordLimit;
+    if (writtenBytes > _maxStoreBytes) throw byteLimit;
 
-  Future<int> _prepareSingleWrite(Directory directory, String recordId) async {
     final FileStat dirStat = await directory.stat();
     if (dirStat.type == FileSystemEntityType.notFound) {
       _fileSizes = <String, int>{};
       _totalBytes = 0;
       _dirModified = null;
-      return 0;
+      _pendingTouches.clear();
+      return;
     }
     if (dirStat.type != FileSystemEntityType.directory) {
       _invalidateStats();
-      return 0;
+      return;
     }
-    final File target = File(path.join(directory.path, '$recordId.json'));
-    if (_fileSizes == null || _dirModified == null || dirStat.modified != _dirModified) {
+    if (_fileSizes == null || dirStat.modified != _dirModified) {
       await _rescanStats(directory, dirModified: dirStat.modified);
-    } else {
-      final FileStat targetStat = await target.stat();
-      final bool targetExists = targetStat.type == FileSystemEntityType.file;
-      final int actualTargetBytes = targetExists ? targetStat.size : 0;
-      final int? cachedTargetBytes = _fileSizes![recordId];
-      final bool targetMismatch = targetExists ? (cachedTargetBytes != actualTargetBytes) : (cachedTargetBytes != null);
-      if (targetMismatch) {
+    } else if (checkTargetSize) {
+      final String id = recordIds.single;
+      final FileStat targetStat = await File(path.join(directory.path, '$id.json')).stat();
+      final int? actualBytes = targetStat.type == FileSystemEntityType.file ? targetStat.size : null;
+      if (actualBytes != _fileSizes![id]) {
         await _rescanStats(directory, dirModified: dirStat.modified);
       }
     }
-    final Map<String, int> sizes = _fileSizes!;
-    final bool targetExists = sizes.containsKey(recordId);
-    if (!targetExists && sizes.length >= _maxRecords) {
-      final int overflow = sizes.length - _maxRecords + 1;
-      final List<String> toEvict = <String>[];
-      for (final MapEntry<String, int> entry in sizes.entries) {
-        if (toEvict.length >= overflow) break;
-        if (entry.key == recordId || !_isEvictableRecord(entry.key, entry.value)) continue;
-        toEvict.add(entry.key);
-      }
-      await _evictRecordIds(directory, toEvict);
-      if ((_fileSizes?.length ?? 0) >= _maxRecords) {
-        throw const DurableJsonStoreLimitException('The JSON store has reached its record limit.');
-      }
-    }
-    final int targetBytes = _fileSizes?[recordId] ?? 0;
-    return _totalBytes - targetBytes;
-  }
 
-  Future<int> _prepareBatchWrite(Directory directory, List<String> recordIds) async {
-    final FileStat dirStat = await directory.stat();
-    if (dirStat.type == FileSystemEntityType.notFound) {
-      _fileSizes = <String, int>{};
-      _totalBytes = 0;
-      _dirModified = null;
-      if (recordIds.length > _maxRecords) {
-        throw const DurableJsonStoreLimitException('The JSON store has reached its record limit.');
-      }
-      return 0;
-    }
-    if (dirStat.type != FileSystemEntityType.directory) {
-      _invalidateStats();
-      return 0;
-    }
-    if (_fileSizes == null || _dirModified == null || dirStat.modified != _dirModified) {
-      await _rescanStats(directory, dirModified: dirStat.modified);
-    }
-    final Set<String> batchIds = recordIds.toSet();
-    if (batchIds.length > _maxRecords) {
-      throw const DurableJsonStoreLimitException('The JSON store has reached its record limit.');
-    }
     final Map<String, int> sizes = _fileSizes!;
-    var newCount = 0;
-    for (final String recordId in batchIds) {
-      if (!sizes.containsKey(recordId)) {
-        newCount++;
+    var count = sizes.length;
+    var bytes = _totalBytes + writtenBytes;
+    for (final String id in recordIds) {
+      final int? replaced = sizes[id];
+      if (replaced == null) {
+        count++;
+      } else {
+        bytes -= replaced;
       }
     }
-    if (sizes.length + newCount > _maxRecords) {
-      final int overflow = sizes.length + newCount - _maxRecords;
-      final List<String> toEvict = <String>[];
+
+    final List<String> toEvict = <String>[];
+    if (_evictOnLimit && (count > _maxRecords || bytes > _maxStoreBytes)) {
       for (final MapEntry<String, int> entry in sizes.entries) {
-        if (toEvict.length >= overflow) break;
-        if (batchIds.contains(entry.key) || !_isEvictableRecord(entry.key, entry.value)) continue;
+        if (recordIds.contains(entry.key) || !_isEvictableRecord(entry.key, entry.value)) continue;
         toEvict.add(entry.key);
-      }
-      await _evictRecordIds(directory, toEvict);
-      final Map<String, int> afterEvict = _fileSizes ?? <String, int>{};
-      var remainingNew = 0;
-      for (final String recordId in batchIds) {
-        if (!afterEvict.containsKey(recordId)) remainingNew++;
-      }
-      if (afterEvict.length + remainingNew > _maxRecords) {
-        throw const DurableJsonStoreLimitException('The JSON store has reached its record limit.');
+        count--;
+        bytes -= entry.value;
+        if (count <= _maxRecords && bytes <= _maxStoreBytes) break;
       }
     }
-    var replacedBytes = 0;
-    for (final String recordId in batchIds) {
-      replacedBytes += _fileSizes?[recordId] ?? 0;
+    if (count > _maxRecords) throw recordLimit;
+    if (bytes > _maxStoreBytes) throw byteLimit;
+
+    await _evictRecordIds(directory, toEvict);
+    for (final String id in toEvict) {
+      final int? remainingBytes = sizes[id];
+      if (remainingBytes != null) {
+        count++;
+        bytes += remainingBytes;
+      }
     }
-    return _totalBytes - replacedBytes;
+    if (count > _maxRecords) throw recordLimit;
+    if (bytes > _maxStoreBytes) throw byteLimit;
   }
 
   Future<void> _rescanStats(Directory directory, {required DateTime dirModified}) async {
@@ -684,6 +548,10 @@ class DurableJsonStore {
     _fileSizes = sizes;
     _totalBytes = total;
     _dirModified = dirModified;
+    for (final String id in _pendingTouches) {
+      _touchRecord(id);
+    }
+    _pendingTouches.clear();
   }
 
   void _invalidateStats() {

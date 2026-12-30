@@ -36,8 +36,10 @@ class _SlowFirestoreClient extends FakeFirestoreClient {
   final Completer<List<FakeDocRow>> gate = Completer<List<FakeDocRow>>();
 
   @override
-  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic>, String) map) async =>
-      (await gate.future).map((row) => map(row.data, row.id)).toList();
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, Object?>, String) map) async {
+    querySpecs.add(spec);
+    return (await gate.future).map((row) => map(row.data, row.id)).toList();
+  }
 }
 
 /// 30 rows in pages. While [offline], a server read fails, and every other read gets the 2 rows on the SDK disk.
@@ -471,9 +473,17 @@ void main() {
     }
 
     Future<_SlowFirestoreClient> loadSlowly(Future<void> Function() load) async {
+      final cache = getIt<FeedCacheLocalDataSource>() as FakeFeedCacheLocalDataSource;
+      final FeedSnapshot saved = cache.snapshots['collections/walls.a']!;
+      cache.snapshots['collections/walls.a'] = FeedSnapshot(
+        payload: saved.payload,
+        cachedAtUtc: DateTime.now().toUtc().subtract(const Duration(hours: 25)),
+        ttlHours: saved.ttlHours,
+      );
       final slow = _SlowFirestoreClient();
       await useFirestore(slow);
       await load();
+      expect(slow.querySpecs, hasLength(1), reason: 'the pending response must have a reader');
       await useFirestore(firestore);
       return slow;
     }

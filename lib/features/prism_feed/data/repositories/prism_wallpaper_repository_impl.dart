@@ -44,13 +44,9 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
   bool get hasMore => _hasMore;
 
   @override
-  Future<Result<List<PrismWallpaper>>> fetchFeed({required bool refresh}) async {
-    if (refresh) {
-      _feedGeneration++;
-      _lastDocId = null;
-      _hasMore = true;
-    }
-    final int generation = _feedGeneration;
+  Future<Result<List<PrismWallpaper>>> fetchFeed({required bool refresh, bool allowSavedFallback = true}) async {
+    // A refresh invalidates older requests, but doesn't move the committed cursor until it has a new page.
+    final int generation = refresh ? ++_feedGeneration : _feedGeneration;
 
     try {
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
@@ -129,7 +125,9 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
       logger.i('[PrismWallpaperRepository] fetchFeed success', fields: <String, Object?>{'count': visibleWalls.length});
       return Result.success(visibleWalls);
     } catch (error, stackTrace) {
-      final cached = refresh && generation == _feedGeneration ? await _readCached(generation: generation) : null;
+      final List<PrismWallpaper>? cached = refresh && allowSavedFallback && generation == _feedGeneration
+          ? await _readCached(generation: generation)
+          : null;
       if (cached != null) {
         logger.w(
           '[PrismWallpaperRepository] remote fetch failed; returning cached snapshot',
@@ -552,9 +550,7 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
     if (generation != _feedGeneration || blocked is UnknownBlockedCreators) return null;
     _hasMore = payload['hasMore'] == true;
     final String? cachedLastDocId = payload['lastDocId']?.toString();
-    if (cachedLastDocId != null && cachedLastDocId.isNotEmpty) {
-      _lastDocId = cachedLastDocId;
-    }
+    _lastDocId = cachedLastDocId == null || cachedLastDocId.isEmpty ? null : cachedLastDocId;
 
     return mappedRows
         .map((row) => row.doc.toDomain(docId: row.docId))

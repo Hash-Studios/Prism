@@ -222,10 +222,14 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
       if (blocked is! KnownBlockedCreators) return Result.success(const <WotdPastPick>[]);
       blockSnapshotReady = true;
       if (!forceRefresh) {
-        final ({List<WotdPastPick> picks, bool isFresh})? cachedArchive = await _readArchiveWithFreshness();
+        final cachedArchive = await _readArchiveWithFreshness();
         if (_userBlockRepository.blockedCreators != blocked) return Result.success(const <WotdPastPick>[]);
-        if (cachedArchive != null && cachedArchive.isFresh && cachedArchive.picks.isNotEmpty) {
-          return Result.success(_visiblePicks(cachedArchive.picks));
+        if (cachedArchive != null && cachedArchive.isFresh && limit > 0) {
+          // A smaller limit can reuse the prefix only if no queried rows were skipped.
+          final int? queryLimit = cachedArchive.queryLimit;
+          if (queryLimit == limit || (queryLimit != null && queryLimit > limit && cachedArchive.canReusePrefix)) {
+            return Result.success(_visiblePicks(cachedArchive.picks.take(limit)));
+          }
         }
       }
       final List<({String docId, Map<String, dynamic> data})> rows = await _firestoreClient
@@ -242,10 +246,6 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
           )
           .timeout(_recentQueryTimeout);
       if (_userBlockRepository.blockedCreators != blocked) return Result.success(const <WotdPastPick>[]);
-      if (rows.isEmpty && !forceRefresh) {
-        final List<WotdPastPick>? cached = await _readArchive();
-        if (cached != null && cached.isNotEmpty) return Result.success(_visiblePicks(cached));
-      }
       final List<Result<WotdPastPick?>> resolved = await _resolvePicks(rows);
       if (_userBlockRepository.blockedCreators != blocked) return Result.success(const <WotdPastPick>[]);
       final Failure? firstFailure = resolved.map((result) => result.failure).nonNulls.firstOrNull;
@@ -275,13 +275,13 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
       }
       final List<WotdPastPick> picks = resolved.map((result) => result.data).nonNulls.toList(growable: false);
       if (firstFailure == null && _userBlockRepository.blockedCreators == blocked) {
-        await _writeArchive(picks);
+        await _writeArchive(picks, queryLimit: limit, canReusePrefix: picks.length == rows.length);
       }
       return Result.success(_visiblePicks(picks));
     } catch (error, stackTrace) {
       logger.e('[WallOfTheDayRepository] fetchRecent failed', error: error, stackTrace: stackTrace);
       final List<WotdPastPick>? cached = blockSnapshotReady && _isTransientError(error) ? await _readArchive() : null;
-      if (cached != null) return Result.success(_visiblePicks(cached));
+      if (cached != null && limit > 0) return Result.success(_visiblePicks(cached.take(limit)));
       return Result.error(const ServerFailure("Couldn't load past picks. Check your connection and try again."));
     }
   }
@@ -290,7 +290,7 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
       failure is NetworkFailure ||
       const <String>{'unavailable', 'deadline-exceeded', 'network-request-failed', 'no-app'}.contains(failure.code);
 
-  List<WotdPastPick> _visiblePicks(List<WotdPastPick> picks) {
+  List<WotdPastPick> _visiblePicks(Iterable<WotdPastPick> picks) {
     final BlockedCreators blocked = _userBlockRepository.blockedCreators;
     return picks
         .where((pick) => !BlockedCreatorsFilter.hidesCreatorUid(pick.wallpaper.core.authorUid, blocked))
@@ -397,14 +397,17 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
     return available;
   }
 
-  // Exact UTF-8 envelope size for `{"cachedAtUtc":"9999-12-31T23:59:59.999999Z","ttlHours":24,"payload":{"picks":[]}}`.
-  // Using a max-length microsecond ISO-8601 timestamp ensures byte accounting never underestimates the real wrapper.
+  // Reserve room for the longest timestamp and query-coverage fields in the snapshot envelope.
   static final int _archiveEnvelopeBytes = utf8
       .encode(
         jsonEncode(<String, Object?>{
           'cachedAtUtc': '9999-12-31T23:59:59.999999Z',
           'ttlHours': 24,
-          'payload': <String, Object?>{'picks': const <Object?>[]},
+          'payload': <String, Object?>{
+            'picks': const <Object?>[],
+            'queryLimit': '00000000000000000000',
+            'canReusePrefix': false,
+          },
         }),
       )
       .length;
@@ -433,14 +436,25 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
     return cachedPicks;
   }
 
-  Future<void> _writeArchive(List<WotdPastPick> picks, {int ttlHours = 24}) async {
+  Future<void> _writeArchive(
+    List<WotdPastPick> picks, {
+    int ttlHours = 24,
+    int? queryLimit,
+    bool canReusePrefix = false,
+  }) async {
     try {
       final List<Map<String, Object?>> cachedPicks = selectArchiveEntriesWithinBudget(picks);
       await _feedCacheLocal.write(
         source: 'wotd',
         scope: 'archive',
         ttlHours: ttlHours,
-        payload: <String, Object?>{'picks': cachedPicks},
+        payload: <String, Object?>{
+          'picks': cachedPicks,
+          if (queryLimit != null && cachedPicks.length == picks.length) ...<String, Object?>{
+            'queryLimit': queryLimit,
+            'canReusePrefix': canReusePrefix,
+          },
+        },
       );
     } catch (error) {
       logger.w('[WallOfTheDayRepository] archive snapshot write failed: $error');
@@ -449,11 +463,14 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
 
   Future<List<WotdPastPick>?> _readArchive() async => (await _readArchiveWithFreshness())?.picks;
 
-  Future<({List<WotdPastPick> picks, bool isFresh})?> _readArchiveWithFreshness() async {
+  Future<({List<WotdPastPick> picks, bool isFresh, int? queryLimit, bool canReusePrefix})?>
+  _readArchiveWithFreshness() async {
     try {
       final FeedSnapshot? snapshot = await _feedCacheLocal.read(source: 'wotd', scope: 'archive');
       if (snapshot == null) return null;
-      final Object? rawPicks = toJsonMap(snapshot.payload)['picks'];
+      final Map<String, Object?> payload = toJsonMap(snapshot.payload);
+      final Object? rawPicks = payload['picks'];
+      final Object? queryLimit = payload['queryLimit'];
       if (rawPicks is! List) return null;
       final List<WotdPastPick> picks = rawPicks
           .map((raw) {
@@ -465,7 +482,12 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
           })
           .nonNulls
           .toList(growable: false);
-      return (picks: picks, isFresh: !snapshot.isStale);
+      return (
+        picks: picks,
+        isFresh: !snapshot.isStale,
+        queryLimit: picks.length == rawPicks.length && queryLimit is int ? queryLimit : null,
+        canReusePrefix: payload['canReusePrefix'] == true,
+      );
     } catch (error) {
       logger.w('[WallOfTheDayRepository] archive snapshot read failed: $error');
       return null;

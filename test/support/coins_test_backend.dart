@@ -315,3 +315,29 @@ class ServerBalanceFirestore extends CoinsTestFirestore implements FirestoreUnar
     required String sourceTag,
   }) => getById(collection, id, map, sourceTag: sourceTag);
 }
+
+/// Opts into the tracked client's completed-document reuse for root read regressions.
+class CoinsCachedTestFirestore extends CoinsTestFirestore {
+  final Map<(String, String), ({DateTime at, Map<String, Object?> data})> _completedReads = {};
+
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, Object?>, String) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+    Duration? cacheWindow,
+  }) async {
+    final (String, String) key = (collection, id);
+    final cached = _completedReads[key];
+    if (cached != null && cacheWindow != null && DateTime.now().difference(cached.at) <= cacheWindow) {
+      return map(cached.data, id);
+    }
+    return super.getById<T>(collection, id, (data, docId) {
+      final Map<String, Object?> snapshot = Map<String, Object?>.of(data);
+      _completedReads[key] = (at: DateTime.now(), data: snapshot);
+      return map(snapshot, docId);
+    }, sourceTag: sourceTag);
+  }
+}

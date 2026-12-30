@@ -23,6 +23,15 @@ void main() {
   final CoinsService service = CoinsService.instance;
   late Directory directory;
 
+  CoinsTestFirestore useFirestore(CoinsTestFirestore firestore) {
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(firestore);
+    return firestore;
+  }
+
+  EconomySnapshotStore diskSnapshots() =>
+      EconomySnapshotStore(store: DurableJsonStore('integration', directory: directory));
+
   setUp(() async {
     await getIt.reset();
     await backend.install();
@@ -545,6 +554,232 @@ void main() {
     expect(afterDaily?.data['dailyFreeSaveDay'], tomorrow);
   });
 
+  test('bootstrap reads the new balance after a successful spend', () async {
+    final CoinsTestFirestore firestore = useFirestore(CoinsCachedTestFirestore());
+    final String userPath = 'usersv2/${backend.userId}';
+    firestore.docs[userPath] = <String, Object?>{'coins': 100};
+    backend.onCall = (name, _) async {
+      expect(name, 'spendCoins');
+      firestore.docs[userPath] = <String, Object?>{'coins': 90};
+      return <String, Object?>{
+        'success': true,
+        'changed': true,
+        'previousBalance': 100,
+        'currentBalance': 90,
+        'delta': -10,
+      };
+    };
+
+    await service.bootstrapForCurrentUser();
+    expect((await service.spend(CoinSpendAction.wallpaperDownload)).success, isTrue);
+    expect(service.balanceNotifier.value, 90);
+
+    await service.bootstrapForCurrentUser();
+    expect(service.balanceNotifier.value, 90);
+  });
+
+  test('preview access sees the unlock immediately after purchase', () async {
+    final CoinsTestFirestore firestore = useFirestore(CoinsCachedTestFirestore());
+    final String userPath = 'usersv2/${backend.userId}';
+    firestore.docs[userPath] = <String, Object?>{'coins': 100};
+    final int expiry = DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch;
+    backend.onCall = (name, _) async {
+      expect(name, 'unlockPremiumPreview');
+      firestore.docs[userPath] = <String, Object?>{
+        'coins': 80,
+        'coinState': <String, Object?>{
+          'premiumPreviewUnlocks': <String, int>{'collection': expiry},
+        },
+      };
+      return <String, Object?>{
+        'success': true,
+        'changed': true,
+        'previousBalance': 100,
+        'currentBalance': 80,
+        'delta': -20,
+        'expiresAt': expiry,
+      };
+    };
+
+    expect(await service.hasPremiumPreviewAccessForCollection('Collection'), isFalse);
+    expect((await service.unlockPremiumPreview24hForCollection(collectionKey: 'Collection')).success, isTrue);
+
+    expect(await service.hasPremiumPreviewAccessForCollection('Collection'), isTrue);
+  });
+
+  test('claim recovery reads the committed streak after the callable reply is lost', () async {
+    final CoinsTestFirestore firestore = useFirestore(CoinsCachedTestFirestore());
+    final String userPath = 'usersv2/${backend.userId}';
+    final DateTime now = DateTime.now().toUtc();
+    String dayKey(DateTime date) => date.toIso8601String().substring(0, 10);
+    Map<String, Object?> claimState(String day, int count) => <String, Object?>{
+      'coins': count == 2 ? 100 : 108,
+      'coinState': <String, Object?>{
+        'lastDailyClaimDate': day,
+        'streakClaimTimezoneOffsetMinutes': 0,
+        'streakDay': count,
+        'streakCount': count,
+      },
+    };
+    firestore.docs[userPath] = claimState(dayKey(now.subtract(const Duration(days: 1))), 2);
+    backend.onCall = (name, _) {
+      expect(name, 'claimDailyStreak');
+      firestore.docs[userPath] = claimState(dayKey(now), 3);
+      return Future<Object?>.error(FirebaseFunctionsException(code: 'unavailable', message: 'reply lost'));
+    };
+
+    // A completed document get populates the shared cache even without requesting reuse.
+    await service.bootstrapForCurrentUser();
+    expect(service.streakNotifier.value.claimedToday, isFalse);
+    expect(service.streakNotifier.value.count, 2);
+
+    await service.claimDailyLoginAndStreakIfEligible();
+
+    expect(service.streakNotifier.value.claimedToday, isTrue);
+    expect(service.streakNotifier.value.count, 3);
+  });
+
+  test('bootstrap never rolls back an acknowledged premium pass to the saved copy', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3};
+    await service.bootstrapForCurrentUser();
+    expect(firestore.privateEconomyServerReads, 1);
+    final DateTime until = DateTime.utc(2099);
+    service.applyServerPremiumPass(until, ownerId: backend.userId);
+    firestore.docs['$userPath/private/economy'] = <String, Object?>{
+      'rev': 4,
+      'passes': <String, Object?>{'premiumPassUntil': until.millisecondsSinceEpoch},
+    };
+
+    final List<DateTime?> published = <DateTime?>[];
+    void listener() => published.add(service.currentPasses.premiumPassUntil);
+    service.passesNotifier.addListener(listener);
+    addTearDown(() => service.passesNotifier.removeListener(listener));
+
+    await service.bootstrapForCurrentUser();
+
+    expect(service.currentPasses.premiumPassUntil, until);
+    expect(published, isNot(contains(null)));
+    expect(firestore.privateEconomyServerReads, 2);
+  });
+
+  test('a spend without a private patch invalidates saved freshness across restart', () async {
+    final EconomySnapshotStore store = diskSnapshots();
+    await store.replace(backend.userId, 3, <String, Object?>{
+      'inventory': <String, Object?>{
+        'owned': <String>['frame-saved'],
+      },
+    });
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+      ..docs['usersv2/${backend.userId}/private/economy'] = <String, Object?>{'rev': 4};
+    backend.onCall = (_, _) async => <String, Object?>{
+      'success': true,
+      'changed': true,
+      'previousBalance': 100,
+      'currentBalance': 90,
+      'delta': -10,
+    };
+
+    expect((await service.spend(CoinSpendAction.wallpaperDownload)).success, isTrue);
+    final EconomySnapshotStore restarted = diskSnapshots();
+    final EconomySnapshot? saved = await restarted.read(backend.userId);
+    expect(saved?.data['inventory'], <String, Object?>{
+      'owned': <String>['frame-saved'],
+    });
+    expect(saved?.syncedAtUtc, isNull);
+    service.resetSession();
+    service.setEconomySnapshotStoreForTest(restarted);
+
+    await service.bootstrapForCurrentUser();
+
+    expect(firestore.privateEconomyServerReads, 1);
+  });
+
+  test('a pass grant during an authoritative disk write survives restart without marking the snapshot fresh', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..docs['$userPath/private/economy'] = <String, Object?>{
+        'rev': 4,
+        'passes': <String, Object?>{'autoRotatePassUntil': DateTime.utc(2098).millisecondsSinceEpoch},
+      };
+    final _PausedEconomyDisk disk = _PausedEconomyDisk(directory, backend.userId);
+    final EconomySnapshotStore store = EconomySnapshotStore(store: disk);
+    service.setEconomySnapshotStoreForTest(store);
+
+    final Future<void> bootstrap = service.bootstrapForCurrentUser();
+    await disk.writeStarted.future.timeout(const Duration(seconds: 2));
+    final DateTime until = DateTime.utc(2099);
+    service.applyServerPremiumPass(until, ownerId: backend.userId);
+    disk.resumeWrite.complete();
+    await bootstrap;
+    // Drain the serialized writes before simulating a restart.
+    await store.writeRoot(backend.userId, <String, Object?>{}, merge: true);
+
+    final EconomySnapshotStore restarted = diskSnapshots();
+    final EconomySnapshot? saved = await restarted.read(backend.userId);
+    expect(saved?.syncedAtUtc, isNull);
+    service.resetSession();
+    service.setEconomySnapshotStoreForTest(restarted);
+    await service.restoreLocalEconomyForCurrentUser();
+    expect(service.currentPasses.premiumPassUntil, until);
+    expect(service.currentPasses.autoRotatePassUntil, DateTime.utc(2098));
+    expect(firestore.privateEconomyServerReads, 1);
+  });
+
+  test('a mutation during root disk persistence does not mark the old bootstrap fresh', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 4};
+    final _PausedEconomyDisk disk = _PausedEconomyDisk(directory, 'root:${backend.userId}');
+    service.setEconomySnapshotStoreForTest(EconomySnapshotStore(store: disk));
+
+    final Future<void> bootstrap = service.bootstrapForCurrentUser();
+    await disk.writeStarted.future.timeout(const Duration(seconds: 2));
+    final DateTime until = DateTime.utc(2099);
+    service.applyServerPremiumPass(until, ownerId: backend.userId);
+    firestore.docs['$userPath/private/economy'] = <String, Object?>{
+      'rev': 5,
+      'passes': <String, Object?>{'premiumPassUntil': until.millisecondsSinceEpoch},
+    };
+    disk.resumeWrite.complete();
+    await bootstrap;
+
+    await service.bootstrapForCurrentUser();
+
+    expect(firestore.privateEconomyServerReads, 2);
+    expect(service.currentPasses.premiumPassUntil, until);
+  });
+
+  test('clock rollback expires the in-memory bootstrap cache', () async {
+    DateTime now = DateTime.now().toUtc();
+    service.clock = () => now;
+    addTearDown(() => service.clock = DateTime.now);
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore());
+    await service.bootstrapForCurrentUser();
+    expect(firestore.userDocReads, 1);
+
+    now = now.subtract(const Duration(days: 1));
+    await service.bootstrapForCurrentUser();
+
+    expect(firestore.userDocReads, 2);
+  });
+
+  test('clock rollback bypasses a future-dated private snapshot', () async {
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore());
+    await diskSnapshots().replace(backend.userId, 3, <String, Object?>{});
+    final DateTime rolledBack = DateTime.now().subtract(const Duration(days: 1));
+    service.clock = () => rolledBack;
+    addTearDown(() => service.clock = DateTime.now);
+
+    await service.bootstrapForCurrentUser();
+
+    expect(firestore.privateEconomyServerReads, 1);
+  });
+
   test('bootstrapForCurrentUser coalesces concurrent calls and skips redundant reads while fresh', () async {
     final Completer<Map<String, dynamic>?> privateResponse = Completer<Map<String, dynamic>?>();
     final CoinsTestFirestore firestore = CoinsTestFirestore()
@@ -582,4 +817,22 @@ void main() {
     await service.bootstrapForCurrentUser(forceRefresh: true);
     expect(firestore.privateEconomyServerReads, 2);
   });
+}
+
+class _PausedEconomyDisk extends DurableJsonStore {
+  _PausedEconomyDisk(Directory directory, this.pauseKey) : super('integration', directory: directory);
+
+  final String pauseKey;
+
+  final Completer<void> writeStarted = Completer<void>();
+  final Completer<void> resumeWrite = Completer<void>();
+
+  @override
+  Future<void> write(String key, Map<String, Object?> value) async {
+    if (key == pauseKey && !writeStarted.isCompleted) {
+      writeStarted.complete();
+      await resumeWrite.future;
+    }
+    await super.write(key, value);
+  }
 }

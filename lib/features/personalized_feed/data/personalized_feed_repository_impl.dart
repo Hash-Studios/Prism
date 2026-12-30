@@ -221,7 +221,20 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         _now().difference(primed.at) >= _primedTtl) {
       return null;
     }
-    return (await _resolvePageOne(primed, strictPrime: true)).data;
+    final PersonalizedFeedPage? page = (await _resolvePageOne(primed, strictPrime: true)).data;
+    if (page == null) return null;
+    return PersonalizedFeedPage(
+      items: page.items,
+      hasMore: page.hasMore,
+      usedKeys: page.usedKeys,
+      isStale: page.isStale,
+      fromCache: page.fromCache,
+      onStartupAccepted: () {
+        if (!identical(_primed, primed) || primed.generation != _feedGeneration) return;
+        primed.claimed = true;
+        _bootstrapScope = null;
+      },
+    );
   }
 
   Future<PersonalizedFeedPage?> _readCachedPage(String scope, {Future<FeedSnapshot?>? snapshot}) async {
@@ -1089,11 +1102,26 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   Future<PersonalizedFeedPage?> readCachedFollowing() async {
     final String owner = _cacheScope;
     if (owner == 'guest') return null;
-    return _readCachedFeedTab(source: 'following', scope: owner);
+    final int generation = _followingGeneration;
+    final int loadSeq = _followingLoadSeq;
+    final PersonalizedFeedPage? cached = await _readCachedFeedTab(source: 'following', scope: owner);
+    if (cached == null || _cacheScope != owner || _followingGeneration != generation || _followingLoadSeq != loadSeq) {
+      return null;
+    }
+    // Page two must rebuild from the saved first page, not from a previous screen's live cursors.
+    _followingGeneration++;
+    _followingLoadSeq++;
+    _followingScope = null;
+    _followingChunks = <_CreatorChunk>[];
+    return cached;
   }
 
   @override
-  Future<Result<PersonalizedFeedPage>> fetchFollowing({required int page, bool forceRefresh = false}) async {
+  Future<Result<PersonalizedFeedPage>> fetchFollowing({
+    required int page,
+    bool forceRefresh = false,
+    bool allowSavedFallback = true,
+  }) async {
     final String owner = _cacheScope;
     final int graphRevision = _followingGraphRevision;
     if (owner != 'guest' && (page == 1 || _followingLoadedFor != owner)) {
@@ -1104,7 +1132,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       }
       if (following == null) {
         const Failure failure = ServerFailure('Failed to fetch following feed: the follow list did not load');
-        return page == 1 ? _savedTabOr(failure, source: 'following', scope: owner) : Result.error(failure);
+        return page == 1 && allowSavedFallback ? _savedTabOr(failure, readCachedFollowing) : Result.error(failure);
       }
       _following = following;
       _followingLoadedFor = owner;
@@ -1201,8 +1229,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     } catch (error, stackTrace) {
       logger.e('[PersonalizedFeed] following failed', error: error, stackTrace: stackTrace);
       final Failure failure = ServerFailure('Failed to fetch following feed: $error');
-      return page == 1 && owner != 'guest'
-          ? _savedTabOr(failure, source: 'following', scope: owner)
+      return page == 1 && owner != 'guest' && allowSavedFallback && isCurrent()
+          ? _savedTabOr(failure, readCachedFollowing)
           : Result.error(failure);
     }
   }
@@ -1220,7 +1248,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   Future<PersonalizedFeedPage?> readCachedPopular() => _readCachedFeedTab(source: 'popular', scope: 'global');
 
   @override
-  Future<Result<PersonalizedFeedPage>> fetchPopular({bool forceRefresh = false}) async {
+  Future<Result<PersonalizedFeedPage>> fetchPopular({bool forceRefresh = false, bool allowSavedFallback = true}) async {
     try {
       final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
       blockedFuture.ignore();
@@ -1297,20 +1325,22 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       return Result.success(PersonalizedFeedPage(items: filtered, hasMore: false));
     } catch (error, stackTrace) {
       logger.e('[PersonalizedFeed] popular failed', error: error, stackTrace: stackTrace);
-      return _savedTabOr(ServerFailure('Failed to fetch popular feed: $error'), source: 'popular', scope: 'global');
+      final Failure failure = ServerFailure('Failed to fetch popular feed: $error');
+      return allowSavedFallback ? _savedTabOr(failure, readCachedPopular) : Result.error(failure);
     }
   }
 
   /// The saved tab as a stale page, or [failure] when it has no walls to show.
   Future<Result<PersonalizedFeedPage>> _savedTabOr(
-    Failure failure, {
-    required String source,
-    required String scope,
-  }) async {
-    final PersonalizedFeedPage? cached = await _readCachedFeedTab(source: source, scope: scope);
+    Failure failure,
+    Future<PersonalizedFeedPage?> Function() readCachedPage,
+  ) async {
+    final PersonalizedFeedPage? cached = await readCachedPage();
     return cached == null
         ? Result.error(failure)
-        : Result.success(PersonalizedFeedPage(items: cached.items, hasMore: false, isStale: true, fromCache: true));
+        : Result.success(
+            PersonalizedFeedPage(items: cached.items, hasMore: cached.hasMore, isStale: true, fromCache: true),
+          );
   }
 
   Future<PersonalizedFeedPage?> _readCachedFeedTab({required String source, required String scope}) async {
@@ -1625,8 +1655,7 @@ class _PrimedPage {
 
   String key;
 
-  /// Set once a refresh of the screen started or joined this page. Null for a prime that nobody uses yet. See
-  /// `_refreshKey`.
+  /// Set when a screen refresh starts or joins this page. Null for a prime that has not joined a refresh.
   String? refreshKey;
   final DateTime at;
   final Future<Result<PersonalizedFeedPage>> page;

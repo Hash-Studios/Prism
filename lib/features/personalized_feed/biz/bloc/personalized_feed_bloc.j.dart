@@ -182,12 +182,13 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     if (cached == null || cached.items.isEmpty) {
       return _load(emit, sourceContext: 'personalized_feed_initial', keepItems: false);
     }
-    final List<FeedItemEntity> visibleCached = _withoutHidden(cached.items);
-    final bool startersOnly = visibleCached.isNotEmpty && visibleCached.every(BundledWallpapers.isStarter);
     final bool knownOffline = await _isKnownOffline();
     if (loadVersion != _loadVersion || emit.isDone) return;
+    final List<FeedItemEntity> visibleCached = _withoutHidden(cached.items);
+    final bool startersOnly = visibleCached.isNotEmpty && visibleCached.every(BundledWallpapers.isStarter);
     final bool skipImmediateRefresh = !startersOnly && (!cached.isStale || knownOffline);
     if (skipImmediateRefresh) {
+      cached.acceptForStartup();
       emit(
         state.copyWith(
           status: LoadStatus.success,

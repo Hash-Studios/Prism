@@ -213,7 +213,7 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
       if (userId.isNotEmpty) {
         unawaited(
           _favoritesLocal
-              .persistHydratedWalls(userId, hydrated)
+              .persistHydratedWalls(userId, hydrated, basedOn: merged)
               .catchError((Object e) => logger.w('Persisting hydrated favourites failed: $e', tag: 'Favourites')),
         );
       }

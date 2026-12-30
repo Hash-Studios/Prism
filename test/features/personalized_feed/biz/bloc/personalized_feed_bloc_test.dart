@@ -48,6 +48,17 @@ class _OfflineConnectivity implements ConnectivityService {
   Stream<bool> get onConnectionChange => const Stream<bool>.empty();
 }
 
+class _GatedConnectivity extends _OfflineConnectivity {
+  final Completer<void> started = Completer<void>();
+  final Completer<bool> answer = Completer<bool>();
+
+  @override
+  Future<bool> hasConnection() {
+    started.complete();
+    return answer.future;
+  }
+}
+
 FeedItemEntity _prismItem(String id, {required String authorUid, String? fullUrl, String? variantGroupId}) {
   return FeedItemEntity.prism(
     id: id,
@@ -849,6 +860,7 @@ void main() {
             hasMore: true,
             usedKeys: <String>[saved.canonicalKey],
             fromCache: true,
+            isStale: true,
           ),
         );
         final Completer<Result<PersonalizedFeedPage>> fallback = Completer<Result<PersonalizedFeedPage>>();
@@ -861,6 +873,7 @@ void main() {
         async.elapse(const Duration(seconds: 1));
         verify(() => repository.recordShown(<String>[saved.canonicalKey])).called(1);
 
+        verify(() => fetchUseCase(any())).called(1);
         fallback.complete(
           Result.success(
             PersonalizedFeedPage(
@@ -881,6 +894,39 @@ void main() {
         async.flushMicrotasks();
       });
     });
+  });
+
+  test('startup filters the saved walls against blocks changed during the connectivity check', () async {
+    final _GatedConnectivity connectivity = _GatedConnectivity();
+    getIt.registerSingleton<ConnectivityService>(connectivity);
+    addTearDown(() => getIt.unregister<ConnectivityService>());
+    final FakeUserBlockRepository blocks = _knownEmptyBlocks();
+    when(() => repository.readCached()).thenAnswer(
+      (_) async => PersonalizedFeedPage(
+        items: <FeedItemEntity>[
+          _prismItem('blocked', authorUid: 'blocked-uid'),
+          _prismItem('allowed', authorUid: 'allowed-uid'),
+        ],
+        hasMore: false,
+        fromCache: true,
+      ),
+    );
+    final bloc = PersonalizedFeedBloc(fetchUseCase, repository, blocks, dropsRepository);
+    addTearDown(bloc.close);
+    final emitted = <PersonalizedFeedState>[];
+    final subscription = bloc.stream.listen(emitted.add);
+    addTearDown(subscription.cancel);
+
+    bloc.add(const PersonalizedFeedEvent.started());
+    await connectivity.started.future;
+    blocks.completeInitial(<String>{'blocked-uid'});
+    await pumpEventQueue();
+    connectivity.answer.complete(false);
+    await pumpEventQueue();
+
+    expect(bloc.state.items.map((item) => item.id), <String>['allowed']);
+    expect(emitted.expand((state) => state.items).map((item) => item.id), isNot(contains('blocked')));
+    verifyNever(() => fetchUseCase(any()));
   });
 
   test('a changed content filter drops the items at once and loads page one again', () async {

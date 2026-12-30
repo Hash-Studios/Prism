@@ -17,7 +17,8 @@ class PopularFeedBloc extends PagedFeedBloc {
   Future<Result<PersonalizedFeedPage>> loadPage(int page) => _repository.fetchPopular();
 
   @override
-  Future<Result<PersonalizedFeedPage>> refreshPage() => _repository.fetchPopular(forceRefresh: true);
+  Future<Result<PersonalizedFeedPage>> loadFirstPage({required bool forceRefresh, required bool allowSavedFallback}) =>
+      _repository.fetchPopular(forceRefresh: forceRefresh, allowSavedFallback: allowSavedFallback);
 
   @override
   Future<PersonalizedFeedPage?> readCachedPage() => _repository.readCachedPopular();
