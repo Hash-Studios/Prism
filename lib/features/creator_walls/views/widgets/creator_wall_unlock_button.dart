@@ -39,7 +39,7 @@ class CreatorWallUnlockButton extends StatelessWidget {
             CreatorWallUnlockActionEvent(action: 'button_tapped', wallId: wall.id, price: wall.creatorPrice),
           ),
         );
-        if (!await requireSignedInAction(context)) {
+        if (!await requireAccountAction(context)) {
           unawaited(
             analytics.track(
               CreatorWallUnlockActionEvent(action: 'guest_blocked', wallId: wall.id, price: wall.creatorPrice),

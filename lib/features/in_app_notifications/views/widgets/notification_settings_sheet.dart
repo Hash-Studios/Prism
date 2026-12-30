@@ -157,7 +157,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
   /// Applies a switch change at 0ms (after permission check when enabling). A guest can still turn a signed-in switch
   /// off on this device. Rapid toggles coalesce per switch with latest-intent-wins background sync.
   void _change(_NotifToggle toggle, bool value, {bool needsSignIn = false}) {
-    if (value && needsSignIn && !app_state.prismUser.loggedIn) {
+    if (value && needsSignIn && !app_state.prismUser.hasAccount) {
       analytics.track(
         const NotificationActionBlockedEvent(
           action: AnalyticsActionValue.notificationSettingsOpened,
@@ -318,7 +318,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
     required ValueChanged<bool>? onChanged,
     bool needsSignIn = false,
   }) {
-    final bool needsSignInToTurnOn = needsSignIn && !app_state.prismUser.loggedIn && !value;
+    final bool needsSignInToTurnOn = needsSignIn && !app_state.prismUser.hasAccount && !value;
     return PrismSwitchRow(
       icon: icon,
       title: title,
@@ -383,8 +383,9 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 title: context.l10n.notifSettingTopics,
                 subtitle: context.l10n.notifSettingTopicsDescription,
                 value: _topics,
-                needsSignIn: true,
-                onChanged: (bool value) => _change(_NotifToggle.topics, value, needsSignIn: true),
+                needsSignIn: !app_state.prismUser.loggedIn,
+                onChanged: (bool value) =>
+                    _change(_NotifToggle.topics, value, needsSignIn: !app_state.prismUser.loggedIn),
               ),
               _toggle(
                 icon: Icons.lightbulb_rounded,
@@ -398,8 +399,9 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 title: context.l10n.notifSettingStreaks,
                 subtitle: context.l10n.notifSettingStreaksDescription,
                 value: _streakReminders,
-                needsSignIn: true,
-                onChanged: (bool value) => _change(_NotifToggle.streakReminders, value, needsSignIn: true),
+                needsSignIn: !app_state.prismUser.loggedIn,
+                onChanged: (bool value) =>
+                    _change(_NotifToggle.streakReminders, value, needsSignIn: !app_state.prismUser.loggedIn),
               ),
             ],
           ),

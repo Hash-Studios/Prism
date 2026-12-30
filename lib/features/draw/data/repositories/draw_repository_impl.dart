@@ -119,7 +119,7 @@ class DrawRepositoryImpl implements DrawRepository {
 
   @override
   Future<Result<int>> fetchMyTickets(String weekKey, String uid) async {
-    final String ownerAtStart = app_state.prismUser.loggedIn ? app_state.prismUser.id : '';
+    final String ownerAtStart = app_state.prismUser.hasAccount ? app_state.prismUser.id : '';
     if (ownerAtStart.isEmpty || uid != ownerAtStart) {
       return Result.error(const ServerFailure("Couldn't load your tickets: account is not the active owner."));
     }
@@ -220,7 +220,7 @@ class DrawRepositoryImpl implements DrawRepository {
   }
 
   static bool _isTicketRequestCurrent(String uid, int generation) =>
-      app_state.prismUser.loggedIn && app_state.prismUser.id == uid && (_ticketGenerations[uid] ?? 0) == generation;
+      app_state.prismUser.hasAccount && app_state.prismUser.id == uid && (_ticketGenerations[uid] ?? 0) == generation;
 
   static Map<String, Object?> _drawToMap(DrawEntity draw) => <String, Object?>{
     'weekKey': draw.weekKey,

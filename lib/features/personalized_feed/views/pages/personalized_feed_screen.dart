@@ -513,7 +513,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     });
   }
 
-  bool _showsSignIn(HomeFeedChip chip) => chip == HomeFeedChip.following && !app_state.prismUser.loggedIn;
+  bool _showsSignIn(HomeFeedChip chip) => chip == HomeFeedChip.following && !app_state.prismUser.hasAccount;
 
   static bool _isOnlyStarters(List<FeedItemEntity> rawItems, List<FeedItemEntity> visibleItems) =>
       visibleItems.isEmpty && rawItems.isNotEmpty && rawItems.every(BundledWallpapers.isStarter);
@@ -934,6 +934,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
           return <Widget>[
             SliverToBoxAdapter(
               child: SignInPrompt(
+                needsAccount: true,
                 feature: context.l10n.accountFollowing,
                 onSignInTapped: () => unawaited(
                   analytics.track(

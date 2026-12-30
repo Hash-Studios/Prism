@@ -83,7 +83,7 @@ class UserSummaryTile extends StatelessWidget {
             ),
           ),
           // Hidden for the viewer's own account and when signed out.
-          if (!isOwnAccount && app_state.prismUser.loggedIn) ...<Widget>[
+          if (!isOwnAccount && app_state.prismUser.hasAccount) ...<Widget>[
             const SizedBox(width: PrismSpace.sm),
             _FollowPill(user: user, source: source),
           ],

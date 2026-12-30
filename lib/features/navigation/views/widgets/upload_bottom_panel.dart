@@ -213,8 +213,8 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
 
   Future<void> _onWallpaperTap(WallKind kind) async {
     if (_picking) return;
-    final bool wasSignedIn = app_state.prismUser.loggedIn;
-    if (!await requireSignedInAction(context, triggerSource: 'upload_panel') || !mounted) return;
+    final bool wasSignedIn = app_state.prismUser.hasAccount;
+    if (!await requireAccountAction(context, triggerSource: 'upload_panel') || !mounted) return;
     _picking = true;
     try {
       if (!wasSignedIn && !app_state.prismUser.premium) {

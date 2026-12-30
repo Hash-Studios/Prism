@@ -29,7 +29,7 @@ Future<void> showFollowToastWithSimilarOffer(
     action: (
       label: label,
       onPressed: () async {
-        if (!app_state.prismUser.loggedIn || app_state.prismUser.id != viewer) return;
+        if (!app_state.prismUser.hasAccount || app_state.prismUser.id != viewer) return;
         if (!context.mounted) return;
         analytics.track(SimilarCreatorsShownEvent(creatorId: uid, count: offered.length));
         await showSimilarCreatorsSheet(context, name: name, creators: offered);

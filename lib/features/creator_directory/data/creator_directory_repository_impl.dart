@@ -46,7 +46,7 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
   static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
       (await appFunctions.httpsCallable(name).call<Object?>(data)).data;
 
-  String get _viewer => app_state.prismUser.loggedIn ? app_state.prismUser.id : '';
+  String get _viewer => app_state.prismUser.hasAccount ? app_state.prismUser.id : '';
 
   bool _sameViewer(String viewer) => viewer.isNotEmpty && _viewer == viewer;
 

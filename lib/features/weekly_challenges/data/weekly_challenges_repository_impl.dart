@@ -36,7 +36,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
   final Map<String, _CachedWall> _approvedWallCache = <String, _CachedWall>{};
   final Map<String, Future<PrismWallpaper?>> _inFlightWalls = <String, Future<PrismWallpaper?>>{};
 
-  String get _viewerUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+  String get _viewerUid => app_state.prismUser.hasAccount ? app_state.prismUser.id.trim() : '';
 
   void _invalidateChallenge(String challengeId) {
     _detailCache.removeWhere((String key, _) => key.contains('|$challengeId|'));

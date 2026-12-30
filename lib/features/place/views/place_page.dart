@@ -41,7 +41,7 @@ class PlacePage extends StatelessWidget {
         body: GlintState(kind: GlintStateKind.nothingNew, title: context.l10n.placeRefusedDisabled),
       );
     }
-    final String uid = app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+    final String uid = app_state.prismUser.hasAccount ? app_state.prismUser.id.trim() : '';
     final bool frozenOnly = source == 'drops' || source == 'push' || source == 'inbox';
     return BlocProvider<PlaceCubit>(
       create: (_) => PlaceCubit(getIt<PlaceRepository>(), uid: uid, frozenOnly: frozenOnly)..load(),

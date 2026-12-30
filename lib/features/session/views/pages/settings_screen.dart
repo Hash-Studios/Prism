@@ -247,7 +247,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       analytics.track(
         SettingsActionTappedEvent(
           action: action,
-          isSignedIn: app_state.prismUser.loggedIn,
+          isSignedIn: app_state.prismUser.hasAccount,
           sourceContext: 'settings_screen',
         ),
       ),
@@ -1335,7 +1335,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final bool loggedIn = app_state.prismUser.loggedIn;
+    final bool hasAccount = app_state.prismUser.hasAccount;
     return PrismPage(
       title: context.l10n.accountSettings,
       body: Stack(
@@ -1347,7 +1347,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 onSignIn: _signIn,
                 onOpenProfile: _tap(() => context.router.push(ProfileRoute(profileIdentifier: app_state.prismUser.id))),
               ),
-              if (loggedIn) _group(context.l10n.accountAccount, <Widget>[..._accountRows(), ..._sessionRows()]),
+              if (hasAccount) _group(context.l10n.accountAccount, <Widget>[..._accountRows(), ..._sessionRows()]),
               _group(context.l10n.accountAppearance, _appearanceRows()),
               if (_isAndroid || _iosShortcuts || _iosWidgets)
                 _group(context.l10n.accountPersonalise, _personaliseRows()),

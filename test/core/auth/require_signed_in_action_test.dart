@@ -67,4 +67,24 @@ void main() {
     reply.complete(true);
     expect(await action, isFalse);
   });
+
+  testWidgets('a nameless session is enough for private actions, not for what other people see', (tester) async {
+    final context = await mount(tester);
+    app_state.prismUser = profileUser()..nameless = true;
+    var prompts = 0;
+    signedInActionSignIn = (_) async {
+      prompts++;
+      return true;
+    };
+    expect(await requireSignedInAction(context), isTrue);
+    expect(prompts, 0);
+    expect(await requireAccountAction(context), isFalse, reason: 'Still nameless after the sheet');
+    expect(prompts, 1);
+
+    signedInActionSignIn = (_) async {
+      app_state.prismUser = profileUser();
+      return true;
+    };
+    expect(await requireAccountAction(context), isTrue);
+  });
 }

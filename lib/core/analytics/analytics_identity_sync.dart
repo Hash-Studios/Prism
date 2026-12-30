@@ -40,6 +40,7 @@ class AnalyticsIdentitySync {
     required String subscriptionTier,
     required bool isPremium,
     required String sourceTag,
+    bool nameless = false,
     bool Function()? isCurrent,
   }) {
     final _AnalyticsIdentityState state = _AnalyticsIdentityState.fromRaw(
@@ -47,6 +48,7 @@ class AnalyticsIdentitySync {
       userId: userId,
       subscriptionTier: subscriptionTier,
       isPremium: isPremium,
+      nameless: nameless,
     );
 
     final int generation = _generation;
@@ -137,7 +139,7 @@ class AnalyticsIdentitySync {
     if (aborted()) return;
     await analytics.setUserProperty(name: AnalyticsUserProperty.isPremium.wireName, value: state.isPremium ? '1' : '0');
     if (aborted()) return;
-    await analytics.setUserProperty(name: AnalyticsUserProperty.loggedIn.wireName, value: '1');
+    await analytics.setUserProperty(name: AnalyticsUserProperty.loggedIn.wireName, value: state.nameless ? '0' : '1');
     if (aborted()) return;
     _lastAppliedState = state;
     _lastAppliedTo = analytics;
@@ -168,7 +170,7 @@ class AnalyticsIdentitySync {
         if (state.isIdentified) 'user_id': state.userId,
         'subscription_tier': state.subscriptionTier,
         'is_premium': state.isPremium ? 1 : 0,
-        'logged_in': state.isIdentified ? 1 : 0,
+        'logged_in': state.isIdentified && !state.nameless ? 1 : 0,
       },
     );
   }
@@ -180,6 +182,7 @@ class _AnalyticsIdentityState {
     required this.userId,
     required this.subscriptionTier,
     required this.isPremium,
+    this.nameless = false,
   });
 
   final bool isIdentified;
@@ -187,11 +190,15 @@ class _AnalyticsIdentityState {
   final String subscriptionTier;
   final bool isPremium;
 
+  /// Has an id, but the person has not signed in, so `logged_in` stays 0.
+  final bool nameless;
+
   factory _AnalyticsIdentityState.fromRaw({
     required bool loggedIn,
     required String userId,
     required String subscriptionTier,
     required bool isPremium,
+    bool nameless = false,
   }) {
     final String normalizedUserId = userId.trim();
     final String normalizedTier = subscriptionTier.trim().isEmpty ? 'free' : subscriptionTier.trim();
@@ -211,6 +218,7 @@ class _AnalyticsIdentityState {
       userId: normalizedUserId,
       subscriptionTier: normalizedTier,
       isPremium: isPremium,
+      nameless: nameless,
     );
   }
 
@@ -223,9 +231,10 @@ class _AnalyticsIdentityState {
         other.isIdentified == isIdentified &&
         other.userId == userId &&
         other.subscriptionTier == subscriptionTier &&
-        other.isPremium == isPremium;
+        other.isPremium == isPremium &&
+        other.nameless == nameless;
   }
 
   @override
-  int get hashCode => Object.hash(isIdentified, userId, subscriptionTier, isPremium);
+  int get hashCode => Object.hash(isIdentified, userId, subscriptionTier, isPremium, nameless);
 }

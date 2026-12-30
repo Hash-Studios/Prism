@@ -126,7 +126,7 @@ class DiscoverFolderCard extends StatelessWidget {
   Future<void> _report(BuildContext context) async {
     final FolderDiscoverCubit cubit = context.read<FolderDiscoverCubit>();
     final BuildContext reportContext = ModalRoute.of(context)?.subtreeContext ?? context;
-    if (!await requireSignedInAction(reportContext) || !reportContext.mounted || cubit.isClosed) return;
+    if (!await requireAccountAction(reportContext) || !reportContext.mounted || cubit.isClosed) return;
     await showContentReportSheet(
       reportContext,
       contentType: 'folder',
@@ -151,7 +151,7 @@ class _FollowButton extends StatelessWidget {
     final bool following = context.select<FolderDiscoverCubit, bool>((c) => c.state.followed.contains(folder.id));
     Future<void> onTap() async {
       final FolderDiscoverCubit cubit = context.read<FolderDiscoverCubit>();
-      if (!await requireSignedInAction(context)) return;
+      if (!await requireAccountAction(context)) return;
       // The cubit ignores a tap while the last one is still saving.
       if (cubit.state.busy.contains(folder.id)) return;
       final PublicFolderFailure? failure = await cubit.toggleFollow(folder);

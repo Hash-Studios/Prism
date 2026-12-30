@@ -70,6 +70,7 @@ class SessionRepositoryImpl implements SessionRepository {
     return SessionEntity(
       userId: _currentUser.id,
       loggedIn: _currentUser.loggedIn,
+      nameless: _currentUser.nameless,
       premium: _currentUser.premium,
       subscriptionTier: _currentUser.subscriptionTier,
     );

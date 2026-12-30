@@ -55,7 +55,7 @@ class ProfileCompletenessNudgeService {
 
   Future<void> maybeShowNudge(BuildContext context, {required String sourceContext}) async {
     final int session = _sessionNumber();
-    if (!app_state.prismUser.loggedIn) {
+    if (!app_state.prismUser.hasAccount) {
       return;
     }
 

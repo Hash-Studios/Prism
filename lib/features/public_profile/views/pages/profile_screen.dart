@@ -107,8 +107,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (!mounted) return;
     _onSessionChanged(app_state.prismUser);
     final int revision = _viewerRevision;
-    final bool wasSignedIn = app_state.prismUser.loggedIn;
-    if (!await requireSignedInAction(context) || !mounted) return;
+    final bool wasSignedIn = app_state.prismUser.hasAccount;
+    if (!await requireAccountAction(context) || !mounted) return;
     _onSessionChanged(app_state.prismUser);
     if (_viewerRevision != revision + (wasSignedIn ? 0 : 1)) return;
     await action(context, _profileBloc ??= getIt<PublicProfileBloc>());
@@ -219,7 +219,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
     // A guest has no profile of their own, so it asks them to sign in. Other users'
     // public profiles are readable without an account; their actions ask for sign-in.
-    if (!app_state.prismUser.loggedIn && _isOwnProfile) {
+    if (!app_state.prismUser.hasAccount && _isOwnProfile) {
       return PrismPage(
         title: context.l10n.accountProfile,
         actions: <Widget>[
@@ -232,7 +232,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             },
           ),
         ],
-        body: SignInPrompt(feature: _isOwnProfile ? context.l10n.accountYourProfile : context.l10n.accountProfiles),
+        body: SignInPrompt(
+          needsAccount: true,
+          feature: _isOwnProfile ? context.l10n.accountYourProfile : context.l10n.accountProfiles,
+        ),
       );
     }
     if (_isOwnProfile) {
@@ -937,7 +940,7 @@ class _ProfileChildState extends State<_ProfileChild> {
                             ),
                             onSelected: _onMenuSelected,
                             itemBuilder: (BuildContext context) => <PopupMenuEntry<_ProfileMenuAction>>[
-                              if (app_state.prismUser.loggedIn &&
+                              if (app_state.prismUser.hasAccount &&
                                   context.read<PublicProfileBloc>().state.walls.isNotEmpty)
                                 PopupMenuItem<_ProfileMenuAction>(
                                   value: _ProfileMenuAction.tip,

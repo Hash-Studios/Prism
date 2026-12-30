@@ -22,7 +22,7 @@ class CreatorFundRepositoryImpl implements CreatorFundRepository {
   static Future<Object?> _callable() async =>
       (await appFunctions.httpsCallable('getCreatorFundStatus').call<Object?>(<String, Object?>{})).data;
 
-  String get _viewerUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+  String get _viewerUid => app_state.prismUser.hasAccount ? app_state.prismUser.id.trim() : '';
 
   @override
   Future<CreatorFundStatus> load({bool forceRefresh = false}) {

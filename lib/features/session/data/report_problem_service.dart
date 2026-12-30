@@ -403,7 +403,7 @@ class ReportProblemService {
         device: parts[0],
         os: _readOs(),
         theme: theme,
-        signedIn: app_state.prismUser.loggedIn,
+        signedIn: app_state.prismUser.hasAccount,
         nowMicros: now.toUtc().microsecondsSinceEpoch,
         records: recent
             .map(
@@ -426,7 +426,7 @@ class ReportProblemService {
           device: parts[0],
           os: _readOs(),
           theme: theme,
-          signedIn: app_state.prismUser.loggedIn,
+          signedIn: app_state.prismUser.hasAccount,
         ),
         records: recent,
         now: now,

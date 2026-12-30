@@ -2,6 +2,7 @@
 
 import 'dart:async';
 
+import 'package:Prism/auth/nameless_session.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/constants/app_constants.dart';
@@ -25,8 +26,12 @@ void main() {
   setUp(() {
     AnalyticsRuntime.instance = FakeAppAnalytics();
     app_state.prismUser = createGuestPrismUser();
+    NamelessSession.startForTesting = () async => false;
   });
-  tearDown(AnalyticsRuntime.reset);
+  tearDown(() {
+    NamelessSession.reset();
+    AnalyticsRuntime.reset();
+  });
 
   Future<void> open(WidgetTester tester, {String? title}) async {
     await tester.pumpWidget(
@@ -55,6 +60,8 @@ void main() {
   testWidgets('without an action the sheet keeps its general title', (tester) async {
     await open(tester);
     expect(find.text('Sign in to Prism'), findsOneWidget);
+    // The first run no longer shows the terms, so the sheet has to.
+    expect(find.textContaining('By continuing you agree', findRichText: true), findsOneWidget);
   });
 
   testWidgets('Android tells people who joined with Apple where that account opens', (tester) async {

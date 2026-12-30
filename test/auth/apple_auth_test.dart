@@ -56,6 +56,8 @@ class _FailingReadFirestore extends FakeFirestoreClient {
 
 class _User extends Fake implements User {
   @override
+  bool get isAnonymous => false;
+  @override
   String get uid => 'apple-user';
   @override
   String? get email => 'user@example.com';

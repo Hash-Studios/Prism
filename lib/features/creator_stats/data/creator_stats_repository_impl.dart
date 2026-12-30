@@ -22,7 +22,7 @@ class CreatorStatsRepositoryImpl implements CreatorStatsRepository {
   static Future<Object?> _callable() async =>
       (await appFunctions.httpsCallable('getCreatorStats').call<Object?>(<String, Object?>{})).data;
 
-  String get _viewerUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+  String get _viewerUid => app_state.prismUser.hasAccount ? app_state.prismUser.id.trim() : '';
 
   @override
   Future<CreatorStats> fetch({bool forceRefresh = false}) {

@@ -109,27 +109,27 @@ void main() {
     'UserSearchRoute': RouteAccess.public,
     'ProfileRoute': RouteAccess.public,
 
-    'FollowersRoute': RouteAccess.account,
-    'FollowingListRoute': RouteAccess.account,
+    'FollowersRoute': RouteAccess.session,
+    'FollowingListRoute': RouteAccess.session,
     'CreatorsRoute': RouteAccess.public,
     'FoldersDiscoverRoute': RouteAccess.public,
     'FolderInviteRoute': RouteAccess.account,
-    'AiTabRoute': RouteAccess.account,
-    'DownloadWallpaperRoute': RouteAccess.account,
-    'WallpaperFilterRoute': RouteAccess.account,
-    'DeepLinkInputRoute': RouteAccess.account,
+    'AiTabRoute': RouteAccess.session,
+    'DownloadWallpaperRoute': RouteAccess.session,
+    'WallpaperFilterRoute': RouteAccess.session,
+    'DeepLinkInputRoute': RouteAccess.session,
     'ReviewPhotoPreviewRoute': RouteAccess.account,
     'UploadWallRoute': RouteAccess.account,
-    'QuickTileSettingsRoute': RouteAccess.account,
-    'AutoRotateRoute': RouteAccess.account,
-    'IosShortcutsGuideRoute': RouteAccess.account,
-    'WallpaperPositionRoute': RouteAccess.account,
-    'LiveWallpaperRoute': RouteAccess.account,
-    'DailyMomentRoute': RouteAccess.account,
-    'DailyChestRoute': RouteAccess.account,
-    'SpinWheelRoute': RouteAccess.account,
-    'ShopRoute': RouteAccess.account,
-    'LeaderboardRoute': RouteAccess.account,
+    'QuickTileSettingsRoute': RouteAccess.session,
+    'AutoRotateRoute': RouteAccess.session,
+    'IosShortcutsGuideRoute': RouteAccess.session,
+    'WallpaperPositionRoute': RouteAccess.session,
+    'LiveWallpaperRoute': RouteAccess.session,
+    'DailyMomentRoute': RouteAccess.session,
+    'DailyChestRoute': RouteAccess.session,
+    'SpinWheelRoute': RouteAccess.session,
+    'ShopRoute': RouteAccess.session,
+    'LeaderboardRoute': RouteAccess.session,
     'DrawRoute': RouteAccess.account,
 
     'FolderRoute': RouteAccess.public,
@@ -137,14 +137,14 @@ void main() {
     'RewardsTabRoute': RouteAccess.owner,
     'RewardsRoute': RouteAccess.owner,
     'CoinHistoryRoute': RouteAccess.owner,
-    'EditProfilePanelRoute': RouteAccess.owner,
-    'SharePrismRoute': RouteAccess.owner,
-    'BlockedAccountsRoute': RouteAccess.owner,
+    'EditProfilePanelRoute': RouteAccess.account,
+    'SharePrismRoute': RouteAccess.account,
+    'BlockedAccountsRoute': RouteAccess.account,
     'FavouriteWallpaperRoute': RouteAccess.owner,
     'DownloadRoute': RouteAccess.owner,
-    'EditWallRoute': RouteAccess.owner,
-    'CreatorStatsRoute': RouteAccess.owner,
-    'ReviewRoute': RouteAccess.owner,
+    'EditWallRoute': RouteAccess.account,
+    'CreatorStatsRoute': RouteAccess.account,
+    'ReviewRoute': RouteAccess.account,
     'NotificationRoute': RouteAccess.owner,
     'PrismWrappedRoute': RouteAccess.owner,
 
@@ -225,13 +225,13 @@ void main() {
     }
   });
 
-  test('guests can open public Folders, Discover and Creators; invites and relation lists need an account', () {
+  test('guests can open public Folders, Discover and Creators; relation lists need a session, invites an account', () {
     expect(routeAccess[FolderRoute.name], RouteAccess.public);
     expect(routeAccess[FoldersDiscoverRoute.name], RouteAccess.public);
     expect(routeAccess[CreatorsRoute.name], RouteAccess.public);
     expect(routeAccess[ProfileRoute.name], RouteAccess.public);
-    expect(routeAccess[FollowersRoute.name], RouteAccess.account);
-    expect(routeAccess[FollowingListRoute.name], RouteAccess.account);
+    expect(routeAccess[FollowersRoute.name], RouteAccess.session);
+    expect(routeAccess[FollowingListRoute.name], RouteAccess.session);
     expect(routeAccess[FolderInviteRoute.name], RouteAccess.account);
   });
 

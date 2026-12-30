@@ -7,7 +7,7 @@ String? get authenticatedUserId {
   final profile = app_state.prismUser;
   if (!profile.loggedIn || profile.id.trim().isEmpty || !FirebaseInit.hasDefaultApp) return null;
   final User? user = FirebaseAuth.instance.currentUser;
-  return user != null && !user.isAnonymous && user.uid == profile.id ? user.uid : null;
+  return user != null && user.isAnonymous == profile.nameless && user.uid == profile.id ? user.uid : null;
 }
 
 Future<String?> waitForAuthenticatedUserId() async {

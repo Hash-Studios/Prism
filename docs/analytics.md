@@ -25,7 +25,7 @@ Synced with deduplication by `lib/core/analytics/analytics_audience_sync.dart` (
 ### Identity & Billing (5)
 | Property | Wire Values / Buckets | Use in Mixpanel / GA4 |
 |---|---|---|
-| `logged_in` | `0`, `1` | Split signed-in members vs guest browsers |
+| `logged_in` | `0`, `1` | Split signed-in members vs everyone else. A nameless session has `0`, but it has a user id |
 | `is_premium` | `0`, `1` | Active Pro subscriber slice (including guest Pro) |
 | `subscription_tier` | `free`, `pro`, `lifetime` | Plan mix & LTV segmentation |
 | `trial_status` | `none`, `active`, `converted` (`converted` means premium without an active trial) | Trial-to-paid conversion & churn |
@@ -37,7 +37,7 @@ Synced with deduplication by `lib/core/analytics/analytics_audience_sync.dart` (
 | `install_cohort_week` | ISO UTC week, e.g. `2026-W52` (set-once) | Weekly retention cohorts |
 | `install_source` | Store / referral / campaign label (set-once) | Channel quality & ROAS |
 | `days_since_install_bkt` | `d0`, `d1_3`, `d4_7`, `d8_14`, `d15_30`, `d31_90`, `d91_180`, `d180_plus` | Lifecycle stage breakdown |
-| `auth_provider` | `google`, `apple`, `guest` | Auth method distribution |
+| `auth_provider` | `google`, `apple`, `nameless`, `guest` | Auth method distribution |
 | `app_locale` | BCP-47 tag (e.g. `en`, `es`, `hi`) | Localization priority & geo mix |
 
 ### Engagement & Churn (6)

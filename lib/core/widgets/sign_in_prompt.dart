@@ -8,10 +8,13 @@ import 'package:flutter/material.dart';
 /// allowed. Some reads/writes still require Firebase auth per firestore.rules
 /// (e.g. coin callables, usersV2 reads).
 class SignInPrompt extends StatelessWidget {
-  const SignInPrompt({required this.feature, this.onSignInTapped, super.key});
+  const SignInPrompt({required this.feature, this.onSignInTapped, this.needsAccount = false, super.key});
 
   /// Human-readable feature name, e.g. "streaks", "profiles", "search".
   final String feature;
+
+  /// True when a nameless session is not enough (`requireAccountAction`).
+  final bool needsAccount;
 
   /// Optional callback fired right before opening the sign-in flow.
   final VoidCallback? onSignInTapped;
@@ -36,7 +39,8 @@ class SignInPrompt extends StatelessWidget {
       // GlintState's PrismButton plays the tap haptic.
       onAction: () async {
         onSignInTapped?.call();
-        if (await requireSignedInAction(context) && context.mounted) _rebuildPage(context);
+        final bool signedIn = await (needsAccount ? requireAccountAction(context) : requireSignedInAction(context));
+        if (signedIn && context.mounted) _rebuildPage(context);
       },
     );
   }

@@ -101,7 +101,7 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
   }
 
   void _vote(WallRequestsCubit cubit, WallRequest request, WallRequestTab tab) {
-    if (!app_state.prismUser.loggedIn) {
+    if (!app_state.prismUser.hasAccount) {
       toasts.info(context.l10n.wallRequestSignIn);
       unawaited(
         googleSignInPopUp(context, () {

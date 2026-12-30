@@ -419,7 +419,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _searchByPhoto() async {
     final int pickGeneration = ++_photoPickGeneration;
     final PhotoSearchService photos = getIt<PhotoSearchService>();
-    final bool signedIn = app_state.prismUser.loggedIn;
+    final bool signedIn = app_state.prismUser.hasAccount;
     unawaited(
       analytics.track(PhotoSearchFunnelEvent(step: 'open', result: EventResultValue.success, signedIn: signedIn)),
     );
@@ -651,7 +651,7 @@ class _SearchScreenState extends State<SearchScreen> {
               PhotoSearchFunnelEvent(
                 step: 'results',
                 result: outcome,
-                signedIn: app_state.prismUser.loggedIn,
+                signedIn: app_state.prismUser.hasAccount,
                 latencyMs: durationMs,
                 searchId: searchId,
               ),

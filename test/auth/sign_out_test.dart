@@ -82,6 +82,8 @@ class _FakeUser extends Fake implements User {
   _FakeUser({this.uid = 'u1', this.email = 'user@example.com'});
 
   @override
+  bool get isAnonymous => false;
+  @override
   final String uid;
   @override
   final String? email;

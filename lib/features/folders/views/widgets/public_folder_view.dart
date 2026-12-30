@@ -113,7 +113,7 @@ class _PublicFolderViewState extends State<PublicFolderView> with WidgetsBinding
 
   Future<void> _toggleFollow() async {
     PrismHaptics.tap();
-    if (!await requireSignedInAction(context) || !mounted) return;
+    if (!await requireAccountAction(context) || !mounted) return;
     // The sign-in prompt can succeed before the session stream has reached this page.
     // Refresh the viewer-specific follow state before applying the tap.
     final String viewerId = app_state.prismUser.id;

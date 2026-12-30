@@ -126,7 +126,7 @@ Future<void> retryInitialUsername() async {
   final PrismUsersV2 user = app_state.prismUser;
   final String userId = user.id;
   bool isUnnamed() =>
-      app_state.prismUser.loggedIn && app_state.prismUser.id == userId && app_state.prismUser.username.isEmpty;
+      app_state.prismUser.hasAccount && app_state.prismUser.id == userId && app_state.prismUser.username.isEmpty;
   if (userId.isEmpty || !isUnnamed()) return;
   try {
     final String? stored = await firestoreClient.getById<String>(
@@ -179,6 +179,8 @@ Future<void> waitForSignInBootstraps() async {
 /// sync the FCM token and start the coins and purchases bootstrap.
 ///
 /// [syncProfile] gets a stored profile and returns the fields to copy into it from the provider.
+///
+/// A nameless [user] gets the same setup without a name, a username, follows or anything else that people see.
 Future<void> completeSignIn({
   required User user,
   required String displayName,
@@ -190,6 +192,7 @@ Future<void> completeSignIn({
   SignInSession? session,
 }) async {
   final SignInSession operation = session ?? SignInSession();
+  final bool nameless = user.isAnonymous;
   PrismUsersV2 owner = app_state.prismUser;
   operation.requireCurrent();
 
@@ -226,6 +229,7 @@ Future<void> completeSignIn({
       links: {},
       premium: false,
       loggedIn: true,
+      nameless: nameless,
       profilePhoto: photoUrl,
       badges: [],
       coins: 0,
@@ -234,16 +238,26 @@ Future<void> completeSignIn({
       coverPhoto: '',
     );
     operation.publish(owner);
-    await firestoreClient.setDoc(FirebaseCollections.usersV2, user.uid, <String, dynamic>{
-      ...owner.toJson(),
-      'usernameCandidate': sanitizeUsername(displayName),
-    }, sourceTag: '$sourceTagPrefix.create_user');
+    final Map<String, dynamic> document = owner.toJson();
+    if (nameless) {
+      // firestore.rules refuses these for a nameless account.
+      const <String>['name', 'username', 'profilePhoto', 'coverPhoto', 'bio', 'links'].forEach(document.remove);
+    } else {
+      document.remove('nameless');
+      document['usernameCandidate'] = sanitizeUsername(displayName);
+    }
+    await firestoreClient.setDoc(
+      FirebaseCollections.usersV2,
+      user.uid,
+      document,
+      sourceTag: '$sourceTagPrefix.create_user',
+    );
   }
   operation.requireCurrent();
   owner = app_state.prismUser;
 
   // Retry unfinished initial naming on the next sign-in too. A creation trigger may already have won.
-  if (owner.username.isEmpty) {
+  if (owner.username.isEmpty && !nameless) {
     await _claimInitialUsername(
       displayName,
       isCurrent: () => operation.isCurrent,
@@ -256,7 +270,7 @@ Future<void> completeSignIn({
   operation.requireCurrent();
   // Any account that was here before is a returning one. A guest who signs up from inside the app never finishes
   // onboarding on the server, so `onboardingV2.completed` alone would miss that account the next time.
-  if (existing != null && getIt.isRegistered<SettingsLocalDataSource>()) {
+  if (existing != null && !nameless && getIt.isRegistered<SettingsLocalDataSource>()) {
     try {
       await FirstWallpaperPaywall.disarm(getIt<SettingsLocalDataSource>());
     } catch (error, stackTrace) {
@@ -280,6 +294,7 @@ Future<void> completeSignIn({
     subscriptionTier: owner.subscriptionTier,
     isPremium: owner.premium,
     sourceTag: '$sourceTagPrefix.post_sign_in',
+    nameless: nameless,
     isCurrent: () => operation.isCurrent,
   );
   operation.requireCurrent();
@@ -307,8 +322,10 @@ Future<void> completeSignIn({
   }());
   unawaited(FcmTokenService.instance.syncToken(userId: user.uid, messaging: resolvedMessaging));
   FcmTokenService.instance.listenForTokenRefresh(userId: user.uid, messaging: resolvedMessaging);
-  unawaited(ReviewLiveActivitySync.start());
-  unawaited(existing == null ? StarterFollows.startForNewAccount(user.uid) : StarterFollows.resume(user.uid));
+  if (!nameless) {
+    unawaited(ReviewLiveActivitySync.start());
+    unawaited(existing == null ? StarterFollows.startForNewAccount(user.uid) : StarterFollows.resume(user.uid));
+  }
   Future<void> runBootstrap() async {
     operation.requireCurrent();
     final Future<void> favourites = _startFavouritesSync(user.uid);

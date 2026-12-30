@@ -724,6 +724,12 @@ enums:
       - wrong_account
       - requires_recent_login
       - error
+  - name: nameless_session_result
+    dart_type: NamelessSessionResultValue
+    values:
+      - success
+      - unavailable
+      - failure
   - name: sign_in_prompt_result
     dart_type: SignInPromptResultValue
     values:
@@ -3409,6 +3415,22 @@ events:
         required: false
   - id: onboarding_started
   - id: terms_accepted
+  - id: nameless_session
+    fields:
+      - name: source
+        key: source
+        type: string
+      - name: result
+        key: result
+        type: enum
+        enum: NamelessSessionResultValue
+      - name: reason
+        key: reason
+        type: string
+        required: false
+      - name: duration_ms
+        key: duration_ms
+        type: int
   - id: browse_as_guest_tapped
   - id: onboarding_step_completed
     fields:

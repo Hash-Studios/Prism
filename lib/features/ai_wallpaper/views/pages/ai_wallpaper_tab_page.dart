@@ -8,6 +8,7 @@ import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
@@ -32,7 +33,6 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/coins/coin_balance_chip.dart';
 import 'package:Prism/core/widgets/content_report/content_report_sheet.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
-import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/core/widgets/sign_in_prompt.dart';
@@ -565,16 +565,14 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     }
   }
 
-  void _promptSignIn() {
-    googleSignInPopUp(context, () {
-      if (mounted) _loadHistory();
-    });
+  Future<void> _promptSignIn() async {
+    if (await requireSignedInAction(context) && mounted) await _loadHistory();
   }
 
   bool _canStartGeneration() {
     if (_loadingGeneration || _confirmingFollowUp) return false;
     if (!_isLoggedIn) {
-      _promptSignIn();
+      unawaited(_promptSignIn());
       return false;
     }
     if (!_isRolloutEligible) {

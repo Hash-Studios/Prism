@@ -127,11 +127,11 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
     List<String> _legacyFollowingEmails,
     String currentWeekKey,
   ) async {
-    final String ownerAtStart = app_state.prismUser.loggedIn ? app_state.prismUser.id : '';
+    final String ownerAtStart = app_state.prismUser.hasAccount ? app_state.prismUser.id : '';
     final int generationAtStart = _friendGenerations[ownerAtStart] ?? 0;
     try {
       final String myId = ownerAtStart;
-      if (!app_state.prismUser.loggedIn || myId.isEmpty) {
+      if (!app_state.prismUser.hasAccount || myId.isEmpty) {
         return Result.error(const ServerFailure("Couldn't load your friends' ranks: account is not signed in."));
       }
       final List<String> followedUids = await _firestoreClient
@@ -159,7 +159,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
                     .toList(growable: false),
               _ => const <LeaderboardEntry>[],
             };
-      if (!app_state.prismUser.loggedIn ||
+      if (!app_state.prismUser.hasAccount ||
           app_state.prismUser.id != myId ||
           (_friendGenerations[myId] ?? 0) != generationAtStart) {
         return Result.error(
@@ -170,7 +170,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
         ...publishedEntries.where((LeaderboardEntry e) => !e.isMe),
         if (myId.isNotEmpty) _myEntry(myId),
       ]..sort(_byXpThenUid);
-      if (!app_state.prismUser.loggedIn ||
+      if (!app_state.prismUser.hasAccount ||
           app_state.prismUser.id != myId ||
           (_friendGenerations[myId] ?? 0) != generationAtStart) {
         return Result.error(
@@ -188,7 +188,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
           });
         });
       } on Object {}
-      if (!app_state.prismUser.loggedIn ||
+      if (!app_state.prismUser.hasAccount ||
           app_state.prismUser.id != myId ||
           (_friendGenerations[myId] ?? 0) != generationAtStart) {
         return Result.error(
@@ -201,7 +201,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
       if (activeUid.isEmpty) {
         return Result.error(ServerFailure("Couldn't load your friends' ranks: $e"));
       }
-      if (!app_state.prismUser.loggedIn ||
+      if (!app_state.prismUser.hasAccount ||
           app_state.prismUser.id != activeUid ||
           (_friendGenerations[activeUid] ?? 0) != generationAtStart) {
         return Result.error(
@@ -214,7 +214,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
       } on Object {
         return Result.error(ServerFailure("Couldn't load your friends' ranks: $e"));
       }
-      if (!app_state.prismUser.loggedIn ||
+      if (!app_state.prismUser.hasAccount ||
           app_state.prismUser.id != activeUid ||
           (_friendGenerations[activeUid] ?? 0) != generationAtStart) {
         return Result.error(
@@ -303,7 +303,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
   }
 
   static bool _isFriendRequestCurrent(String uid, int generation) =>
-      app_state.prismUser.loggedIn && app_state.prismUser.id == uid && (_friendGenerations[uid] ?? 0) == generation;
+      app_state.prismUser.hasAccount && app_state.prismUser.id == uid && (_friendGenerations[uid] ?? 0) == generation;
 
   static Map<String, Object?> _toMap(LeaderboardEntry entry) => <String, Object?>{
     'uid': entry.uid,

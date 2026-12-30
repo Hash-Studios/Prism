@@ -79,6 +79,9 @@ class PrismUsersV2 {
   String profilePhoto;
   String bio;
   bool loggedIn;
+
+  /// The account the app made by itself. The person has not signed in with Google or Apple.
+  bool nameless;
   List<Badge> badges;
   List<String> subPrisms;
   int coins;
@@ -102,6 +105,7 @@ class PrismUsersV2 {
     required this.profilePhoto,
     required this.bio,
     required this.loggedIn,
+    this.nameless = false,
     required this.badges,
     required this.subPrisms,
     required this.coins,
@@ -113,6 +117,10 @@ class PrismUsersV2 {
     this.uploadsThisWeek = 0,
   });
 
+  /// Signed in with Google, Apple or email. What other people see, and what moves coins between people, needs this.
+  @JsonKey(includeToJson: false, includeFromJson: false)
+  bool get hasAccount => loggedIn && !nameless;
+
   factory PrismUsersV2.fromJson(Map<String, dynamic> json) => _$PrismUsersV2FromJson(json);
   factory PrismUsersV2.fromMapWithUser(Map<String, dynamic> raw, User user) {
     final data = _mapData(raw);
@@ -120,9 +128,9 @@ class PrismUsersV2 {
     final String tierValue = _resolveTierValue(premium: rawPremium, raw: data['subscriptionTier']);
     final bool premium = SubscriptionTier.fromValue(tierValue).isPaid || rawPremium;
     return PrismUsersV2(
-      name: (data['name'] ?? user.displayName).toString(),
-      username: sanitizeUsername((data['username'] ?? user.displayName).toString()),
-      email: (data['email'] ?? user.email).toString(),
+      name: (data['name'] ?? user.displayName ?? '').toString(),
+      username: sanitizeUsername((data['username'] ?? user.displayName ?? '').toString()),
+      email: (data['email'] ?? user.email ?? '').toString(),
       // The doc is keyed by the auth uid; its own "id" field can be blank or missing.
       id: user.uid,
       createdAt: data['createdAt'].toString(),
@@ -131,9 +139,10 @@ class PrismUsersV2 {
       links: _toStringMap(data['links']),
       followers: _toStringList(data['followers']),
       following: _toStringList(data['following']),
-      profilePhoto: (data['profilePhoto'] ?? user.photoURL).toString(),
+      profilePhoto: (data['profilePhoto'] ?? user.photoURL ?? '').toString(),
       bio: (data['bio'] ?? '').toString(),
       loggedIn: true,
+      nameless: user.isAnonymous,
       badges: _toBadgeList(data['badges']),
       subPrisms: _toStringList(data['subPrisms']),
       coins: data['coins'] as int? ?? 0,

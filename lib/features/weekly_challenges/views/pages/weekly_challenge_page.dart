@@ -109,7 +109,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
   }
 
   bool _signedIn() {
-    if (app_state.prismUser.loggedIn) return true;
+    if (app_state.prismUser.hasAccount) return true;
     toasts.info(context.l10n.challengeSignIn);
     unawaited(
       googleSignInPopUp(context, () {
@@ -376,7 +376,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                     if (detail.myEntryCount < _maxChallengeEntries) ...[
                       const SizedBox(height: PrismSpace.sm),
                       UploadLimitsNote(
-                        remainingFree: app_state.prismUser.loggedIn && !app_state.prismUser.premium
+                        remainingFree: app_state.prismUser.hasAccount && !app_state.prismUser.premium
                             ? _remainingFree
                             : null,
                         isExact: _serverUsed != null,

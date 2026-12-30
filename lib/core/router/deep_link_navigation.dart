@@ -27,7 +27,7 @@ import 'package:http/http.dart' as http;
 /// navigation to Rewards is never stalled on a Cloud Function RTT.
 Future<void> acceptReferralLink(String inviterId) async {
   await CoinsService.instance.setPendingReferralInviterId(inviterId);
-  if (app_state.prismUser.loggedIn) {
+  if (app_state.prismUser.hasAccount) {
     unawaited(
       CoinsService.instance
           .processPendingReferralIfEligible(inviterUserId: inviterId)
@@ -49,9 +49,9 @@ Future<void> acceptReferralLink(String inviterId) async {
 
 /// The welcome page already shows a saved invite. A toast over it would be gone before the person reaches Home.
 Future<void> _confirmReferralSaved() async {
-  if (!await DeepLinkStartupGate.whenStartupEnds() || app_state.prismUser.loggedIn) return;
+  if (!await DeepLinkStartupGate.whenStartupEnds() || app_state.prismUser.hasAccount) return;
   final l10n = await loadDeviceAppLocalizations();
-  if (app_state.prismUser.loggedIn) return;
+  if (app_state.prismUser.hasAccount) return;
   toasts.success(l10n.coreReferralSaved(CoinPolicy.referral), haptic: false);
 }
 

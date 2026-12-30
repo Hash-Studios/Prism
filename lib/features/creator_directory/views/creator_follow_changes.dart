@@ -10,7 +10,7 @@ class CreatorFollowChanges extends ChangeNotifier {
   int get version => _version;
 
   bool? following(String uid) =>
-      app_state.prismUser.loggedIn && _viewer == app_state.prismUser.id ? _following[uid] : null;
+      app_state.prismUser.hasAccount && _viewer == app_state.prismUser.id ? _following[uid] : null;
 
   /// Session scopes rebuild their buttons after this reset, so no build-time notification is needed.
   void resetForViewer(String viewer) {
@@ -21,7 +21,7 @@ class CreatorFollowChanges extends ChangeNotifier {
   }
 
   void record(String uid, bool following) {
-    if (!app_state.prismUser.loggedIn) return;
+    if (!app_state.prismUser.hasAccount) return;
     resetForViewer(app_state.prismUser.id);
     _following[uid] = following;
     _version++;

@@ -75,11 +75,11 @@ class _CreatorStatsPageState extends State<CreatorStatsPage> {
 
   @override
   Widget build(BuildContext context) => BlocSelector<SessionBloc, SessionState, String?>(
-    selector: (state) => state.session.loggedIn ? state.session.userId : null,
+    selector: (state) => state.session.hasAccount ? state.session.userId : null,
     builder: (context, owner) => owner == null
         ? PrismPage(
             title: context.l10n.statsTitle,
-            body: SignInPrompt(feature: context.l10n.statsTitle),
+            body: SignInPrompt(needsAccount: true, feature: context.l10n.statsTitle),
           )
         : MultiBlocProvider(
             key: ValueKey(owner),
@@ -762,7 +762,7 @@ class _WallStatsPageState extends State<WallStatsPage> {
 
   @override
   Widget build(BuildContext context) => BlocSelector<SessionBloc, SessionState, String?>(
-    selector: (state) => state.session.loggedIn ? state.session.userId : null,
+    selector: (state) => state.session.hasAccount ? state.session.userId : null,
     builder: (context, owner) => owner != widget.ownerUid
         ? PrismPage(
             title: context.l10n.statsTitle,

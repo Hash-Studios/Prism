@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show AppLifecycleState;
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/auth/nameless_session.dart';
 import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
@@ -313,7 +314,7 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
     );
     // A signed-in user who left onboarding part way resumes after sign-in.
     if (!emit.isDone &&
-        app_state.prismUser.loggedIn &&
+        app_state.prismUser.hasAccount &&
         state.step == OnboardingV2Step.auth &&
         !state.isAuthLoading &&
         !state.completionFailed &&
@@ -593,6 +594,8 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
           stackTrace: stackTrace,
         );
       }
+      // The picks are stored now, so the account that this makes takes them along.
+      if (NamelessSession.canStart) unawaited(NamelessSession.ensure(source: 'welcome'));
       if (isClosed) return;
       unawaited(
         analytics.track(

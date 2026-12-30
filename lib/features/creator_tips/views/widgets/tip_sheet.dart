@@ -25,7 +25,7 @@ const List<int> tipAmounts = <int>[10, 25, 50];
 bool canTipCreator(String? creatorUid, BlockedCreators blockedCreators) {
   final String uid = creatorUid?.trim() ?? '';
   final String viewer = app_state.prismUser.id.trim();
-  return app_state.prismUser.loggedIn &&
+  return app_state.prismUser.hasAccount &&
       viewer.isNotEmpty &&
       uid.isNotEmpty &&
       uid != viewer &&

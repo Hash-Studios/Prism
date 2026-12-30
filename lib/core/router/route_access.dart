@@ -9,10 +9,13 @@ enum RouteAccess {
   /// need an account still ask for sign-in with `requireSignedInAction`.
   public,
 
-  /// Any signed-in account.
+  /// Anyone with a session, also a nameless one (`NamelessSession`). The guard makes one when there is none.
+  session,
+
+  /// An account from Google, Apple or email: the page is about what other people see.
   account,
 
-  /// The signed-in user's own data. The guard needs an account; the rules and the page check the owner.
+  /// The person's own data. The guard needs a session; the rules and the page check the owner.
   owner,
 
   /// Admins only. The route also keeps its `AdminGuard`.
@@ -63,39 +66,39 @@ const Map<String, RouteAccess> routeAccess = <String, RouteAccess>{
   // A guest sees the favourites and history on this device. The Folders and Downloads tabs show a sign-in prompt.
   LibraryRoute.name: RouteAccess.public,
 
-  // profiles/*/followers and profiles/*/following need sign-in.
-  FollowersRoute.name: RouteAccess.account,
-  FollowingListRoute.name: RouteAccess.account,
+  // profiles/*/followers and profiles/*/following need a session.
+  FollowersRoute.name: RouteAccess.session,
+  FollowingListRoute.name: RouteAccess.session,
   FolderInviteRoute.name: RouteAccess.account,
-  AiTabRoute.name: RouteAccess.account,
-  DownloadWallpaperRoute.name: RouteAccess.account,
-  WallpaperFilterRoute.name: RouteAccess.account,
-  DeepLinkInputRoute.name: RouteAccess.account,
+  AiTabRoute.name: RouteAccess.session,
+  DownloadWallpaperRoute.name: RouteAccess.session,
+  WallpaperFilterRoute.name: RouteAccess.session,
+  DeepLinkInputRoute.name: RouteAccess.session,
   ReviewPhotoPreviewRoute.name: RouteAccess.account,
   UploadWallRoute.name: RouteAccess.account,
-  QuickTileSettingsRoute.name: RouteAccess.account,
-  AutoRotateRoute.name: RouteAccess.account,
-  IosShortcutsGuideRoute.name: RouteAccess.account,
-  WallpaperPositionRoute.name: RouteAccess.account,
-  LiveWallpaperRoute.name: RouteAccess.account,
-  DailyMomentRoute.name: RouteAccess.account,
-  DailyChestRoute.name: RouteAccess.account,
-  SpinWheelRoute.name: RouteAccess.account,
-  ShopRoute.name: RouteAccess.account,
-  LeaderboardRoute.name: RouteAccess.account,
+  QuickTileSettingsRoute.name: RouteAccess.session,
+  AutoRotateRoute.name: RouteAccess.session,
+  IosShortcutsGuideRoute.name: RouteAccess.session,
+  WallpaperPositionRoute.name: RouteAccess.session,
+  LiveWallpaperRoute.name: RouteAccess.session,
+  DailyMomentRoute.name: RouteAccess.session,
+  DailyChestRoute.name: RouteAccess.session,
+  SpinWheelRoute.name: RouteAccess.session,
+  ShopRoute.name: RouteAccess.session,
+  LeaderboardRoute.name: RouteAccess.session,
   DrawRoute.name: RouteAccess.account,
 
   RewardsTabRoute.name: RouteAccess.owner,
   RewardsRoute.name: RouteAccess.owner,
   CoinHistoryRoute.name: RouteAccess.owner,
-  EditProfilePanelRoute.name: RouteAccess.owner,
-  SharePrismRoute.name: RouteAccess.owner,
-  BlockedAccountsRoute.name: RouteAccess.owner,
+  EditProfilePanelRoute.name: RouteAccess.account,
+  SharePrismRoute.name: RouteAccess.account,
+  BlockedAccountsRoute.name: RouteAccess.account,
   FavouriteWallpaperRoute.name: RouteAccess.owner,
   DownloadRoute.name: RouteAccess.owner,
-  EditWallRoute.name: RouteAccess.owner,
-  CreatorStatsRoute.name: RouteAccess.owner,
-  ReviewRoute.name: RouteAccess.owner,
+  EditWallRoute.name: RouteAccess.account,
+  CreatorStatsRoute.name: RouteAccess.account,
+  ReviewRoute.name: RouteAccess.account,
   NotificationRoute.name: RouteAccess.owner,
   PrismWrappedRoute.name: RouteAccess.owner,
 

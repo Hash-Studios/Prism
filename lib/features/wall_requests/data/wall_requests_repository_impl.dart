@@ -20,7 +20,7 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
   final Map<String, _CachedWallRequests> _cache = <String, _CachedWallRequests>{};
   final Map<String, Future<List<WallRequest>>> _inFlight = <String, Future<List<WallRequest>>>{};
 
-  String get _viewerUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+  String get _viewerUid => app_state.prismUser.hasAccount ? app_state.prismUser.id.trim() : '';
 
   int _generation = 0;
 

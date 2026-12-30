@@ -359,8 +359,8 @@ Future<bool> createUserDynamicLink(
   required AppLocalizations l10n,
 }) async {
   if (context == null) {
-    if (!app_state.prismUser.loggedIn) return false;
-  } else if (!await requireSignedInAction(context) || !context.mounted) {
+    if (!app_state.prismUser.hasAccount) return false;
+  } else if (!await requireAccountAction(context) || !context.mounted) {
     return false;
   }
   final String userId = app_state.prismUser.id;
@@ -389,7 +389,7 @@ Future<bool> createUserDynamicLink(
       },
     );
 
-    if (!app_state.prismUser.loggedIn || app_state.prismUser.id != userId || (context != null && !context.mounted)) {
+    if (!app_state.prismUser.hasAccount || app_state.prismUser.id != userId || (context != null && !context.mounted)) {
       return false;
     }
     await ShareService.shareText(text: l10n.coreShareProfileClipboard(link), context: context);

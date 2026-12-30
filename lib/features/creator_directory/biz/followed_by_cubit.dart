@@ -17,7 +17,7 @@ class FollowedByCubit extends Cubit<FollowedBy?> {
     final int load = ++_load;
     emit(null);
     final String viewer = app_state.prismUser.id;
-    if (!app_state.prismUser.loggedIn || creatorUid.isEmpty || creatorUid == viewer) {
+    if (!app_state.prismUser.hasAccount || creatorUid.isEmpty || creatorUid == viewer) {
       emit(FollowedBy.none);
       return;
     }
@@ -26,6 +26,6 @@ class FollowedByCubit extends Cubit<FollowedBy?> {
       result = await _repository.followedBy(creatorUid);
     } catch (_) {}
     if (isClosed || load != _load) return;
-    emit(app_state.prismUser.loggedIn && app_state.prismUser.id == viewer ? result : FollowedBy.none);
+    emit(app_state.prismUser.hasAccount && app_state.prismUser.id == viewer ? result : FollowedBy.none);
   }
 }

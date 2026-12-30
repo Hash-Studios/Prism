@@ -35,7 +35,7 @@ class _SharePrismScreenState extends State<SharePrismScreen> {
   bool _failed = false;
   bool _startedInitialLinkLoad = false;
 
-  bool get _signedIn => app_state.prismUser.loggedIn && app_state.prismUser.id.isNotEmpty;
+  bool get _signedIn => app_state.prismUser.hasAccount && app_state.prismUser.id.isNotEmpty;
 
   @override
   void didChangeDependencies() {
@@ -143,7 +143,7 @@ class _SharePrismScreenState extends State<SharePrismScreen> {
   }
 
   Future<bool> _authorizeLink() async {
-    if (!await requireSignedInAction(context) || !mounted) return false;
+    if (!await requireAccountAction(context) || !mounted) return false;
     if (_linkOwner != app_state.prismUser.id) await _loadLink();
     return mounted && _signedIn && _linkOwner == app_state.prismUser.id && link.isNotEmpty;
   }

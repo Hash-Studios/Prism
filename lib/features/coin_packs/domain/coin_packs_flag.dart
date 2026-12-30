@@ -24,5 +24,5 @@ class CoinPacksFlag {
   }
 
   /// True when the flag is on and a signed-in user is present. Guests never see a buy entry.
-  static bool get available => enabled && app_state.prismUser.loggedIn && app_state.prismUser.id.isNotEmpty;
+  static bool get available => enabled && app_state.prismUser.hasAccount && app_state.prismUser.id.isNotEmpty;
 }

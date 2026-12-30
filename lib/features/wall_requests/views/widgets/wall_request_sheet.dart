@@ -99,7 +99,7 @@ class _WallRequestSheetBodyState extends State<WallRequestSheetBody> {
 
   @override
   Widget build(BuildContext context) {
-    if (!app_state.prismUser.loggedIn) return _signedOut(context);
+    if (!app_state.prismUser.hasAccount) return _signedOut(context);
     return BlocListener<WallRequestSheetCubit, WallRequestSheetState>(
       listener: (BuildContext context, WallRequestSheetState state) {
         if (state is WallRequestSheetDuplicate && _trackedDuplicateId != state.request.id) {

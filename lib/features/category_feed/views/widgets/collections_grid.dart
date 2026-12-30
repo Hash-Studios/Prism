@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
-import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/data/collections/provider/collections_without_provider.dart' as c_data;
@@ -57,9 +57,9 @@ class _CollectionsGridState extends State<CollectionsGrid> {
           ),
         ),
       );
-      googleSignInPopUp(context, () {
+      if (await requireSignedInAction(context) && mounted) {
         unawaited(_handleCollectionTap(isPremium: isPremium, collectionName: normalizedCollectionName));
-      });
+      }
       return;
     }
 

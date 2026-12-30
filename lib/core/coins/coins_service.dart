@@ -2470,7 +2470,8 @@ class CoinsService with WidgetsBindingObserver {
   }
 
   Future<CoinMutationResult> _claimPendingReferral() async {
-    if (!_canMutateCoins()) {
+    // Invite coins need a real account. The invite waits on this phone until the person signs in.
+    if (!_canMutateCoins() || app_state.prismUser.nameless) {
       if (pendingReferralInviterId?.isNotEmpty ?? false) {
         analytics.track(const ReferralResultEvent(outcome: 'ineligible', role: 'referee', reason: 'not_logged_in'));
       }

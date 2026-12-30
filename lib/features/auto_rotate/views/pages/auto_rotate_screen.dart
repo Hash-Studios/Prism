@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -11,7 +12,6 @@ import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
-import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/categories/category_definition.dart';
 import 'package:Prism/features/auto_rotate/biz/bloc/auto_rotate_bloc.j.dart';
@@ -370,7 +370,7 @@ class _ProPromptState extends State<_ProPrompt> {
     }
     if (!app_state.prismUser.loggedIn) {
       unawaited(analytics.track(const AutoRotatePassActionEvent(action: AutoRotatePassActionKindValue.signInPrompted)));
-      googleSignInPopUp(context, () => unawaited(_buyPass(fromSignIn: true)));
+      if (await requireSignedInAction(context) && mounted) unawaited(_buyPass(fromSignIn: true));
       return;
     }
     if (_buying) return;
@@ -449,11 +449,11 @@ class _ProPromptState extends State<_ProPrompt> {
                   unawaited(
                     analytics.track(const AutoRotatePassActionEvent(action: AutoRotatePassActionKindValue.proTapped)),
                   );
-                  if (!app_state.prismUser.loggedIn) {
-                    googleSignInPopUp(context, () => _presentAutoRotatePaywall(context));
-                  } else {
-                    _presentAutoRotatePaywall(context);
-                  }
+                  unawaited(
+                    requireSignedInAction(context).then((bool ready) {
+                      if (ready && context.mounted) _presentAutoRotatePaywall(context);
+                    }),
+                  );
                 },
               ),
             ],

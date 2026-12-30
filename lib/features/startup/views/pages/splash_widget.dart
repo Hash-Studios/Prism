@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import 'package:Prism/auth/nameless_session.dart';
 import 'package:Prism/core/auth/guest_browsing_policy.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
@@ -15,6 +17,7 @@ import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart
 import 'package:Prism/features/startup/biz/bloc/startup_bloc.j.dart';
 import 'package:Prism/features/startup/views/pages/old_version_screen.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/logger/logger.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -102,7 +105,26 @@ class _SplashWidgetState extends State<SplashWidget> {
     });
   }
 
-  void _performPostBootstrapNavigation(BuildContext context, {bool alreadyClaimed = false}) {
+  static const Duration _namelessWait = Duration(seconds: 4);
+
+  /// Opens a new install straight on the wallpapers. Sign-out and account deletion store `onboardedNew` as false, so
+  /// those people still get the welcome page, where they can sign in to another account.
+  Future<bool> _startNameless() async {
+    if (app_state.prismUser.loggedIn || _settingsLocal.get<bool?>(OnboardingV2Keys.onboardedNew) != null) return false;
+    final bool ready = await NamelessSession.ensure(
+      source: 'first_run',
+    ).timeout(_namelessWait, onTimeout: () => false).catchError((Object _) => false);
+    if (!ready) return false;
+    try {
+      await _settingsLocal.set(OnboardingV2Keys.onboardedNew, true);
+      await FirstWallpaperPaywall.arm(_settingsLocal);
+    } catch (error, stackTrace) {
+      logger.w('Could not store the first run.', tag: 'Startup', error: error, stackTrace: stackTrace);
+    }
+    return true;
+  }
+
+  Future<void> _performPostBootstrapNavigation(BuildContext context, {bool alreadyClaimed = false}) async {
     if (!alreadyClaimed) {
       if (_navigated) {
         return;
@@ -124,7 +146,9 @@ class _SplashWidgetState extends State<SplashWidget> {
       v2Enabled: v2Enabled,
       guestBrowsingAllowed: guestBrowsingAllowed,
     );
-    if (showOnboarding) {
+    final bool startedNameless = showOnboarding && !effectiveDebugForce && await _startNameless();
+    if (!context.mounted) return;
+    if (showOnboarding && !startedNameless) {
       _debugOnboardingShownThisSession = true;
       if (!kReleaseMode) {
         PerformanceProbe.emit(

@@ -30,7 +30,7 @@ class _CreatorDirectorySessionScopeState extends State<CreatorDirectorySessionSc
   int _revision = 0;
   late PublicProfileBloc _followBloc;
 
-  static String get _currentViewer => app_state.prismUser.loggedIn ? app_state.prismUser.id : '';
+  static String get _currentViewer => app_state.prismUser.hasAccount ? app_state.prismUser.id : '';
 
   @override
   void initState() {
@@ -39,7 +39,7 @@ class _CreatorDirectorySessionScopeState extends State<CreatorDirectorySessionSc
     _followBloc = getIt<PublicProfileBloc>();
     if (getIt.isRegistered<SessionRepository>()) {
       _sessionChanges = getIt<SessionRepository>().watchCurrentUser().listen((PrismUsersV2 user) {
-        final String viewer = user.loggedIn ? user.id : '';
+        final String viewer = user.hasAccount ? user.id : '';
         if (viewer == _viewer) return;
         _setViewer(viewer);
       });
@@ -68,11 +68,11 @@ class _CreatorDirectorySessionScopeState extends State<CreatorDirectorySessionSc
   Future<PublicProfileBloc?> _signInForFollow() async {
     final int revision = _revision;
     final bool guest = _viewer.isEmpty;
-    if (!mounted || !await requireSignedInAction(context)) return null;
+    if (!mounted || !await requireAccountAction(context)) return null;
     // Sign-in can finish before the session stream publishes its already-updated current user.
     _setViewer(_currentViewer);
     final bool sameAction = _revision == revision || (guest && _revision == revision + 1);
-    return mounted && sameAction && app_state.prismUser.loggedIn ? _followBloc : null;
+    return mounted && sameAction && app_state.prismUser.hasAccount ? _followBloc : null;
   }
 
   @override

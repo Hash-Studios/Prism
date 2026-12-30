@@ -95,7 +95,7 @@ class AuthNavigationContinuation {
         _authWasVisible = true;
         return;
       }
-      if (app_state.prismUser.loggedIn) {
+      if (app_state.prismUser.hasAccount) {
         _authWasVisible = true;
         _flush();
         return;
@@ -138,7 +138,7 @@ class AuthNavigationContinuation {
       return;
     }
     if (!_authWasVisible || isStartingUp(_router)) return;
-    if (!app_state.prismUser.loggedIn) {
+    if (!app_state.prismUser.hasAccount) {
       cancel();
       return;
     }

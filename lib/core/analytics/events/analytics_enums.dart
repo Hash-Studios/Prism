@@ -756,6 +756,14 @@ enum AccountDeleteFailReasonValue {
   String get wireValue => _snakeCase(name);
 }
 
+enum NamelessSessionResultValue {
+  success,
+  unavailable,
+  failure;
+
+  String get wireValue => _snakeCase(name);
+}
+
 enum SignInPromptResultValue {
   signedIn,
   dismissed,

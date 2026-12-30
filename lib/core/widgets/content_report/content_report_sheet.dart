@@ -8,6 +8,7 @@ import 'package:Prism/core/content_reports/content_report_repository.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -65,7 +66,11 @@ Future<void> showContentReportSheet(
   if (!context.mounted) {
     return;
   }
-  if (!FirebaseInit.hasDefaultApp || FirebaseAuth.instance.currentUser == null) {
+  // The server takes reports about public content from real accounts only.
+  final bool ownContent = const <String>{'aiGeneration', 'photoJob'}.contains(contentType);
+  if (!FirebaseInit.hasDefaultApp ||
+      FirebaseAuth.instance.currentUser == null ||
+      (app_state.prismUser.nameless && !ownContent)) {
     toasts.error(context.l10n.coreSignInToReportContent);
     googleSignInPopUp(context, () {
       if (!context.mounted) return;
