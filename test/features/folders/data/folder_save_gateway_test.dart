@@ -6,6 +6,7 @@ import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/pending_download.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -252,6 +253,8 @@ void main() {
       getIt.registerSingleton<FirestoreClient>(firestore);
       addTearDown(() => getIt.unregister<FirestoreClient>());
       addTearDown(EconomyConfig.resetForTest);
+      final DurableJsonStore configStore = DurableJsonStore('economy_config');
+      EconomyConfig.setStoreForTest(configStore);
       backend.originalAssets['dearer'] = (premium: false, coins: 12);
       backend.onCall = (name, parameters) async => <String, Object>{
         'success': false,
@@ -264,6 +267,9 @@ void main() {
       final int oldPrice = gateway.account().price;
       final FolderWallOutcome result = await gateway.save(item, album: 'Night', maxCoins: oldPrice);
       await pumpEventQueue(times: 50);
+      // The refresh saves the new prices from an isolate. A read waits for that write, so it cannot land in the folder
+      // while tearDown deletes it.
+      await configStore.read('current');
 
       expect(result.failure, FolderSaveFailure.priceChanged);
       expect(oldPrice, 10);
