@@ -92,8 +92,8 @@ export const boostWall = onCall(
         response = {...base, reason: "boost_wall_not_approved"};
         return;
       }
-      const owner = str(wall.email).toLowerCase();
-      if (owner === "" || owner !== str(user.email).toLowerCase() || wall.origin === "studio") {
+      // Only the server sets creatorUid. The profile email is not proof of ownership.
+      if (wall.creatorUid !== uid || wall.origin === "studio") {
         throw new HttpsError("permission-denied", "boost_not_owner");
       }
       if (int((await tx.get(boostRef)).data()?.endsAt, 0) > nowMs) {
