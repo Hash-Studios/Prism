@@ -6,7 +6,9 @@ Why not keep everything on the phone: originals are private files that the serve
 
 ## State
 
-- The server is ready. **The Anonymous provider is off in Firebase, and must stay off until the app work and the merge below ship.**
+- The server and the app are ready, and both are off. **The Anonymous provider is off in Firebase, and must stay off until the merge below ships.**
+- `Env.namelessSession` (`--dart-define=NAMELESS_SESSION=true`) is off in every released build. Why: the provider is one switch for all versions. A version that cannot take a nameless account along at sign-in must never make one, or people lose their coins and favourites. Turn it on by default together with the merge.
+- Before that, measure the first open on a real phone. A refused request took more than 4 seconds on the simulator (30 December 2026), and the splash waits for it.
 - `functions/src/callerAccount.ts` tells a nameless caller from a real one. `isNameless` in `firestore.rules` and `isNamelessFirebaseClaim` in `infra/cloudflare/worker/src/firebase_auth.ts` are the same check. A linked account counts as real even when its token still says `anonymous`. Tests pin every token shape in all three places.
 - `functions/src/__tests__/callerAccess.test.ts` lists who may call each callable. A new callable fails the test until it has a row.
 
@@ -22,7 +24,7 @@ Why not keep everything on the phone: originals are private files that the serve
 
 ## App
 
-- `NamelessSession.ensure` (`lib/auth/nameless_session.dart`) makes the session. `completeSignIn` then does the same setup as for a real account, without a name, a username, follows or anything public. The provider in Firebase is the switch: while it is off, `ensure` answers false, asks no more until the next start, and the app asks for sign-in as before.
+- `NamelessSession.ensure` (`lib/auth/nameless_session.dart`) makes the session. `completeSignIn` then does the same setup as for a real account, without a name, a username, follows or anything public. While the provider is off, `ensure` answers false, asks no more until the next start, and the app asks for sign-in as before.
 - `PrismUsersV2.loggedIn` means "has a session", also a nameless one. `hasAccount` means "signed in with Google, Apple or email". Use `requireSignedInAction` for what is private to the person, and `requireAccountAction` for what other people see. Social pages treat a nameless person like a guest.
 - Routes: `RouteAccess.session` and `owner` let a nameless session in, `account` does not.
 - A new install waits up to 4 seconds on the splash for the session, then opens on Home. When it gets none, it shows the welcome page. `onboarded_v2_new` is stored as false after sign-out and account deletion, so those people get the welcome page and can pick another account. A guest from an older version gets a session in the background at the next start.

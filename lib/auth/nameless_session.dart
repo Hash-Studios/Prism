@@ -4,7 +4,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/auth/post_sign_in.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart';
-import 'package:Prism/core/debug/creator_stats_emulator.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/env/env.dart';
@@ -13,11 +12,11 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
-/// Makes the account that the person never sees (Firebase anonymous sign-in), so Prism works with no sign-in. Signing in
-/// with Google or Apple comes later, for the things in `docs/features/nameless-accounts.md`.
+/// Makes the account that the person never sees (Firebase anonymous sign-in), so Prism works with no sign-in. Signing
+/// in with Google or Apple comes later, for the things in `docs/features/nameless-accounts.md`.
 ///
-/// The Anonymous provider in Firebase is the switch. While it is off, [ensure] answers false and the app asks people to
-/// sign in, as before.
+/// `Env.namelessSession` turns it on for a build, and the Anonymous provider in Firebase for everyone. While one of
+/// them is off, [ensure] answers false and the app asks people to sign in, as before.
 // ignore: avoid_classes_with_only_static_members
 abstract final class NamelessSession {
   static const Duration _limit = Duration(seconds: 10);
@@ -46,7 +45,7 @@ abstract final class NamelessSession {
   }
 
   static bool get _allowed =>
-      authOverride != null || (!_turnedOff && !Env.localQa && !Env.skipFirebaseInit && !CreatorStatsEmulator.enabled);
+      !_turnedOff && (authOverride != null || (Env.namelessSession && !Env.localQa && !Env.skipFirebaseInit));
 
   /// False when a try is pointless now: the provider is off, or this build has no real Firebase.
   static bool get canStart => _allowed && (authOverride != null || FirebaseInit.hasDefaultApp);

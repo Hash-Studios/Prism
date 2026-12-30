@@ -183,13 +183,20 @@ void main() {
     auth.error = FirebaseAuthException(code: 'admin-restricted-operation');
 
     expect(await NamelessSession.ensure(source: 'test'), isFalse);
-    NamelessSession.authOverride = null;
     expect(NamelessSession.canStart, isFalse);
     expect(await NamelessSession.ensure(source: 'test'), isFalse);
 
     expect(auth.attempts, 1);
     expect(app_state.prismUser.loggedIn, isFalse);
     expect(results(), <String>['unavailable']);
+  });
+
+  test('a build without the switch never asks Firebase', () async {
+    NamelessSession.authOverride = null;
+    expect(NamelessSession.canStart, isFalse);
+    expect(await NamelessSession.ensure(source: 'test'), isFalse);
+    expect(auth.attempts, 0);
+    expect(results(), isEmpty);
   });
 
   test('two calls share one attempt', () async {
