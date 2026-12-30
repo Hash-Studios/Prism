@@ -662,6 +662,35 @@ void main() {
       expect(configures, 3);
     });
 
+    test('an unchanged answer still clears a check that startup marked as due again', () async {
+      final PurchasesService service = await launch();
+      expect(service.guestEntitlementCheckDue(), isFalse);
+
+      await service.keepCheckingGuestEntitlement();
+      await service.checkAndPersistPremium();
+      expect(service.guestEntitlementCheckDue(), isFalse);
+    });
+
+    test('starts RevenueCat early while the check is due, before anything asks for it', () async {
+      final PurchasesService service = buildService(
+        apiKey: () => 'test-key',
+        configurePurchases: (_) async => configures++,
+      );
+      await service.configureEarly();
+      expect(configures, 1);
+    });
+
+    test('an answer for a signed-in account leaves the guest check due', () async {
+      app_state.prismUser = profileUser();
+      final PurchasesService service = buildService(
+        apiKey: () => 'test-key',
+        getCustomerInfo: () async => _freeCustomer,
+      );
+      expect(await service.checkAndPersistPremium(), isFalse);
+      expect(syncCalls, 1);
+      expect(service.guestEntitlementCheckDue(), isTrue);
+    });
+
     test('runs again when startup is about to wipe a stored Pro', () async {
       final PurchasesService service = await launch();
       expect(service.guestEntitlementCheckDue(), isFalse);

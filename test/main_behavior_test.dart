@@ -209,6 +209,14 @@ void main() {
     expect(wipe, greaterThan(mark));
   });
 
+  test('startup asks RevenueCat about a guest whose entitlement check is due', () {
+    final String source = File('lib/main.dart').readAsStringSync();
+    expect(
+      source,
+      contains('if (value || hadStoredPremium || PurchasesService.instance.guestEntitlementCheckDue()) {'),
+    );
+  });
+
   test('startAdsAfterOnboarding defers past first-paint and skips when cancelled', () async {
     expect(adsStartupDelay, const Duration(seconds: 9));
     final List<Duration> waited = <Duration>[];

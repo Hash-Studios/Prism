@@ -666,6 +666,8 @@ class PurchasesService {
         _sameActiveTrial(activeTrial.value, nextTrial)) {
       // A renewal or a cancellation changes the plan but not the access.
       activePlan.value = nextPlan;
+      // Startup can mark the guest check as due again after this answer was first applied.
+      _saveGuestAnswer(isPremium: isPremium, loggedIn: loggedIn, userId: userId);
       return lastApplied.status;
     }
 
@@ -673,12 +675,7 @@ class PurchasesService {
     app_state.prismUser.premium = isPremium;
     app_state.prismUser.subscriptionTier = tier.name;
     app_state.persistPrismUser();
-    if (!loggedIn && userId.isEmpty) {
-      final SettingsLocalDataSource? settings = _settings;
-      if (settings != null && settings.get<bool>(_guestHasEntitlementKey, defaultValue: !isPremium) != isPremium) {
-        unawaited(settings.set(_guestHasEntitlementKey, isPremium).catchError((Object _) {}));
-      }
-    }
+    _saveGuestAnswer(isPremium: isPremium, loggedIn: loggedIn, userId: userId);
     activeTrial.value = nextTrial;
     activePlan.value = nextPlan;
     if (loggedIn && userId.isNotEmpty) {
@@ -740,6 +737,15 @@ class PurchasesService {
       );
     }
     return status;
+  }
+
+  /// Saves RevenueCat's answer for a guest, so [guestEntitlementCheckDue] stays true only while the answer is Pro.
+  void _saveGuestAnswer({required bool isPremium, required bool loggedIn, required String userId}) {
+    if (loggedIn || userId.isNotEmpty) return;
+    final SettingsLocalDataSource? settings = _settings;
+    if (settings != null && settings.get<bool>(_guestHasEntitlementKey, defaultValue: !isPremium) != isPremium) {
+      unawaited(settings.set(_guestHasEntitlementKey, isPremium).catchError((Object _) {}));
+    }
   }
 
   /// A paid purchase can sit on another RevenueCat app user ID, for example one an older build created anonymously.
