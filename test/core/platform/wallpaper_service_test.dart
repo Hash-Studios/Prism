@@ -278,111 +278,28 @@ void main() {
       verifyNever(() => assets.cacheManager.getSingleFile(any()));
     });
 
-    test('uses the kept original of a Prism wall, never the cached picture of its link', () async {
-      final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
-      final WallpaperHistoryStore history = WallpaperHistoryStore(settings);
-      getIt.registerSingleton<WallpaperHistoryStore>(history);
-      addTearDown(getIt.reset);
-
-      const String link = 'https://example.test/prism-preview.jpg';
-      // The link itself is cached, as after a preview. Only the kept original may be prepared.
-      when(() => assets.cacheManager.getFileFromCache('prism:wall-prewarm')).thenAnswer((_) async => null);
-      await WallpaperService.prewarm(link, wallpaperId: 'wall-prewarm', wallpaperSource: WallpaperSource.prism);
-      expect(prepared, isEmpty);
-
+    test('leaves a Prism wall alone that this account did not download', () async {
       final File image = await assets.createImage('prism-original.png');
-      final File kept = await OfflineAssetStore.instance.retain('prism:wall-prewarm', file: image);
-      await history.record(
-        AppliedWallpaper(
-          id: 'kept-1',
-          source: WallpaperSource.prism.wireValue,
-          wallpaperId: 'wall-prewarm',
-          originalIdentity: 'prism:wall-prewarm',
-          thumbnailUrl: '',
-          fullUrl: kept.path,
-          target: WallpaperTarget.home.name,
-          appliedAt: DateTime(2026),
-        ),
-      );
-      await WallpaperService.prewarm(link, wallpaperId: 'wall-prewarm', wallpaperSource: WallpaperSource.prism);
-      expect(prepared.single.source.filePath, kept.path);
-    });
+      await OfflineAssetStore.instance.retain('prism:wall-prewarm', file: image);
 
-    test('never prepares a kept Prism original for another account or a signed-out user', () async {
-      final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
-      final WallpaperHistoryStore history = WallpaperHistoryStore(settings);
-      getIt.registerSingleton<WallpaperHistoryStore>(history);
-      addTearDown(getIt.reset);
-
-      app_state.prismUser = profileUser(id: 'owner-a');
-      final File image = await assets.createImage('paid-original.png');
-      final File kept = await OfflineAssetStore.instance.retain('prism:wall-paid', file: image);
-      await history.record(
-        AppliedWallpaper(
-          id: 'paid-1',
-          source: WallpaperSource.prism.wireValue,
-          wallpaperId: 'wall-paid',
-          originalIdentity: 'prism:wall-paid',
-          thumbnailUrl: '',
-          fullUrl: kept.path,
-          target: WallpaperTarget.home.name,
-          appliedAt: DateTime(2026),
-        ),
-      );
-
-      // Signed-out user must not touch the kept paid original.
-      app_state.prismUser = profileUser(loggedIn: false);
       await WallpaperService.prewarm(
         'https://example.test/prism-preview.jpg',
-        wallpaperId: 'wall-paid',
+        wallpaperId: 'wall-prewarm',
         wallpaperSource: WallpaperSource.prism,
       );
+
       expect(prepared, isEmpty);
-
-      // A different signed-in account must not touch the first account's kept paid original.
-      app_state.prismUser = profileUser(id: 'owner-b');
-      await WallpaperService.prewarm(
-        'https://example.test/prism-preview.jpg',
-        wallpaperId: 'wall-paid',
-        wallpaperSource: WallpaperSource.prism,
-      );
-      expect(prepared, isEmpty);
-
-      // The original owner still prepares the kept file.
-      app_state.prismUser = profileUser(id: 'owner-a');
-      await WallpaperService.prewarm(
-        'https://example.test/prism-preview.jpg',
-        wallpaperId: 'wall-paid',
-        wallpaperSource: WallpaperSource.prism,
-      );
-      expect(prepared.single.source.filePath, kept.path);
     });
 
     test('stops preparing when the account changes while the file lookup is in flight', () async {
-      final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
-      final WallpaperHistoryStore history = WallpaperHistoryStore(settings);
       final _MockDownloadedWallIndex downloads = _MockDownloadedWallIndex();
-      getIt.registerSingleton<WallpaperHistoryStore>(history);
       getIt.registerSingleton<DownloadedWallIndex>(downloads);
       addTearDown(getIt.reset);
 
       app_state.prismUser = profileUser(id: 'owner-a');
       final File image = await assets.createImage('switch-original.png');
-      final File kept = await OfflineAssetStore.instance.retain('prism:wall-switch', file: image);
-      await history.record(
-        AppliedWallpaper(
-          id: 'switch-1',
-          source: WallpaperSource.prism.wireValue,
-          wallpaperId: 'wall-switch',
-          originalIdentity: 'prism:wall-switch',
-          thumbnailUrl: '',
-          fullUrl: kept.path,
-          target: WallpaperTarget.home.name,
-          appliedAt: DateTime(2026),
-        ),
-      );
 
-      // Account switches while DownloadedWallIndex is awaiting; must not fall through to OfflineAssetStore.
+      // The lookup finds the first account's download after the switch.
       final Completer<File?> gate = Completer<File?>();
       when(
         () => downloads.localFileForIdentity(id: 'wall-switch', source: WallpaperSource.prism),
@@ -393,7 +310,7 @@ void main() {
         wallpaperSource: WallpaperSource.prism,
       );
       app_state.prismUser = profileUser(id: 'owner-b');
-      gate.complete(null);
+      gate.complete(image);
       await pendingSwitch;
       expect(prepared, isEmpty);
 

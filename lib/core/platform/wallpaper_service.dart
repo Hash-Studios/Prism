@@ -194,7 +194,7 @@ class WallpaperService {
   /// Lets Android prepare the picture that [setWallpaper] will use, so the set takes less time.
   ///
   /// It uses only a file that is already on the phone. For a Prism wall that needs a grant, that is the original this
-  /// account has. It never downloads and never reports an error, because a set without it still works.
+  /// account downloaded. It never downloads and never reports an error, because a set without it still works.
   static Future<void> prewarm(String source, {String? wallpaperId, WallpaperSource? wallpaperSource}) async {
     if (defaultTargetPlatform != TargetPlatform.android) return;
     final int generation = _historyWriteGeneration;
@@ -212,16 +212,8 @@ class WallpaperService {
         final File? downloaded = getIt.isRegistered<DownloadedWallIndex>()
             ? await getIt<DownloadedWallIndex>().localFileForIdentity(id: trimmedId, source: WallpaperSource.prism)
             : null;
-        if (accountChanged()) return;
-        if (downloaded != null) {
-          file = await OfflineAssetStore.instance.lookup(_normalizeSource(downloaded.path));
-        } else {
-          final String identity = '${WallpaperSource.prism.wireValue}:$trimmedId';
-          final bool keptByAccount =
-              getIt.isRegistered<WallpaperHistoryStore>() &&
-              WallpaperHistoryStore.instance.items().any((item) => item.originalIdentity == identity);
-          file = keptByAccount ? await OfflineAssetStore.instance.lookup(identity) : null;
-        }
+        // A kept original from history has no owner on disk, so it could be another account's. Leave it alone.
+        file = downloaded == null ? null : await OfflineAssetStore.instance.lookup(_normalizeSource(downloaded.path));
       } else {
         file = await resolveToLocalFile(
           source,
