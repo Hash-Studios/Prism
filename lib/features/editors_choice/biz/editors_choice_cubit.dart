@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
+import 'package:Prism/features/editors_choice/data/editors_choice_repository_impl.dart';
 import 'package:Prism/features/editors_choice/domain/editors_choice_repository.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -63,7 +64,16 @@ class EditorsChoiceCubit extends Cubit<EditorsChoiceState> {
     if (isClosed) return;
     _request = (limit: limit, surface: surface, sourceContext: sourceContext);
     final int loadVersion = ++_loadVersion;
-    emit(const EditorsChoiceLoading());
+    bool paintedCached = false;
+    if (state is! EditorsChoiceLoaded && _repository is EditorsChoiceRepositoryImpl) {
+      final List<PrismWallpaper>? cached = await _repository.readCachedPicks(limit: limit);
+      if (isClosed || loadVersion != _loadVersion) return;
+      if (cached != null) {
+        paintedCached = true;
+        emit(EditorsChoiceLoaded(cached));
+      }
+    }
+    if (!paintedCached) emit(const EditorsChoiceLoading());
     final Stopwatch stopwatch = Stopwatch()..start();
     try {
       final List<PrismWallpaper> walls = await _repository.fetchPicks(limit: limit);
@@ -84,7 +94,7 @@ class EditorsChoiceCubit extends Cubit<EditorsChoiceState> {
     } catch (error, stackTrace) {
       if (loadVersion != _loadVersion) return;
       logger.w('[EditorsChoiceCubit] load failed', error: error, stackTrace: stackTrace);
-      if (!isClosed) emit(const EditorsChoiceFailed());
+      if (!isClosed && !paintedCached) emit(const EditorsChoiceFailed());
       unawaited(
         analytics.track(
           SurfaceContentLoadedEvent(

@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/features/wall_remix/data/wall_remix_repository.dart';
 import 'package:Prism/features/weekly_challenges/biz/challenge_admission_tracker.dart';
 import 'package:Prism/features/weekly_challenges/data/weekly_challenges_repository_impl.dart';
@@ -34,24 +37,25 @@ Map<String, Object?> challengeMap({Object? winner}) => {
   'noWinner': false,
 };
 void main() {
-  test('uses public server-only wall reads, drops missing and blocked entries and winners', () async {
+  test('uses batched memoryFirst wall reads, drops missing and blocked entries and winners', () async {
     final blocks = FakeUserBlockRepository.pending()..completeInitial({'blocked'});
     final firestore = FakeFirestoreClient(
       onQuery: (spec) {
-        final id = spec.filters.first.value;
-        if (id == 'missing') return [];
-        return [
-          (
-            id: id! as String,
-            data: <String, dynamic>{
-              'id': id == 'recreated' ? 'replacement' : 'logical-$id',
-              'review': true,
-              'creatorUid': 'creator',
-              'wallpaper_url': 'https://image.test/$id',
-              'wallpaper_thumb': '',
-              'by': 'Maya',
-            },
-          ),
+        final List<String> ids = (spec.filters.first.value! as List).cast<String>();
+        return <FakeDocRow>[
+          for (final String id in ids)
+            if (id != 'missing')
+              (
+                id: id,
+                data: <String, dynamic>{
+                  'id': id == 'recreated' ? 'replacement' : 'logical-$id',
+                  'review': true,
+                  'creatorUid': 'creator',
+                  'wallpaper_url': 'https://image.test/$id',
+                  'wallpaper_thumb': '',
+                  'by': 'Maya',
+                },
+              ),
         ];
       },
     );
@@ -69,6 +73,7 @@ void main() {
           'myAdmittedWallIds': <String>[],
         };
       },
+      firestoreClient: firestore,
     );
     final detail = await repo.get('2026-10-26', ChallengeSort.newest);
     expect(detail.entries.map((entry) => entry.id), ['wall']);
@@ -76,7 +81,9 @@ void main() {
     expect(detail.challenge.winner, isNull);
     expect(detail.myEntryCount, 2);
     expect(calls, ['getWeeklyChallenge']);
-    expect(firestore.querySpecs.every((spec) => spec.cachePolicy == FirestoreCachePolicy.serverOnly), isTrue);
+    expect(firestore.querySpecs, hasLength(1));
+    expect(firestore.querySpecs.single.filters.first.op, FirestoreFilterOp.whereIn);
+    expect(firestore.querySpecs.every((spec) => spec.cachePolicy == FirestoreCachePolicy.memoryFirst), isTrue);
     expect(firestore.querySpecs.every((spec) => spec.sourceTag.isNotEmpty), isTrue);
   });
   test('unknown block state hides entries and winners until the block list loads', () async {
@@ -222,19 +229,20 @@ void main() {
     final blocks = FakeUserBlockRepository.pending()..completeInitial({});
     final firestore = FakeFirestoreClient(
       onQuery: (spec) {
-        final String id = spec.filters.first.value! as String;
-        return [
-          (
-            id: id,
-            data: <String, dynamic>{
-              'id': 'logical-$id',
-              'review': true,
-              'creatorUid': 'creator',
-              'wallpaper_url': 'https://image.test/$id',
-              'wallpaper_thumb': '',
-              'by': 'Maya',
-            },
-          ),
+        final List<String> ids = (spec.filters.first.value! as List).cast<String>();
+        return <FakeDocRow>[
+          for (final String id in ids)
+            (
+              id: id,
+              data: <String, dynamic>{
+                'id': 'logical-$id',
+                'review': true,
+                'creatorUid': 'creator',
+                'wallpaper_url': 'https://image.test/$id',
+                'wallpaper_thumb': '',
+                'by': 'Maya',
+              },
+            ),
         ];
       },
     );
@@ -253,23 +261,24 @@ void main() {
         };
       },
       clock: () => now,
+      firestoreClient: firestore,
     );
 
-    // First get(top): winner + entry share 'w1', so only 2 unique Firestore wall reads happen (not 3).
+    // First get(top): batched whereIn fetches both 'w1' and 'w2' in a single Firestore query.
     await repo.get('2026-10-26', ChallengeSort.top);
     expect(callableCalls, <String>['getWeeklyChallenge:top']);
-    expect(firestore.querySpecs, hasLength(2));
+    expect(firestore.querySpecs, hasLength(1));
 
     // Repeat get(top) within 2-min TTL: 0 extra callable or Firestore calls.
     now = now.add(const Duration(seconds: 90));
     await repo.get('2026-10-26', ChallengeSort.top);
     expect(callableCalls, <String>['getWeeklyChallenge:top']);
-    expect(firestore.querySpecs, hasLength(2));
+    expect(firestore.querySpecs, hasLength(1));
 
     // Toggling to 'new' calls getWeeklyChallenge:new but reuses cached walls (0 extra Firestore wall reads!).
     await repo.get('2026-10-26', ChallengeSort.newest);
     expect(callableCalls, <String>['getWeeklyChallenge:top', 'getWeeklyChallenge:new']);
-    expect(firestore.querySpecs, hasLength(2));
+    expect(firestore.querySpecs, hasLength(1));
 
     // Switching back to 'top' within TTL hits cache (0 calls).
     await repo.get('2026-10-26', ChallengeSort.top);
@@ -285,11 +294,85 @@ void main() {
       'getWeeklyChallenge:top',
     ]);
 
-    // After TTL expires, both callable and wall cache refresh.
+    // After TTL expires, both callable and wall cache refresh (1 batched query for both walls).
     now = now.add(const Duration(minutes: 3));
     await repo.get('2026-10-26', ChallengeSort.top);
     expect(callableCalls, hasLength(5));
-    expect(firestore.querySpecs, hasLength(4));
+    expect(firestore.querySpecs, hasLength(2));
+  });
+
+  test('sends ifRevision, handles notModified without wall reads, and falls back to disk snapshot offline', () async {
+    DateTime now = DateTime.utc(2026, 11, 1, 12);
+    final Directory dir = Directory.systemTemp.createTempSync('prism-challenges-test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('challenges', directory: dir);
+    final blocks = FakeUserBlockRepository.pending()..completeInitial({});
+    final firestore = FakeFirestoreClient(
+      onQuery: (spec) => <FakeDocRow>[
+        for (final String id in (spec.filters.first.value! as List).cast<String>())
+          (
+            id: id,
+            data: <String, dynamic>{
+              'id': 'logical-$id',
+              'review': true,
+              'creatorUid': 'creator',
+              'wallpaper_url': 'https://image.test/$id',
+              'wallpaper_thumb': '',
+              'by': 'Maya',
+            },
+          ),
+      ],
+    );
+    final List<Map<String, Object?>> calls = <Map<String, Object?>>[];
+    bool failNetwork = false;
+    final repo = WeeklyChallengesRepositoryImpl.withCaller(
+      WallRemixRepository(firestore, blocks),
+      ChallengeAdmissionTracker(InMemoryLocalStore()),
+      (name, args) async {
+        calls.add(args);
+        if (failNetwork) throw FirebaseFunctionsException(code: 'unavailable', message: 'offline');
+        if (args['ifRevision'] == 'rev-7') {
+          return <String, Object?>{'notModified': true, 'revision': 'rev-7'};
+        }
+        return <String, Object?>{
+          'challenge': challengeMap(winner: row('w1')),
+          'entries': <Object?>[row('w1')],
+          'myEntryCount': 1,
+          'myAdmittedWallIds': <String>[],
+          'revision': 'rev-7',
+        };
+      },
+      clock: () => now,
+      store: store,
+      firestoreClient: firestore,
+    );
+
+    final ChallengeDetail first = await repo.get('2026-10-26', ChallengeSort.top);
+    expect(first.entries.single.id, 'w1');
+    expect(firestore.querySpecs, hasLength(1));
+
+    // Expire TTL -> revalidates with ifRevision and gets notModified (0 extra Firestore reads).
+    now = now.add(const Duration(minutes: 5));
+    final ChallengeDetail revalidated = await repo.get('2026-10-26', ChallengeSort.top);
+    expect(revalidated.entries.single.id, 'w1');
+    expect(calls.last['ifRevision'], 'rev-7');
+    expect(firestore.querySpecs, hasLength(1));
+
+    // Fresh instance offline reads disk snapshot directly.
+    failNetwork = true;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final restarted = WeeklyChallengesRepositoryImpl.withCaller(
+      WallRemixRepository(firestore, blocks),
+      ChallengeAdmissionTracker(InMemoryLocalStore()),
+      (_, _) async => throw FirebaseFunctionsException(code: 'unavailable', message: 'offline'),
+      clock: () => now,
+      store: store,
+      firestoreClient: firestore,
+    );
+    final ChallengeDetail? cached = await restarted.readCachedDetail('2026-10-26', ChallengeSort.top);
+    expect(cached?.entries.single.id, 'w1');
+    final ChallengeDetail offline = await restarted.get('2026-10-26', ChallengeSort.top);
+    expect(offline.entries.single.id, 'w1');
   });
   test('an entry submission drops the cached detail of that challenge', () async {
     final blocks = FakeUserBlockRepository.pending()..completeInitial({});

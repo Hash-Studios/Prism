@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/features/ios_shortcuts/data/ios_shortcuts_support.dart';
+import 'package:Prism/features/moods/data/mood_repository_impl.dart';
 import 'package:Prism/features/moods/domain/entities/wall_mood.dart';
 import 'package:Prism/features/moods/domain/repositories/mood_repository.dart';
 import 'package:Prism/logger/logger.dart';
@@ -27,6 +28,18 @@ class MoodsCubit extends Cubit<List<MoodList>> {
     String sourceContext = 'home_moods_list_load',
   }) async {
     final int loadVersion = ++_loadVersion;
+    if (state.isEmpty && _repository is MoodRepositoryImpl) {
+      final List<MoodList>? cached = await _repository.readCachedMoods();
+      final int? iosMajor = await _iosMajor();
+      if (isClosed || loadVersion != _loadVersion) return;
+      if (cached != null) {
+        final List<MoodList> visibleCached = <MoodList>[
+          for (final MoodList list in cached)
+            if (list.wallIds.isNotEmpty && list.mood.shownOn(iosMajor: iosMajor)) list,
+        ];
+        if (visibleCached.isNotEmpty) emit(visibleCached);
+      }
+    }
     final Stopwatch stopwatch = Stopwatch()..start();
     try {
       final List<MoodList> moods = await _repository.fetchMoods();

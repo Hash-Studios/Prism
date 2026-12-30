@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/features/wall_requests/data/wall_requests_repository_impl.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -231,25 +233,66 @@ void main() {
       await cachedRepo.list(WallRequestTab.top);
       expect(calls, <String>['listWallRequests']);
 
-      // Voting invalidates cache.
+      // Voting patches cached tabs optimistically instead of wiping all 3 tab caches.
       await cachedRepo.setVote('r1', vote: true);
-      await cachedRepo.list(WallRequestTab.top);
-      expect(calls, <String>['listWallRequests', 'setWallRequestVote', 'listWallRequests']);
+      final List<WallRequest> patched = await cachedRepo.list(WallRequestTab.top);
+      expect(patched.single.voteCount, 8);
+      expect(patched.single.voted, isTrue);
+      expect(calls, <String>['listWallRequests', 'setWallRequestVote']);
 
       // Creating invalidates cache.
       await cachedRepo.create(text: 'New prompt', tags: const <String>[]);
       await cachedRepo.list(WallRequestTab.top);
-      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(3));
+      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(2));
 
       // Hiding invalidates cache.
       await cachedRepo.setHidden('r1', hidden: true);
       await cachedRepo.list(WallRequestTab.top);
-      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(4));
+      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(3));
 
       // After TTL expiry, list refreshes.
       now = now.add(const Duration(minutes: 3));
       await cachedRepo.list(WallRequestTab.top);
-      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(5));
+      expect(calls.where((String c) => c == 'listWallRequests'), hasLength(4));
+    });
+
+    test('sends ifHash on revalidation, handles notModified, and serves disk snapshot offline', () async {
+      DateTime now = DateTime.utc(2026, 11, 1, 12);
+      final Directory dir = Directory.systemTemp.createTempSync('prism-requests-test');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final DurableJsonStore store = DurableJsonStore('requests', directory: dir);
+      final List<Map<String, Object?>> sent = <Map<String, Object?>>[];
+      final WallRequestsRepositoryImpl diskRepo = WallRequestsRepositoryImpl.withCaller(
+        (String name, Map<String, Object?> data) async {
+          sent.add(data);
+          if (data['ifHash'] == 'hash-abc') {
+            return <Object?, Object?>{'notModified': true, 'hash': 'hash-abc'};
+          }
+          return <Object?, Object?>{
+            'requests': <Object?>[_requestMap()],
+            'hash': 'hash-abc',
+          };
+        },
+        clock: () => now,
+        store: store,
+      );
+
+      final List<WallRequest> initial = await diskRepo.list(WallRequestTab.top);
+      expect(initial.single.id, 'r1');
+
+      now = now.add(const Duration(minutes: 5));
+      final List<WallRequest> revalidated = await diskRepo.list(WallRequestTab.top);
+      expect(revalidated.single.id, 'r1');
+      expect(sent.last['ifHash'], 'hash-abc');
+
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final WallRequestsRepositoryImpl offlineRepo = WallRequestsRepositoryImpl.withCaller(
+        (_, _) async => throw FirebaseFunctionsException(code: 'unavailable', message: 'offline'),
+        clock: () => now,
+        store: store,
+      );
+      expect((await offlineRepo.readCached(WallRequestTab.top))?.single.id, 'r1');
+      expect((await offlineRepo.list(WallRequestTab.top)).single.id, 'r1');
     });
 
     test('a list read from before create can neither fill the cache nor be joined after it', () async {

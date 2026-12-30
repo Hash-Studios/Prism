@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:Prism/core/constants/app_functions.dart';
@@ -5,6 +6,7 @@ import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/parse_helpers.dart';
 import 'package:Prism/features/folders/domain/entities/discover_folder.dart';
@@ -78,14 +80,26 @@ PublicFolderFailure publicFolderFailure(Object error) {
 
 @LazySingleton(as: PublicFoldersRepository)
 class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
-  PublicFoldersRepositoryImpl(this._firestoreClient, {@ignoreParam PublicFolderCallable? callFunction})
-    : _call = callFunction ?? _callFunction;
+  PublicFoldersRepositoryImpl(
+    this._firestoreClient, {
+    @ignoreParam PublicFolderCallable? callFunction,
+    @ignoreParam DurableJsonStore? store,
+    @ignoreParam DateTime Function()? now,
+  }) : _call = callFunction ?? _callFunction,
+       _store = store ?? DurableJsonStore('public_folders_snapshots'),
+       _now = now ?? DateTime.now;
 
   final FirestoreClient _firestoreClient;
   final PublicFolderCallable _call;
+  final DurableJsonStore _store;
+  final DateTime Function() _now;
+  final Map<String, ({PublicFolderEntity? folder, DateTime cachedAt})> _folderCache =
+      <String, ({PublicFolderEntity? folder, DateTime cachedAt})>{};
 
   static const int _maxFolderItems = 500;
   static const int _maxOwnerFolders = 100;
+  static const int _followedFetchConcurrency = 10;
+  static const Duration _folderCacheTtl = Duration(minutes: 5);
 
   /// Matches MAX_FOLLOWED_FOLDERS in functions/src/publicFolders.ts.
   static const int _maxFollowedFolders = 500;
@@ -102,17 +116,42 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
     }
   }
 
+  Future<FolderDiscoverLists?> readCachedDiscover() async {
+    try {
+      final Map<String, Object?>? saved = await _store.read('discover');
+      if (saved == null) return null;
+      return folderDiscoverListsFromDoc(Map<String, dynamic>.from(saved));
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<List<PublicFolderEntity>?> readCachedOwnerFolders(String ownerId) async {
+    if (ownerId.isEmpty) return null;
+    return _readFolderListSnapshot('owner:$ownerId');
+  }
+
+  Future<List<PublicFolderEntity>?> readCachedFollowedFolders(String userId) async {
+    if (userId.isEmpty) return null;
+    return _readFolderListSnapshot('followed:$userId');
+  }
+
   @override
   Future<Result<PublicFolderEntity?>> fetchFolder(String folderId) async {
+    final ({PublicFolderEntity? folder, DateTime cachedAt})? cached = _folderCache[folderId];
+    if (cached != null && _now().difference(cached.cachedAt) < _folderCacheTtl) {
+      return Result.success(cached.folder);
+    }
     try {
-      return Result.success(
-        await _firestoreClient.getById<PublicFolderEntity>(
-          FirebaseCollections.publicFolders,
-          folderId,
-          publicFolderFromDoc,
-          sourceTag: 'public_folders.fetch_folder',
-        ),
+      final PublicFolderEntity? folder = await _firestoreClient.getById<PublicFolderEntity>(
+        FirebaseCollections.publicFolders,
+        folderId,
+        publicFolderFromDoc,
+        sourceTag: 'public_folders.fetch_folder',
+        preferCacheFirst: true,
       );
+      _folderCache[folderId] = (folder: folder, cachedAt: _now());
+      return Result.success(folder);
     } catch (error) {
       // The rules refuse a private folder and a folder hidden by a block. Both look like a missing folder.
       if (mapFirestoreError(error).code == 'permission-denied') return Result.success(null);
@@ -154,42 +193,71 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
   }
 
   @override
-  Future<Result<List<PublicFolderEntity>>> fetchOwnerFolders(String ownerId) => _guard(
-    'load public folders',
-    () => _firestoreClient.query<PublicFolderEntity>(
-      FirestoreQuerySpec(
-        collection: FirebaseCollections.publicFolders,
-        sourceTag: 'public_folders.fetch_owner_folders',
-        filters: <FirestoreFilter>[FirestoreFilter(field: 'ownerId', op: FirestoreFilterOp.isEqualTo, value: ownerId)],
-        orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'updatedAt', descending: true)],
-        limit: _maxOwnerFolders,
-      ),
-      publicFolderFromDoc,
-    ),
-  );
+  Future<Result<List<PublicFolderEntity>>> fetchOwnerFolders(String ownerId) => _guard('load public folders', () async {
+    try {
+      final List<PublicFolderEntity> folders = await _firestoreClient.query<PublicFolderEntity>(
+        FirestoreQuerySpec(
+          collection: FirebaseCollections.publicFolders,
+          sourceTag: 'public_folders.fetch_owner_folders',
+          filters: <FirestoreFilter>[
+            FirestoreFilter(field: 'ownerId', op: FirestoreFilterOp.isEqualTo, value: ownerId),
+          ],
+          orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'updatedAt', descending: true)],
+          limit: _maxOwnerFolders,
+        ),
+        publicFolderFromDoc,
+      );
+      final DateTime stamp = _now();
+      for (final PublicFolderEntity folder in folders) {
+        _folderCache[folder.id] = (folder: folder, cachedAt: stamp);
+      }
+      unawaited(_saveFolderListSnapshot('owner:$ownerId', folders));
+      return folders;
+    } catch (error) {
+      if (_isTransientError(error)) {
+        final List<PublicFolderEntity>? cached = await readCachedOwnerFolders(ownerId);
+        if (cached != null) return cached;
+      }
+      rethrow;
+    }
+  });
 
   @override
   Future<Result<List<PublicFolderEntity>>> fetchFollowedFolders(String userId) =>
       _guard('load followed folders', () async {
-        final List<String> ids = await _firestoreClient.query<String>(
-          FirestoreQuerySpec(
-            collection: FirebaseCollections.followedFolders(userId),
-            sourceTag: 'public_folders.fetch_followed',
-            orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
-            limit: _maxFollowedFolders,
-          ),
-          (data, docId) => docId,
-        );
-        // Per-id reads: the publicFolders read rule checks blocks through resource.data.ownerId, which a batched
-        // `__name__ in` list query cannot satisfy for signed-in readers.
-        final List<Result<PublicFolderEntity?>> folders = await Future.wait(ids.map(fetchFolder));
-        // A private, deleted or blocked folder reads as null and is left out. A failed read fails the whole list.
-        final Object? failure = folders.where((folder) => folder.isFailure).firstOrNull?.failure;
-        if (failure != null) throw failure;
-        return <PublicFolderEntity>[
-          for (final Result<PublicFolderEntity?> folder in folders)
-            if (folder.data != null) folder.data!,
-        ];
+        try {
+          final List<String> ids = await _firestoreClient.query<String>(
+            FirestoreQuerySpec(
+              collection: FirebaseCollections.followedFolders(userId),
+              sourceTag: 'public_folders.fetch_followed',
+              orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+              limit: _maxFollowedFolders,
+            ),
+            (data, docId) => docId,
+          );
+          // Per-id reads (bounded concurrency + 5m cache): the publicFolders read rule checks blocks through
+          // resource.data.ownerId, which a batched `__name__ in` list query cannot satisfy for signed-in readers.
+          final List<Result<PublicFolderEntity?>> folders = <Result<PublicFolderEntity?>>[];
+          for (int start = 0; start < ids.length; start += _followedFetchConcurrency) {
+            final List<String> chunk = ids.sublist(start, math.min(start + _followedFetchConcurrency, ids.length));
+            folders.addAll(await Future.wait(chunk.map(fetchFolder)));
+          }
+          // A private, deleted or blocked folder reads as null and is left out. A failed read fails the whole list.
+          final Object? failure = folders.where((folder) => folder.isFailure).firstOrNull?.failure;
+          if (failure != null) throw failure;
+          final List<PublicFolderEntity> resolved = <PublicFolderEntity>[
+            for (final Result<PublicFolderEntity?> folder in folders)
+              if (folder.data != null) folder.data!,
+          ];
+          unawaited(_saveFolderListSnapshot('followed:$userId', resolved));
+          return resolved;
+        } catch (error) {
+          if (_isTransientError(error)) {
+            final List<PublicFolderEntity>? cached = await readCachedFollowedFolders(userId);
+            if (cached != null) return cached;
+          }
+          rethrow;
+        }
       });
 
   @override
@@ -219,17 +287,26 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
   );
 
   @override
-  Future<Result<FolderDiscoverLists>> fetchDiscover() => _guard(
-    'load discover folders',
-    () async =>
-        await _firestoreClient.getById<FolderDiscoverLists>(
-          FirebaseCollections.folderTrending,
-          'current',
-          (data, docId) => folderDiscoverListsFromDoc(data),
-          sourceTag: 'public_folders.discover',
-        ) ??
-        FolderDiscoverLists.empty,
-  );
+  Future<Result<FolderDiscoverLists>> fetchDiscover() => _guard('load discover folders', () async {
+    try {
+      final FolderDiscoverLists lists =
+          await _firestoreClient.getById<FolderDiscoverLists>(
+            FirebaseCollections.folderTrending,
+            'current',
+            (data, docId) => folderDiscoverListsFromDoc(data),
+            sourceTag: 'public_folders.discover',
+          ) ??
+          FolderDiscoverLists.empty;
+      unawaited(_saveDiscoverSnapshot(lists));
+      return lists;
+    } catch (error) {
+      if (_isTransientError(error)) {
+        final FolderDiscoverLists? cached = await readCachedDiscover();
+        if (cached != null) return cached;
+      }
+      rethrow;
+    }
+  });
 
   @override
   Future<void> recordSignal(String folderId, FolderSignal signal) async {
@@ -240,17 +317,81 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
   }
 
   @override
-  Future<Result<void>> setFollowing(String folderId, {required bool following}) => _guard(
-    following ? 'follow folder' : 'unfollow folder',
-    () => _call('setFolderFollow', <String, Object?>{'folderId': folderId, 'following': following}),
-  );
+  Future<Result<void>> setFollowing(String folderId, {required bool following}) =>
+      _guard(following ? 'follow folder' : 'unfollow folder', () async {
+        await _call('setFolderFollow', <String, Object?>{'folderId': folderId, 'following': following});
+        _folderCache.remove(folderId);
+      });
 
   @override
   Future<Result<bool>> setPublic(String folderId, {required bool isPublic}) => _guard(
     'change folder visibility',
     () async {
       final Object? data = await _call('setFolderPublic', <String, Object?>{'folderId': folderId, 'public': isPublic});
+      _folderCache.remove(folderId);
       return data is Map && data['public'] is bool ? data['public'] as bool : isPublic;
     },
   );
+
+  Future<void> _saveDiscoverSnapshot(FolderDiscoverLists lists) async {
+    try {
+      await _store.write('discover', <String, Object?>{
+        'trending': lists.trending.map(_discoverToMap).toList(growable: false),
+        'new': lists.fresh.map(_discoverToMap).toList(growable: false),
+      });
+    } on Object {}
+  }
+
+  Future<void> _saveFolderListSnapshot(String key, List<PublicFolderEntity> folders) async {
+    try {
+      await _store.write(key, <String, Object?>{'folders': folders.map(_publicFolderToMap).toList(growable: false)});
+    } on Object {}
+  }
+
+  Future<List<PublicFolderEntity>?> _readFolderListSnapshot(String key) async {
+    try {
+      final Object? raw = (await _store.read(key))?['folders'];
+      if (raw is! List) return null;
+      return <PublicFolderEntity>[
+        for (final Object? entry in raw)
+          if (entry is Map) publicFolderFromDoc(Map<String, dynamic>.from(entry), parseString(entry['id'])),
+      ];
+    } on Object {
+      return null;
+    }
+  }
+
+  static Map<String, Object?> _discoverToMap(DiscoverFolder folder) => <String, Object?>{
+    'id': folder.id,
+    'ownerId': folder.ownerId,
+    'ownerName': folder.ownerName,
+    'ownerPhoto': folder.ownerPhoto,
+    'name': folder.name,
+    'itemCount': folder.itemCount,
+    'covers': folder.covers,
+    'followerCount': folder.followerCount,
+    'moods': folder.moods,
+    'categories': folder.categories,
+  };
+
+  static Map<String, Object?> _publicFolderToMap(PublicFolderEntity folder) => <String, Object?>{
+    'id': folder.id,
+    'ownerId': folder.ownerId,
+    'name': folder.name,
+    'itemCount': folder.itemCount,
+    'covers': folder.covers,
+    'followerCount': folder.followerCount,
+    'shareImage': folder.shareImage,
+    'sections': <Map<String, String>>[for (final FolderSection section in folder.sections) section.toDoc()],
+  };
+
+  static bool _isTransientError(Object error) =>
+      error is TimeoutException ||
+      const <String>{
+        'unavailable',
+        'deadline-exceeded',
+        'network-request-failed',
+        'internal',
+        'resource-exhausted',
+      }.contains(mapFirestoreError(error).code);
 }

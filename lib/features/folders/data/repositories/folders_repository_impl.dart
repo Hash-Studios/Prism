@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/dtos/wall_doc_dto.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
@@ -8,6 +9,8 @@ import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/firestore/firestore_sentinels.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/parse_helpers.dart';
 import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
@@ -21,6 +24,8 @@ import 'package:Prism/logger/logger.dart';
 import 'package:injectable/injectable.dart';
 
 const int _maxBatchWrites = 400;
+const int _membershipConcurrency = 10;
+const Duration _membershipCacheTtl = Duration(seconds: 60);
 
 /// Offline, a write never completes. The SDK keeps it and sends it when the network returns, so the app stops
 /// waiting after this long and treats the write as queued.
@@ -66,11 +71,34 @@ List<FolderMember> folderEditorsFromDoc(Object? members) {
 
 @LazySingleton(as: FoldersRepository)
 class FoldersRepositoryImpl implements FoldersRepository {
-  FoldersRepositoryImpl(this._firestoreClient);
+  FoldersRepositoryImpl(
+    this._firestoreClient, {
+    @ignoreParam DurableJsonStore? store,
+    @ignoreParam Future<bool> Function()? isOnline,
+    @ignoreParam DateTime Function()? now,
+  }) : _store = store ?? DurableJsonStore('folders_snapshots'),
+       _isOnline = isOnline ?? _defaultIsOnline,
+       _now = now ?? DateTime.now;
 
   final FirestoreClient _firestoreClient;
+  final DurableJsonStore _store;
+  final Future<bool> Function() _isOnline;
+  final DateTime Function() _now;
   final StreamController<FolderWriteFailure> _writeFailures = StreamController<FolderWriteFailure>.broadcast();
+  final Map<String, ({Set<String> keys, DateTime cachedAt})> _folderItemKeys =
+      <String, ({Set<String> keys, DateTime cachedAt})>{};
+  final Map<(String, String), ({bool present, DateTime cachedAt})> _membershipCache =
+      <(String, String), ({bool present, DateTime cachedAt})>{};
   int _writeRevision = 0;
+
+  static Future<bool> _defaultIsOnline() async {
+    if (!getIt.isRegistered<ConnectivityService>()) return true;
+    try {
+      return await getIt<ConnectivityService>().hasConnection();
+    } catch (_) {
+      return true;
+    }
+  }
 
   @override
   int get writeRevision => _writeRevision;
@@ -78,10 +106,40 @@ class FoldersRepositoryImpl implements FoldersRepository {
   @override
   Stream<FolderWriteFailure> get writeFailures => _writeFailures.stream;
 
+  Future<List<FolderEntity>?> readCachedFolders(String userId) async {
+    if (userId.isEmpty) return null;
+    try {
+      final Object? raw = (await _store.read('folders:$userId'))?['folders'];
+      if (raw is! List) return null;
+      return <FolderEntity>[
+        for (final Object? entry in raw)
+          if (entry is Map) _folderFromSnapshot(Map<String, dynamic>.from(entry)),
+      ];
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<List<FolderItem>?> readCachedItems(String folderId, {required String userId, int? limit}) async {
+    if (userId.isEmpty || folderId.isEmpty) return null;
+    try {
+      final Object? raw = (await _store.read('items:$userId:$folderId'))?['items'];
+      if (raw is! List) return null;
+      final List<FolderItem> parsed = <FolderItem>[
+        for (final Object? entry in raw)
+          if (entry is Map) _folderItemFromSnapshot(Map<String, dynamic>.from(entry)),
+      ];
+      return limit == null ? parsed : parsed.take(limit).toList(growable: false);
+    } on Object {
+      return null;
+    }
+  }
+
   Future<void> _write(
     Future<void> Function(FirestoreBatch batch) action,
     String sourceTag, {
     required String ownerId,
+    Future<void> Function()? localUpdate,
   }) async {
     final int revision = ++_writeRevision;
     bool queued = false;
@@ -97,10 +155,22 @@ class FoldersRepositoryImpl implements FoldersRepository {
         failure: ServerFailure('Unable to save folders: $error'),
       ));
     });
+    if (!await _isOnline()) {
+      queued = true;
+      if (localUpdate != null) {
+        try {
+          await localUpdate();
+        } on Object {}
+      }
+      logger.w('Folder write queued offline immediately: $sourceTag', tag: 'Folders');
+      return;
+    }
     try {
       await pending.timeout(_writeTimeout);
+      if (localUpdate != null) unawaited(localUpdate().catchError((Object _) {}));
     } on TimeoutException {
       queued = true;
+      if (localUpdate != null) unawaited(localUpdate().catchError((Object _) {}));
       logger.w('Folder write queued offline: $sourceTag', tag: 'Folders');
     }
   }
@@ -125,18 +195,31 @@ class FoldersRepositoryImpl implements FoldersRepository {
       ),
       folderFromDoc,
     );
-    final List<List<FolderEntity>> lists = await Future.wait(<Future<List<FolderEntity>>>[
-      query('folders.fetch_folders', FirestoreFilter(field: 'ownerId', op: FirestoreFilterOp.isEqualTo, value: userId)),
-      query(
-        'folders.fetch_shared_folders',
-        FirestoreFilter(field: 'memberIds', op: FirestoreFilterOp.arrayContains, value: userId),
-      ),
-    ]);
-    final Set<String> seen = <String>{};
-    return <FolderEntity>[
-      for (final FolderEntity folder in lists.expand((list) => list))
-        if (seen.add(folder.id)) folder,
-    ];
+    try {
+      final List<List<FolderEntity>> lists = await Future.wait(<Future<List<FolderEntity>>>[
+        query(
+          'folders.fetch_folders',
+          FirestoreFilter(field: 'ownerId', op: FirestoreFilterOp.isEqualTo, value: userId),
+        ),
+        query(
+          'folders.fetch_shared_folders',
+          FirestoreFilter(field: 'memberIds', op: FirestoreFilterOp.arrayContains, value: userId),
+        ),
+      ]);
+      final Set<String> seen = <String>{};
+      final List<FolderEntity> merged = <FolderEntity>[
+        for (final FolderEntity folder in lists.expand((list) => list))
+          if (seen.add(folder.id)) folder,
+      ];
+      unawaited(_saveFoldersSnapshot(userId, merged));
+      return merged;
+    } catch (error) {
+      if (_isTransientError(error)) {
+        final List<FolderEntity>? cached = await readCachedFolders(userId);
+        if (cached != null) return cached;
+      }
+      rethrow;
+    }
   });
 
   @override
@@ -152,7 +235,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
             sourceTag: 'folders.fetch_items.owner',
           );
           if (ownerId == null || ownerId.isEmpty) return null;
-          return await _firestoreClient.query<FolderItem>(
+          final List<FolderItem> items = await _firestoreClient.query<FolderItem>(
             FirestoreQuerySpec(
               collection: FirebaseCollections.folderItems(folderId),
               sourceTag: 'folders.fetch_items',
@@ -170,9 +253,21 @@ class FoldersRepositoryImpl implements FoldersRepository {
               sectionId: isFolderSectionId(data['sectionId']) ? data['sectionId'] as String : null,
             ),
           );
+          if (limit == null) {
+            _folderItemKeys[folderId] = (
+              keys: <String>{for (final FolderItem item in items) folderItemKey(item.wall)},
+              cachedAt: _now(),
+            );
+            unawaited(_saveItemsSnapshot(userId, folderId, items));
+          }
+          return items;
         } catch (error) {
           // The rules refuse reads of a folder that is gone or belongs to someone else.
           if (mapFirestoreError(error).code == 'permission-denied') return null;
+          if (_isTransientError(error)) {
+            final List<FolderItem>? cached = await readCachedItems(folderId, userId: userId, limit: limit);
+            if (cached != null) return cached;
+          }
           rethrow;
         }
       });
@@ -180,26 +275,54 @@ class FoldersRepositoryImpl implements FoldersRepository {
   @override
   Future<Result<Set<String>>> foldersContaining(List<String> folderIds, String itemKey) =>
       _guard('read folder membership', () async {
-        final List<bool> found = await Future.wait(<Future<bool>>[
-          for (final String folderId in folderIds)
-            _firestoreClient
-                .getById<bool>(
-                  FirebaseCollections.folderItems(folderId),
-                  itemKey,
-                  (_, _) => true,
-                  sourceTag: 'folders.membership',
-                )
-                .then((value) => value ?? false)
-                .onError((Object error, StackTrace stackTrace) {
-                  // A recreated folder can still contain a former owner's item with this key.
-                  if (mapFirestoreError(error).code == 'permission-denied') return false;
-                  Error.throwWithStackTrace(error, stackTrace);
-                }),
-        ]);
-        return <String>{
-          for (int i = 0; i < folderIds.length; i++)
-            if (found[i]) folderIds[i],
-        };
+        final DateTime now = _now();
+        final Set<String> present = <String>{};
+        final List<String> uncached = <String>[];
+        for (final String folderId in folderIds) {
+          final ({Set<String> keys, DateTime cachedAt})? fullKeys = _folderItemKeys[folderId];
+          if (fullKeys != null && now.difference(fullKeys.cachedAt) < _membershipCacheTtl) {
+            if (fullKeys.keys.contains(itemKey)) present.add(folderId);
+            continue;
+          }
+          final ({bool present, DateTime cachedAt})? single = _membershipCache[(folderId, itemKey)];
+          if (single != null && now.difference(single.cachedAt) < _membershipCacheTtl) {
+            if (single.present) present.add(folderId);
+            continue;
+          }
+          uncached.add(folderId);
+        }
+        // Bound concurrency so checking membership across many folders never creates an unbounded getById burst.
+        for (int start = 0; start < uncached.length; start += _membershipConcurrency) {
+          final List<String> chunk = uncached.sublist(start, math.min(start + _membershipConcurrency, uncached.length));
+          final List<({bool present, bool cacheable})> found =
+              await Future.wait<({bool present, bool cacheable})>(<Future<({bool present, bool cacheable})>>[
+                for (final String folderId in chunk)
+                  _firestoreClient
+                      .getById<bool>(
+                        FirebaseCollections.folderItems(folderId),
+                        itemKey,
+                        (_, _) => true,
+                        sourceTag: 'folders.membership',
+                        preferCacheFirst: true,
+                      )
+                      .then((value) => (present: value ?? false, cacheable: true))
+                      .onError((Object error, StackTrace stackTrace) {
+                        // A recreated folder can still contain a former owner's item with this key.
+                        if (mapFirestoreError(error).code == 'permission-denied') {
+                          return (present: false, cacheable: false);
+                        }
+                        Error.throwWithStackTrace(error, stackTrace);
+                      }),
+              ]);
+          final DateTime stamp = _now();
+          for (int i = 0; i < chunk.length; i++) {
+            if (found[i].cacheable) {
+              _membershipCache[(chunk[i], itemKey)] = (present: found[i].present, cachedAt: stamp);
+            }
+            if (found[i].present) present.add(chunk[i]);
+          }
+        }
+        return present;
       });
 
   // A pin belongs to Favourites, and the folder item rules allow no pinnedAt.
@@ -214,6 +337,9 @@ class FoldersRepositoryImpl implements FoldersRepository {
   @override
   Future<Result<void>> createFolder(FolderEntity folder, {FavouriteWallEntity? firstWall}) =>
       _guard('create folder', () async {
+        final String? firstKey = firstWall == null ? null : folderItemKey(firstWall);
+        _folderItemKeys[folder.id] = (keys: <String>{if (firstKey != null) firstKey}, cachedAt: _now());
+        if (firstKey != null) _membershipCache[(folder.id, firstKey)] = (present: true, cachedAt: _now());
         await _write(
           (batch) async {
             batch.setDoc(FirebaseCollections.folders, folder.id, <String, dynamic>{
@@ -234,6 +360,12 @@ class FoldersRepositoryImpl implements FoldersRepository {
           },
           'folders.create',
           ownerId: folder.ownerId,
+          localUpdate: () async {
+            await _upsertFolderSnapshot(folder.ownerId, folder);
+            if (firstWall != null) {
+              await _saveItemsSnapshot(folder.ownerId, folder.id, <FolderItem>[FolderItem(firstWall)]);
+            }
+          },
         );
       });
 
@@ -248,6 +380,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
       },
       'folders.rename',
       ownerId: folder.ownerId,
+      localUpdate: () => _upsertFolderSnapshot(folder.ownerId, folder),
     );
   });
 
@@ -299,6 +432,8 @@ class FoldersRepositoryImpl implements FoldersRepository {
         }
         // The folder goes last, so a failed run leaves it in place and deleteAccount still finds its items.
         ensureActive();
+        _folderItemKeys.remove(folderId);
+        _membershipCache.removeWhere(((String, String) key, _) => key.$1 == folderId);
         await _write(
           (batch) async {
             ensureActive();
@@ -306,6 +441,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
           },
           'folders.delete.folder',
           ownerId: userId,
+          localUpdate: () => _removeFolderSnapshot(userId, folderId),
         );
       });
 
@@ -317,35 +453,162 @@ class FoldersRepositoryImpl implements FoldersRepository {
 
   // An editor writes only the item. The server sets the count and covers, which only the owner may write.
   @override
-  Future<Result<void>> addItem(
-    FolderEntity folder,
-    FavouriteWallEntity wall, {
-    required String userId,
-  }) => _guard('add to folder', () async {
-    await _write(
-      (batch) async {
-        batch.setDoc(FirebaseCollections.folderItems(folder.id), folderItemKey(wall), _itemDoc(folder, wall, userId));
-        if (folder.isOwnedBy(userId)) batch.updateDoc(FirebaseCollections.folders, folder.id, _folderCounts(folder, 1));
-      },
-      'folders.add_item',
-      ownerId: userId,
-    );
-  });
+  Future<Result<void>> addItem(FolderEntity folder, FavouriteWallEntity wall, {required String userId}) =>
+      _guard('add to folder', () async {
+        final String itemKey = folderItemKey(wall);
+        _recordMembershipMutation(folder.id, itemKey, present: true);
+        await _write(
+          (batch) async {
+            batch.setDoc(FirebaseCollections.folderItems(folder.id), itemKey, _itemDoc(folder, wall, userId));
+            if (folder.isOwnedBy(userId))
+              batch.updateDoc(FirebaseCollections.folders, folder.id, _folderCounts(folder, 1));
+          },
+          'folders.add_item',
+          ownerId: userId,
+          localUpdate: () async {
+            await _upsertFolderSnapshot(userId, folder);
+            final List<FolderItem>? existing = await readCachedItems(folder.id, userId: userId);
+            if (existing != null) {
+              final List<FolderItem> updated = <FolderItem>[
+                FolderItem(wall),
+                ...existing.where((FolderItem item) => folderItemKey(item.wall) != itemKey),
+              ];
+              await _saveItemsSnapshot(userId, folder.id, updated);
+            }
+          },
+        );
+      });
 
   @override
   Future<Result<void>> removeItem(FolderEntity folder, FavouriteWallEntity wall, {required String userId}) =>
       _guard('remove from folder', () async {
+        final String itemKey = folderItemKey(wall);
+        _recordMembershipMutation(folder.id, itemKey, present: false);
         await _write(
           (batch) async {
-            batch.deleteDoc(FirebaseCollections.folderItems(folder.id), folderItemKey(wall));
+            batch.deleteDoc(FirebaseCollections.folderItems(folder.id), itemKey);
             if (folder.isOwnedBy(userId)) {
               batch.updateDoc(FirebaseCollections.folders, folder.id, _folderCounts(folder, -1));
             }
           },
           'folders.remove_item',
           ownerId: userId,
+          localUpdate: () async {
+            await _upsertFolderSnapshot(userId, folder);
+            final List<FolderItem>? existing = await readCachedItems(folder.id, userId: userId);
+            if (existing != null) {
+              final List<FolderItem> updated = existing
+                  .where((FolderItem item) => folderItemKey(item.wall) != itemKey)
+                  .toList(growable: false);
+              await _saveItemsSnapshot(userId, folder.id, updated);
+            }
+          },
         );
       });
+
+  void _recordMembershipMutation(String folderId, String itemKey, {required bool present}) {
+    final DateTime stamp = _now();
+    _membershipCache[(folderId, itemKey)] = (present: present, cachedAt: stamp);
+    final ({Set<String> keys, DateTime cachedAt})? full = _folderItemKeys[folderId];
+    if (full != null) {
+      final Set<String> next = Set<String>.of(full.keys);
+      if (present) {
+        next.add(itemKey);
+      } else {
+        next.remove(itemKey);
+      }
+      _folderItemKeys[folderId] = (keys: next, cachedAt: stamp);
+    }
+  }
+
+  Future<void> _saveFoldersSnapshot(String userId, List<FolderEntity> folders) async {
+    try {
+      await _store.write('folders:$userId', <String, Object?>{
+        'folders': folders.map(_folderToSnapshot).toList(growable: false),
+      });
+    } on Object {}
+  }
+
+  Future<void> _upsertFolderSnapshot(String userId, FolderEntity folder) async {
+    final List<FolderEntity>? existing = await readCachedFolders(userId);
+    if (existing == null) return;
+    final List<FolderEntity> updated = <FolderEntity>[
+      folder,
+      ...existing.where((FolderEntity item) => item.id != folder.id),
+    ];
+    await _saveFoldersSnapshot(userId, updated);
+  }
+
+  Future<void> _removeFolderSnapshot(String userId, String folderId) async {
+    final List<FolderEntity>? existing = await readCachedFolders(userId);
+    if (existing != null) {
+      await _saveFoldersSnapshot(
+        userId,
+        existing.where((FolderEntity item) => item.id != folderId).toList(growable: false),
+      );
+    }
+    try {
+      await _store.delete('items:$userId:$folderId');
+    } on Object {}
+  }
+
+  Future<void> _saveItemsSnapshot(String userId, String folderId, List<FolderItem> items) async {
+    try {
+      await _store.write('items:$userId:$folderId', <String, Object?>{
+        'items': items.map(_folderItemToSnapshot).toList(growable: false),
+      });
+    } on Object {}
+  }
+
+  static Map<String, Object?> _folderToSnapshot(FolderEntity folder) => <String, Object?>{
+    'id': folder.id,
+    'ownerId': folder.ownerId,
+    'name': folder.name,
+    'createdAt': folder.createdAt.toUtc().toIso8601String(),
+    'updatedAt': folder.updatedAt.toUtc().toIso8601String(),
+    'itemCount': folder.itemCount,
+    'covers': folder.covers,
+    'public': folder.isPublic,
+    'members': <String, Object?>{
+      for (final FolderMember member in folder.editors)
+        member.uid: <String, Object?>{'addedBy': member.addedBy, 'addedAt': member.addedAt.toUtc().toIso8601String()},
+    },
+    'sections': <Map<String, String>>[for (final FolderSection section in folder.sections) section.toDoc()],
+    if (folder.smartRules != null)
+      'smartRules': <Map<String, Object?>>[for (final SmartRule rule in folder.smartRules!) rule.toJson()],
+  };
+
+  static FolderEntity _folderFromSnapshot(Map<String, dynamic> data) => folderFromDoc(data, parseString(data['id']));
+
+  static Map<String, Object?> _folderItemToSnapshot(FolderItem item) {
+    final FavouriteWallEntity wall = item.wall;
+    final Map<String, Object?> doc = favouriteWallToDoc(wall.withPinnedAt(null)).cast<String, Object?>();
+    return <String, Object?>{
+      ...doc,
+      'docId': folderItemKey(wall),
+      if (wall case PrismFavouriteWall(:final wallpaper))
+        'wallpaperDocumentId': wallpaper.firestoreDocumentId ?? wall.id,
+      if (item.sectionId != null) 'sectionId': item.sectionId,
+    };
+  }
+
+  static FolderItem _folderItemFromSnapshot(Map<String, dynamic> data) => FolderItem(
+    mapFavouriteWallDoc(
+      FavouriteWallDocDto.fromJson(data),
+      parseString(data['wallpaperDocumentId'], fallback: parseString(data['id'], fallback: parseString(data['docId']))),
+    ),
+    sectionId: isFolderSectionId(data['sectionId']) ? data['sectionId'] as String : null,
+  );
+
+  static bool _isTransientError(Object error) =>
+      error is TimeoutException ||
+      const <String>{
+        'unavailable',
+        'deadline-exceeded',
+        'network-request-failed',
+        'internal',
+        'resource-exhausted',
+      }.contains(mapFirestoreError(error).code);
 
   @override
   Future<Result<void>> organize(

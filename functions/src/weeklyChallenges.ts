@@ -276,9 +276,30 @@ async function viewChallenge(snap: Snap, viewer: string): Promise<ChallengeView>
   return {id: snap.id, theme: str(c.theme), state: c.state, opensAtMs: millis(c.opensAt), closesAtMs: millis(c.closesAt),
     winner, reservedDate: c.reservedDate ?? null, noWinner: c.noWinner === true};
 }
-export async function getChallenge(challengeId: string, viewer: string, sort: "top" | "new", cursor?: string) {
+export type ChallengeDetailResult = {
+  challenge: ChallengeView;
+  entries: EntryView[];
+  nextCursor: string | null;
+  myEntryCount: number;
+  myAdmittedWallIds: string[];
+  revision: string;
+};
+export type NotModifiedResult = {notModified: true; revision: string};
+export async function getChallenge(
+  challengeId: string, viewer: string, sort: "top" | "new", cursor?: string,
+): Promise<ChallengeDetailResult>;
+export async function getChallenge(
+  challengeId: string, viewer: string, sort: "top" | "new", cursor: string | undefined, ifRevision: string | undefined,
+): Promise<ChallengeDetailResult | NotModifiedResult>;
+export async function getChallenge(
+  challengeId: string, viewer: string, sort: "top" | "new", cursor?: string, ifRevision?: string,
+): Promise<ChallengeDetailResult | NotModifiedResult> {
   const snap = await challenges().doc(id(challengeId)).get();
   if (!snap.exists) throw new HttpsError("not-found", "challenge-missing");
+  const revision = String(int(snap.data()?.revision));
+  if (!cursor && typeof ifRevision === "string" && ifRevision === revision) {
+    return {notModified: true as const, revision};
+  }
   let query = snap.ref.collection("entries").where("state", "==", "approved");
   query = sort === "top" ? query.orderBy("voteCount", "desc").orderBy("approvedAt") : query.orderBy("approvedAt", "desc");
   query = query.orderBy(admin.firestore.FieldPath.documentId());
@@ -304,7 +325,8 @@ export async function getChallenge(challengeId: string, viewer: string, sort: "t
   return {challenge: await viewChallenge(snap, viewer), entries,
     nextCursor: rows.length === PAGE ? rows[rows.length - 1].id : null,
     myEntryCount: int(member?.data()?.count),
-    myAdmittedWallIds: mine?.docs.map((r) => str(r.data().wallId)) ?? []};
+    myAdmittedWallIds: mine?.docs.map((r) => str(r.data().wallId)) ?? [],
+    revision};
 }
 
 export async function fallbackTheme(opens: number): Promise<{theme: string; sourceId: string} | null> {
@@ -687,13 +709,22 @@ export const listWeeklyChallenges = onCall({region: CALLABLE_REGIONS, cors: true
     query = query.startAfter(cursor);
   }
   const rows = (await query.limit(20).get()).docs;
+  const revision = createHash("sha256")
+    .update(rows.map((d) => `${d.id}:${str(d.data().state)}:${int(d.data().revision)}:${str(d.data().winnerEntryId)}`).join("|"))
+    .digest("hex")
+    .slice(0, 16);
+  if (request.data?.cursor == null && typeof request.data?.ifRevision === "string" && request.data.ifRevision === revision) {
+    return {notModified: true, revision};
+  }
   return {challenges: await Promise.all(rows.map((d) => viewChallenge(d, request.auth?.uid ?? ""))),
-    nextCursor: rows.length === 20 ? rows[rows.length - 1].id : null};
+    nextCursor: rows.length === 20 ? rows[rows.length - 1].id : null,
+    revision};
 });
 export const getWeeklyChallenge = onCall({region: CALLABLE_REGIONS, cors: true}, async (request) => {
   if (request.data?.sort !== "top" && request.data?.sort !== "new") throw new HttpsError("invalid-argument", "Invalid sort.");
   return getChallenge(id(request.data?.challengeId), request.auth?.uid ?? "", request.data.sort,
-    request.data?.cursor == null ? undefined : id(request.data.cursor));
+    request.data?.cursor == null ? undefined : id(request.data.cursor),
+    typeof request.data?.ifRevision === "string" ? request.data.ifRevision : undefined);
 });
 export const setChallengeVote = onCall({region: CALLABLE_REGIONS, cors: true}, async (request) => {
   const uid = accountUid(request.auth);

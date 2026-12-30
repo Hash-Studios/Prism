@@ -338,5 +338,24 @@ void main() {
         expect(firestore.querySpecs.where((spec) => spec.collection == 'leaderboards'), hasLength(2));
       },
     );
+
+    test('readCachedGlobal and readCachedFriends return persisted snapshots immediately', () async {
+      firestore.onQuery = (spec) => spec.collection == 'profiles/me/following' ? [_follow('a')] : const [];
+      firestore.docs['leaderboards'] = <String, Map<String, dynamic>>{
+        'current': <String, dynamic>{
+          'weekKey': _week,
+          'entries': <Map<String, dynamic>>[_boardRow('a', 80)],
+        },
+      };
+      await repository.fetchGlobal();
+      await repository.fetchFriends(const <String>[], _week);
+
+      final LeaderboardRepositoryImpl restarted = LeaderboardRepositoryImpl(
+        _NeverQueryClient(),
+        store: DurableJsonStore('leaderboard', directory: directory),
+      );
+      expect((await restarted.readCachedGlobal())?.single.uid, 'a');
+      expect((await restarted.readCachedFriends(_week))?.map((e) => e.uid), containsAll(<String>['a', 'me']));
+    });
   });
 }

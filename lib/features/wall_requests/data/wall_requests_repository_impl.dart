@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:Prism/core/constants/app_functions.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:Prism/features/wall_requests/domain/repositories/wall_requests_repository.dart';
@@ -8,15 +12,21 @@ import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: WallRequestsRepository)
 class WallRequestsRepositoryImpl implements WallRequestsRepository {
-  WallRequestsRepositoryImpl() : _call = _callable, _clock = DateTime.now;
+  WallRequestsRepositoryImpl({@ignoreParam DurableJsonStore? store})
+    : _call = _callable,
+      _clock = DateTime.now,
+      _store = store ?? DurableJsonStore('wall_requests_snapshots');
 
   @visibleForTesting
-  WallRequestsRepositoryImpl.withCaller(this._call, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
+  WallRequestsRepositoryImpl.withCaller(this._call, {DateTime Function()? clock, DurableJsonStore? store})
+    : _clock = clock ?? DateTime.now,
+      _store = store;
 
   static const Duration cacheTtl = Duration(minutes: 2);
 
   final Future<Object?> Function(String name, Map<String, Object?> data) _call;
   final DateTime Function() _clock;
+  final DurableJsonStore? _store;
   final Map<String, _CachedWallRequests> _cache = <String, _CachedWallRequests>{};
   final Map<String, Future<List<WallRequest>>> _inFlight = <String, Future<List<WallRequest>>>{};
 
@@ -29,6 +39,48 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     _generation++;
     _cache.clear();
     _inFlight.clear();
+    final DurableJsonStore? store = _store;
+    if (store != null) {
+      final String viewer = _viewerUid;
+      for (final WallRequestTab tab in WallRequestTab.values) {
+        unawaited(store.delete('tab:$viewer|${tab.wire}').catchError((Object _) {}));
+      }
+    }
+  }
+
+  /// Patches a single voted request across all cached tabs (memory + disk) without wiping every tab cache.
+  void _patchVoteInCache(String requestId, {required bool vote, required int voteCount}) {
+    _generation++;
+    _inFlight.clear();
+    final String viewer = _viewerUid;
+    final String prefix = '$viewer|';
+    final List<String> keys = _cache.keys.where((String k) => k.startsWith(prefix)).toList(growable: false);
+    for (final String key in keys) {
+      final _CachedWallRequests? existing = _cache[key];
+      if (existing == null) continue;
+      bool changed = false;
+      final List<WallRequest> patched = existing.requests
+          .map((WallRequest r) {
+            if (r.id != requestId) return r;
+            changed = true;
+            return r.copyWith(voted: vote, voteCount: voteCount);
+          })
+          .toList(growable: false);
+      if (!changed) continue;
+      final List<WallRequest> ordered = key.endsWith('|${WallRequestTab.top.wire}')
+          ? (List<WallRequest>.of(patched)..sort((WallRequest a, WallRequest b) => b.voteCount.compareTo(a.voteCount)))
+          : patched;
+      // Clear hash so the next TTL expiry revalidates cleanly against server ordering.
+      _cache[key] = _CachedWallRequests(requests: ordered, cachedAt: existing.cachedAt);
+      unawaited(_writeDiskTab(key, ordered, hash: null));
+    }
+  }
+
+  Future<List<WallRequest>?> readCached(WallRequestTab tab) async {
+    final String key = '$_viewerUid|${tab.wire}';
+    final _CachedWallRequests? mem = _cache[key];
+    if (mem != null) return mem.requests;
+    return (await _readDiskTab(key))?.requests;
   }
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async {
@@ -68,14 +120,52 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     required String key,
     required int generation,
   }) async {
-    final Map<String, Object?> body = _asMap(await _invoke('listWallRequests', <String, Object?>{'tab': tab.wire}));
+    final _CachedWallRequests? priorMem = _cache[key];
+    final _DiskWallRequests? priorDisk = priorMem == null ? await _readDiskTab(key) : null;
+    final List<WallRequest>? priorRequests = priorMem?.requests ?? priorDisk?.requests;
+    final String? priorHash = priorMem?.hash ?? priorDisk?.hash;
+
+    final Map<String, Object?> body;
+    try {
+      body = _asMap(
+        await _call('listWallRequests', <String, Object?>{
+          'tab': tab.wire,
+          if (priorHash != null && priorRequests != null) 'ifHash': priorHash,
+        }),
+      );
+    } on cf.FirebaseFunctionsException catch (e) {
+      if (_isTransientFunctionsCode(e.code) && priorRequests != null) {
+        return priorRequests;
+      }
+      throw WallRequestException(_errorFor(e));
+    } on TimeoutException {
+      if (priorRequests != null) return priorRequests;
+      throw const WallRequestException(WallRequestError.unknown);
+    } on SocketException {
+      if (priorRequests != null) return priorRequests;
+      throw const WallRequestException(WallRequestError.unknown);
+    } on WallRequestException {
+      rethrow;
+    } catch (_) {
+      throw const WallRequestException(WallRequestError.unknown);
+    }
+
+    final String? responseHash = body['hash'] as String?;
+    if (body['notModified'] == true && priorRequests != null) {
+      if (_viewerUid == viewer && _generation == generation) {
+        _cache[key] = _CachedWallRequests(requests: priorRequests, cachedAt: _clock(), hash: responseHash ?? priorHash);
+      }
+      return priorRequests;
+    }
+
     final Object? requests = body['requests'];
     if (requests is! List<Object?>) throw const WallRequestException(WallRequestError.unknown);
     final List<WallRequest> parsed = requests
         .map((Object? item) => WallRequest.fromMap(_asMap(item)))
         .toList(growable: false);
     if (_viewerUid == viewer && _generation == generation) {
-      _cache[key] = _CachedWallRequests(requests: parsed, cachedAt: _clock());
+      _cache[key] = _CachedWallRequests(requests: parsed, cachedAt: _clock(), hash: responseHash);
+      unawaited(_writeDiskTab(key, parsed, hash: responseHash));
     }
     return parsed;
   }
@@ -104,8 +194,9 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     );
     final Object? count = body['voteCount'];
     if (count is! num) throw const WallRequestException(WallRequestError.unknown);
-    _invalidateAll();
-    return count.toInt();
+    final int nextCount = count.toInt();
+    _patchVoteInCache(requestId, vote: vote, voteCount: nextCount);
+    return nextCount;
   }
 
   @override
@@ -126,6 +217,14 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     }
   }
 
+  static bool _isTransientFunctionsCode(String code) => const <String>{
+    'unavailable',
+    'deadline-exceeded',
+    'network-request-failed',
+    'internal',
+    'resource-exhausted',
+  }.contains(code);
+
   WallRequestError _errorFor(cf.FirebaseFunctionsException e) => switch (e.code) {
     'unauthenticated' => WallRequestError.signedOut,
     'invalid-argument' => WallRequestError.textRejected,
@@ -135,6 +234,56 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     'failed-precondition' when e.message == 'account-too-new' => WallRequestError.accountTooNew,
     'not-found' => WallRequestError.missing,
     _ => WallRequestError.unknown,
+  };
+
+  Future<void> _writeDiskTab(String key, List<WallRequest> requests, {String? hash}) async {
+    final DurableJsonStore? store = _store;
+    if (store == null) return;
+    try {
+      await store.write('tab:$key', <String, Object?>{
+        if (hash != null) 'hash': hash,
+        'requests': requests.map(_encodeRequest).toList(growable: false),
+      });
+    } on Object {}
+  }
+
+  Future<_DiskWallRequests?> _readDiskTab(String key) async {
+    final DurableJsonStore? store = _store;
+    if (store == null) return null;
+    try {
+      final Map<String, Object?>? saved = await store.read('tab:$key');
+      final Object? raw = saved?['requests'];
+      if (raw is! List) return null;
+      final List<WallRequest> parsed = <WallRequest>[
+        for (final Object? item in raw)
+          if (item is Map) WallRequest.fromMap(Map<String, Object?>.from(item)),
+      ];
+      return _DiskWallRequests(requests: parsed, hash: saved?['hash'] as String?);
+    } on Object {
+      return null;
+    }
+  }
+
+  static Map<String, Object?> _encodeRequest(WallRequest r) => <String, Object?>{
+    'id': r.id,
+    'text': r.text,
+    'tags': r.tags,
+    'voteCount': r.voteCount,
+    'status': r.status == WallRequestStatus.filled ? 'filled' : 'open',
+    'createdAtMs': r.createdAt.millisecondsSinceEpoch,
+    'requesterName': r.requesterName,
+    'requesterPhoto': r.requesterPhoto,
+    'mine': r.mine,
+    'voted': r.voted,
+    'hidden': r.hidden,
+    'filledWallId': r.filledWallId,
+    'filledWallThumb': r.filledWallThumb,
+    'filledBy': switch (r.filledBy) {
+      WallRequestFiller.creator => 'creator',
+      WallRequestFiller.studio => 'studio',
+      null => '',
+    },
+    'filledAtMs': r.filledAt?.millisecondsSinceEpoch ?? 0,
   };
 
   /// A response that is not a map is a malformed reply, so it maps to unknown. Nested maps and lists are converted too.
@@ -154,8 +303,16 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
 }
 
 class _CachedWallRequests {
-  const _CachedWallRequests({required this.requests, required this.cachedAt});
+  const _CachedWallRequests({required this.requests, required this.cachedAt, this.hash});
 
   final List<WallRequest> requests;
   final DateTime cachedAt;
+  final String? hash;
+}
+
+class _DiskWallRequests {
+  const _DiskWallRequests({required this.requests, this.hash});
+
+  final List<WallRequest> requests;
+  final String? hash;
 }

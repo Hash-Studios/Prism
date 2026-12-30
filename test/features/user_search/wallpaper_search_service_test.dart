@@ -1496,7 +1496,7 @@ void main() {
       }
     });
 
-    test('service limits include fourfold overfetch only when device checks run', () async {
+    test('service limits include twofold overfetch only when device checks run', () async {
       final firestore = FakeFirestoreClient();
       final service = _service(wallhaven: Result.success(<WallhavenWallpaper>[]), firestore: firestore);
 
@@ -1508,7 +1508,53 @@ void main() {
         filters: const SearchFilters(kinds: <PrismWallKind>{PrismWallKind.live, PrismWallKind.desktop}),
       );
 
-      expect(firestore.querySpecs.map((spec) => spec.limit), <int>[12, 48, 96, 192]);
+      expect(firestore.querySpecs.map((spec) => spec.limit), <int>[12, 48, 48, 96]);
+    });
+
+    test('short-circuits to offline catalog immediately when offline without hitting providers', () async {
+      final Directory dir = Directory.systemTemp.createTempSync('prism-offline-search-test');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final OfflineWallpaperCatalog catalog = OfflineWallpaperCatalog(
+        store: DurableJsonStore('catalog', directory: dir),
+        blockedUids: () => KnownBlockedCreators(const <String>{}),
+      );
+      await catalog.remember(<FeedItemEntity>[
+        PrismFeedItem(
+          id: 'offline-sky',
+          wallpaper: PrismWallpaper(
+            core: const WallpaperCore(
+              id: 'offline-sky',
+              source: WallpaperSource.prism,
+              fullUrl: 'https://prism/sky.jpg',
+              thumbnailUrl: 'https://prism/sky-t.jpg',
+              category: 'Sky',
+            ),
+            title: 'Night Sky',
+          ),
+        ),
+      ]);
+      final _FakeWallhavenRepository wallhaven = _FakeWallhavenRepository(
+        Result.success(<WallhavenWallpaper>[_wallhaven('remote')]),
+        delay: const Duration(seconds: 15),
+      );
+      final _FakePexelsRepository pexels = _FakePexelsRepository(Result.success(<PexelsWallpaper>[]));
+      final FakeFirestoreClient firestore = FakeFirestoreClient();
+      final WallpaperSearchService service = WallpaperSearchService(
+        wallhaven,
+        pexels,
+        SettingsLocalDataSource(InMemoryLocalStore()),
+        PrismWallSearch(firestore, FakeUserBlockRepository.pending()..completeInitial(<String>{})),
+        catalog,
+        () => KnownBlockedCreators(const <String>{}),
+        () async => false,
+      );
+
+      final WallpaperSearchPage page = await service.search('sky');
+      expect(page.isLocal, isTrue);
+      expect(page.results.map((e) => e.id), <String>['offline-sky']);
+      expect(wallhaven.calls, 0);
+      expect(pexels.calls, 0);
+      expect(firestore.querySpecs, isEmpty);
     });
 
     test(

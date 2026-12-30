@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/features/weekly_challenges/data/weekly_challenges_repository_impl.dart';
 import 'package:Prism/features/weekly_challenges/domain/entities/weekly_challenge.dart';
 import 'package:Prism/features/weekly_challenges/domain/repositories/weekly_challenges_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -41,9 +42,25 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
 
   Future<void> loadOpen({DateTime Function()? clock}) async {
     final version = ++_load;
-    // Keep the open challenge while it reloads. Clearing it unmounts the Home chip, and the chip reloads on mount,
-    // so a clear here loops the list call.
-    emit(WeeklyChallengesState(current: state.current));
+    WeeklyChallenge? currentHint = state.current;
+    bool paintedFromDisk = false;
+    if (currentHint == null && _repository is WeeklyChallengesRepositoryImpl) {
+      final List<WeeklyChallenge>? cached = await _repository.readCachedList(past: false);
+      if (isClosed || version != _load) return;
+      if (cached != null) {
+        final now = (clock?.call() ?? DateTime.now()).toUtc();
+        currentHint = cached.where((row) => row.isOpenAt(now)).firstOrNull;
+        if (currentHint != null) {
+          paintedFromDisk = true;
+          emit(WeeklyChallengesState(current: currentHint, loading: false));
+        }
+      }
+    }
+    if (!paintedFromDisk) {
+      // Keep the open challenge while it reloads. Clearing it unmounts the Home chip, and the chip reloads on mount,
+      // so a clear here loops the list call.
+      emit(WeeklyChallengesState(current: currentHint));
+    }
     try {
       final rows = await _repository.list(past: false);
       if (isClosed || version != _load) return;
@@ -61,7 +78,11 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
     } catch (_) {
       if (!isClosed && version == _load) {
         _closeTimer?.cancel();
-        emit(const WeeklyChallengesState(loading: false, failed: true));
+        if (paintedFromDisk && currentHint != null) {
+          emit(WeeklyChallengesState(current: currentHint, loading: false));
+        } else {
+          emit(const WeeklyChallengesState(loading: false, failed: true));
+        }
       }
     }
   }
@@ -88,6 +109,7 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
     final bool isSortSwitch = sort != null && !changed && state.detail != null && state.sort != sort;
     final List<WeeklyChallenge> preservedPast = state.past;
     final bool reusePast = isSortSwitch && preservedPast.isNotEmpty;
+    bool paintedCached = isSortSwitch;
     if (isSortSwitch) {
       // Preserve existing detail and past rows while resorting so the page does not flash back to a skeleton.
       emit(
@@ -99,6 +121,23 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
           sort: selected,
         ),
       );
+    } else if (_repository is WeeklyChallengesRepositoryImpl) {
+      final cached = await (_repository.readCachedDetail(id, selected), _repository.readCachedList(past: true)).wait;
+      if (isClosed || version != _load) return;
+      if (cached.$1 != null) {
+        paintedCached = true;
+        emit(
+          WeeklyChallengesState(
+            detail: cached.$1,
+            current: state.current,
+            past: cached.$2 ?? preservedPast,
+            loading: false,
+            sort: selected,
+          ),
+        );
+      } else {
+        emit(WeeklyChallengesState(sort: selected));
+      }
     } else {
       emit(WeeklyChallengesState(sort: selected));
     }
@@ -149,7 +188,9 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
     } on ChallengeException catch (e) {
       if (!isClosed && version == _load) {
         unawaited(analytics.track(ChallengeActionEvent(action: 'load_failed', challengeId: id, detail: e.error.name)));
-        emit(WeeklyChallengesState(loading: false, failed: true, error: e.error, sort: selected));
+        if (!paintedCached || e.error != ChallengeError.unknown) {
+          emit(WeeklyChallengesState(loading: false, failed: true, error: e.error, sort: selected));
+        }
       }
     } catch (_) {
       if (!isClosed && version == _load) {
@@ -158,7 +199,9 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
             ChallengeActionEvent(action: 'load_failed', challengeId: id, detail: ChallengeError.unknown.name),
           ),
         );
-        emit(WeeklyChallengesState(loading: false, failed: true, error: ChallengeError.unknown, sort: selected));
+        if (!paintedCached) {
+          emit(WeeklyChallengesState(loading: false, failed: true, error: ChallengeError.unknown, sort: selected));
+        }
       }
     }
   }

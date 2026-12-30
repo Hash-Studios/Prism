@@ -1,5 +1,6 @@
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/generated/analytics_events.g.dart';
+import 'package:Prism/features/wall_requests/data/wall_requests_repository_impl.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:Prism/features/wall_requests/domain/repositories/wall_requests_repository.dart';
 import 'package:Prism/logger/logger.dart';
@@ -65,7 +66,21 @@ class WallRequestsCubit extends Cubit<WallRequestsState> {
     final int voteVersionAtStart = _voteVersion;
     final int hiddenVersionAtStart = _hiddenVersion;
     _loads[tab] = version;
-    if (state.tab(tab) is! WallRequestsTabLoaded) _setTab(tab, const WallRequestsTabLoading());
+    bool paintedCached = state.tab(tab) is WallRequestsTabLoaded;
+    if (!paintedCached && _repository is WallRequestsRepositoryImpl) {
+      final List<WallRequest>? cached = await _repository.readCached(tab);
+      if (isClosed || _loads[tab] != version) return;
+      if (cached != null) {
+        paintedCached = true;
+        _setTab(
+          tab,
+          WallRequestsTabLoaded(
+            _preserveRecentHidden(_preserveRecentVotes(cached, voteVersionAtStart), hiddenVersionAtStart),
+          ),
+        );
+      }
+    }
+    if (!paintedCached) _setTab(tab, const WallRequestsTabLoading());
     try {
       final List<WallRequest> requests = forceRefresh
           ? await _repository.list(tab, forceRefresh: true)
@@ -80,7 +95,7 @@ class WallRequestsCubit extends Cubit<WallRequestsState> {
       }
     } catch (error, stackTrace) {
       logger.w('[WallRequestsCubit] load failed', error: error, stackTrace: stackTrace);
-      if (_loads[tab] == version) _setTab(tab, const WallRequestsTabFailed());
+      if (_loads[tab] == version && !paintedCached) _setTab(tab, const WallRequestsTabFailed());
     }
   }
 

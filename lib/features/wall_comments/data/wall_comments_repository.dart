@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/features/wall_comments/domain/wall_comment.dart';
 import 'package:cloud_functions/cloud_functions.dart' as cf;
 import 'package:flutter/foundation.dart';
@@ -19,15 +23,18 @@ final class CommentRefusedException implements Exception {
 /// Reads visible comments from Firestore. Every write goes through the comment callables.
 @lazySingleton
 class WallCommentsRepository {
-  WallCommentsRepository(this._client) : _call = _callable;
+  WallCommentsRepository(this._client, {@ignoreParam DurableJsonStore? store})
+    : _call = _callable,
+      _store = store ?? DurableJsonStore('wall_comments_snapshots');
 
   @visibleForTesting
-  WallCommentsRepository.withCaller(this._client, this._call);
+  WallCommentsRepository.withCaller(this._client, this._call, {DurableJsonStore? store}) : _store = store;
 
   static const int pageSize = 20;
 
   final FirestoreClient _client;
   final CommentCaller _call;
+  final DurableJsonStore? _store;
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
       (await appFunctions
@@ -35,26 +42,56 @@ class WallCommentsRepository {
               .call<Object?>(data))
           .data;
 
+  Future<({List<WallComment> items, bool hasMore})?> readCachedFirstPage(String wallId) async {
+    final DurableJsonStore? store = _store;
+    if (store == null || wallId.trim().isEmpty) return null;
+    try {
+      final Map<String, Object?>? saved = await store.read('wall:$wallId');
+      final Object? raw = saved?['items'];
+      if (raw is! List) return null;
+      final List<WallComment> items = <WallComment>[
+        for (final Object? entry in raw)
+          if (entry is Map)
+            WallComment.fromMap(Map<String, dynamic>.from(entry), entry['id'] is String ? entry['id'] as String : ''),
+      ];
+      return (items: items, hasMore: saved?['hasMore'] == true);
+    } on Object {
+      return null;
+    }
+  }
+
   /// Newest first. [after] is the last comment of the previous page.
   Future<({List<WallComment> items, bool hasMore})> fetchPage(String wallId, {WallComment? after}) async {
-    final List<WallComment> items = await _client.query<WallComment>(
-      FirestoreQuerySpec(
-        collection: FirebaseCollections.wallComments(wallId),
-        sourceTag: 'wall_comments.page',
-        filters: const <FirestoreFilter>[
-          FirestoreFilter(field: 'state', op: FirestoreFilterOp.isEqualTo, value: 'visible'),
-        ],
-        orderBy: const <FirestoreOrderBy>[
-          FirestoreOrderBy(field: 'createdAt', descending: true),
-          FirestoreOrderBy(field: firestoreDocumentIdField, descending: true),
-        ],
-        limit: pageSize,
-        startAfterFieldValues: after == null ? null : <Object?>[after.createdAt, after.id],
-        cachePolicy: FirestoreCachePolicy.serverOnly,
-      ),
-      WallComment.fromMap,
-    );
-    return (items: items, hasMore: items.length == pageSize);
+    try {
+      final List<WallComment> items = await _client.query<WallComment>(
+        FirestoreQuerySpec(
+          collection: FirebaseCollections.wallComments(wallId),
+          sourceTag: 'wall_comments.page',
+          filters: const <FirestoreFilter>[
+            FirestoreFilter(field: 'state', op: FirestoreFilterOp.isEqualTo, value: 'visible'),
+          ],
+          orderBy: const <FirestoreOrderBy>[
+            FirestoreOrderBy(field: 'createdAt', descending: true),
+            FirestoreOrderBy(field: firestoreDocumentIdField, descending: true),
+          ],
+          limit: pageSize,
+          startAfterFieldValues: after == null ? null : <Object?>[after.createdAt, after.id],
+          cachePolicy: FirestoreCachePolicy.memoryFirst,
+        ),
+        WallComment.fromMap,
+      );
+      final ({List<WallComment> items, bool hasMore}) page = (items: items, hasMore: items.length == pageSize);
+      if (after == null) {
+        unawaited(_saveFirstPage(wallId, page));
+      }
+      return page;
+    } catch (error) {
+      if (after == null && _isTransient(error)) {
+        final ({List<WallComment> items, bool hasMore})? cached = await readCachedFirstPage(wallId);
+        if (cached != null) return cached;
+      }
+      rethrow;
+    }
   }
 
   /// Posts a comment. Throws [CommentRefusedException] when the server refuses it or the call fails.
@@ -71,16 +108,61 @@ class WallCommentsRepository {
     final Object? comment = raw['comment'];
     if (raw['ok'] == true && comment is Map) {
       final Map<String, dynamic> data = Map<String, dynamic>.from(comment);
+      _invalidateWallCache(wallId);
       return WallComment.fromMap(data, data['id'] is String ? data['id'] as String : '');
     }
     throw CommentRefusedException(CommentRefusal.fromWire(raw['reason']));
   }
 
   /// Deletes a comment as its author, the wall's creator or an admin. Throws when the server refuses.
-  Future<void> delete({required String wallId, required String commentId}) =>
-      _call('deleteComment', <String, Object?>{'wallId': wallId, 'commentId': commentId});
+  Future<void> delete({required String wallId, required String commentId}) async {
+    await _call('deleteComment', <String, Object?>{'wallId': wallId, 'commentId': commentId});
+    _invalidateWallCache(wallId);
+  }
 
   /// Admin only: shows a comment that reports hid, or hides one.
-  Future<void> setHidden({required String wallId, required String commentId, required bool hidden}) =>
-      _call('setCommentHidden', <String, Object?>{'wallId': wallId, 'commentId': commentId, 'hidden': hidden});
+  Future<void> setHidden({required String wallId, required String commentId, required bool hidden}) async {
+    await _call('setCommentHidden', <String, Object?>{'wallId': wallId, 'commentId': commentId, 'hidden': hidden});
+    _invalidateWallCache(wallId);
+  }
+
+  void _invalidateWallCache(String wallId) {
+    _client.invalidateQueryCache();
+    final DurableJsonStore? store = _store;
+    if (store != null && wallId.trim().isNotEmpty) {
+      unawaited(store.delete('wall:$wallId').catchError((Object _) {}));
+    }
+  }
+
+  Future<void> _saveFirstPage(String wallId, ({List<WallComment> items, bool hasMore}) page) async {
+    final DurableJsonStore? store = _store;
+    if (store == null || wallId.trim().isEmpty) return;
+    try {
+      await store.write('wall:$wallId', <String, Object?>{
+        'hasMore': page.hasMore,
+        'items': page.items
+            .map(
+              (WallComment c) => <String, Object?>{
+                'id': c.id,
+                'authorUid': c.authorUid,
+                'authorName': c.authorName,
+                'authorPhoto': c.authorPhoto,
+                'text': c.text,
+                'createdAt': c.createdAt.toUtc().toIso8601String(),
+              },
+            )
+            .toList(growable: false),
+      });
+    } on Object {}
+  }
+
+  static bool _isTransient(Object error) =>
+      error is TimeoutException ||
+      const <String>{
+        'unavailable',
+        'deadline-exceeded',
+        'network-request-failed',
+        'internal',
+        'resource-exhausted',
+      }.contains(mapFirestoreError(error).code);
 }

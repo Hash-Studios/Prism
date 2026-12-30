@@ -57,10 +57,13 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
   }
 
   @override
-  Future<Result<List<InAppNotificationEntity>>> fetchNotifications({required bool syncRemote}) async {
+  Future<Result<List<InAppNotificationEntity>>> fetchNotifications({
+    required bool syncRemote,
+    bool force = false,
+  }) async {
     final session = _captureSession();
     try {
-      if (syncRemote) await syncInAppNotificationsFromRemote(force: true);
+      if (syncRemote) await syncInAppNotificationsFromRemote(force: force);
       if (!await pruneBlockedNotificationsCache(notificationsLocal: _notificationsLocal)) {
         return Result.error(const ServerFailure('Unable to fetch notifications: blocked accounts did not load'));
       }

@@ -5,6 +5,7 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/features/leaderboard/data/repositories/leaderboard_repository_impl.dart';
 import 'package:Prism/features/leaderboard/domain/entities/leaderboard_entry.dart';
 import 'package:Prism/features/leaderboard/domain/repositories/leaderboard_repository.dart';
 import 'package:Prism/features/leaderboard/domain/week_key.dart';
@@ -39,16 +40,28 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
       emit(state.copyWith(tab: tab));
       return _loadGlobal(emit);
     }
-    emit(state.copyWith(tab: tab, friendsStatus: LoadStatus.loading));
+    final String weekKey = isoWeekKey(DateTime.now().toUtc());
+    bool paintedCached = state.friendsStatus == LoadStatus.success && state.friends.isNotEmpty;
+    if (!paintedCached && _repository is LeaderboardRepositoryImpl) {
+      final List<LeaderboardEntry>? cached = await _repository.readCachedFriends(weekKey);
+      if (emit.isDone) return;
+      if (cached != null) {
+        paintedCached = true;
+        emit(state.copyWith(tab: tab, friendsStatus: LoadStatus.success, friends: cached));
+      }
+    }
+    if (!paintedCached) {
+      emit(state.copyWith(tab: tab, friendsStatus: LoadStatus.loading));
+    }
     final Result<List<LeaderboardEntry>> result = await _repository.fetchFriends(
       app_state.prismUser.following,
-      isoWeekKey(DateTime.now().toUtc()),
+      weekKey,
     );
     result.fold(
       onSuccess: (entries) => emit(state.copyWith(friendsStatus: LoadStatus.success, friends: entries)),
       onFailure: (_) {
         unawaited(analytics.track(const LeaderboardActionEvent(action: 'load_failed', tab: 'friends')));
-        emit(state.copyWith(friendsStatus: LoadStatus.failure));
+        if (!paintedCached) emit(state.copyWith(friendsStatus: LoadStatus.failure));
       },
     );
     // A short Following list shows the global top 5 under it. Load it once, in place: the tab does not change.
@@ -64,13 +77,24 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
   /// Loads the global board. It changes only [LeaderboardState.global] and [LeaderboardState.globalStatus].
   Future<void> _loadGlobal(Emitter<LeaderboardState> emit) async {
     if (state.globalStatus == LoadStatus.loading) return;
-    emit(state.copyWith(globalStatus: LoadStatus.loading));
+    bool paintedCached = state.globalStatus == LoadStatus.success && state.global.isNotEmpty;
+    if (!paintedCached && _repository is LeaderboardRepositoryImpl) {
+      final List<LeaderboardEntry>? cached = await _repository.readCachedGlobal();
+      if (emit.isDone) return;
+      if (cached != null) {
+        paintedCached = true;
+        emit(state.copyWith(globalStatus: LoadStatus.success, global: cached));
+      }
+    }
+    if (!paintedCached) {
+      emit(state.copyWith(globalStatus: LoadStatus.loading));
+    }
     final Result<List<LeaderboardEntry>> result = await _repository.fetchGlobal();
     result.fold(
       onSuccess: (entries) => emit(state.copyWith(globalStatus: LoadStatus.success, global: entries)),
       onFailure: (_) {
         unawaited(analytics.track(const LeaderboardActionEvent(action: 'load_failed', tab: 'global')));
-        emit(state.copyWith(globalStatus: LoadStatus.failure));
+        if (!paintedCached) emit(state.copyWith(globalStatus: LoadStatus.failure));
       },
     );
   }

@@ -98,7 +98,25 @@ class WallCommentsCubit extends Cubit<WallCommentsState> {
   Future<void> load() async {
     final int loadVersion = ++_loadVersion;
     final int mutationVersion = _mutationVersion;
-    emit(state.copyWith(status: CommentsStatus.loading, loadingMore: false));
+    bool paintedCached = false;
+    if (state.comments.where((c) => !c.pending).isEmpty) {
+      final ({List<WallComment> items, bool hasMore})? cached = await _repository.readCachedFirstPage(wallId);
+      if (isClosed || loadVersion != _loadVersion) return;
+      if (cached != null) {
+        paintedCached = true;
+        emit(
+          state.copyWith(
+            status: CommentsStatus.ready,
+            comments: <WallComment>[...state.comments.where((c) => c.pending), ...cached.items],
+            hasMore: cached.hasMore,
+            loadingMore: false,
+          ),
+        );
+      }
+    }
+    if (!paintedCached) {
+      emit(state.copyWith(status: CommentsStatus.loading, loadingMore: false));
+    }
     try {
       final page = await _repository.fetchPage(wallId);
       if (isClosed || loadVersion != _loadVersion) return;
@@ -114,7 +132,9 @@ class WallCommentsCubit extends Cubit<WallCommentsState> {
         ),
       );
     } catch (_) {
-      if (!isClosed && loadVersion == _loadVersion) emit(state.copyWith(status: CommentsStatus.failed));
+      if (!isClosed && loadVersion == _loadVersion && !paintedCached) {
+        emit(state.copyWith(status: CommentsStatus.failed));
+      }
     }
   }
 

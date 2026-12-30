@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/folders/biz/bloc/folders_bloc.j.dart';
@@ -629,5 +631,39 @@ void main() {
     commit.completeError(FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'));
     await tester.pump();
     expect((await write).isFailure, isTrue);
+  });
+
+  test('an offline write returns immediately after updating durable local snapshot without waiting 8s', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-folders-offline-test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('folders', directory: dir);
+    final Completer<void> neverCompletes = Completer<void>();
+    final _Client client = _Client()..onCommit = (_) => neverCompletes.future;
+    final FoldersRepositoryImpl repository = FoldersRepositoryImpl(client, store: store, isOnline: () async => false);
+
+    // Seed initial folders snapshot via fetchFolders, then test offline rename completes immediately.
+    client.onQuery = (spec) => spec.sourceTag == 'folders.fetch_folders'
+        ? <FakeDocRow>[
+            (id: 'a', data: <String, dynamic>{'ownerId': 'u1', 'name': 'Old', 'itemCount': 0}),
+          ]
+        : const <FakeDocRow>[];
+    expect((await repository.fetchFolders('u1')).data!.single.name, 'Old');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    final FolderEntity renamed = _folder().copyWith(name: 'Renamed Offline');
+    final Result<void> result = await repository.renameFolder(renamed).timeout(const Duration(seconds: 1));
+    expect(result.isSuccess, isTrue);
+    expect((await repository.readCachedFolders('u1'))!.single.name, 'Renamed Offline');
+  });
+
+  test('foldersContaining reuses cached folder items without redundant Firestore reads', () async {
+    final _Client client = _Client()..onQuery = (spec) => _queryItems(spec, _itemRows());
+    final FoldersRepositoryImpl repository = FoldersRepositoryImpl(client);
+    await repository.fetchItems('a', userId: 'u1');
+    final int readsBefore = client.querySpecs.length;
+
+    final Result<Set<String>> containing = await repository.foldersContaining(<String>['a'], 'prism_new');
+    expect(containing.data, <String>{'a'});
+    expect(client.querySpecs.length, readsBefore);
   });
 }

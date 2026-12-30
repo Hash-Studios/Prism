@@ -77,10 +77,45 @@ void main() {
   });
 
   blocTest<InAppNotificationsBloc, InAppNotificationsState>(
-    'started loads notifications through a loading state and counts the unread ones',
+    'started paints cached local notifications immediately before non-forced remote sync',
     build: () {
       when(
         () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(<InAppNotificationEntity>[unread, second]));
+      return buildBloc();
+    },
+    act: (bloc) => bloc.add(const InAppNotificationsEvent.started(syncRemote: true)),
+    expect: () => <InAppNotificationsState>[seeded],
+    verify: (_) {
+      verify(
+        () => fetchUseCase(
+          any(
+            that: isA<FetchNotificationsParams>()
+                .having((p) => p.syncRemote, 'syncRemote', false)
+                .having((p) => p.force, 'force', false),
+          ),
+        ),
+      ).called(1);
+      verify(
+        () => fetchUseCase(
+          any(
+            that: isA<FetchNotificationsParams>()
+                .having((p) => p.syncRemote, 'syncRemote', true)
+                .having((p) => p.force, 'force', false),
+          ),
+        ),
+      ).called(1);
+    },
+  );
+
+  blocTest<InAppNotificationsBloc, InAppNotificationsState>(
+    'started shows loading when local inbox is empty before remote sync',
+    build: () {
+      when(
+        () => fetchUseCase(any(that: isA<FetchNotificationsParams>().having((p) => p.syncRemote, 'syncRemote', false))),
+      ).thenAnswer((_) async => Result.success(const <InAppNotificationEntity>[]));
+      when(
+        () => fetchUseCase(any(that: isA<FetchNotificationsParams>().having((p) => p.syncRemote, 'syncRemote', true))),
       ).thenAnswer((_) async => Result.success(<InAppNotificationEntity>[unread, second]));
       return buildBloc();
     },
@@ -89,8 +124,25 @@ void main() {
       InAppNotificationsState.initial().copyWith(status: LoadStatus.loading, actionStatus: ActionStatus.inProgress),
       seeded,
     ],
+  );
+
+  blocTest<InAppNotificationsBloc, InAppNotificationsState>(
+    'refreshRequested passes force=true on explicit pull-to-refresh',
+    build: () {
+      when(
+        () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(<InAppNotificationEntity>[unread, second]));
+      return buildBloc();
+    },
+    act: (bloc) => bloc.add(const InAppNotificationsEvent.refreshRequested()),
     verify: (_) => verify(
-      () => fetchUseCase(any(that: isA<FetchNotificationsParams>().having((p) => p.syncRemote, 'syncRemote', true))),
+      () => fetchUseCase(
+        any(
+          that: isA<FetchNotificationsParams>()
+              .having((p) => p.syncRemote, 'syncRemote', true)
+              .having((p) => p.force, 'force', true),
+        ),
+      ),
     ).called(1),
   );
 

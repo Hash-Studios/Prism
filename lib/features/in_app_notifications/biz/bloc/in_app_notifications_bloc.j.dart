@@ -67,12 +67,30 @@ class InAppNotificationsBloc extends Bloc<InAppNotificationsEvent, InAppNotifica
     return result;
   }
 
-  Future<void> _onStarted(_Started event, Emitter<InAppNotificationsState> emit) {
-    return _fetch(syncRemote: event.syncRemote, emit: emit);
+  Future<void> _onStarted(_Started event, Emitter<InAppNotificationsState> emit) async {
+    if (!event.syncRemote) {
+      return _fetch(syncRemote: false, force: false, emit: emit);
+    }
+    // Paint the local inbox immediately before remote sync so offline/slow opens show cached items at 0ms.
+    final Result<List<InAppNotificationEntity>> local = await _serializeMutation(
+      () => _fetchNotificationsUseCase(const FetchNotificationsParams(syncRemote: false)),
+    );
+    bool paintedLocal = false;
+    if (local.isSuccess && (local.data?.isNotEmpty ?? false)) {
+      paintedLocal = true;
+      _apply(local, emit);
+    }
+    if (!paintedLocal) {
+      emit(state.copyWith(status: LoadStatus.loading, actionStatus: ActionStatus.inProgress, failure: null));
+    }
+    final Result<List<InAppNotificationEntity>> remote = await _serializeMutation(
+      () => _fetchNotificationsUseCase(const FetchNotificationsParams(syncRemote: true)),
+    );
+    _apply(remote, emit, failLoad: true);
   }
 
   Future<void> _onRefreshRequested(_RefreshRequested event, Emitter<InAppNotificationsState> emit) {
-    return _fetch(syncRemote: true, emit: emit);
+    return _fetch(syncRemote: true, force: true, emit: emit);
   }
 
   Future<void> _onLocalReloadRequested(_LocalReloadRequested event, Emitter<InAppNotificationsState> emit) async {
@@ -82,10 +100,14 @@ class InAppNotificationsBloc extends Bloc<InAppNotificationsEvent, InAppNotifica
     _apply(result, emit);
   }
 
-  Future<void> _fetch({required bool syncRemote, required Emitter<InAppNotificationsState> emit}) async {
+  Future<void> _fetch({
+    required bool syncRemote,
+    required bool force,
+    required Emitter<InAppNotificationsState> emit,
+  }) async {
     emit(state.copyWith(status: LoadStatus.loading, actionStatus: ActionStatus.inProgress, failure: null));
     final Result<List<InAppNotificationEntity>> result = await _serializeMutation(
-      () => _fetchNotificationsUseCase(FetchNotificationsParams(syncRemote: syncRemote)),
+      () => _fetchNotificationsUseCase(FetchNotificationsParams(syncRemote: syncRemote, force: force)),
     );
     _apply(result, emit, failLoad: true);
   }

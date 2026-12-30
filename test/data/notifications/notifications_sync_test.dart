@@ -389,8 +389,16 @@ void main() {
     expect(local.lastFetch!.isBefore(now.add(const Duration(seconds: 1))), isTrue);
   });
 
-  test('a startup sync fetches only newer notifications when the last fetch was over 5 minutes ago', () async {
-    final DateTime lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 10));
+  test('a startup sync skips the fetch when the last fetch was under 30 minutes ago', () async {
+    local.lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 10));
+
+    await syncInAppNotificationsFromRemote();
+
+    expect(client.querySpecs, isEmpty);
+  });
+
+  test('a startup sync fetches only newer notifications when the last fetch was over 30 minutes ago', () async {
+    final DateTime lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 35));
     local.lastFetch = lastFetch;
 
     await syncInAppNotificationsFromRemote();
@@ -398,7 +406,7 @@ void main() {
     expect(client.querySpecs.single.sourceTag, 'notifications.latest');
   });
 
-  test('a forced sync fetches even when the last fetch was under 5 minutes ago', () async {
+  test('a forced sync fetches even when the last fetch was under 30 minutes ago', () async {
     local.lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
 
     await syncInAppNotificationsFromRemote(force: true);

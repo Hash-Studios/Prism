@@ -662,10 +662,10 @@ test("past challenges use bounded pages and reject malformed cursors", async (t)
   const store = setup(t);
   for (let i = 0; i < 21; i++) store.set(`weeklyChallenges/p${i}`, challenge({state: "archived", opensAt: at(i)}));
   const first = await listWeeklyChallenges.run({data: {kind: "past"}} as never);
-  assert.equal(first.challenges.length, 20);
+  assert.equal(first.challenges?.length, 20);
   assert.equal(first.nextCursor, "p1");
   const second = await listWeeklyChallenges.run({data: {kind: "past", cursor: first.nextCursor}} as never);
-  assert.deepEqual(second.challenges.map((c) => c.id), ["p0"]);
+  assert.deepEqual(second.challenges?.map((c) => c.id), ["p0"]);
   await assert.rejects(listWeeklyChallenges.run({data: {kind: "past", cursor: "../x"}} as never), /Invalid/);
 });
 
@@ -1024,4 +1024,33 @@ test("a missed reservation keeps the notice of a winner picked before winnerNoti
   assert.equal(store.get(`weeklyChallenges/${CH}`)?.awardOutcome, "missed");
   assert.equal(sends, 1);
   assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+});
+
+test("getWeeklyChallenge and listWeeklyChallenges return revision and honor ifRevision with notModified", async (t) => {
+  setup(t, {"walls/w1": wall()});
+  await approved();
+
+  const detail = await getChallenge(CH, "voter", "top") as {entries?: unknown[]; revision?: string; notModified?: boolean};
+  assert.equal(detail.entries?.length, 1);
+  assert.equal(typeof detail.revision, "string");
+
+  const detailNotMod = await getChallenge(CH, "voter", "top", undefined, detail.revision) as {
+    entries?: unknown[]; revision?: string; notModified?: boolean;
+  };
+  assert.equal(detailNotMod.notModified, true);
+  assert.equal(detailNotMod.revision, detail.revision);
+  assert.equal("entries" in detailNotMod, false);
+
+  const list = await listWeeklyChallenges.run({data: {kind: "open"}} as never) as {
+    challenges?: unknown[]; revision?: string; notModified?: boolean;
+  };
+  assert.equal(list.challenges?.length, 1);
+  assert.equal(typeof list.revision, "string");
+
+  const listNotMod = await listWeeklyChallenges.run({
+    data: {kind: "open", ifRevision: list.revision},
+  } as never) as {challenges?: unknown[]; revision?: string; notModified?: boolean};
+  assert.equal(listNotMod.notModified, true);
+  assert.equal(listNotMod.revision, list.revision);
+  assert.equal("challenges" in listNotMod, false);
 });

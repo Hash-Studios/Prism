@@ -18,7 +18,7 @@ import 'package:Prism/logger/logger.dart';
 const int _defaultNotifLimit = 50;
 
 const Duration _syncCooldown = Duration(seconds: 45);
-const Duration _persistedSyncCooldown = Duration(minutes: 5);
+const Duration _persistedSyncCooldown = Duration(minutes: 30);
 
 final Map<String, Future<void>> _syncInFlightByKey = <String, Future<void>>{};
 final Map<String, DateTime> _lastSyncEndedAtByKey = <String, DateTime>{};

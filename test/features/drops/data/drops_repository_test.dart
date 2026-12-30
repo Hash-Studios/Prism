@@ -247,4 +247,27 @@ void main() {
     );
     expect((await timedOut.fetchLive(now)).data!.weekKey, '2026-W42');
   });
+
+  test('caches up to 60 past weeks permanently on disk and skips server reads for ended Drops', () async {
+    final DurableJsonStore store = DurableJsonStore('drops', directory: directory);
+    final DropsRepositoryImpl repo = DropsRepositoryImpl(client, store: store, now: () => now);
+    client.docs[FirebaseCollections.drops] = <String, Map<String, dynamic>>{
+      for (int i = 1; i <= 55; i++)
+        '2025-W${i.toString().padLeft(2, '0')}': _doc(startsAt: ms - 9000 - i * 1000, endsAt: ms - 1000 - i * 1000),
+    };
+    for (int i = 1; i <= 55; i++) {
+      final String week = '2025-W${i.toString().padLeft(2, '0')}';
+      expect((await repo.fetchByWeekKey(week)).data!.weekKey, week);
+    }
+    expect(client.querySpecs, hasLength(55));
+
+    // Restarting with an offline/empty client serves all 55 ended Drops directly from disk with 0 server reads.
+    final FakeFirestoreClient freshClient = _MetadataFirestoreClient();
+    final DropsRepositoryImpl restarted = DropsRepositoryImpl(freshClient, store: store, now: () => now);
+    for (int i = 1; i <= 55; i++) {
+      final String week = '2025-W${i.toString().padLeft(2, '0')}';
+      expect((await restarted.fetchByWeekKey(week)).data!.weekKey, week);
+    }
+    expect(freshClient.querySpecs, isEmpty);
+  });
 }

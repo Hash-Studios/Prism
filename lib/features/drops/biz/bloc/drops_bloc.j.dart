@@ -6,6 +6,7 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/features/drops/data/repositories/drops_repository_impl.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/drops/domain/repositories/drops_repository.dart';
 import 'package:Prism/logger/logger.dart';
@@ -78,23 +79,57 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
   Future<void> _onStarted(_Started event, Emitter<DropsState> emit) async {
     _weekKey = event.weekKey;
     _timer ??= Timer.periodic(const Duration(minutes: 1), (_) => add(const DropsEvent.ticked()));
-    emit(
-      state.copyWith(
-        status: LoadStatus.loading,
-        now: DateTime.now(),
-        unlocked: CoinsService.instance.dropsUnlockedNotifier.value,
-      ),
-    );
-    await _load(emit);
+    final DateTime now = DateTime.now();
+    final Map<String, DropUnlock> unlocked = CoinsService.instance.dropsUnlockedNotifier.value;
+    bool paintedCached = false;
+    if (_repository case final DropsRepositoryImpl diskRepo) {
+      if (event.weekKey != null) {
+        final DropEntity? cached = await diskRepo.readCachedByWeekKey(event.weekKey!);
+        if (emit.isDone) return;
+        if (cached != null) {
+          paintedCached = true;
+          emit(state.copyWith(status: LoadStatus.success, now: now, drop: cached, unlocked: unlocked));
+          _trackDropViewed(cached);
+        }
+      } else {
+        final DropEntity? cachedLive = await diskRepo.readCachedLive(now);
+        final List<DropEntity> cachedPast = _loadVault
+            ? await diskRepo.readCachedPast(_ownedPastWeeks(unlocked, liveWeek: cachedLive?.weekKey))
+            : state.past;
+        if (emit.isDone) return;
+        if (cachedLive != null) {
+          paintedCached = true;
+          emit(
+            state.copyWith(
+              status: LoadStatus.success,
+              now: now,
+              drop: cachedLive,
+              past: cachedPast.isNotEmpty ? cachedPast : state.past,
+              unlocked: unlocked,
+            ),
+          );
+          _trackDropViewed(cachedLive);
+        } else if (cachedPast.isNotEmpty) {
+          emit(state.copyWith(status: LoadStatus.loading, now: now, past: cachedPast, unlocked: unlocked));
+        }
+      }
+    }
+    if (!paintedCached) {
+      emit(state.copyWith(status: LoadStatus.loading, now: now, unlocked: unlocked));
+    }
+    await _load(emit, hadCached: paintedCached);
   }
 
-  Future<void> _onRefreshed(_Refreshed event, Emitter<DropsState> emit) => _load(emit);
+  Future<void> _onRefreshed(_Refreshed event, Emitter<DropsState> emit) =>
+      _load(emit, hadCached: state.drop != null, forceRefresh: true);
 
-  Future<void> _load(Emitter<DropsState> emit) async {
+  Future<void> _load(Emitter<DropsState> emit, {bool hadCached = false, bool forceRefresh = false}) async {
     final DateTime now = DateTime.now();
     final String? weekKey = _weekKey;
     if (weekKey != null) {
-      final Result<DropEntity?> result = await _repository.fetchByWeekKey(weekKey);
+      final Result<DropEntity?> result = forceRefresh && _repository is DropsRepositoryImpl
+          ? await _repository.fetchByWeekKey(weekKey, forceRefresh: true)
+          : await _repository.fetchByWeekKey(weekKey);
       result.fold(
         onSuccess: (drop) {
           emit(state.copyWith(status: LoadStatus.success, now: now, drop: drop));
@@ -102,7 +137,7 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
         },
         onFailure: (_) {
           unawaited(analytics.track(DropActionEvent(action: 'load_failed', weekKey: weekKey)));
-          emit(state.copyWith(status: LoadStatus.failure));
+          if (!hadCached) emit(state.copyWith(status: LoadStatus.failure));
         },
       );
       return;
@@ -115,10 +150,21 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
       },
       onFailure: (_) {
         unawaited(analytics.track(const DropActionEvent(action: 'load_failed')));
-        emit(state.copyWith(status: LoadStatus.failure));
+        if (!hadCached) emit(state.copyWith(status: LoadStatus.failure));
       },
     );
     if (live.isSuccess && _loadVault) await _fillVault(emit);
+  }
+
+  List<String> _ownedPastWeeks(Map<String, DropUnlock> unlocked, {String? liveWeek}) {
+    final List<String> weeks =
+        unlocked.values
+            .map((DropUnlock u) => u.weekKey)
+            .where((String week) => week.isNotEmpty && week != liveWeek)
+            .toSet()
+            .toList()
+          ..sort((String a, String b) => b.compareTo(a));
+    return weeks.take(vaultCap).toList(growable: false);
   }
 
   Future<void> _onUnlockedChanged(_UnlockedChanged event, Emitter<DropsState> emit) async {

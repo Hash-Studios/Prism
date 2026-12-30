@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/personalization/taste_profile.dart';
@@ -531,5 +534,58 @@ void main() {
     await pumpEventQueue();
 
     expect(changes, 0);
+  });
+
+  test('caches moods and mood walls in memory and serves persisted disk snapshots offline', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-moods-test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('moods', directory: dir);
+    DateTime now = DateTime.utc(2026, 11, 1, 12);
+    walls = <String, Map<String, dynamic>>{'W1': _wall('W1')};
+    client.docs['moods'] = <String, Map<String, dynamic>>{
+      'current': <String, dynamic>{
+        'moods': <Object?>[
+          <String, Object?>{
+            'id': 'dreamy',
+            'wallIds': <String>['W1'],
+          },
+        ],
+      },
+    };
+    final MoodRepositoryImpl repo = MoodRepositoryImpl(
+      client,
+      blocks,
+      settings,
+      feed,
+      random: Random(1),
+      now: () => now,
+      store: store,
+    );
+
+    expect((await repo.fetchMoods()).single.mood, WallMood.dreamy);
+    expect((await repo.fetchMoodWalls(<String>['W1'], keepOrder: true)).single.id, 'W1');
+    expect(client.querySpecs, hasLength(1));
+
+    // Re-fetching within 5m TTL hits memory wall cache (0 extra Firestore queries).
+    now = now.add(const Duration(minutes: 2));
+    expect((await repo.fetchMoodWalls(<String>['W1'], keepOrder: true)).single.id, 'W1');
+    expect(client.querySpecs, hasLength(1));
+
+    // Fresh offline instance serves both moods list and walls from disk snapshot.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    final FakeFirestoreClient offline = FakeFirestoreClient()
+      ..queryError = FirestoreError(code: 'unavailable', message: 'offline');
+    final MoodRepositoryImpl restarted = MoodRepositoryImpl(
+      offline,
+      blocks,
+      settings,
+      feed,
+      random: Random(1),
+      now: () => now,
+      store: store,
+    );
+    expect((await restarted.readCachedMoods())?.single.mood, WallMood.dreamy);
+    expect((await restarted.readCachedMoodWalls(<String>['W1'], keepOrder: true))?.single.id, 'W1');
+    expect((await restarted.fetchMoodWalls(<String>['W1'], keepOrder: true)).single.id, 'W1');
   });
 }

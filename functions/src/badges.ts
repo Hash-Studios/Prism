@@ -141,11 +141,44 @@ function ownedIds(badges: unknown): Set<string> {
   return new Set(list.map((b) => (b as {id?: unknown})?.id).filter((id): id is string => typeof id === "string"));
 }
 
+function compactBadge(raw: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if ((key === "imageUrl" || key === "color" || key === "url") && value === "") continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+function compactBadges(list: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((entry): entry is Record<string, unknown> => typeof entry === "object" && entry !== null)
+    .map(compactBadge);
+}
+
+function matchesKnownBadges(badges: unknown, rawIfBadgeIds: unknown): boolean {
+  if (!Array.isArray(rawIfBadgeIds) || rawIfBadgeIds.some((v) => typeof v !== "string")) return false;
+  const serverIds = [...ownedIds(badges)].sort();
+  const clientIds = [...new Set(rawIfBadgeIds as string[])].sort();
+  return serverIds.length === clientIds.length && serverIds.every((id, i) => id === clientIds[i]);
+}
+
+type BadgeCheckResponse = ReturnType<typeof xpReceipt> & {
+  newBadges: {id: string; coins: number}[];
+  badges?: Record<string, unknown>[];
+  unchanged?: boolean;
+  currentBalance: number;
+};
+
 export const checkBadges = onCall(
   {region: CALLABLE_REGIONS, cors: true, maxInstances: 2},
-  async (request: CallableRequest<unknown>) => {
+  async (request: CallableRequest<unknown>): Promise<BadgeCheckResponse> => {
     const uid = request.auth?.uid?.trim() ?? "";
     if (!uid) throw new HttpsError("unauthenticated", "Sign in to earn badges.");
+    const rawIfBadgeIds =
+      typeof request.data === "object" && request.data !== null ?
+        (request.data as Record<string, unknown>).ifBadgeIds : undefined;
     const userRef = db.collection(USERS).doc(uid);
     const rateRef = db.collection("badgeCheckRate").doc(uid);
     const nowMs = Date.now();
@@ -160,13 +193,18 @@ export const checkBadges = onCall(
       if (!isCooling) tx.set(rateRef, {lastAt: nowMs});
     });
 
-    const skip = () => ({
-      newBadges: [] as {id: string; coins: number}[],
-      badges: (Array.isArray(existing.badges) ? existing.badges : []) as Record<string, unknown>[],
-      currentBalance: int(existing.coins, 0),
-      ...xpReceipt(existing, nowMs),
-    });
-    if (isCooling) return skip();
+    const unchangedReply = (data: admin.firestore.DocumentData): BadgeCheckResponse => {
+      const base = {
+        newBadges: [] as {id: string; coins: number}[],
+        currentBalance: int(data.coins, 0),
+        ...xpReceipt(data, nowMs),
+      };
+      if (matchesKnownBadges(data.badges, rawIfBadgeIds)) {
+        return {...base, unchanged: true};
+      }
+      return {...base, badges: compactBadges(data.badges)};
+    };
+    if (isCooling) return unchangedReply(existing);
 
     const facts = await gatherFacts(uid, existing, ownedIds(existing.badges), nowMs);
     const lateCreatedMs = facts.streakBest < 7 && !ownedIds(existing.badges).has("prism_veteran") ?
@@ -176,7 +214,7 @@ export const checkBadges = onCall(
       }) : null;
     const [config, createdMs] = await Promise.all([loadEconomy(), lateCreatedMs]);
 
-    let response = skip();
+    let response: BadgeCheckResponse = unchangedReply(existing);
     const privateRef = userRef.collection("private").doc("economy");
     await db.runTransaction(async (tx) => {
       const [userTx, privateSnap] = await Promise.all([tx.get(userRef), tx.get(privateRef)]);
@@ -186,7 +224,7 @@ export const checkBadges = onCall(
       const previous = int(data.coins, 0);
       const state = data.coinState && typeof data.coinState === "object" ? data.coinState : {};
       const streakBest = Math.max(int(state.streakBest, 0), int(state.streakCount, 0));
-      response = {newBadges: [], badges, currentBalance: previous, ...xpReceipt(data, nowMs)};
+      response = unchangedReply(data);
 
       const owned = ownedIds(badges);
       const accountAgeDays = createdMs !== null && facts.streakBest < 7 && streakBest >= 7 && !owned.has("prism_veteran") ?
@@ -228,7 +266,9 @@ export const checkBadges = onCall(
         }
       }
       response = {
-        newBadges: fresh.map((b) => ({id: b.id, coins: b.coins})), badges, currentBalance: balance,
+        newBadges: fresh.map((b) => ({id: b.id, coins: b.coins})),
+        badges: compactBadges(badges),
+        currentBalance: balance,
         ...xpReceipt(nextXp ?? data, nowMs, xpAwarded),
       };
     });

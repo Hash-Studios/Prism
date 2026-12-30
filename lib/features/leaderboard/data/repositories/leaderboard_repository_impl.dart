@@ -46,6 +46,38 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
   Future<Map<String, dynamic>?>? _inflightBoard;
   int _inflightBoardEpoch = -1;
 
+  Future<List<LeaderboardEntry>?> readCachedGlobal() async {
+    final String myId = app_state.prismUser.id;
+    try {
+      final Object? raw = (await _store.read(_globalKey))?['entries'];
+      if (raw is! List) return null;
+      return raw.whereType<Map>().take(_maxEntries).map((Map item) => _fromStored(item, myId)).toList(growable: false);
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<List<LeaderboardEntry>?> readCachedFriends(String currentWeekKey) async {
+    final String myId = app_state.prismUser.loggedIn ? app_state.prismUser.id : '';
+    if (myId.isEmpty) return null;
+    final int generation = _friendGenerations[myId] ?? 0;
+    try {
+      final Object? raw = await _store.read('friends-public-v2:$myId');
+      if (!_isFriendRequestCurrent(myId, generation)) return null;
+      if (raw is Map && raw['weekKey'] == currentWeekKey && raw['cacheVersion'] == 2) {
+        final Object? rows = raw['entries'];
+        if (rows is List) {
+          return rows
+              .whereType<Map>()
+              .take(_maxEntries)
+              .map((Map item) => _fromStored(item, myId))
+              .toList(growable: false);
+        }
+      }
+    } on Object {}
+    return null;
+  }
+
   Future<Map<String, dynamic>?> _fetchCurrentBoardDoc({required String sourceTag}) {
     final int epoch = _boardCacheEpoch;
     final ({Map<String, dynamic>? data, DateTime cachedAt, int epoch})? cached = _cachedBoard;

@@ -22,17 +22,49 @@ class DropsRepositoryImpl implements DropsRepository {
     this._firestoreClient, {
     @ignoreParam DurableJsonStore? store,
     @ignoreParam Duration readTimeout = _sdkReadTimeout,
+    @ignoreParam DateTime Function()? now,
   }) : _store = store ?? DurableJsonStore('drop_read_snapshots'),
-       _readTimeout = readTimeout;
+       _readTimeout = readTimeout,
+       _now = now ?? DateTime.now;
 
   final FirestoreClient _firestoreClient;
   final DurableJsonStore _store;
   final Duration _readTimeout;
+  final DateTime Function() _now;
   Future<void> _snapshotTail = Future<void>.value();
 
   static const Duration _sdkReadTimeout = Duration(seconds: 5);
   static const String _snapshotKey = 'recent';
-  static const int _maxRecentWeeks = 8;
+  static const int _maxRecentWeeks = 60;
+
+  Future<DropEntity?> readCachedLive(DateTime now) async {
+    try {
+      final List<DropEntity> saved = await _readRecent();
+      return saved.where((DropEntity drop) => drop.isLiveAt(now)).firstOrNull;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<DropEntity?> readCachedByWeekKey(String weekKey) async {
+    try {
+      return (await _readRecent()).where((DropEntity drop) => drop.weekKey == weekKey).firstOrNull;
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<List<DropEntity>> readCachedPast(Iterable<String> weekKeys) async {
+    final Set<String> wanted = weekKeys.toSet();
+    if (wanted.isEmpty) return const <DropEntity>[];
+    try {
+      final List<DropEntity> saved = await _readRecent();
+      return saved.where((DropEntity drop) => wanted.contains(drop.weekKey)).toList(growable: false)
+        ..sort((DropEntity a, DropEntity b) => b.weekKey.compareTo(a.weekKey));
+    } on Object {
+      return const <DropEntity>[];
+    }
+  }
 
   @override
   Future<Result<DropEntity?>> fetchLive(DateTime now) async {
@@ -79,7 +111,14 @@ class DropsRepositoryImpl implements DropsRepository {
   }
 
   @override
-  Future<Result<DropEntity?>> fetchByWeekKey(String weekKey) async {
+  Future<Result<DropEntity?>> fetchByWeekKey(String weekKey, {bool forceRefresh = false}) async {
+    if (!forceRefresh) {
+      final DropEntity? cached = await readCachedByWeekKey(weekKey);
+      // Ended past Drops are immutable (admin renames update the snapshot directly), so never re-fetch them.
+      if (cached != null && !cached.endsAt.isAfter(_now().toUtc())) {
+        return Result.success(cached);
+      }
+    }
     try {
       final DropEntity? drop = await _firestoreClient
           .getFromServer<DropEntity?>(

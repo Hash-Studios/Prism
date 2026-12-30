@@ -97,7 +97,10 @@ class _DelayedNotificationsRepo implements NotificationsRepository {
   List<InAppNotificationEntity> items;
 
   @override
-  Future<Result<List<InAppNotificationEntity>>> fetchNotifications({required bool syncRemote}) async {
+  Future<Result<List<InAppNotificationEntity>>> fetchNotifications({
+    required bool syncRemote,
+    bool force = false,
+  }) async {
     return Result.success(List<InAppNotificationEntity>.of(items));
   }
 

@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/features/editors_choice/biz/editors_choice_cubit.dart';
 import 'package:Prism/features/editors_choice/data/editors_choice_repository_impl.dart';
@@ -175,6 +179,45 @@ void main() {
         repository().setPick(wallDocId: 'wall-1', picked: true),
         throwsA(isA<FirebaseFunctionsException>()),
       );
+    });
+  });
+
+  group('disk SWR and memory cache', () {
+    test('caches picks in memory within TTL and serves disk snapshot offline', () async {
+      final Directory dir = Directory.systemTemp.createTempSync('prism-editors-choice-test');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final DurableJsonStore store = DurableJsonStore('editors_choice', directory: dir);
+      DateTime now = DateTime.utc(2026, 11, 1, 12);
+      client.onQuery = (_) => <FakeDocRow>[(id: 'A', data: _wall('A'))];
+      final EditorsChoiceRepositoryImpl repo = EditorsChoiceRepositoryImpl(
+        client,
+        blocks,
+        settings,
+        store: store,
+        now: () => now,
+      );
+
+      expect((await repo.fetchPicks(limit: 10)).single.id, 'A');
+      expect(client.querySpecs, hasLength(1));
+
+      // Within 5m TTL, repeat fetch hits memory cache (0 Firestore reads).
+      now = now.add(const Duration(minutes: 2));
+      expect((await repo.fetchPicks(limit: 10)).single.id, 'A');
+      expect(client.querySpecs, hasLength(1));
+
+      // Restarted offline repository serves persisted disk snapshot immediately.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final FakeFirestoreClient offline = FakeFirestoreClient()
+        ..queryError = FirestoreError(code: 'unavailable', message: 'offline');
+      final EditorsChoiceRepositoryImpl restarted = EditorsChoiceRepositoryImpl(
+        offline,
+        blocks,
+        settings,
+        store: store,
+        now: () => now,
+      );
+      expect((await restarted.readCachedPicks(limit: 10))?.single.id, 'A');
+      expect((await restarted.fetchPicks(limit: 10)).single.id, 'A');
     });
   });
 }

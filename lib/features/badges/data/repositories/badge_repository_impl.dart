@@ -121,16 +121,21 @@ class BadgeRepositoryImpl implements BadgeRepository {
     balanceNotifier.addListener(onBalanceChanged);
     _setQueueOwner(uid);
     try {
+      final List<String> knownBadgeIds = app_state.prismUser.badges
+          .map((Badge b) => b.id)
+          .where((String id) => id.isNotEmpty)
+          .toList(growable: false);
       final cf.HttpsCallableResult<dynamic> response = await appFunctions
           .httpsCallable('checkBadges', options: cf.HttpsCallableOptions(timeout: _callableTimeout))
-          .call(<String, dynamic>{});
+          .call(<String, dynamic>{if (knownBadgeIds.isNotEmpty) 'ifBadgeIds': knownBadgeIds});
       if (!app_state.prismUser.loggedIn ||
           uid != app_state.prismUser.id.trim() ||
           session != CoinsService.instance.economySession) {
         return Result.error(const ServerFailure('Session changed'));
       }
       final Map<Object?, Object?> data = response.data is Map ? response.data as Map<Object?, Object?> : const {};
-      if (data['badges'] is! List || data['newBadges'] is! List || data['currentBalance'] is! num) {
+      final bool unchanged = data['unchanged'] == true;
+      if ((!unchanged && data['badges'] is! List) || data['newBadges'] is! List || data['currentBalance'] is! num) {
         return Result.error(const ServerFailure('Invalid badge response'));
       }
       CoinsService.instance.applyRoutineXpReply(
@@ -157,9 +162,13 @@ class BadgeRepositoryImpl implements BadgeRepository {
       } else {
         CoinsService.instance.applyServerBalance(currentBalance);
       }
-      final List<Badge> badges = _parseBadges(data['badges']);
-      app_state.prismUser.badges = badges;
-      app_state.persistPrismUser();
+      final List<Badge> badges = unchanged && data['badges'] is! List
+          ? List<Badge>.unmodifiable(app_state.prismUser.badges)
+          : _parseBadges(data['badges']);
+      if (!unchanged || data['badges'] is List) {
+        app_state.prismUser.badges = badges;
+        app_state.persistPrismUser();
+      }
       _setQueueOwner(uid);
       final List<EarnedBadge> added = <EarnedBadge>[];
       for (final EarnedBadge badge in _parseNew(data['newBadges'])) {

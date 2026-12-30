@@ -247,4 +247,28 @@ void main() {
     );
     expect((await timedOut.fetchLastSettled()).data!.winnerName, 'Ana');
   });
+
+  test('readCached helpers return persisted snapshots immediately without server calls', () async {
+    firestore.docs['draws'] = <String, Map<String, dynamic>>{
+      '2026-W42': <String, dynamic>{
+        'weekKey': '2026-W42',
+        'status': 'open',
+        'closesAt': DateTime.utc(2026, 10, 19).millisecondsSinceEpoch,
+        'tickets': 12,
+        'participants': 5,
+      },
+    };
+    firestore.docs['drawTickets'] = <String, Map<String, dynamic>>{
+      '2026-W42_u1': <String, dynamic>{'count': 4},
+    };
+    await repository.fetchCurrent('2026-W42');
+    await repository.fetchMyTickets('2026-W42', 'u1');
+
+    final DrawRepositoryImpl restarted = DrawRepositoryImpl(
+      _NeverCompletingQueryClient(),
+      store: DurableJsonStore('draws', directory: directory),
+    );
+    expect((await restarted.readCachedCurrent('2026-W42'))?.tickets, 12);
+    expect(await restarted.readCachedMyTickets('2026-W42', 'u1'), 4);
+  });
 }
