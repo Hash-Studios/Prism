@@ -2066,6 +2066,7 @@ class _LookupRecordingFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) {
     if (collection == FirebaseCollections.usernames) lookups.add(id);
     return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);

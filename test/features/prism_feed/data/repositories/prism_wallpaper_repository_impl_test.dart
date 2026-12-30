@@ -226,7 +226,8 @@ void main() {
         expect(firestore.querySpecs, hasLength(3));
         final List<int> chunkSizes = firestore.querySpecs.map((spec) {
           expect(spec.collection, FirebaseCollections.walls);
-          expect(spec.cachePolicy, FirestoreCachePolicy.serverOnly);
+          expect(spec.cachePolicy, FirestoreCachePolicy.diskFirst);
+          expect(spec.allowPartialDiskPage, isTrue);
           final idFilter = spec.filters.singleWhere((f) => f.field == 'id');
           expect(idFilter.op, FirestoreFilterOp.whereIn);
           return (idFilter.value! as List<Object?>).length;
@@ -249,7 +250,8 @@ void main() {
         final result = await repo.fetchCanonicalByIds(const <String>['wall-1', 'wall-1', ' wall-2 ', '']);
         expect(result.isSuccess, isTrue);
         expect(result.data!.keys, unorderedEquals(<String>['wall-1', 'wall-2']));
-        expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.serverOnly);
+        expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.diskFirst);
+        expect(firestore.querySpecs.single.allowPartialDiskPage, isTrue);
         final idFilter = firestore.querySpecs.single.filters.singleWhere((f) => f.field == 'id');
         expect(idFilter.value, <String>['wall-1', 'wall-2']);
       });
@@ -662,6 +664,7 @@ class _FailingGetFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) => Future<T?>.error(
     FirestoreError(message: '[cloud_firestore/unavailable] The service is currently unavailable.', code: 'unavailable'),
   );
@@ -703,6 +706,7 @@ class _GatedLookupFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     await gate.future;
     return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);

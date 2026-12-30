@@ -3,7 +3,9 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/economy_config.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/personalization/ranking_rules.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
@@ -155,7 +157,8 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     return super.close();
   }
 
-  /// Paints the cached first page at once, then loads the fresh one behind it.
+  /// Paints the cached first page at once. Skips the background network load when the cached feed is fresh or offline;
+  /// refreshes behind the saved page when stale or showing bundled starters.
   Future<void> _onStarted(_Started event, Emitter<PersonalizedFeedState> emit) async {
     final HomeFeedChip? savedTab = _layout?.savedFeedTab;
     unawaited(
@@ -179,11 +182,46 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     if (cached == null || cached.items.isEmpty) {
       return _load(emit, sourceContext: 'personalized_feed_initial', keepItems: false);
     }
+    final List<FeedItemEntity> visibleCached = _withoutHidden(cached.items);
+    final bool startersOnly = visibleCached.isNotEmpty && visibleCached.every(BundledWallpapers.isStarter);
+    final bool knownOffline = await _isKnownOffline();
+    if (loadVersion != _loadVersion || emit.isDone) return;
+    final bool skipImmediateRefresh = !startersOnly && (!cached.isStale || knownOffline);
+    if (skipImmediateRefresh) {
+      emit(
+        state.copyWith(
+          status: LoadStatus.success,
+          actionStatus: ActionStatus.success,
+          items: visibleCached,
+          seenKeys: trimSeenKeys(cached.usedKeys),
+          page: 1,
+          hasMore: cached.hasMore,
+          isRefreshing: false,
+          refreshFailed: false,
+          failure: null,
+        ),
+      );
+      analytics.track(
+        SurfaceContentLoadedEvent(
+          surface: AnalyticsSurfaceValue.homeWallpaperGrid,
+          result: visibleCached.isEmpty ? EventResultValue.empty : EventResultValue.success,
+          loadTimeMs: 0,
+          sourceContext: cached.isStale
+              ? 'personalized_feed_initial_cache_offline'
+              : 'personalized_feed_initial_cache_hit',
+          itemCount: visibleCached.length,
+          fromCache: cached.fromCache,
+          isStale: cached.isStale,
+          page: 1,
+        ),
+      );
+      return;
+    }
     emit(
       state.copyWith(
         status: LoadStatus.success,
         actionStatus: ActionStatus.idle,
-        items: _withoutHidden(cached.items),
+        items: visibleCached,
         seenKeys: trimSeenKeys(cached.usedKeys),
         page: 1,
         hasMore: true,
@@ -198,6 +236,18 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
       keepItems: true,
       behindSavedPage: true,
     );
+  }
+
+  Future<bool> _isKnownOffline() async {
+    if (!getIt.isRegistered<ConnectivityService>()) return false;
+    try {
+      return !(await getIt<ConnectivityService>().hasConnection().timeout(
+        const Duration(milliseconds: 100),
+        onTimeout: () => true,
+      ));
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> _onRefreshRequested(_RefreshRequested event, Emitter<PersonalizedFeedState> emit) {

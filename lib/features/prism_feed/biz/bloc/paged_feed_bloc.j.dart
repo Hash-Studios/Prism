@@ -50,6 +50,12 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
   /// Page [page] of the list. Page 1 is a fresh load.
   Future<Result<PersonalizedFeedPage>> loadPage(int page);
 
+  /// Optional disk-cached page 1 shown immediately on start (SWR).
+  Future<PersonalizedFeedPage?> readCachedPage() async => null;
+
+  /// Explicit pull-to-refresh for page 1. Defaults to [loadPage(1)].
+  Future<Result<PersonalizedFeedPage>> refreshPage() => loadPage(1);
+
   @override
   Future<void> close() {
     _isClosing = true;
@@ -74,9 +80,11 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
 
   /// Hidden AI walls can thin out or empty whole pages. While they leave fewer than [_minVisibleItems] visible walls,
   /// the request fetches the next page too, up to [_maxHiddenPages] pages. A later page that fails keeps what loaded.
-  Future<_VisiblePageLoad> _loadVisiblePage(int first, int loadVersion) async {
+  Future<_VisiblePageLoad> _loadVisiblePage(int first, int loadVersion, {bool forceRefresh = false}) async {
     final bool hideAiAtStart = _hidesAi;
-    final Result<PersonalizedFeedPage> firstResult = await loadPage(first);
+    final Result<PersonalizedFeedPage> firstResult = (forceRefresh && first == 1)
+        ? await refreshPage()
+        : await loadPage(first);
     final PersonalizedFeedPage? firstPage = firstResult.data;
     if (firstPage == null) return _VisiblePageLoad(result: firstResult, page: first);
     PersonalizedFeedPage merged = PersonalizedFeedPage(
@@ -107,13 +115,44 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
 
   Future<void> _onStarted(_Started event, Emitter<PagedFeedState> emit) async {
     if (state.status == LoadStatus.initial) {
+      PersonalizedFeedPage? cached;
+      try {
+        cached = await readCachedPage();
+      } catch (_) {
+        cached = null;
+      }
+      if (_isClosing || emit.isDone) return;
+      if (cached != null && cached.items.isNotEmpty) {
+        final List<FeedItemEntity> unique = _uniqueItems(cached.items);
+        final int shown = _visibleCount(unique);
+        emit(
+          state.copyWith(
+            status: LoadStatus.success,
+            actionStatus: ActionStatus.success,
+            page: 1,
+            items: unique,
+            hasMore: cached.hasMore,
+            failure: null,
+          ),
+        );
+        _trackLoad(
+          shown == 0 ? EventResultValue.empty : EventResultValue.success,
+          0,
+          shown,
+          page: 1,
+          fromCache: true,
+          isStale: cached.isStale,
+        );
+        if (!cached.isStale) return;
+      }
       await _load(emit);
     }
   }
 
-  Future<void> _onRefreshRequested(_RefreshRequested event, Emitter<PagedFeedState> emit) => _load(emit);
+  Future<void> _onRefreshRequested(_RefreshRequested event, Emitter<PagedFeedState> emit) =>
+      _load(emit, forceRefresh: true);
 
-  Future<void> _load(Emitter<PagedFeedState> emit) async {
+  Future<void> _load(Emitter<PagedFeedState> emit, {bool forceRefresh = false}) async {
     final int loadVersion = ++_loadVersion;
     final bool hadItems = state.items.isNotEmpty;
     emit(
@@ -125,7 +164,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
       ),
     );
     final Stopwatch stopwatch = Stopwatch()..start();
-    final _VisiblePageLoad visiblePage = await _loadVisiblePage(1, loadVersion);
+    final _VisiblePageLoad visiblePage = await _loadVisiblePage(1, loadVersion, forceRefresh: forceRefresh);
     if (loadVersion != _loadVersion || _isClosing || emit.isDone) return;
     final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     visiblePage.result.fold(

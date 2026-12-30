@@ -25,7 +25,11 @@ class EconomySnapshotStore {
       return null;
     }
     final Map<String, dynamic> data = _jsonMap(record['data']);
-    return EconomySnapshot(ownerId: ownerId, revision: record['rev'] as int, data: data);
+    final Object? rawSyncedAtMs = record['syncedAtMs'];
+    final DateTime? syncedAtUtc = rawSyncedAtMs is int
+        ? DateTime.fromMillisecondsSinceEpoch(rawSyncedAtMs, isUtc: true)
+        : null;
+    return EconomySnapshot(ownerId: ownerId, revision: record['rev'] as int, data: data, syncedAtUtc: syncedAtUtc);
   }
 
   Future<Map<String, dynamic>?> readRoot(String ownerId) async {
@@ -83,7 +87,12 @@ class EconomySnapshotStore {
       if ((_generations[ownerId] ?? 0) != generation) return;
       final EconomySnapshot? previous = await read(ownerId);
       if ((_generations[ownerId] ?? 0) != generation || (previous != null && previous.revision > revision)) return;
-      await _store.write(ownerId, <String, Object?>{'ownerId': ownerId, 'rev': revision, 'data': safeData});
+      await _store.write(ownerId, <String, Object?>{
+        'ownerId': ownerId,
+        'rev': revision,
+        'data': safeData,
+        'syncedAtMs': DateTime.now().toUtc().millisecondsSinceEpoch,
+      });
     });
   }
 
@@ -119,9 +128,10 @@ class EconomySnapshotStore {
 }
 
 class EconomySnapshot {
-  const EconomySnapshot({required this.ownerId, required this.revision, required this.data});
+  const EconomySnapshot({required this.ownerId, required this.revision, required this.data, this.syncedAtUtc});
 
   final String ownerId;
   final int revision;
   final Map<String, dynamic> data;
+  final DateTime? syncedAtUtc;
 }

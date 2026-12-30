@@ -6,7 +6,9 @@ import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
@@ -16,11 +18,14 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/drops/domain/repositories/drops_repository.dart';
+import 'package:Prism/features/personalized_feed/biz/bloc/following_feed_bloc.j.dart';
 import 'package:Prism/features/personalized_feed/biz/bloc/personalized_feed_bloc.j.dart';
+import 'package:Prism/features/personalized_feed/biz/bloc/popular_feed_bloc.j.dart';
 import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.dart';
 import 'package:Prism/features/personalized_feed/domain/entities/personalized_feed_page.dart';
 import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:Prism/features/personalized_feed/domain/usecases/personalized_feed_usecases.dart';
+import 'package:Prism/features/prism_feed/biz/bloc/paged_feed_bloc.j.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -34,6 +39,14 @@ class _MockFetchPersonalizedFeedUseCase extends Mock implements FetchPersonalize
 class _MockPersonalizedFeedRepository extends Mock implements PersonalizedFeedRepository {}
 
 class _MockDropsRepository extends Mock implements DropsRepository {}
+
+class _OfflineConnectivity implements ConnectivityService {
+  @override
+  Future<bool> hasConnection() async => false;
+
+  @override
+  Stream<bool> get onConnectionChange => const Stream<bool>.empty();
+}
 
 FeedItemEntity _prismItem(String id, {required String authorUid, String? fullUrl, String? variantGroupId}) {
   return FeedItemEntity.prism(
@@ -339,7 +352,8 @@ void main() {
     final FeedItemEntity fresh = _prismItem('3', authorUid: 'c-uid');
     final Completer<void> saving = Completer<void>();
     when(() => repository.readCached()).thenAnswer(
-      (_) async => PersonalizedFeedPage(items: <FeedItemEntity>[hidden, saved], hasMore: true, fromCache: true),
+      (_) async =>
+          PersonalizedFeedPage(items: <FeedItemEntity>[hidden, saved], hasMore: true, fromCache: true, isStale: true),
     );
     when(() => repository.lessLikeThis(any())).thenAnswer((_) => saving.future);
     final Completer<Result<PersonalizedFeedPage>> loading = Completer<Result<PersonalizedFeedPage>>();
@@ -526,10 +540,80 @@ void main() {
       isStale: isStale,
     );
 
-    test('paints the cached page first, then replaces it with the fresh page', () async {
+    test('paints a fresh cached page immediately and skips the unconditional network load', () async {
       final analytics = FakeAppAnalytics();
       AnalyticsRuntime.instance = analytics;
       when(() => repository.readCached()).thenAnswer((_) async => cachedPage());
+      final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository);
+      addTearDown(bloc.close);
+
+      bloc.add(const PersonalizedFeedEvent.started());
+      await Future<void>.delayed(Duration.zero);
+
+      expect(bloc.state.items.map((e) => e.id), <String>['cached']);
+      expect(bloc.state.status, LoadStatus.success);
+      expect(bloc.state.isRefreshing, isFalse);
+      verifyNever(() => fetchUseCase(any()));
+      expect(
+        analytics.events.whereType<SurfaceContentLoadedEvent>().single.sourceContext,
+        'personalized_feed_initial_cache_hit',
+      );
+    });
+
+    test('skips network load on stale cache when known offline', () async {
+      getIt.registerSingleton<ConnectivityService>(_OfflineConnectivity());
+      addTearDown(() async {
+        if (getIt.isRegistered<ConnectivityService>()) {
+          await getIt.unregister<ConnectivityService>();
+        }
+      });
+      when(() => repository.readCached()).thenAnswer((_) async => cachedPage(isStale: true));
+      final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository);
+      addTearDown(bloc.close);
+
+      bloc.add(const PersonalizedFeedEvent.started());
+      await Future<void>.delayed(Duration.zero);
+
+      expect(bloc.state.items.map((e) => e.id), <String>['cached']);
+      expect(bloc.state.status, LoadStatus.success);
+      expect(bloc.state.isRefreshing, isFalse);
+      verifyNever(() => fetchUseCase(any()));
+    });
+
+    test('FollowingFeedBloc and PopularFeedBloc paint fresh disk SWR snapshots without network fetch', () async {
+      final FeedItemEntity followedItem = _prismItem('followed-1', authorUid: 'a@x.com');
+      final FeedItemEntity popularItem = _prismItem('popular-1', authorUid: 'b@x.com');
+      when(() => repository.readCachedFollowing()).thenAnswer(
+        (_) async => PersonalizedFeedPage(items: <FeedItemEntity>[followedItem], hasMore: true, fromCache: true),
+      );
+      when(() => repository.readCachedPopular()).thenAnswer(
+        (_) async => PersonalizedFeedPage(items: <FeedItemEntity>[popularItem], hasMore: false, fromCache: true),
+      );
+
+      final FollowingFeedBloc followingBloc = FollowingFeedBloc(repository);
+      final PopularFeedBloc popularBloc = PopularFeedBloc(repository);
+      addTearDown(() async {
+        await followingBloc.close();
+        await popularBloc.close();
+      });
+
+      followingBloc.add(const PagedFeedEvent.started());
+      popularBloc.add(const PagedFeedEvent.started());
+      await Future<void>.delayed(Duration.zero);
+
+      expect(followingBloc.state.status, LoadStatus.success);
+      expect(followingBloc.state.items.map((e) => e.id), <String>['followed-1']);
+      verifyNever(() => repository.fetchFollowing(page: any(named: 'page')));
+
+      expect(popularBloc.state.status, LoadStatus.success);
+      expect(popularBloc.state.items.map((e) => e.id), <String>['popular-1']);
+      verifyNever(() => repository.fetchPopular());
+    });
+
+    test('paints a stale cached page first, then replaces it with the fresh page', () async {
+      final analytics = FakeAppAnalytics();
+      AnalyticsRuntime.instance = analytics;
+      when(() => repository.readCached()).thenAnswer((_) async => cachedPage(isStale: true));
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
       when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
       final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository);
@@ -559,7 +643,7 @@ void main() {
       expect(bloc.state.isRefreshing, isFalse);
       expect(
         analytics.events.whereType<SurfaceContentLoadedEvent>().single.sourceContext,
-        'personalized_feed_initial_cache_hit',
+        'personalized_feed_initial_cache_stale',
       );
     });
 
@@ -584,7 +668,7 @@ void main() {
     });
 
     test('keeps the cached page when the fresh load fails', () async {
-      when(() => repository.readCached()).thenAnswer((_) async => cachedPage());
+      when(() => repository.readCached()).thenAnswer((_) async => cachedPage(isStale: true));
       when(() => fetchUseCase(any())).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
       final bloc = PersonalizedFeedBloc(fetchUseCase, repository, _knownEmptyBlocks(), dropsRepository);
       addTearDown(bloc.close);
@@ -627,6 +711,7 @@ void main() {
           hasMore: true,
           usedKeys: <String>[savedLight.canonicalKey, savedOther.canonicalKey],
           fromCache: true,
+          isStale: true,
         ),
       );
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
@@ -703,6 +788,7 @@ void main() {
           hasMore: true,
           usedKeys: <String>[extVisible.canonicalKey, extUnbuilt.canonicalKey, previewPrism.canonicalKey],
           fromCache: true,
+          isStale: true,
         ),
       );
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();

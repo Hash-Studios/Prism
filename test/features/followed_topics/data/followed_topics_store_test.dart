@@ -36,6 +36,7 @@ class _FailingWritesFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     operations.add('$sourceTag:$collection');
     if (collection == 'usersv2/u1/private' && holdU1Session != null) {

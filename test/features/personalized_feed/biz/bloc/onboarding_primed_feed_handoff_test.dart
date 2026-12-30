@@ -79,6 +79,7 @@ class _CountingFirestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => null;
 }
 

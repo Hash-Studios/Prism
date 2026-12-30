@@ -544,4 +544,42 @@ void main() {
     expect(afterDaily?.data['graceDownloadsUsed'], CoinPolicy.graceDownloads);
     expect(afterDaily?.data['dailyFreeSaveDay'], tomorrow);
   });
+
+  test('bootstrapForCurrentUser coalesces concurrent calls and skips redundant reads while fresh', () async {
+    final Completer<Map<String, dynamic>?> privateResponse = Completer<Map<String, dynamic>?>();
+    final CoinsTestFirestore firestore = CoinsTestFirestore()
+      ..privateEconomyResponse = privateResponse.future
+      ..docs['usersv2/${backend.userId}'] = <String, dynamic>{'coins': 120};
+    getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(firestore);
+
+    final Future<void> first = service.bootstrapForCurrentUser();
+    await firestore.privateEconomyReadStarted.future.timeout(const Duration(seconds: 2));
+    final Future<void> second = service.bootstrapForCurrentUser();
+    privateResponse.complete(<String, dynamic>{
+      'rev': 4,
+      'inventory': <String, dynamic>{
+        'owned': <String>['frame-coalesced'],
+      },
+    });
+    await Future.wait(<Future<void>>[first, second]);
+
+    expect(firestore.privateEconomyServerReads, 1);
+    expect(firestore.getByIdCalls, 1);
+
+    // Repeat bootstrap within 15m TTL with no coin mutations skips both Firestore reads.
+    await service.bootstrapForCurrentUser();
+    expect(firestore.privateEconomyServerReads, 1);
+    expect(firestore.getByIdCalls, 1);
+
+    // Cold restart with a fresh authoritative snapshot (<15m) skips the private/economy server read.
+    service.resetSession();
+    firestore.privateEconomyResponse = null;
+    await service.bootstrapForCurrentUser();
+    expect(firestore.privateEconomyServerReads, 1);
+
+    // Explicit forceRefresh always re-reads from server.
+    await service.bootstrapForCurrentUser(forceRefresh: true);
+    expect(firestore.privateEconomyServerReads, 2);
+  });
 }

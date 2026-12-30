@@ -987,6 +987,75 @@ void main() {
       expect(calls, 3);
     });
 
+    test('FirestoreClient interface exposes cacheWindow and forwards it to FirestoreTrackedClient', () async {
+      DateTime now = DateTime.utc(2026, 6, 1, 12);
+      final FirestoreClient iface = FirestoreTrackedClient(firestore, sink, clock: () => now);
+      var calls = 0;
+      when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': ++calls}));
+
+      expect(
+        await iface.getById<int>(
+          'walls',
+          'a',
+          (data, _) => data['v'] as int,
+          sourceTag: 'iface',
+          cacheWindow: const Duration(seconds: 60),
+        ),
+        1,
+      );
+      now = now.add(const Duration(seconds: 30));
+      expect(
+        await iface.getById<int>(
+          'walls',
+          'a',
+          (data, _) => data['v'] as int,
+          sourceTag: 'iface',
+          cacheWindow: const Duration(seconds: 60),
+        ),
+        1,
+      );
+      expect(calls, 1);
+    });
+
+    test('narrow write invalidation keeps unrelated filtered queries cached on single-doc updateDoc', () async {
+      final filteredQuery = _MockQuery();
+      final docSnapB = _MockQueryDoc();
+      when(() => docSnapB.id).thenReturn('b');
+      when(() => docSnapB.exists).thenReturn(true);
+      when(() => docSnapB.data()).thenReturn(<String, dynamic>{'category': 'Nature'});
+      final filteredSnap = _MockQuerySnapshot();
+      when(() => filteredSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[docSnapB]);
+      when(() => collection.where('category', isEqualTo: 'Nature')).thenReturn(filteredQuery);
+      var filteredReads = 0;
+      when(() => filteredQuery.get()).thenAnswer((_) async {
+        filteredReads++;
+        return filteredSnap;
+      });
+      when(() => doc.update(any())).thenAnswer((_) async {});
+
+      const spec = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'walls.nature',
+        filters: <FirestoreFilter>[
+          FirestoreFilter(field: 'category', op: FirestoreFilterOp.isEqualTo, value: 'Nature'),
+        ],
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+
+      expect(await client.query<String>(spec, (_, id) => id), <String>['b']);
+      expect(filteredReads, 1);
+
+      // Updating unrelated field on non-matching doc 'a' keeps filtered query cached.
+      await client.updateDoc('walls', 'a', <String, dynamic>{'views': 42}, sourceTag: 'w.views');
+      expect(await client.query<String>(spec, (_, id) => id), <String>['b']);
+      expect(filteredReads, 1);
+
+      // Updating the filtered field ('category') DOES invalidate the query.
+      await client.updateDoc('walls', 'a', <String, dynamic>{'category': 'Nature'}, sourceTag: 'w.cat');
+      expect(await client.query<String>(spec, (_, id) => id), <String>['b']);
+      expect(filteredReads, 2);
+    });
+
     test('cache-first disk hits are never stored in memory or shared with network readers', () async {
       var serverReads = 0;
       when(

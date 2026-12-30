@@ -112,9 +112,20 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     final mode = refresh ? 'r' : 'm';
     final String scope = _scopeFor(category);
     if (preferCache && refresh) {
-      final CategoryFeedPage? fresh = await _readCached(category, maxAge: freshCacheWindow);
-      if (fresh != null && fresh.items.isNotEmpty) {
-        return Result.success(fresh);
+      final ({CategoryFeedPage page, bool isFresh})? cached = await _readCachedWithFreshness(
+        category,
+        freshMaxAge: freshCacheWindow,
+      );
+      if (cached != null && cached.page.items.isNotEmpty) {
+        if (!cached.isFresh) {
+          final int swrGeneration = (_generations[scope] ?? 0) + 1;
+          _generations[scope] = swrGeneration;
+          unawaited(_revalidateCategoryInBackground(category, scope: scope, generation: swrGeneration));
+          return Result.success(
+            CategoryFeedPage(items: cached.page.items, hasMore: cached.page.hasMore, fromCache: true, isStale: true),
+          );
+        }
+        return Result.success(cached.page);
       }
     }
     final UserBlockRepository? blockRepository = getIt.isRegistered<UserBlockRepository>()
@@ -207,6 +218,51 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
         },
       );
       return Result.error(ServerFailure('Failed to fetch category feed: $error'));
+    }
+  }
+
+  Future<void> _revalidateCategoryInBackground(
+    CategoryEntity category, {
+    required String scope,
+    required int generation,
+  }) async {
+    bool isCurrent() => _generations[scope] == generation;
+    final UserBlockRepository? blockRepository = getIt.isRegistered<UserBlockRepository>()
+        ? getIt<UserBlockRepository>()
+        : null;
+    final BlockedCreators? blocksAtStart = blockRepository?.blockedCreators;
+    try {
+      final Future<List<FeedItemEntity>> prismFirst = _fetchPrismFirst(
+        category,
+      ).timeout(_prismFirstTimeout, onTimeout: () => const <FeedItemEntity>[]);
+      final Result<CategoryFeedPage> fetched = await _fetchFromSource(
+        category,
+        refresh: true,
+        preferCache: false,
+        isCurrent: isCurrent,
+      );
+      if (!isCurrent()) return;
+      final CategoryFeedPage? providerPage = fetched.data;
+      if (providerPage == null || providerPage.isStale) return;
+      final CategoryFeedPage page = CategoryFeedPage(
+        items: AnimeContentFilter.filterFeedItems(
+          _prependPrism(
+            AiContentFilter.filterFeedItems(await prismFirst, showAi: AiContentFilter.showsAi(_settingsLocal)),
+            AiContentFilter.filterFeedItems(providerPage.items, showAi: AiContentFilter.showsAi(_settingsLocal)),
+          ),
+          showAnime: AnimeContentFilter.showsAnime(_settingsLocal),
+        ),
+        hasMore: providerPage.hasMore,
+        fromCache: providerPage.fromCache,
+        isStale: providerPage.isStale,
+      );
+      if (!isCurrent()) return;
+      if (_canWriteCache(blockRepository, blocksAtStart)) {
+        await _writeCache(category, page, append: false, isCurrent: isCurrent);
+      }
+      if (isCurrent()) _remember(page.items);
+    } catch (_) {
+      // Background SWR failure keeps the cached category snapshot intact.
     }
   }
 
@@ -477,13 +533,24 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
   }
 
   Future<CategoryFeedPage?> _readCached(CategoryEntity category, {Duration? maxAge}) async {
+    final ({CategoryFeedPage page, bool isFresh})? result = await _readCachedWithFreshness(
+      category,
+      freshMaxAge: maxAge,
+    );
+    if (result == null) return null;
+    if (maxAge != null && !result.isFresh) return null;
+    return result.page;
+  }
+
+  Future<({CategoryFeedPage page, bool isFresh})?> _readCachedWithFreshness(
+    CategoryEntity category, {
+    Duration? freshMaxAge,
+  }) async {
     final snapshot = await _feedCacheLocal.read(source: 'category', scope: _scopeFor(category));
     if (snapshot == null) return null;
-    if (maxAge != null) {
-      if (snapshot.isStale || DateTime.now().toUtc().difference(snapshot.cachedAtUtc) > maxAge) {
-        return null;
-      }
-    }
+    final bool isFresh =
+        !snapshot.isStale &&
+        (freshMaxAge == null || DateTime.now().toUtc().difference(snapshot.cachedAtUtc) <= freshMaxAge);
     final payload = toJsonMap(snapshot.payload);
     final bool showAnime = AnimeContentFilter.showsAnime(_settingsLocal);
     final bool showAi = AiContentFilter.showsAi(_settingsLocal);
@@ -500,22 +567,28 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     }
 
     if (!getIt.isRegistered<UserBlockRepository>()) {
-      return CategoryFeedPage(
-        items: items,
-        hasMore: payload['hasMore'] == true,
-        fromCache: true,
-        isStale: snapshot.isStale,
+      return (
+        page: CategoryFeedPage(
+          items: items,
+          hasMore: payload['hasMore'] == true,
+          fromCache: true,
+          isStale: snapshot.isStale,
+        ),
+        isFresh: isFresh,
       );
     }
     final blocked = await getIt<UserBlockRepository>().loadBlockedCreators();
     final visibleItems = items.where((item) => !BlockedCreatorsFilter.hidesFeedItem(item, blocked)).toList();
     return visibleItems.isEmpty
         ? null
-        : CategoryFeedPage(
-            items: visibleItems,
-            hasMore: payload['hasMore'] == true,
-            fromCache: true,
-            isStale: snapshot.isStale,
+        : (
+            page: CategoryFeedPage(
+              items: visibleItems,
+              hasMore: payload['hasMore'] == true,
+              fromCache: true,
+              isStale: snapshot.isStale,
+            ),
+            isFresh: isFresh,
           );
   }
 

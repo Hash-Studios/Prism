@@ -76,18 +76,10 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
         return Result.success(_visibleForCaller(disk.entity, disk.authorUid, blocked));
       }
     }
-    final Future<({WallOfTheDayFirestorePointer? pointer, Object? error})> pointerFuture = _firestoreClient
-        .getById<WallOfTheDayFirestorePointer>(
-          FirebaseCollections.wallOfTheDay,
-          'current',
-          (data, _) => WallOfTheDayFirestorePointer.fromMap(data),
-          // Refresh the pointer while retaining Firestore's offline cache fallback.
-          sourceTag: 'wotd.fetchToday.pointer',
-        )
-        .then<({WallOfTheDayFirestorePointer? pointer, Object? error})>(
-          (WallOfTheDayFirestorePointer? pointer) => (pointer: pointer, error: null),
-          onError: (Object error) => (pointer: null, error: error),
-        );
+    final Future<({WallOfTheDayFirestorePointer? pointer, Object? error})> pointerFuture = _readTodayPointer(
+      todayUtc: todayUtc,
+      forceRefresh: forceRefresh,
+    );
     final BlockedCreators blocked = await blockedFuture;
     if (blocked is! KnownBlockedCreators) {
       unawaited(pointerFuture);
@@ -167,6 +159,47 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
     }
   }
 
+  Future<({WallOfTheDayFirestorePointer? pointer, Object? error})> _readTodayPointer({
+    required DateTime todayUtc,
+    required bool forceRefresh,
+  }) async {
+    WallOfTheDayFirestorePointer? cachedPointer;
+    if (!forceRefresh) {
+      try {
+        cachedPointer = await _firestoreClient.getById<WallOfTheDayFirestorePointer>(
+          FirebaseCollections.wallOfTheDay,
+          'current',
+          (data, _) => WallOfTheDayFirestorePointer.fromMap(data),
+          sourceTag: 'wotd.fetchToday.pointer',
+          preferCacheFirst: true,
+          cacheWindow: const Duration(minutes: 15),
+        );
+        if (cachedPointer != null &&
+            cachedPointer.wallDocumentId.isNotEmpty &&
+            cachedPointer.featuredAt != null &&
+            _isSameCalendarDayUtc(cachedPointer.featuredAt!, todayUtc)) {
+          return (pointer: cachedPointer, error: null);
+        }
+      } catch (_) {
+        // Cache read failed; fall through to network fetch below.
+      }
+    }
+    try {
+      final WallOfTheDayFirestorePointer? fresh = await _firestoreClient.getById<WallOfTheDayFirestorePointer>(
+        FirebaseCollections.wallOfTheDay,
+        'current',
+        (data, _) => WallOfTheDayFirestorePointer.fromMap(data),
+        sourceTag: 'wotd.fetchToday.pointer',
+      );
+      return (pointer: fresh, error: null);
+    } catch (error) {
+      if (cachedPointer != null && _isTransientError(error)) {
+        return (pointer: cachedPointer, error: null);
+      }
+      return (pointer: null, error: error);
+    }
+  }
+
   @override
   Future<WallOfTheDayEntity?> readCachedToday() => _readCachedToday(DateTime.now().toUtc(), null);
 
@@ -179,43 +212,49 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
     return _visiblePicks(cached);
   }
 
+  static const Duration _recentQueryTimeout = Duration(seconds: 6);
+
   @override
-  Future<Result<List<WotdPastPick>>> fetchRecent({int limit = 30}) async {
+  Future<Result<List<WotdPastPick>>> fetchRecent({int limit = 30, bool forceRefresh = false}) async {
     bool blockSnapshotReady = false;
     try {
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
       if (blocked is! KnownBlockedCreators) return Result.success(const <WotdPastPick>[]);
       blockSnapshotReady = true;
-      final query = await _queryRecentRows(
-        FirestoreQuerySpec(
-          collection: _pastPicksCollection,
-          sourceTag: 'wotd.past_picks',
-          orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'date', descending: true)],
-          limit: limit,
-          dedupeWindowMs: 1000,
-        ),
-        (data, docId) => (docId: docId, data: data),
-      );
-      if (_userBlockRepository.blockedCreators != blocked) return Result.success(const <WotdPastPick>[]);
-      final rows = query.rows;
-      if (!query.authoritative) {
-        final List<WotdPastPick>? cached = await _readArchive();
-        if (cached != null) return Result.success(_visiblePicks(cached));
-        if (rows.isEmpty) {
-          return Result.error(const ServerFailure("Couldn't load past picks. Check your connection and try again."));
+      if (!forceRefresh) {
+        final ({List<WotdPastPick> picks, bool isFresh})? cachedArchive = await _readArchiveWithFreshness();
+        if (_userBlockRepository.blockedCreators != blocked) return Result.success(const <WotdPastPick>[]);
+        if (cachedArchive != null && cachedArchive.isFresh && cachedArchive.picks.isNotEmpty) {
+          return Result.success(_visiblePicks(cachedArchive.picks));
         }
+      }
+      final List<({String docId, Map<String, dynamic> data})> rows = await _firestoreClient
+          .query<({String docId, Map<String, dynamic> data})>(
+            FirestoreQuerySpec(
+              collection: _pastPicksCollection,
+              sourceTag: 'wotd.past_picks',
+              orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'date', descending: true)],
+              limit: limit,
+              cachePolicy: forceRefresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.diskFirst,
+              dedupeWindowMs: forceRefresh ? 0 : 30000,
+              allowPartialDiskPage: true,
+            ),
+            (data, docId) => (docId: docId, data: data),
+          )
+          .timeout(_recentQueryTimeout);
+      if (_userBlockRepository.blockedCreators != blocked) return Result.success(const <WotdPastPick>[]);
+      if (rows.isEmpty && !forceRefresh) {
+        final List<WotdPastPick>? cached = await _readArchive();
+        if (cached != null && cached.isNotEmpty) return Result.success(_visiblePicks(cached));
       }
       final List<Result<WotdPastPick?>> resolved = await _resolvePicks(rows);
       if (_userBlockRepository.blockedCreators != blocked) return Result.success(const <WotdPastPick>[]);
       final Failure? firstFailure = resolved.map((result) => result.failure).nonNulls.firstOrNull;
-      if (!query.authoritative && firstFailure == null && resolved.every((result) => result.data == null)) {
-        return Result.error(const ServerFailure("Couldn't load past picks. Check your connection and try again."));
-      }
       if (firstFailure != null) {
         final List<Failure> failures = resolved.map((result) => result.failure).nonNulls.toList(growable: false);
         final List<WotdPastPick>? cached = await _readArchive();
         final List<WotdPastPick>? reconciled = cached == null ? null : _reconcileArchiveRows(rows, resolved, cached);
-        if (query.authoritative && reconciled != null && _userBlockRepository.blockedCreators == blocked) {
+        if (reconciled != null && _userBlockRepository.blockedCreators == blocked) {
           await _writeArchive(reconciled);
         }
         if (failures.every(_isTransientFailure)) {
@@ -235,7 +274,7 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
         }
       }
       final List<WotdPastPick> picks = resolved.map((result) => result.data).nonNulls.toList(growable: false);
-      if (query.authoritative && firstFailure == null && _userBlockRepository.blockedCreators == blocked) {
+      if (firstFailure == null && _userBlockRepository.blockedCreators == blocked) {
         await _writeArchive(picks);
       }
       return Result.success(_visiblePicks(picks));
@@ -256,65 +295,6 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
     return picks
         .where((pick) => !BlockedCreatorsFilter.hidesCreatorUid(pick.wallpaper.core.authorUid, blocked))
         .toList(growable: false);
-  }
-
-  Future<({List<T> rows, bool authoritative})> _queryRecentRows<T>(
-    FirestoreQuerySpec spec,
-    T Function(Map<String, dynamic> data, String docId) map,
-  ) async {
-    final Completer<({List<T> rows, bool authoritative})> result = Completer<({List<T> rows, bool authoritative})>();
-    StreamSubscription<({List<T> items, bool isFromCache})>? subscription;
-    Timer? timeout;
-    List<T> cachedRows = <T>[];
-    bool receivedCache = false;
-    timeout = Timer(const Duration(seconds: 8), () {
-      if (!result.isCompleted) result.complete((rows: cachedRows, authoritative: false));
-    });
-    try {
-      subscription = _firestoreClient
-          .watchQueryWithMetadata<T>(spec, map)
-          .listen(
-            (snapshot) {
-              if (snapshot.isFromCache) {
-                cachedRows = snapshot.items;
-                if (!receivedCache) {
-                  receivedCache = true;
-                  timeout?.cancel();
-                  timeout = Timer(const Duration(milliseconds: 500), () {
-                    if (!result.isCompleted) result.complete((rows: cachedRows, authoritative: false));
-                  });
-                }
-              } else {
-                if (!result.isCompleted) result.complete((rows: snapshot.items, authoritative: true));
-              }
-            },
-            onError: (Object error, StackTrace stackTrace) {
-              if (!result.isCompleted) result.completeError(error, stackTrace);
-            },
-            onDone: () {
-              if (!result.isCompleted) result.complete((rows: cachedRows, authoritative: false));
-            },
-          );
-    } catch (error, stackTrace) {
-      if (!result.isCompleted) result.completeError(error, stackTrace);
-    }
-    try {
-      return await result.future;
-    } finally {
-      timeout?.cancel();
-      final StreamSubscription<({List<T> items, bool isFromCache})>? active = subscription;
-      if (active != null) {
-        try {
-          unawaited(
-            active.cancel().catchError((Object error, StackTrace stackTrace) {
-              logger.w('[WallOfTheDayRepository] past-picks query cancellation failed: $error\n$stackTrace');
-            }),
-          );
-        } catch (error, stackTrace) {
-          logger.w('[WallOfTheDayRepository] past-picks query cancellation failed: $error\n$stackTrace');
-        }
-      }
-    }
   }
 
   bool _isTransientError(Object error) =>
@@ -467,10 +447,13 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
     }
   }
 
-  Future<List<WotdPastPick>?> _readArchive() async {
+  Future<List<WotdPastPick>?> _readArchive() async => (await _readArchiveWithFreshness())?.picks;
+
+  Future<({List<WotdPastPick> picks, bool isFresh})?> _readArchiveWithFreshness() async {
     try {
       final FeedSnapshot? snapshot = await _feedCacheLocal.read(source: 'wotd', scope: 'archive');
-      final Object? rawPicks = toJsonMap(snapshot?.payload)['picks'];
+      if (snapshot == null) return null;
+      final Object? rawPicks = toJsonMap(snapshot.payload)['picks'];
       if (rawPicks is! List) return null;
       final List<WotdPastPick> picks = rawPicks
           .map((raw) {
@@ -482,7 +465,7 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
           })
           .nonNulls
           .toList(growable: false);
-      return picks;
+      return (picks: picks, isFresh: !snapshot.isStale);
     } catch (error) {
       logger.w('[WallOfTheDayRepository] archive snapshot read failed: $error');
       return null;
@@ -522,7 +505,8 @@ class WallOfTheDayRepositoryImpl implements WallOfTheDayRepository {
                 FirestoreFilter(field: firestoreDocumentIdField, op: FirestoreFilterOp.whereIn, value: batch),
               ],
               limit: batch.length,
-              cachePolicy: FirestoreCachePolicy.memoryFirst,
+              cachePolicy: FirestoreCachePolicy.diskFirst,
+              allowPartialDiskPage: true,
             ),
             (data, docId) => PrismWallDocDto.fromJson(data).toDomain(docId: docId),
           );

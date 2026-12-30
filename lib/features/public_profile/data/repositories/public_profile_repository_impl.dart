@@ -4,6 +4,7 @@ import 'dart:math' as math;
 
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_functions.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/converters/firestore_json_converters.dart';
 import 'package:Prism/core/firestore/dtos/public_user_doc_dto.dart';
@@ -16,6 +17,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
+import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:Prism/features/public_profile/domain/entities/public_profile_entity.dart';
 import 'package:Prism/features/public_profile/domain/entities/public_profile_wall_entity.dart';
 import 'package:Prism/features/public_profile/domain/entities/user_relation_kind.dart';
@@ -912,6 +914,9 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     if (!follow) unawaited(StarterFollows.noteUnfollow(targetUserId.trim()));
     try {
       await _setFollow(targetUserId.trim(), follow);
+      if (getIt.isRegistered<PersonalizedFeedRepository>()) {
+        unawaited(getIt<PersonalizedFeedRepository>().invalidateFollowingCache(userId: currentUserId.trim()));
+      }
       return Result.success<void>(null);
     } catch (error) {
       return Result.error(ServerFailure('Unable to $verb user: $error'));

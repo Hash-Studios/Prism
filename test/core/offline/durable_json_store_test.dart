@@ -303,4 +303,88 @@ void main() {
     expect(await store.read('k/ok'), isNull);
     expect(await store.read('k/fail'), <String, Object?>{'v': 2});
   });
+
+  group('gzip compression and legacy plain-JSON compatibility', () {
+    test('compresses payloads above gzipThresholdBytes on disk and reports exact uncompressed valueBytes', () async {
+      final store = DurableJsonStore('walls', directory: root);
+      final Map<String, Object?> payload = <String, Object?>{
+        'items': List<Map<String, Object?>>.generate(
+          40,
+          (int i) => <String, Object?>{
+            'id': 'wall-$i',
+            'url': 'https://cdn.example.com/previews/wallpaper-$i-thumb.webp',
+            'category': 'Abstract',
+          },
+        ),
+      };
+      await store.write('feed/home', payload);
+
+      final File onDisk = (await root.list().where((e) => e is File).cast<File>().toList()).single;
+      final List<int> rawBytes = await onDisk.readAsBytes();
+      expect(rawBytes[0], 0x1f);
+      expect(rawBytes[1], 0x8b);
+
+      final DurableJsonRecord? record = await store.readWithMeta('feed/home');
+      expect(record, isNotNull);
+      expect(record!.value, payload);
+      final int expectedValueBytes = utf8.encode(jsonEncode(payload)).length;
+      expect(record.valueBytes, expectedValueBytes);
+      expect(record.fileBytes, lessThan(expectedValueBytes ~/ 2));
+
+      final Map<String, DurableJsonRecord> all = await store.readAllWithMeta();
+      expect(all['feed/home']?.value, payload);
+      expect(all['feed/home']?.valueBytes, expectedValueBytes);
+    });
+
+    test('transparently reads legacy uncompressed plain JSON files alongside gzipped files', () async {
+      final store = DurableJsonStore('walls', directory: root);
+      const String legacyKey = 'legacy/plain';
+      final Map<String, Object?> legacyValue = <String, Object?>{'text': 'hello ' * 200};
+      final String recordId = sha256.convert(utf8.encode(legacyKey)).toString();
+      await File(
+        path.join(root.path, '$recordId.json'),
+      ).writeAsString(jsonEncode(<String, Object?>{'key': legacyKey, 'value': legacyValue}));
+
+      final Map<String, Object?> gzippedValue = <String, Object?>{'text': 'world ' * 200};
+      await store.write('modern/gzip', gzippedValue);
+
+      expect(await store.read(legacyKey), legacyValue);
+      expect(await store.read('modern/gzip'), gzippedValue);
+      final Map<String, Map<String, Object?>> all = await store.readAll();
+      expect(all, <String, Map<String, Object?>>{legacyKey: legacyValue, 'modern/gzip': gzippedValue});
+    });
+  });
+
+  group('LRU eviction', () {
+    test('evicts the least-recently-used record when hitting the record limit', () async {
+      final store = DurableJsonStore('walls', directory: root, maxRecordsLimit: 3);
+      await store.write('k1', <String, Object?>{'v': 1});
+      await store.write('k2', <String, Object?>{'v': 2});
+      await store.write('k3', <String, Object?>{'v': 3});
+
+      // Touch k1 so k2 becomes the least-recently-used entry.
+      expect(await store.read('k1'), <String, Object?>{'v': 1});
+
+      await store.write('k4', <String, Object?>{'v': 4});
+
+      expect(await store.read('k2'), isNull, reason: 'LRU entry k2 should be evicted');
+      expect(await store.read('k1'), <String, Object?>{'v': 1});
+      expect(await store.read('k3'), <String, Object?>{'v': 3});
+      expect(await store.read('k4'), <String, Object?>{'v': 4});
+    });
+
+    test('evicts oldest records when hitting the store byte limit instead of throwing', () async {
+      final store = DurableJsonStore('walls', directory: root, maxStoreBytesLimit: 300);
+      await store.write('a', <String, Object?>{'v': '1' * 90});
+      await store.write('b', <String, Object?>{'v': '2' * 90});
+      expect(await store.read('a'), isNotNull);
+
+      // Writing c exceeds 300 bytes with a + b; LRU entry b should be evicted cleanly.
+      await store.write('c', <String, Object?>{'v': '3' * 90});
+
+      expect(await store.read('b'), isNull);
+      expect(await store.read('a'), isNotNull);
+      expect(await store.read('c'), isNotNull);
+    });
+  });
 }

@@ -164,6 +164,7 @@ class _GateFirestoreClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     pointerStarted = true;
     await pointerGate.future;

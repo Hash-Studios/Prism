@@ -47,10 +47,19 @@ abstract class PersonalizedFeedRepository {
   Future<void> recordShown(Iterable<String> keys);
 
   /// New wallpapers from the creators the user follows. Page [page] holds the pages before it.
-  Future<Result<PersonalizedFeedPage>> fetchFollowing({required int page});
+  Future<Result<PersonalizedFeedPage>> fetchFollowing({required int page, bool forceRefresh = false});
+
+  /// Cached first page of the Following feed, without any network read.
+  Future<PersonalizedFeedPage?> readCachedFollowing();
+
+  /// Invalidates the cached following graph for [userId] (or the current user) after a follow/unfollow change.
+  Future<void> invalidateFollowingCache({String? userId});
 
   /// The most viewed wallpapers. One page, no paging.
-  Future<Result<PersonalizedFeedPage>> fetchPopular();
+  Future<Result<PersonalizedFeedPage>> fetchPopular({bool forceRefresh = false});
+
+  /// Cached Popular feed snapshot, without any network read.
+  Future<PersonalizedFeedPage?> readCachedPopular();
 
   /// The user's taste from their picks, follows and signals, for ranking walls outside the feed.
   TasteProfile currentTasteProfile();

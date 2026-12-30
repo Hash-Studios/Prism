@@ -259,6 +259,7 @@ class CoinsTestFirestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     getByIdCalls++;
     if (collection == 'usersv2') userDocReads++;

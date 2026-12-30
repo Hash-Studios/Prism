@@ -213,4 +213,46 @@ void main() {
     expect(serverCalls, 2);
     expect(await timedClient.query<String>(spec, (data, id) => id), <String>['net']);
   });
+
+  test('diskFirst accepts partial disk pages when allowPartialDiskPage is true', () async {
+    const limitedPartial = FirestoreQuerySpec(
+      collection: 'walls',
+      sourceTag: 'test.disk_first_partial',
+      cachePolicy: FirestoreCachePolicy.diskFirst,
+      limit: 10,
+      allowPartialDiskPage: true,
+    );
+    final limitedQuery = _MockLimitedQuery();
+    final server = Completer<QuerySnapshot<Map<String, dynamic>>>();
+    when(() => collection.limit(10)).thenReturn(limitedQuery);
+    when(
+      () => limitedQuery.get(any(that: predicate<GetOptions?>(_isCache))),
+    ).thenAnswer((_) async => _snapshot(['a', 'b']));
+    when(() => limitedQuery.get()).thenAnswer((_) => server.future);
+
+    expect(await client.query<String>(limitedPartial, (data, id) => id), <String>['a', 'b']);
+    await Future<void>.delayed(Duration.zero);
+    verify(() => limitedQuery.get()).called(1);
+    server.complete(_snapshot(['a', 'b', 'c']));
+    await Future<void>.delayed(Duration.zero);
+  });
+
+  test('diskFirst serves partial disk page as offline fallback when network is unavailable', () async {
+    const limited = FirestoreQuerySpec(
+      collection: 'walls',
+      sourceTag: 'test.disk_first_offline_partial',
+      cachePolicy: FirestoreCachePolicy.diskFirst,
+      limit: 10,
+    );
+    final limitedQuery = _MockLimitedQuery();
+    when(() => collection.limit(10)).thenReturn(limitedQuery);
+    when(
+      () => limitedQuery.get(any(that: predicate<GetOptions?>(_isCache))),
+    ).thenAnswer((_) async => _snapshot(['a', 'b']));
+    when(
+      () => limitedQuery.get(),
+    ).thenThrow(FirebaseException(plugin: 'cloud_firestore', code: 'unavailable', message: 'offline'));
+
+    expect(await client.query<String>(limited, (data, id) => id), <String>['a', 'b']);
+  });
 }

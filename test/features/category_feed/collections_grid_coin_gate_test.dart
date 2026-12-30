@@ -36,6 +36,7 @@ class _DelayedPreviewFirestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     reads++;
     final Map<String, dynamic>? data = await response.future;

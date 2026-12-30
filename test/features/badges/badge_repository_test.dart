@@ -29,6 +29,7 @@ class _FailingRefreshFirestore extends CoinsTestFirestore {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     if (collection != 'usersv2') return null;
     getByIdCalls++;

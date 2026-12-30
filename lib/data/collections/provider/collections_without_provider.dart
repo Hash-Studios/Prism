@@ -35,6 +35,8 @@ Future<void> getCollections({bool forceRefresh = false}) async {
   final ({List<Map<String, dynamic>> items, bool isFresh})? cached = await _readCollectionIndex();
   if (generation != _indexGeneration) return;
   if (cached != null) collections = cached.items;
+  // Short-circuit BEFORE starting the 100-doc Firestore query when the 24h index snapshot is fresh.
+  if (!forceRefresh && cached != null && cached.isFresh) return;
   final bool hasSnapshot = cached != null || collections.isNotEmpty;
   try {
     final Future<List<Map<String, dynamic>>> request = firestoreClient.query<Map<String, dynamic>>(
@@ -43,8 +45,9 @@ Future<void> getCollections({bool forceRefresh = false}) async {
         sourceTag: 'collections.getCollections',
         orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'lastEditTime', descending: true)],
         limit: _collectionsIndexLimit,
-        cachePolicy: forceRefresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
+        cachePolicy: forceRefresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.diskFirst,
         dedupeWindowMs: forceRefresh ? 0 : 30000,
+        allowPartialDiskPage: true,
       ),
       (data, _) => data,
     );
@@ -52,7 +55,6 @@ Future<void> getCollections({bool forceRefresh = false}) async {
     void saveForNextOpen() => request.then((late) async {
       if (generation == _indexGeneration) await _writeCollectionIndex(late);
     }).ignore();
-    if (!forceRefresh && cached != null && cached.isFresh) return saveForNextOpen();
     final List<Map<String, dynamic>> fresh = hasSnapshot
         ? await request.timeout(
             _offlineQueryTimeout,
@@ -77,16 +79,29 @@ Future<void> getCollectionWithName(String name) {
   final int generation = ++_collectionGeneration;
   _currentCollectionName = name;
   return _runCollectionLoad(generation, () async {
-    final CachedCollectionWalls? cached = await _readCollectionWalls(name);
+    final ({CachedCollectionWalls data, bool isFresh})? cached = await _readCollectionWalls(name);
     if (generation != _collectionGeneration) return;
     final List<Map<String, dynamic>> items = cached == null
         ? <Map<String, dynamic>>[]
-        : (await _filterBlockedWalls(cached.items)).walls;
+        : (await _filterBlockedWalls(cached.data.items)).walls;
     if (generation != _collectionGeneration) return;
     _hasCollectionSnapshot = cached != null;
     anyCollectionWalls = items;
-    _lastCollectionCursorDocId = cached?.lastDocId;
-    collectionHasMore = cached?.hasMore ?? true;
+    _lastCollectionCursorDocId = cached?.data.lastDocId;
+    collectionHasMore = cached?.data.hasMore ?? true;
+    if (cached != null) {
+      if (!cached.isFresh) {
+        // Stale cache paints immediately and revalidates in background without blocking the UI.
+        unawaited(
+          _revalidateCollectionInBackground(
+            name: name,
+            generation: generation,
+            sourceTag: 'collections.getCollectionWithName',
+          ),
+        );
+      }
+      return;
+    }
     await _loadCollectionPage(
       name: name,
       generation: generation,
@@ -94,6 +109,35 @@ Future<void> getCollectionWithName(String name) {
       replace: true,
     );
   });
+}
+
+Future<void> _revalidateCollectionInBackground({
+  required String name,
+  required int generation,
+  required String sourceTag,
+}) async {
+  try {
+    final List<({String docId, Map<String, dynamic> data})> rows = await firestoreClient
+        .query<({String docId, Map<String, dynamic> data})>(
+          FirestoreQuerySpec(
+            collection: FirebaseCollections.walls,
+            sourceTag: sourceTag,
+            filters: <FirestoreFilter>[
+              const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
+              FirestoreFilter(field: 'collections', op: FirestoreFilterOp.arrayContains, value: name),
+            ],
+            orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+            limit: _pageSize,
+            cachePolicy: FirestoreCachePolicy.diskFirst,
+            dedupeWindowMs: 1000,
+            allowPartialDiskPage: true,
+          ),
+          (data, docId) => (docId: docId, data: data),
+        );
+    await _saveLateCollectionPage(name, generation, rows);
+  } catch (_) {
+    // Background SWR failure keeps the displayed cached snapshot intact.
+  }
 }
 
 /// Reloads the open collection. The walls on screen stay if the reload fails.
@@ -163,7 +207,11 @@ Future<void> _loadCollectionPage({
           orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
           startAfterDocId: startAfterDocId,
           limit: _pageSize,
-          dedupeWindowMs: 1000,
+          cachePolicy: sourceTag == 'collections.refreshCollectionWithName'
+              ? FirestoreCachePolicy.networkOnly
+              : FirestoreCachePolicy.diskFirst,
+          dedupeWindowMs: sourceTag == 'collections.refreshCollectionWithName' ? 0 : 1000,
+          allowPartialDiskPage: true,
         ),
         (data, docId) => (docId: docId, data: data),
       );
@@ -243,10 +291,12 @@ Future<void> _writeCollectionIndex(List<Map<String, dynamic>> items) async {
   );
 }
 
-Future<CachedCollectionWalls?> _readCollectionWalls(String name) async {
+Future<({CachedCollectionWalls data, bool isFresh})?> _readCollectionWalls(String name) async {
   try {
     final FeedSnapshot? snapshot = await _feedCacheLocal.read(source: 'collections', scope: 'walls.$name');
-    return OfflineSnapshotCodec.decodeCollectionWalls(snapshot);
+    final CachedCollectionWalls? decoded = OfflineSnapshotCodec.decodeCollectionWalls(snapshot);
+    if (decoded == null || snapshot == null) return null;
+    return (data: decoded, isFresh: !snapshot.isStale);
   } catch (_) {
     return null;
   }

@@ -33,6 +33,7 @@ import 'package:Prism/features/personalized_feed/data/personalized_feed_reposito
 import 'package:Prism/features/personalized_feed/domain/entities/personalized_feed_page.dart';
 import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:Prism/features/pexels_feed/domain/repositories/pexels_wallpaper_repository.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/wallhaven_feed/domain/repositories/wallhaven_wallpaper_repository.dart';
 import 'package:Prism/logger/app_logger.dart';
@@ -43,6 +44,7 @@ import 'package:firebase_core_platform_interface/test.dart';
 import 'package:firebase_remote_config_platform_interface/firebase_remote_config_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/fake_feed_cache_local_data_source.dart';
 import '../../../support/in_memory_local_store.dart';
 
 class _FakeFirebaseRemoteConfigPlatform extends FirebaseRemoteConfigPlatform {
@@ -70,6 +72,7 @@ class _EmptyFirestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => null;
 }
 
@@ -84,6 +87,7 @@ class _GatedBootstrapFirestore extends _OneWallFirestore {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     await profileGate.future;
     return null;
@@ -135,6 +139,7 @@ class _OneWallFirestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => failUserDoc ? throw StateError('offline') : null;
 }
 
@@ -199,10 +204,12 @@ class _GatedWallsFirestore extends _CountingWallsFirestore {
 
 class _CountingWallsFirestore extends _OneWallFirestore {
   final List<String> sourceTags = <String>[];
+  final List<FirestoreQuerySpec> specs = <FirestoreQuerySpec>[];
 
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) {
     sourceTags.add(spec.sourceTag);
+    specs.add(spec);
     return super.query(spec, map);
   }
 }
@@ -217,6 +224,7 @@ class _StaleProfileFirestore extends _OneWallFirestore {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => map(<String, dynamic>{
     'interestCategories': <String>[if (preferCacheFirst) 'Nature' else interest],
   }, id);
@@ -279,6 +287,7 @@ class _PendingFreshFirestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => null;
 }
 
@@ -305,6 +314,7 @@ class _OfflineFirestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => null;
 }
 
@@ -458,6 +468,46 @@ class _EmptyPexels extends Fake implements PexelsWallpaperRepository {
   }) async => Result.success(<PexelsWallpaper>[]);
 }
 
+class _CountingWallhaven extends _EmptyWallhaven {
+  final Set<String> queries = <String>{};
+
+  @override
+  Future<Result<List<WallhavenWallpaper>>> fetchFeed({
+    required String categoryName,
+    required bool refresh,
+    int categories = 100,
+    int purity = 100,
+    int startPage = 1,
+    String? paginationKey,
+    bool portraitOnly = true,
+    String? minResolution,
+    String? sorting,
+    String? colors,
+    bool preferFreshCache = false,
+  }) async {
+    queries.add(categoryName);
+    return Result.success(<WallhavenWallpaper>[]);
+  }
+}
+
+class _CountingPexels extends _EmptyPexels {
+  final Set<String> queries = <String>{};
+
+  @override
+  Future<Result<List<PexelsWallpaper>>> fetchFeed({
+    required String categoryName,
+    required bool refresh,
+    int startPage = 1,
+    String? paginationKey,
+    bool portraitOnly = true,
+    String? color,
+    bool preferFreshCache = false,
+  }) async {
+    queries.add(categoryName);
+    return Result.success(<PexelsWallpaper>[]);
+  }
+}
+
 class _InterestWallhaven extends _EmptyWallhaven {
   @override
   Future<Result<List<WallhavenWallpaper>>> fetchFeed({
@@ -565,6 +615,7 @@ class _TimedOutFirestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => null;
 }
 
@@ -2153,12 +2204,13 @@ void main() {
       expect(gems(env.firestore), 1);
     });
 
-    test('page two reloads follows after taking a primed first page', () async {
+    test('page two reloads follows after invalidation following a primed first page', () async {
       final env = await build();
       env.firestore.gate.complete();
 
       await env.repository.primeFirstPage();
       await env.repository.fetch(_firstPage);
+      await env.repository.invalidateFollowingCache();
       await env.repository.fetch(
         const FetchPersonalizedFeedRequest(
           page: 2,
@@ -3109,9 +3161,15 @@ void main() {
       );
 
       expect((await repository.fetchFollowing(page: 1)).data!.items.single.id, 'wall-for-creator-uid');
+      // Repeated tab switch within TTL reuses cached following UIDs without another follow-graph read.
+      expect((await repository.fetchFollowing(page: 1)).data!.items.single.id, 'wall-for-creator-uid');
+      expect(firestore.followGraphReads, 1);
+
       firestore.followedUid = 'new-creator-uid';
+      await repository.invalidateFollowingCache();
       expect((await repository.fetchFollowing(page: 1)).data!.items.single.id, 'wall-for-new-creator-uid');
       firestore.followedUid = null;
+      await repository.invalidateFollowingCache();
       expect((await repository.fetchFollowing(page: 1)).data!.items, isEmpty);
       expect(firestore.followGraphReads, 3);
       expect(
@@ -3349,11 +3407,13 @@ void main() {
       );
       await repository.fetch(_firstPage);
       firestore.followed = const <String>[];
+      await repository.invalidateFollowingCache();
       final calls = firestore.limits.length;
       expect((await repository.fetchFollowing(page: 1)).data!.items, isEmpty);
       await repository.fetch(_firstPage);
       expect(firestore.limits, hasLength(calls));
       firestore.followed = const <String>['a-uid'];
+      await repository.invalidateFollowingCache();
       await repository.fetch(_firstPage);
       final ownerCalls = firestore.limits.length;
       app_state.prismUser = _signedInUser(id: 'replacement-owner');
@@ -3361,6 +3421,28 @@ void main() {
       expect(firestore.limits, hasLength(ownerCalls));
       app_state.prismUser = app_constants.createGuestPrismUser();
       expect((await repository.fetchFollowing(page: 1)).data!.items, isEmpty);
+    });
+
+    test('persists Following disk SWR snapshot and falls back to it when offline', () async {
+      app_state.prismUser = _signedInUser();
+      final _FollowingGraphFirestore firestore = _FollowingGraphFirestore();
+      final FakeFeedCacheLocalDataSource cache = FakeFeedCacheLocalDataSource();
+      final PersonalizedFeedRepository repository = _repository(
+        firestore: firestore,
+        cache: cache,
+        settings: SettingsLocalDataSource(InMemoryLocalStore()),
+        favourites: _CountingFavourites(),
+      );
+
+      final Result<PersonalizedFeedPage> online = await repository.fetchFollowing(page: 1);
+      expect(online.isSuccess, isTrue);
+      expect(online.data!.items.single.id, 'wall-for-creator-uid');
+      await pumpEventQueue();
+
+      final PersonalizedFeedPage? cached = await repository.readCachedFollowing();
+      expect(cached, isNotNull);
+      expect(cached!.items.single.id, 'wall-for-creator-uid');
+      expect(cached.fromCache, isTrue);
     });
     test('returns the followed creators walls and reports that more may follow', () async {
       app_state.prismUser = _signedInUser(following: const <String>['a-uid']);
@@ -3629,6 +3711,56 @@ void main() {
 
       expect((await repository.fetchPopular()).isFailure, isTrue);
     });
+
+    test('persists Popular disk SWR snapshot and falls back to it when offline', () async {
+      final FakeFeedCacheLocalDataSource cache = FakeFeedCacheLocalDataSource();
+      final _PopularFirestore firestore = _PopularFirestore(
+        popularIds: const <String>['aaa'],
+        popularDocExists: true,
+        walls: const <String>['AAA'],
+      );
+      final PersonalizedFeedRepository repository = _repository(
+        firestore: firestore,
+        cache: cache,
+        settings: SettingsLocalDataSource(InMemoryLocalStore()),
+        favourites: _CountingFavourites(),
+      );
+
+      final Result<PersonalizedFeedPage> online = await repository.fetchPopular();
+      expect(online.isSuccess, isTrue);
+      expect(online.data!.items.single.id, 'AAA');
+      await pumpEventQueue();
+
+      final PersonalizedFeedPage? cached = await repository.readCachedPopular();
+      expect(cached, isNotNull);
+      expect(cached!.items.single.id, 'AAA');
+      expect(cached.fromCache, isTrue);
+    });
+
+    test('right-sizes For You pool limits and cuts external fan-out in LowDataMode', () async {
+      LowDataMode.enabled.value = true;
+      addTearDown(() => LowDataMode.enabled.value = false);
+      final _CountingWallsFirestore firestore = _CountingWallsFirestore();
+      final _CountingWallhaven wallhaven = _CountingWallhaven();
+      final _CountingPexels pexels = _CountingPexels();
+      final PersonalizedFeedRepository repository = _repository(
+        firestore: firestore,
+        settings: SettingsLocalDataSource(InMemoryLocalStore()),
+        favourites: _CountingFavourites(),
+        wallhaven: wallhaven,
+        pexels: pexels,
+      );
+
+      final Result<PersonalizedFeedPage> result = await repository.fetch(_firstPage);
+      expect(result.isSuccess, isTrue);
+      final FirestoreQuerySpec freshSpec = firestore.specs.firstWhere((s) => s.sourceTag == 'personalized.fresh');
+      final FirestoreQuerySpec gemsSpec = firestore.specs.firstWhere((s) => s.sourceTag == 'personalized.gems');
+      expect(freshSpec.limit, 16);
+      expect(freshSpec.cachePolicy, FirestoreCachePolicy.diskFirst);
+      expect(gemsSpec.limit, 15);
+      expect(wallhaven.queries, hasLength(1));
+      expect(pexels.queries, hasLength(1));
+    });
   });
 }
 
@@ -3895,6 +4027,7 @@ class _PopularFirestore extends _EmptyFirestore {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     sourceTags.add(sourceTag);
     if (popularFails) {

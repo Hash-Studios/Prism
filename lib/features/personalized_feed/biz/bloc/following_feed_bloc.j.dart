@@ -15,4 +15,10 @@ class FollowingFeedBloc extends PagedFeedBloc {
 
   @override
   Future<Result<PersonalizedFeedPage>> loadPage(int page) => _repository.fetchFollowing(page: page);
+
+  @override
+  Future<Result<PersonalizedFeedPage>> refreshPage() => _repository.fetchFollowing(page: 1, forceRefresh: true);
+
+  @override
+  Future<PersonalizedFeedPage?> readCachedPage() => _repository.readCachedFollowing();
 }

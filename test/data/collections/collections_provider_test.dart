@@ -261,7 +261,7 @@ void main() {
       expect(collections.map((row) => row['name']), <String>['saved']);
     });
 
-    test('shows a fresh saved list at once, and has the current list at the next open', () async {
+    test('short-circuits on a fresh saved list without starting a Firestore query', () async {
       final FakeFeedCacheLocalDataSource cache = FakeFeedCacheLocalDataSource();
       cache.snapshots['collections/index'] = FeedSnapshot(
         payload: OfflineSnapshotCodec.encodeCollectionIndex(<Map<String, dynamic>>[
@@ -279,21 +279,21 @@ void main() {
       await getCollections();
       expect(collections.map((row) => row['name']), <String>['cached-fresh']);
       await pumpEventQueue();
-      expect(collections.map((row) => row['name']), <String>['cached-fresh']);
-      expect(firestore.querySpecs, hasLength(1));
+      expect(firestore.querySpecs, isEmpty, reason: 'fresh 24h index must not start a 100-doc Firestore query');
 
-      await getCollections();
+      // Explicit forceRefresh still fetches the latest list from Firestore.
+      await getCollections(forceRefresh: true);
       expect(collections.map((row) => row['name']), <String>['remote']);
-      expect(firestore.querySpecs.last.limit, 100);
+      expect(firestore.querySpecs.single.limit, 100);
     });
 
-    test('ignores background fetch and save errors after showing a fresh saved list', () async {
+    test('ignores background fetch and save errors when a stale saved list times out', () async {
       final FakeFeedCacheLocalDataSource cache = FakeFeedCacheLocalDataSource();
       cache.snapshots['collections/index'] = FeedSnapshot(
         payload: OfflineSnapshotCodec.encodeCollectionIndex(<Map<String, dynamic>>[
-          <String, dynamic>{'name': 'cached-fresh'},
+          <String, dynamic>{'name': 'cached-stale'},
         ]),
-        cachedAtUtc: DateTime.now().toUtc(),
+        cachedAtUtc: DateTime.now().toUtc().subtract(const Duration(hours: 25)),
         ttlHours: 24,
       );
       await getIt.unregister<FeedCacheLocalDataSource>();
@@ -303,12 +303,12 @@ void main() {
       getIt.registerSingleton<FirestoreClient>(remote);
 
       await getCollections();
-      expect(collections.map((row) => row['name']), <String>['cached-fresh']);
+      expect(collections.map((row) => row['name']), <String>['cached-stale']);
       remote.gate.completeError(StateError('offline'));
       await pumpEventQueue();
-      expect(collections.map((row) => row['name']), <String>['cached-fresh']);
+      expect(collections.map((row) => row['name']), <String>['cached-stale']);
       final saved = OfflineSnapshotCodec.decodeCollectionIndex(cache.snapshots['collections/index']);
-      expect(saved.map((row) => row['name']), <String>['cached-fresh']);
+      expect(saved.map((row) => row['name']), <String>['cached-stale']);
     });
   });
 
@@ -337,6 +337,13 @@ void main() {
     ];
     await getCollections();
     await getCollectionWithName('space');
+    final cache = getIt<FeedCacheLocalDataSource>() as FakeFeedCacheLocalDataSource;
+    final FeedSnapshot oldWalls = cache.snapshots['collections/walls.space']!;
+    cache.snapshots['collections/walls.space'] = FeedSnapshot(
+      payload: oldWalls.payload,
+      cachedAtUtc: DateTime.now().toUtc().subtract(const Duration(hours: 25)),
+      ttlHours: oldWalls.ttlHours,
+    );
     final remote = _SlowFirestoreClient();
     await getIt.unregister<FirestoreClient>();
     getIt.registerSingleton<FirestoreClient>(remote);
@@ -350,7 +357,6 @@ void main() {
     ]);
     await pumpEventQueue();
 
-    final cache = getIt<FeedCacheLocalDataSource>();
     final index = OfflineSnapshotCodec.decodeCollectionIndex(await cache.read(source: 'collections', scope: 'index'));
     final walls = OfflineSnapshotCodec.decodeCollectionWalls(
       await cache.read(source: 'collections', scope: 'walls.space'),
