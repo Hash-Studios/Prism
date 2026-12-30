@@ -2,7 +2,10 @@
 // Pages render from the webWalls and webPages projections (functions/src/webCatalog.ts), which hold public fields
 // only. The HTML is the same for every visitor, so one edge-cached copy serves crawlers and people alike.
 
-import { FIRESTORE_ORIGIN, computeWeakEtag, edgeCache, etagMatches, hashHexSync, notModifiedResponse, utf8ByteLength } from './http_cache';
+import {
+  FIRESTORE_ORIGIN, applyByteRangeToResponse, computeWeakEtag, edgeCache, etagMatches, hashHexSync,
+  notModifiedResponse, utf8ByteLength,
+} from './http_cache';
 import { formatCount, renderOgCardHtml } from './og_card';
 import {
   buildAndroidIntentUrl, escapeAttribute, escapeHtml, FOLDER_INVITE_CODE, NOT_OPENED_SCRIPT, playStoreLink, screenshotCard,
@@ -113,6 +116,14 @@ const DESKTOP_WIDTH = 2560;
 const DESKTOP_HEIGHT = 1600;
 const PREVIEW_WALL_FIELDS = ['state', 'thumb', 'updatedAt'] as const;
 const DESKTOP_IMAGE_WALL_FIELDS = ['state', 'thumb', 'desktop', 'updatedAt'] as const;
+const OG_WALL_FIELDS = ['state', 'thumb', 'updatedAt', 'title', 'category', 'creator', 'creatorName', 'width', 'height'] as const;
+const DOWNLOAD_PHONE_WALL_FIELDS = ['state', 'thumb', 'updatedAt', 'title'] as const;
+const DOWNLOAD_DESKTOP_WALL_FIELDS = ['state', 'thumb', 'updatedAt', 'title', 'desktop'] as const;
+const REFERRAL_COINS_FIELDS = ['award.referral'] as const;
+const REFERRAL_COINS_TTL_SECONDS = 300;
+const PREVIEW_WIDTH_PRESETS = [600, 1170, 1440, 2560] as const;
+const DESKTOP_WIDTH_PRESETS = [600, 960, 1280, 1440, 1920] as const;
+const DESKTOP_IMAGE_CACHE_CONTROL = 'private, max-age=60, must-revalidate';
 const DESKTOP_THUMB_WIDTH = 960;
 const DESKTOP_THUMB_HEIGHT = 600;
 /** The web renditions wallpaperPreview makes. The 2560 px desktop originals stay in the app. */
@@ -134,8 +145,8 @@ type Route =
   | { kind: 'sitemap-index' }
   | { kind: 'sitemap'; name: string }
   | { kind: 'og'; id: string }
-  | { kind: 'preview'; id: string }
-  | { kind: 'desktop-image'; id: string; version: string | null }
+  | { kind: 'preview'; id: string; width?: number }
+  | { kind: 'desktop-image'; id: string; version: string | null; width?: number }
   | { kind: 'download'; id: string; file: DownloadKind }
   | { kind: 'style'; hash: string }
   | { kind: 'redirect'; location: string }
@@ -174,7 +185,7 @@ export async function handleCatalogRequest(
   }
   // Downloads never touch the page cache: every one checks the Referer, the rate limit and the wall's current state.
   if (route.kind === 'download') return withMethod(request, await handleDownload(request, url, route, env, ctx, limitDownload));
-  const acceptWebp = route.kind === 'preview' && wantsWebpPreview(request);
+  const acceptWebp = (route.kind === 'preview' || route.kind === 'desktop-image') && wantsWebpPreview(request);
   // The path alone: the landing sends a page with a query it does not know, such as view or fbclid, to the store.
   const pathLanding = () => landing(new URL(`${SITE}${url.pathname}`));
   const key = cacheKeyOf(route, acceptWebp);
@@ -188,7 +199,13 @@ export async function handleCatalogRequest(
       if (wall?.state !== 'live' || !wall.thumb
         || (route.kind === 'desktop-image' && (!wall.desktop || route.version !== wall.desktop.v))) {
         try {
-          await edgeCache()?.delete(new Request(`${SITE}/__catalog/v1/${key}`));
+          const cache = edgeCache();
+          if (cache) {
+            await Promise.all([
+              cache.delete(new Request(`${SITE}/__catalog/v1/${cacheKeyOf(route, false)}`)),
+              cache.delete(new Request(`${SITE}/__catalog/v1/${cacheKeyOf(route, true)}`)),
+            ]);
+          }
         } catch {
           // The entry expires on its own; a failed delete must not change the response.
         }
@@ -201,7 +218,11 @@ export async function handleCatalogRequest(
       : render(route, request, env, limitOgRender, acceptWebp, checkedWall));
     if (route.kind === 'desktop-image') {
       const headers = new Headers(response.headers);
-      headers.set('cache-control', 'no-store');
+      if (response.status === 200 || response.status === 206 || response.status === 304) {
+        headers.set('cache-control', DESKTOP_IMAGE_CACHE_CONTROL);
+      } else if (response.status !== 416) {
+        headers.set('cache-control', 'no-store');
+      }
       return withMethod(request, new Response(response.body, { status: response.status, headers }));
     }
     return withMethod(request, response);
@@ -238,14 +259,23 @@ function matchRoute(url: URL): Route | null {
   const og = /^\/og\/wall\/([A-Za-z0-9_-]{1,200})\.jpg$/.exec(path);
   if (og) return { kind: 'og', id: og[1] };
   const preview = /^\/api\/catalog\/preview\/([A-Za-z0-9_-]{1,200})\.jpg$/.exec(path);
-  if (preview) return { kind: 'preview', id: preview[1] };
+  if (preview) {
+    const width = parseRequestedWidth(url.searchParams.get('w'), PREVIEW_WIDTH_PRESETS);
+    return { kind: 'preview', id: preview[1], ...(width ? { width } : {}) };
+  }
   const style = /^\/api\/catalog\/style\.([a-f0-9]{8,32})\.css$/.exec(path);
   if (style) return { kind: 'style', hash: style[1] };
   const desktopImage = /^\/api\/catalog\/desktop\/([A-Za-z0-9_-]{1,200})\.jpg$/.exec(path);
   if (desktopImage) {
     // The version is part of the cache key, so a value such as "../../wall/ID" must not reach it.
     const version = url.searchParams.get('v') ?? '';
-    return { kind: 'desktop-image', id: desktopImage[1], version: DESKTOP_VERSION.test(version) ? version : null };
+    const width = parseRequestedWidth(url.searchParams.get('w'), DESKTOP_WIDTH_PRESETS);
+    return {
+      kind: 'desktop-image',
+      id: desktopImage[1],
+      version: DESKTOP_VERSION.test(version) ? version : null,
+      ...(width ? { width } : {}),
+    };
   }
   const download = /^\/api\/catalog\/download\/([A-Za-z0-9_-]{1,200})\/(phone|desktop|desktop-16x9)\.jpg$/.exec(path);
   if (download) return { kind: 'download', id: download[1], file: download[2] as DownloadKind };
@@ -275,6 +305,16 @@ function matchList(segments: string[]): Route | null {
   return null;
 }
 
+function parseRequestedWidth(raw: string | null, presets: readonly number[]): number | undefined {
+  if (raw == null || !/^[1-9]\d{0,4}$/.test(raw)) return undefined;
+  const requested = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(requested) || requested < 1) return undefined;
+  for (const preset of presets) {
+    if (requested <= preset) return preset;
+  }
+  return presets[presets.length - 1];
+}
+
 function wantsWebpPreview(request: Request): boolean {
   return /\bimage\/webp\b/i.test(request.headers.get('accept') ?? '');
 }
@@ -283,10 +323,10 @@ function wantsWebpPreview(request: Request): boolean {
 function cacheKeyOf(route: Route, acceptWebp = false): string {
   switch (route.kind) {
     case 'wall': return route.desktop ? `wall/${route.id}/desktop` : `wall/${route.id}`;
-    case 'preview': return `preview/${route.id}/${acceptWebp ? 'webp' : 'jpeg'}`;
+    case 'preview': return `preview/${route.id}/${acceptWebp ? 'webp' : 'jpeg'}${route.width ? `/w${route.width}` : ''}`;
     case 'folder': case 'og': return `${route.kind}/${route.id}`;
     case 'folders': return 'folders';
-    case 'desktop-image': return `${route.kind}/${route.id}/${route.version ?? 'unversioned'}`;
+    case 'desktop-image': return `${route.kind}/${route.id}/${route.version ?? 'unversioned'}${acceptWebp ? '/webp' : ''}${route.width ? `/w${route.width}` : ''}`;
     case 'hub': return `hub/${route.list}/${route.slug}/${route.page}`;
     case 'desktop-hub': return `desktop-hub/${route.list}/${route.page}`;
     case 'download': return `download/${route.id}/${route.file}`;
@@ -384,7 +424,7 @@ function storable(response: Response): Response {
   return new Response(response.body, { status: response.status, headers });
 }
 
-function forClient(response: Response, request: Request): Response {
+async function forClient(response: Response, request: Request): Promise<Response> {
   const headers = new Headers(response.headers);
   if (headers.get(EPHEMERAL) === '1') {
     headers.delete(EPHEMERAL);
@@ -399,9 +439,14 @@ function forClient(response: Response, request: Request): Response {
     const fresh = Math.max(0, FRESH_SECONDS - age);
     const stale = Math.max(0, FRESH_SECONDS + STALE_SECONDS - age - fresh);
     headers.set('cache-control', `public, max-age=${fresh}, stale-while-revalidate=${stale}`);
+    const isImage = (headers.get('content-type') ?? '').toLowerCase().startsWith('image/');
+    if (isImage) headers.set('accept-ranges', 'bytes');
     if (etagMatches(request.headers.get('if-none-match'), headers.get('etag'))) {
       response.body?.cancel().catch(() => undefined);
       return notModifiedResponse(headers);
+    }
+    if (isImage && request.method === 'GET' && request.headers.has('range')) {
+      return applyByteRangeToResponse(new Response(response.body, { status: 200, headers }), request, request.method);
     }
   } else {
     headers.set('cache-control', `public, max-age=${Math.max(0, MISS_SECONDS - age)}`);
@@ -446,15 +491,15 @@ async function render(
     case 'sitemap-index': return renderSitemapIndex(env);
     case 'sitemap': return renderSitemap(route.name, env);
     case 'og': return renderOgImage(route.id, request, env, limitOgRender);
-    case 'preview': return renderPreview(route.id, acceptWebp, env, checkedWall);
-    case 'desktop-image': return renderDesktopImage(route.id, env, checkedWall);
+    case 'preview': return renderPreview(route.id, acceptWebp, env, checkedWall, route.width);
+    case 'desktop-image': return renderDesktopImage(route.id, acceptWebp, env, checkedWall, route.width);
     default: return renderMissing(404, 'page', env);
   }
 }
 
 /** True when /wallpaper/<id> shows the wall with its downloads. Throws when Firestore or the document is bad. */
 export async function hasLiveWallPage(id: string, env: CatalogEnv): Promise<boolean> {
-  const stored = await readDoc<unknown>(env, `webWalls/${id}`, LINK_TIMEOUT_MS);
+  const stored = await readDoc<unknown>(env, `webWalls/${id}`, LINK_TIMEOUT_MS, PREVIEW_WALL_FIELDS);
   return stored != null && parseWall(stored, env).state === 'live';
 }
 
@@ -466,10 +511,43 @@ export async function creatorPagePath(username: string, env: CatalogEnv): Promis
 }
 
 /** The coins an invite pays each person, or null when the config does not name an amount the server would pay. */
-export async function referralCoins(env: CatalogEnv): Promise<number | null> {
-  const config = await readDoc<{ award?: { referral?: unknown } }>(env, 'economyConfig/current', LINK_TIMEOUT_MS);
+export async function referralCoins(env: CatalogEnv, ctx?: ExecutionContext): Promise<number | null> {
+  const cache = edgeCache();
+  const cacheKey = new Request(`${SITE}/__catalog/v1/economy/referral-coins`);
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit) {
+      const storedAt = Number(hit.headers.get(STORED_AT) ?? 0);
+      if (Number.isFinite(storedAt) && Date.now() - storedAt <= REFERRAL_COINS_TTL_SECONDS * 1000) {
+        const parsed = await hit.json().catch(() => null) as { coins?: unknown } | null;
+        if (parsed && Number.isInteger(parsed.coins) && (parsed.coins as number) > 0 && (parsed.coins as number) <= MAX_AWARD) {
+          return parsed.coins as number;
+        }
+      } else {
+        await hit.body?.cancel().catch(() => undefined);
+      }
+    }
+  }
+  const config = await readDoc<{ award?: { referral?: unknown } }>(
+    env, 'economyConfig/current', LINK_TIMEOUT_MS, REFERRAL_COINS_FIELDS,
+  );
   const coins = config?.award?.referral;
-  return Number.isInteger(coins) && (coins as number) > 0 && (coins as number) <= MAX_AWARD ? coins as number : null;
+  const valid = Number.isInteger(coins) && (coins as number) > 0 && (coins as number) <= MAX_AWARD ? coins as number : null;
+  if (valid != null && cache) {
+    const entry = new Response(JSON.stringify({ coins: valid }), {
+      status: 200,
+      headers: {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': `public, max-age=${REFERRAL_COINS_TTL_SECONDS}`,
+        [STORED_AT]: `${Date.now()}`,
+      },
+    });
+    const putPromise = cache.put(cacheKey, entry)
+      .catch((error) => console.warn('[catalog] referral_coins_cache_put_failed', `${error}`));
+    if (ctx) ctx.waitUntil(putPromise);
+    else await putPromise;
+  }
+  return valid;
 }
 
 // Firestore REST, read with no credentials: the rules let anyone read webWalls, webPages and economyConfig.
@@ -1197,7 +1275,7 @@ function ephemeralRedirect(location: string): Response {
 async function renderOgImage(
   id: string, request: Request, env: CatalogEnv, limitOgRender: DownloadLimiter,
 ): Promise<Response> {
-  const wallDoc = await readDoc<unknown>(env, `webWalls/${id}`);
+  const wallDoc = await readDoc<unknown>(env, `webWalls/${id}`, FIRESTORE_TIMEOUT_MS, OG_WALL_FIELDS);
   const wall = wallDoc == null ? null : parseWall(wallDoc, env);
   if (wall?.state !== 'live' || !wall.thumb) return redirect(env.OG_FALLBACK_IMAGE || OG_HOME, 302);
   const heading = wall.title || `${wall.category || 'General'} wallpaper`;
@@ -1247,25 +1325,43 @@ async function renderOgImage(
 }
 
 /** [wall] is the live wall that handleCatalogRequest just checked for this request. */
-async function renderPreview(id: string, acceptWebp: boolean, env: CatalogEnv, wall: WebWall | undefined): Promise<Response> {
+async function renderPreview(
+  id: string, acceptWebp: boolean, env: CatalogEnv, wall: WebWall | undefined, width?: number,
+): Promise<Response> {
   if (!wall?.thumb) return new Response('Not found', { status: 404 });
-  const response = await fetchRendition(id, wall, 'phone', env, acceptWebp);
+  const response = await fetchRendition(id, wall, 'phone', env, acceptWebp, false, width);
   if (!response) return redirect(wall.thumb, 302);
   const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'image/webp'
     ? 'image/webp'
     : 'image/jpeg';
-  return new Response(response.body, { status: 200, headers: { 'content-type': contentType, vary: 'Accept' } });
+  return new Response(response.body, {
+    status: 200,
+    headers: { 'content-type': contentType, vary: 'Accept', 'accept-ranges': 'bytes' },
+  });
 }
 
 /** The desktop web rendition, shown in the wall page's desktop mock. Same gate as the phone preview. */
-async function renderDesktopImage(id: string, env: CatalogEnv, wall: WebWall | undefined): Promise<Response> {
+async function renderDesktopImage(
+  id: string, acceptWebp: boolean, env: CatalogEnv, wall: WebWall | undefined, width?: number,
+): Promise<Response> {
   if (!wall?.thumb || !wall.desktop) {
     return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
   }
-  const response = await fetchRendition(id, wall, 'desktop', env, false, true);
+  const response = await fetchRendition(id, wall, 'desktop', env, acceptWebp, true, width);
+  const contentType = response?.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'image/webp'
+    ? 'image/webp'
+    : 'image/jpeg';
   const bytes = await response?.arrayBuffer().catch(() => null);
   return bytes?.byteLength
-    ? new Response(bytes, { status: 200, headers: { 'content-type': 'image/jpeg', 'cache-control': 'no-store' } })
+    ? new Response(bytes, {
+      status: 200,
+      headers: {
+        'content-type': contentType,
+        vary: 'Accept',
+        'accept-ranges': 'bytes',
+        'cache-control': DESKTOP_IMAGE_CACHE_CONTROL,
+      },
+    })
     : unavailable();
 }
 
@@ -1275,6 +1371,7 @@ async function renderDesktopImage(id: string, env: CatalogEnv, wall: WebWall | u
  */
 async function fetchRendition(
   id: string, wall: WebWall, file: DownloadKind, env: CatalogEnv, acceptWebp = false, throwRefusal = false,
+  width?: number,
 ): Promise<Response | null> {
   const origin = env.CATALOG_PREVIEW_ORIGIN || `https://us-central1-${env.FIREBASE_PROJECT_ID}.cloudfunctions.net`;
   const url = new URL(`${origin}/wallpaperPreview`);
@@ -1283,6 +1380,9 @@ async function fetchRendition(
   if (file !== 'phone') {
     url.searchParams.set('variant', DOWNLOADS[file].variant);
     url.searchParams.set('v', wall.desktop?.v ?? '');
+  }
+  if (width != null) {
+    url.searchParams.set('w', `${width}`);
   }
   try {
     const response = await fetch(url.toString(), {
@@ -1331,7 +1431,8 @@ async function handleDownload(request: Request, url: URL, route: { id: string; f
   const notFound = () => new Response('Not found', { status: 404, headers: { ...noStore, 'content-type': 'text/plain; charset=utf-8' } });
   let wall: WebWall | null;
   try {
-    const stored = await readDoc<unknown>(env, `webWalls/${route.id}`);
+    const fields = route.file === 'phone' ? DOWNLOAD_PHONE_WALL_FIELDS : DOWNLOAD_DESKTOP_WALL_FIELDS;
+    const stored = await readDoc<unknown>(env, `webWalls/${route.id}`, FIRESTORE_TIMEOUT_MS, fields);
     wall = stored == null ? null : parseWall(stored, env);
   } catch (error) {
     if (!(error instanceof FirestoreUnavailable)) throw error;
@@ -1578,7 +1679,7 @@ function redirect(location: string, status: 301 | 302 = 301): Response {
 }
 
 function jpeg(body: BodyInit | null): Response {
-  return new Response(body, { status: 200, headers: { 'content-type': 'image/jpeg' } });
+  return new Response(body, { status: 200, headers: { 'content-type': 'image/jpeg', 'accept-ranges': 'bytes' } });
 }
 
 function xml(markup: string): Response {

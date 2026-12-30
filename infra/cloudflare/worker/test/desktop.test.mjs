@@ -140,6 +140,8 @@ function setup(t) {
     readUrls: [],
     firestoreStatus: null,
     previewCalls: [],
+    previewAccepts: [],
+    previewWebp: false,
     previewStatus: 200,
     previewError: null,
     previewGate: null,
@@ -168,10 +170,17 @@ function setup(t) {
       return Response.json({ fields: encodeFields(masked) });
     }
     if (url.startsWith(PREVIEW_PREFIX)) {
+      const accept = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).get('accept');
       state.previewCalls.push(url);
+      state.previewAccepts.push(accept);
       if (state.previewGate) await state.previewGate;
       if (state.previewError) throw state.previewError;
       const variant = new URL(url).searchParams.get('variant') || 'phone';
+      if (state.previewStatus === 200 && state.previewWebp && accept?.includes('image/webp')) {
+        return new Response(`WEBPBYTES-${variant}`, {
+          status: 200, headers: { 'content-type': 'image/webp' },
+        });
+      }
       return new Response(state.previewStatus === 200 ? `JPEGBYTES-${variant}` : 'Not found', {
         status: state.previewStatus, headers: { 'content-type': 'image/jpeg' },
       });
@@ -369,7 +378,7 @@ test('desktop rendition requires its current version and fails closed on origin 
   const h = setup(t);
   const current = await h.get(`/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`);
   assert.equal(current.status, 200);
-  assert.equal(current.headers.get('cache-control'), 'no-store');
+  assert.equal(current.headers.get('cache-control'), 'private, max-age=60, must-revalidate');
   assert.equal(await current.text(), 'JPEGBYTES-desktop');
 
   const oldVersion = await h.get('/api/catalog/desktop/LIVE1.jpg?v=old-version');
@@ -561,14 +570,14 @@ test('one allowed download counts once in Mixpanel, and blocked or uncounted dow
   assert.equal(h.state.mixpanelCalls.length, 1);
 });
 
-test('desktop rendition caches bytes at the edge behind a live masked check and keeps browser no-store', async (t) => {
+test('desktop rendition caches bytes at the edge behind a live masked check and uses private 60s revalidation', async (t) => {
   const h = setup(t);
   const url = `/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`;
   const cacheKey = `https://prismwalls.com/__catalog/v1/desktop-image/LIVE1/${DESKTOP_V}`;
 
   const first = await h.get(url);
   assert.equal(first.status, 200);
-  assert.equal(first.headers.get('cache-control'), 'no-store');
+  assert.equal(first.headers.get('cache-control'), 'private, max-age=60, must-revalidate');
   assert.equal(await first.text(), 'JPEGBYTES-desktop');
   await h.flush();
   assert.equal(h.state.reads.length, 1);
@@ -578,7 +587,7 @@ test('desktop rendition caches bytes at the edge behind a live masked check and 
 
   const warm = await h.get(url);
   assert.equal(warm.status, 200);
-  assert.equal(warm.headers.get('cache-control'), 'no-store');
+  assert.equal(warm.headers.get('cache-control'), 'private, max-age=60, must-revalidate');
   assert.equal(await warm.text(), 'JPEGBYTES-desktop');
   await h.flush();
   assert.equal(h.state.reads.length, 2);
@@ -609,8 +618,8 @@ test('desktop rendition handles new version, origin 500 or timeout, Firestore ou
   await h.flush();
   assert.equal(c1.status, 200);
   assert.equal(c2.status, 200);
-  assert.equal(c1.headers.get('cache-control'), 'no-store');
-  assert.equal(c2.headers.get('cache-control'), 'no-store');
+  assert.equal(c1.headers.get('cache-control'), 'private, max-age=60, must-revalidate');
+  assert.equal(c2.headers.get('cache-control'), 'private, max-age=60, must-revalidate');
   assert.equal(await c1.text(), 'JPEGBYTES-desktop');
   assert.equal(await c2.text(), 'JPEGBYTES-desktop');
   assert.equal(h.state.reads.length, 2, 'both concurrent requests run the live check');
@@ -652,7 +661,7 @@ test('desktop rendition handles new version, origin 500 or timeout, Firestore ou
   const okV2 = await h.get(v2Url);
   await h.flush();
   assert.equal(okV2.status, 200);
-  assert.equal(okV2.headers.get('cache-control'), 'no-store');
+  assert.equal(okV2.headers.get('cache-control'), 'private, max-age=60, must-revalidate');
   assert.equal(new URL(h.state.previewCalls.at(-1)).searchParams.get('v'), NEXT_DESKTOP_V);
   assert.ok(h.cache.entries.has(v2Key));
 });
@@ -704,7 +713,7 @@ test('desktop bytes stored after a wall is gated are not served, and If-None-Mat
   h.state.docs['webWalls/LIVE1'] = liveWall();
   const same = await h.get(url, { 'if-none-match': etag });
   assert.equal(same.status, 304);
-  assert.equal(same.headers.get('cache-control'), 'no-store');
+  assert.equal(same.headers.get('cache-control'), 'private, max-age=60, must-revalidate');
 
   h.state.docs['webWalls/LIVE1'] = liveWall({ state: 'gated' });
   assert.equal((await h.get(url, { 'if-none-match': etag })).status, 404);
@@ -750,4 +759,63 @@ test('a background refresh that wallpaperPreview refuses drops the stored deskto
     assert.equal(await view(), 200);
     Date.now = () => realNow() + 700_000;
   }
+});
+
+test('desktop rendition negotiates WebP, forwards w=, supports Range 206/416, and downloads use mask.fieldPaths', async (t) => {
+  const h = setup(t);
+  h.state.previewWebp = true;
+  const baseUrl = `/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`;
+
+  const webp = await h.get(baseUrl, { accept: 'image/webp,image/*;q=0.8' });
+  assert.equal(webp.status, 200);
+  assert.equal(webp.headers.get('content-type'), 'image/webp');
+  assert.equal(webp.headers.get('vary'), 'Accept');
+  assert.equal(webp.headers.get('cache-control'), 'private, max-age=60, must-revalidate');
+  assert.equal(webp.headers.get('accept-ranges'), 'bytes');
+  assert.equal(await webp.text(), 'WEBPBYTES-desktop');
+  assert.equal(h.state.previewAccepts[0], 'image/webp, image/jpeg');
+  await h.flush();
+
+  const jpeg = await h.get(baseUrl, { accept: 'image/jpeg' });
+  assert.equal(jpeg.status, 200);
+  assert.equal(jpeg.headers.get('content-type'), 'image/jpeg');
+  assert.equal(await jpeg.text(), 'JPEGBYTES-desktop');
+  await h.flush();
+  assert.equal(h.state.previewCalls.length, 2, 'WebP and JPEG keep distinct cache keys');
+
+  // Forward w= snapped to desktop preset.
+  const resized = await h.get(`${baseUrl}&w=900`, { accept: 'image/webp' });
+  assert.equal(resized.status, 200);
+  await resized.arrayBuffer();
+  await h.flush();
+  assert.equal(new URL(h.state.previewCalls[2]).searchParams.get('w'), '960');
+
+  // Range 206 and 416 on desktop rendition.
+  const partial = await h.get(baseUrl, { accept: 'image/jpeg', range: 'bytes=0-3' });
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-range'), 'bytes 0-3/17');
+  assert.equal(partial.headers.get('cache-control'), 'private, max-age=60, must-revalidate');
+  assert.equal(await partial.text(), 'JPEG');
+
+  const invalid = await h.get(baseUrl, { accept: 'image/jpeg', range: 'bytes=999-' });
+  assert.equal(invalid.status, 416);
+  assert.equal(invalid.headers.get('content-range'), 'bytes */17');
+
+  // handleDownload uses mask.fieldPaths for both phone and desktop downloads.
+  h.state.readUrls.length = 0;
+  const dlPhone = await h.download('/api/catalog/download/LIVE1/phone.jpg');
+  assert.equal(dlPhone.status, 200);
+  await dlPhone.arrayBuffer();
+  assert.deepEqual(
+    new URL(h.state.readUrls[0]).searchParams.getAll('mask.fieldPaths'),
+    ['state', 'thumb', 'updatedAt', 'title'],
+  );
+
+  const dlDesk = await h.download('/api/catalog/download/LIVE1/desktop.jpg');
+  assert.equal(dlDesk.status, 200);
+  await dlDesk.arrayBuffer();
+  assert.deepEqual(
+    new URL(h.state.readUrls[1]).searchParams.getAll('mask.fieldPaths'),
+    ['state', 'thumb', 'updatedAt', 'title', 'desktop'],
+  );
 });

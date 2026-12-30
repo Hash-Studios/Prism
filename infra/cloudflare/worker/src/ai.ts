@@ -2,7 +2,11 @@ import { stylePromptSuffix } from './ai_style_prompt';
 import {composeDuoPrompt, parseDuoPrompt, imageDimensions, type DuoPromptFields} from './ai_duo_prompt';
 import {DUO_REVEAL_SPEC as duo, hasBannedDuoPhrase} from './duo_reveal_spec';
 import { verifyFirebaseIdTokenFromRequest } from './firebase_auth';
-import { computeWeakEtag, edgeCache, etagMatches, notModifiedResponse, r2ObjectEtag, r2ObjectSize } from './http_cache';
+import {
+  applyByteRangeToBytes, applyByteRangeToResponse, computeWeakEtag, edgeCache, etagMatches, notModifiedResponse,
+  parseRangeHeaderSyntax, r2ObjectEtag, r2ObjectSize, r2RangeOption, rangeNotSatisfiableResponse, resolveByteRange,
+  sniffImageContentType,
+} from './http_cache';
 
 export interface AiEnvBindings {
   AI_STATE_KV: KVNamespace;
@@ -90,6 +94,7 @@ interface AiGenerationRecord {
   height: number;
   imageUrl: string;
   watermarkedImageUrl: string;
+  thumbnailUrl?: string;
   safety: {
     promptSafe: boolean;
     outputSafe: boolean;
@@ -396,6 +401,7 @@ interface AiQuotaChargeClaimResponse {
 interface AiQuotaChargeStatusResponse {
   ok: true;
   status: AiChargeEvidenceStatus;
+  response?: string;
 }
 
 interface AiQuotaChargeMutationResponse {
@@ -640,8 +646,14 @@ export class AiQuotaCoordinator {
     return this.state.storage.transaction(async (storage) => {
       const record = await this.readChargeRecord(txId, storage);
       if (request.op === 'charge_status') {
+        const state = record == null ? 'not_started' : effectiveChargeState(record);
+        const ownerMatches = isNonEmptyString(request.userId) && record?.userId === request.userId;
         return quotaJson<AiQuotaChargeStatusResponse>({
-          ok: true, status: record == null ? 'not_started' : effectiveChargeState(record),
+          ok: true,
+          status: state,
+          ...(state === 'succeeded' && ownerMatches && isNonEmptyString(record?.response)
+            ? { response: record.response }
+            : {}),
         });
       }
       if (!isNonEmptyString(request.userId)) {
@@ -951,6 +963,38 @@ function cancelStreamBody(body: unknown): void {
   }
 }
 
+function defaultAssetContentType(objectKey: string): string {
+  return THUMB_ASSET_KEY_REGEX.test(objectKey) ? 'image/jpeg' : 'image/png';
+}
+
+async function resolveR2ObjectBodyAndType(
+  object: R2ObjectBody,
+  fallbackType: string,
+): Promise<{ body: BodyInit | null; contentType: string; bytes?: Uint8Array }> {
+  const metaType = object.httpMetadata?.contentType;
+  if (isNonEmptyString(metaType)) {
+    return { body: object.body, contentType: metaType };
+  }
+  const bytes = object.body instanceof Uint8Array
+    ? object.body
+    : new Uint8Array(await object.arrayBuffer());
+  return {
+    body: bytes,
+    contentType: sniffImageContentType(bytes) ?? fallbackType,
+    bytes,
+  };
+}
+
+async function ensureDeferredAsset(objectKey: string, env: AiEnvBindings): Promise<boolean> {
+  if (PUBLIC_ASSET_KEY_REGEX.test(objectKey)) {
+    return ensureDeferredWatermark(objectKey, env);
+  }
+  if (THUMB_ASSET_KEY_REGEX.test(objectKey)) {
+    return ensureDeferredThumbnail(objectKey, env);
+  }
+  return false;
+}
+
 async function handleAssetRead(
   request: Request, pathname: string, env: AiEnvBindings, ctx?: ExecutionContext,
 ): Promise<Response> {
@@ -965,7 +1009,7 @@ async function handleAssetRead(
   // ponytail: AI originals stay public reads. Shipped Pro clients load them with plain image requests and no
   // bearer token. Gate them on the owner only after a client release that sends the token is widely adopted.
   if (!ORIGINAL_ASSET_KEY_REGEX.test(objectKey) && !PUBLIC_ASSET_KEY_REGEX.test(objectKey) &&
-    !STUDIO_PUBLIC_ASSET_KEY_REGEX.test(objectKey)) {
+    !THUMB_ASSET_KEY_REGEX.test(objectKey) && !STUDIO_PUBLIC_ASSET_KEY_REGEX.test(objectKey)) {
     return aiError('generation_not_found', 404, 'Asset not found');
   }
 
@@ -978,29 +1022,149 @@ async function handleAssetRead(
       await hit.body?.cancel();
       return notModifiedResponse(hit.headers);
     }
-    if (method === 'HEAD') {
-      await hit.body?.cancel();
-      return new Response(null, { status: 200, headers: hit.headers });
-    }
-    return new Response(hit.body, { status: 200, headers: hit.headers });
+    return applyByteRangeToResponse(hit, request, method);
   }
 
+  const fallbackType = defaultAssetContentType(objectKey);
+
   if (env.AI_IMAGES != null) {
+    const rangeHeader = method === 'GET' ? request.headers.get('range') : null;
+    if (rangeHeader != null) {
+      const syntax = parseRangeHeaderSyntax(rangeHeader);
+      if (syntax.kind === 'invalid') {
+        let headObj: R2Object | null = typeof env.AI_IMAGES.head === 'function'
+          ? await env.AI_IMAGES.head(objectKey)
+          : null;
+        if (headObj == null) {
+          const existing = await env.AI_IMAGES.get(objectKey);
+          if (existing == null && (await ensureDeferredAsset(objectKey, env))) {
+            const retried = await env.AI_IMAGES.get(objectKey);
+            if (retried != null) {
+              headObj = retried;
+              cancelStreamBody(retried.body);
+            }
+          } else if (existing != null) {
+            headObj = existing;
+            cancelStreamBody(existing.body);
+          }
+        }
+        if (headObj == null) {
+          return assetNotFound(objectKey, env);
+        }
+        const errHeaders = new Headers({
+          'cache-control': headObj.httpMetadata?.cacheControl ?? ASSET_CACHE_CONTROL,
+        });
+        const etag = r2ObjectEtag(headObj);
+        if (etag) errHeaders.set('etag', etag);
+        return rangeNotSatisfiableResponse(r2ObjectSize(headObj), errHeaders);
+      }
+
+      const r2Range = r2RangeOption(syntax);
+      if (r2Range != null) {
+        let rangedObject: R2ObjectBody | null = null;
+        let rangeRejectedByR2 = false;
+        try {
+          rangedObject = await env.AI_IMAGES.get(objectKey, { range: r2Range });
+          if (rangedObject == null && (await ensureDeferredAsset(objectKey, env))) {
+            rangedObject = await env.AI_IMAGES.get(objectKey, { range: r2Range });
+          }
+        } catch {
+          rangeRejectedByR2 = true;
+        }
+        if (rangeRejectedByR2) {
+          let headObj: R2Object | null = typeof env.AI_IMAGES.head === 'function'
+            ? await env.AI_IMAGES.head(objectKey)
+            : null;
+          if (headObj == null) {
+            const full = await env.AI_IMAGES.get(objectKey);
+            if (full != null) {
+              headObj = full;
+              cancelStreamBody(full.body);
+            }
+          }
+          if (headObj == null) return assetNotFound(objectKey, env);
+          const errHeaders = new Headers({
+            'cache-control': headObj.httpMetadata?.cacheControl ?? ASSET_CACHE_CONTROL,
+          });
+          const etag = r2ObjectEtag(headObj);
+          if (etag) errHeaders.set('etag', etag);
+          return rangeNotSatisfiableResponse(r2ObjectSize(headObj), errHeaders);
+        }
+        if (rangedObject == null) {
+          return assetNotFound(objectKey, env);
+        }
+        const totalSize = r2ObjectSize(rangedObject);
+        const rangedMeta = (rangedObject as { range?: R2Range }).range;
+        let contentType = rangedObject.httpMetadata?.contentType;
+        let bufferedBytes: Uint8Array | undefined;
+        if (!isNonEmptyString(contentType)) {
+          if (rangedMeta == null) {
+            bufferedBytes = rangedObject.body instanceof Uint8Array
+              ? rangedObject.body
+              : new Uint8Array(await rangedObject.arrayBuffer());
+            contentType = sniffImageContentType(bufferedBytes) ?? fallbackType;
+          } else {
+            contentType = fallbackType;
+          }
+        }
+        const headers = new Headers({
+          'content-type': contentType,
+          'cache-control': rangedObject.httpMetadata?.cacheControl ?? ASSET_CACHE_CONTROL,
+          'accept-ranges': 'bytes',
+        });
+        const etag = r2ObjectEtag(rangedObject)
+          ?? (rangedMeta == null && (bufferedBytes ?? (rangedObject.body instanceof Uint8Array ? rangedObject.body : null)) != null
+            ? await computeWeakEtag((bufferedBytes ?? rangedObject.body) as Uint8Array)
+            : null);
+        if (etag) headers.set('etag', etag);
+        if (etagMatches(request.headers.get('if-none-match'), etag)) {
+          cancelStreamBody(rangedObject.body);
+          return notModifiedResponse(headers);
+        }
+        if (totalSize != null) {
+          const resolved = resolveByteRange(rangeHeader, totalSize, request.headers.get('if-range'), etag);
+          if (resolved.kind === 'unsatisfiable') {
+            cancelStreamBody(rangedObject.body);
+            return rangeNotSatisfiableResponse(resolved.totalSize, headers);
+          }
+          if (resolved.kind === 'partial') {
+            headers.set('content-range', `bytes ${resolved.start}-${resolved.end}/${resolved.totalSize}`);
+            headers.set('content-length', `${resolved.length}`);
+            if (rangedMeta != null) {
+              return new Response(rangedObject.body, { status: 206, headers });
+            }
+            const bytes = bufferedBytes ?? (rangedObject.body instanceof Uint8Array
+              ? rangedObject.body
+              : new Uint8Array(await rangedObject.arrayBuffer()));
+            return new Response(bytes.subarray(resolved.start, resolved.end + 1), { status: 206, headers });
+          }
+        }
+        // If-Range mismatch or unknown range unit: fall back to full 200 below.
+        cancelStreamBody(rangedObject.body);
+      }
+    }
+
     let object = await env.AI_IMAGES.get(objectKey);
-    if (object == null && (await ensureDeferredWatermark(objectKey, env))) {
+    if (object == null && (await ensureDeferredAsset(objectKey, env))) {
       object = await env.AI_IMAGES.get(objectKey);
     }
     if (object == null) {
       return assetNotFound(objectKey, env);
     }
+    const { body: resolvedBody, contentType, bytes: sniffedBytes } = await resolveR2ObjectBodyAndType(object, fallbackType);
     const headers = new Headers({
-      'content-type': object.httpMetadata?.contentType ?? 'image/png',
-      'cache-control': object.httpMetadata?.cacheControl ?? 'public, max-age=31536000, immutable',
+      'content-type': contentType,
+      'cache-control': object.httpMetadata?.cacheControl ?? ASSET_CACHE_CONTROL,
+      'accept-ranges': 'bytes',
     });
     const etag = r2ObjectEtag(object)
-      ?? (object.body instanceof Uint8Array ? await computeWeakEtag(object.body) : null);
+      ?? (sniffedBytes != null
+        ? await computeWeakEtag(sniffedBytes)
+        : object.body instanceof Uint8Array
+          ? await computeWeakEtag(object.body)
+          : null);
     if (etag) headers.set('etag', etag);
-    const size = r2ObjectSize(object);
+    const size = r2ObjectSize(object) ?? sniffedBytes?.byteLength ?? null;
     if (size != null) headers.set('content-length', `${size}`);
     if (etagMatches(request.headers.get('if-none-match'), etag)) {
       cancelStreamBody(object.body);
@@ -1010,7 +1174,7 @@ async function handleAssetRead(
       cancelStreamBody(object.body);
       return new Response(null, { status: 200, headers });
     }
-    const response = new Response(object.body, { status: 200, headers });
+    const response = new Response(resolvedBody, { status: 200, headers });
     if (cache) {
       const putPromise = cache.put(cacheKey, response.clone())
         .catch((error) => console.warn('[ai] asset_cache_put_failed', `${error}`));
@@ -1020,7 +1184,7 @@ async function handleAssetRead(
   }
 
   let encoded = await env.AI_STATE_KV.get(`ai:asset:${objectKey}`);
-  if (!isNonEmptyString(encoded) && (await ensureDeferredWatermark(objectKey, env))) {
+  if (!isNonEmptyString(encoded) && (await ensureDeferredAsset(objectKey, env))) {
     encoded = await env.AI_STATE_KV.get(`ai:asset:${objectKey}`);
   }
   if (!isNonEmptyString(encoded)) {
@@ -1029,8 +1193,9 @@ async function handleAssetRead(
   const bytes = fromBase64(encoded);
   const etag = await computeWeakEtag(bytes);
   const headers = new Headers({
-    'content-type': 'image/png',
-    'cache-control': 'public, max-age=2592000',
+    'content-type': sniffImageContentType(bytes) ?? fallbackType,
+    'cache-control': THUMB_ASSET_KEY_REGEX.test(objectKey) ? ASSET_CACHE_CONTROL : 'public, max-age=2592000',
+    'accept-ranges': 'bytes',
     etag,
     'content-length': `${bytes.byteLength}`,
   });
@@ -1042,10 +1207,7 @@ async function handleAssetRead(
   if (etagMatches(request.headers.get('if-none-match'), etag)) {
     return notModifiedResponse(headers);
   }
-  if (method === 'HEAD') {
-    return new Response(null, { status: 200, headers });
-  }
-  return new Response(bytes, { status: 200, headers });
+  return applyByteRangeToBytes(bytes, request, headers, method);
 }
 
 async function assetNotFound(objectKey: string, env: AiEnvBindings): Promise<Response> {
@@ -1072,7 +1234,23 @@ async function handleChargeEvidence(request: Request, rawTxId: string, env: AiEn
       : aiError('provider_error', 502, 'Charge verification unavailable');
   }
   try {
-    const response = await sendQuotaRequest<AiQuotaChargeStatusResponse>(env, { op: 'charge_status', txId });
+    const response = await sendQuotaRequest<AiQuotaChargeStatusResponse>(env, {
+      op: 'charge_status', txId, userId: auth.userId,
+    });
+    if (response.status === 'succeeded' && isNonEmptyString(response.response)) {
+      try {
+        await publishChargedGeneration(
+          response.response, txId, auth.userId, env, Date.now() + CONSUMER_INLINE_WATERMARK_DEADLINE_MS,
+        );
+      } catch (error) {
+        console.error('[ai] charge_publication_failed', { txId, error: `${error ?? ''}` });
+        return aiError('provider_error', 502, 'Generation publication unavailable');
+      }
+      const result: unknown = JSON.parse(response.response);
+      const body = aiJson({ status: response.status, result });
+      body.headers.set('cache-control', 'private, no-store');
+      return body;
+    }
     const body = aiJson({ status: response.status });
     body.headers.set('cache-control', 'private, no-store');
     return body;
@@ -1733,6 +1911,7 @@ async function runGenerationAttempts(
         height: result.height,
         imageUrl: urls.imageUrl,
         watermarkedImageUrl: urls.watermarkedImageUrl,
+        thumbnailUrl: urls.thumbnailUrl,
         safety: {
           promptSafe: true,
           outputSafe: true,
@@ -1782,6 +1961,7 @@ async function runGenerationAttempts(
         imageUrls: {
           imageUrl: record.imageUrl,
           watermarkedImageUrl: record.watermarkedImageUrl,
+          thumbnailUrl: record.thumbnailUrl ?? urls.thumbnailUrl,
         },
         safety: record.safety,
         estimatedCostUsd: record.estimatedCostUsd,
@@ -2391,7 +2571,7 @@ const FAL_MODELS: Record<string, FalModel> = {
       image_size: { width, height },
       quality: 'high',
       num_images: 1,
-      output_format: 'png',
+      output_format: 'jpeg',
       background: 'opaque',
       enable_safety_checker: true,
     }),
@@ -2419,6 +2599,7 @@ const FAL_MODELS: Record<string, FalModel> = {
       prompt,
       image_size: { width, height },
       num_images: 1,
+      output_format: 'jpeg',
       enable_safety_checker: true,
     }),
   },
@@ -2814,19 +2995,37 @@ async function handleStudioAssetRead(key: string, method: string, env: AiEnvBind
   if (!/^ai\/studio\/raw\/[A-Za-z0-9_-]+\.(jpg|webp|png)$/.test(key) && originalMatch == null) {
     return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
   }
+  const fallbackType = originalMatch != null ? 'image/png' : 'application/octet-stream';
+  if (env.AI_IMAGES != null) {
+    const object = await env.AI_IMAGES.get(key);
+    if (object == null) {
+      return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
+    }
+    const { body, contentType } = await resolveR2ObjectBodyAndType(object, fallbackType);
+    if (method === 'HEAD') {
+      cancelStreamBody(object.body);
+    }
+    return new Response(method === 'HEAD' ? null : body, {
+      status: 200,
+      headers: {
+        'content-type': contentType,
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      },
+    });
+  }
   const bytes = originalMatch != null ? await readAssetBytes(key, env) : null;
-  const object = originalMatch != null ? null : await env.AI_IMAGES?.get(key);
-  if (originalMatch != null ? bytes == null : object == null) {
+  if (bytes == null) {
     return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } });
   }
-  const headers = {
-    'content-type': originalMatch != null
-      ? 'image/png'
-      : (object?.httpMetadata?.contentType ?? 'application/octet-stream'),
-    'cache-control': 'no-store',
-    'x-content-type-options': 'nosniff',
-  };
-  return new Response(method === 'HEAD' ? null : (bytes ?? object?.body ?? null), { status: 200, headers });
+  return new Response(method === 'HEAD' ? null : bytes, {
+    status: 200,
+    headers: {
+      'content-type': sniffImageContentType(bytes) ?? fallbackType,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    },
+  });
 }
 
 async function readBoundedBytes(
@@ -2865,9 +3064,14 @@ async function readBoundedBytes(
 }
 
 const WATERMARK_MIN_BYTES = 1024;
+const THUMB_MIN_BYTES = 256;
+const THUMB_MAX_SHORT_EDGE = 288;
+const THUMB_MAX_LONG_EDGE = 512;
+const THUMB_JPEG_QUALITY = 82;
 const WATERMARK_RENDER_ATTEMPTS = 2;
 const WATERMARK_PENDING_TTL_SECONDS = 60 * 60 * 24 * 30;
 const PUBLIC_ASSET_KEY_REGEX = /^ai\/public\/([A-Za-z0-9_-]+)\.png$/;
+const THUMB_ASSET_KEY_REGEX = /^ai\/thumb\/([A-Za-z0-9_-]+)\.(jpg|webp)$/;
 const STUDIO_PUBLIC_ASSET_KEY_REGEX = /^ai\/studio\/[A-Za-z0-9_-]+\.(jpg|webp|png)$/;
 const ORIGINAL_ASSET_KEY_REGEX = /^ai\/original\/([A-Za-z0-9_-]+)\.png$/;
 const ASSET_CACHE_CONTROL = 'public, max-age=31536000, immutable';
@@ -2878,6 +3082,18 @@ interface WatermarkPendingRecord {
   height: number;
 }
 
+export function thumbnailDimensions(width: number, height: number): { width: number; height: number } {
+  const w = Math.round(clampNumber(width, 1, 4096));
+  const h = Math.round(clampNumber(height, 1, 4096));
+  const maxWidth = w <= h ? THUMB_MAX_SHORT_EDGE : THUMB_MAX_LONG_EDGE;
+  const maxHeight = w <= h ? THUMB_MAX_LONG_EDGE : THUMB_MAX_SHORT_EDGE;
+  const scale = Math.min(1, maxWidth / w, maxHeight / h);
+  return {
+    width: Math.max(1, Math.round(w * scale)),
+    height: Math.max(1, Math.round(h * scale)),
+  };
+}
+
 async function persistGenerationArtifacts(
   generationId: string,
   imageBytes: Uint8Array,
@@ -2886,9 +3102,10 @@ async function persistGenerationArtifacts(
   height: number,
   env: AiEnvBindings,
   watermarkDeadlineAt?: number,
-): Promise<{ imageUrl: string; watermarkedImageUrl: string }> {
+): Promise<{ imageUrl: string; watermarkedImageUrl: string; thumbnailUrl: string }> {
   const originalKey = `ai/original/${generationId}.png`;
   const publicKey = `ai/public/${generationId}.png`;
+  const thumbKey = `ai/thumb/${generationId}.jpg`;
   await storeAsset(originalKey, imageBytes, contentType, env);
 
   let watermarked: { bytes: Uint8Array; contentType: string } | null = null;
@@ -2918,13 +3135,29 @@ async function persistGenerationArtifacts(
     console.warn('[ai] watermark_deferred', { generationId });
   }
 
+  if (watermarkDeadlineAt == null || Date.now() < watermarkDeadlineAt) {
+    try {
+      const thumb = await renderThumbnailBytes(imageBytes, contentType, width, height, env, watermarkDeadlineAt);
+      if (thumb != null && thumb.bytes.length >= THUMB_MIN_BYTES) {
+        await storeAsset(thumbKey, thumb.bytes, thumb.contentType, env);
+      }
+    } catch (error) {
+      console.warn('[ai] thumbnail_render_failed', { generationId, error: `${error ?? ''}` });
+    }
+  }
+
   return generationUrls(generationId);
 }
 
-function generationUrls(generationId: string): { imageUrl: string; watermarkedImageUrl: string } {
+function generationUrls(generationId: string): {
+  imageUrl: string;
+  watermarkedImageUrl: string;
+  thumbnailUrl: string;
+} {
   return {
     imageUrl: `https://prismwalls.com/api/ai/assets/ai/original/${generationId}.png`,
     watermarkedImageUrl: `https://prismwalls.com/api/ai/assets/ai/public/${generationId}.png`,
+    thumbnailUrl: `https://prismwalls.com/api/ai/assets/ai/thumb/${generationId}.jpg`,
   };
 }
 
@@ -3030,6 +3263,113 @@ async function ensureDeferredWatermark(objectKey: string, env: AiEnvBindings): P
   }
   await env.AI_STATE_KV.delete(watermarkPendingKey(generationId));
   return true;
+}
+
+async function ensureDeferredThumbnail(objectKey: string, env: AiEnvBindings): Promise<boolean> {
+  const match = THUMB_ASSET_KEY_REGEX.exec(objectKey);
+  if (match == null || match[2] !== 'jpg') {
+    return false;
+  }
+  const generationId = match[1];
+  const original = await readAssetBytes(`ai/original/${generationId}.png`, env);
+  if (original == null) {
+    return false;
+  }
+  const contentType = sniffImageContentType(original) ?? 'image/jpeg';
+  const measured = imageDimensions(original);
+  const record = measured == null ? await readGenerationRecord(generationId, env) : null;
+  const width = measured?.width ?? record?.width ?? 1080;
+  const height = measured?.height ?? record?.height ?? 1920;
+  try {
+    const rendered = await renderThumbnailBytes(original, contentType, width, height, env);
+    if (rendered == null || rendered.bytes.length < THUMB_MIN_BYTES) {
+      return false;
+    }
+    await storeAsset(objectKey, rendered.bytes, rendered.contentType, env);
+    return true;
+  } catch (error) {
+    console.warn('[ai] thumbnail_deferred_failed', { generationId, error: `${error ?? ''}` });
+    return false;
+  }
+}
+
+async function renderThumbnailBytes(
+  imageBytes: Uint8Array,
+  contentType: string,
+  width: number,
+  height: number,
+  env: AiEnvBindings,
+  deadlineAt?: number,
+): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  if (!contentType.startsWith('image/')) {
+    return null;
+  }
+  const target = thumbnailDimensions(width, height);
+  const deadline = deadlineAt == null ? null : createDeadlineContext(deadlineAt);
+  try {
+    const canvas = tryRenderThumbnailWithCanvas(imageBytes, contentType, target.width, target.height);
+    const canvasResult = deadline == null ? await canvas : await deadline.wait(canvas);
+    if (canvasResult != null) {
+      return canvasResult;
+    }
+    const browserRendering = tryRenderWatermarkWithBrowserRendering(
+      imageBytes,
+      contentType,
+      target.width,
+      target.height,
+      env,
+      deadline ?? undefined,
+      false,
+      THUMB_JPEG_QUALITY,
+    );
+    return deadline == null ? await browserRendering : await deadline.wait(browserRendering);
+  } finally {
+    deadline?.dispose();
+  }
+}
+
+async function tryRenderThumbnailWithCanvas(
+  imageBytes: Uint8Array,
+  contentType: string,
+  width: number,
+  height: number,
+): Promise<{ bytes: Uint8Array; contentType: string } | null> {
+  try {
+    const globalValue = globalThis as unknown as {
+      OffscreenCanvas?: new (width: number, height: number) => {
+        getContext: (id: string) => unknown;
+        convertToBlob: (options?: { type?: string; quality?: number }) => Promise<Blob>;
+      };
+      createImageBitmap?: (source: Blob) => Promise<{ close?: () => void }>;
+    };
+    if (typeof globalValue.OffscreenCanvas !== 'function' || typeof globalValue.createImageBitmap !== 'function') {
+      return null;
+    }
+    const sourceBlob = new Blob([imageBytes], { type: contentType });
+    const bitmap = await globalValue.createImageBitmap(sourceBlob);
+    try {
+      const canvas = new globalValue.OffscreenCanvas(width, height);
+      const ctx = canvas.getContext('2d') as { drawImage: (...args: unknown[]) => void } | null;
+      if (ctx == null) return null;
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      const outputBlob = await canvas.convertToBlob({
+        type: 'image/jpeg',
+        quality: THUMB_JPEG_QUALITY / 100,
+      });
+      const outputType = isNonEmptyString(outputBlob.type) ? outputBlob.type : 'image/jpeg';
+      return {
+        bytes: new Uint8Array(await outputBlob.arrayBuffer()),
+        contentType: outputType,
+      };
+    } finally {
+      if (typeof bitmap.close === 'function') {
+        bitmap.close();
+      }
+    }
+  } catch (error) {
+    console.warn('[ai] thumbnail_canvas_failed', { error: `${error ?? ''}` });
+    return null;
+  }
 }
 
 async function renderPublicWatermarkedBytes(
@@ -3147,6 +3487,7 @@ async function tryRenderWatermarkWithBrowserRendering(
   env: AiEnvBindings,
   deadline?: DeadlineContext,
   watermark = true,
+  quality = 90,
 ): Promise<{ bytes: Uint8Array; contentType: string } | null> {
   if (!isNonEmptyString(env.BROWSER_RENDERING_ACCOUNT_ID) || !isNonEmptyString(env.BROWSER_RENDERING_API_TOKEN)) {
     return null;
@@ -3173,7 +3514,8 @@ async function tryRenderWatermarkWithBrowserRendering(
           deviceScaleFactor: 1,
         },
         screenshotOptions: {
-          type: 'png',
+          type: 'jpeg',
+          quality,
         },
       }),
       signal: deadline?.signal,
@@ -3187,9 +3529,10 @@ async function tryRenderWatermarkWithBrowserRendering(
       return null;
     }
     const responseBytes = response.arrayBuffer();
+    const bytes = new Uint8Array(deadline == null ? await responseBytes : await deadline.wait(responseBytes));
     return {
-      bytes: new Uint8Array(deadline == null ? await responseBytes : await deadline.wait(responseBytes)),
-      contentType: 'image/png',
+      bytes,
+      contentType: sniffImageContentType(bytes) ?? 'image/jpeg',
     };
   } catch (error) {
     console.warn('[ai] watermark_browser_rendering_failed', { error: `${error ?? ''}` });

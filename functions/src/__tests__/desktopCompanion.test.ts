@@ -84,12 +84,12 @@ test("desktopCostUsd adds the Vision check to the model cost", () => {
   assert.equal(desktopCostUsd("fal-ai/bytedance/seedream/v4.5/text-to-image"), 0.0445);
 });
 
-test("renderDesktop makes a 16:10 original, a 16:9 crop and a thumbnail, all JPEG", async () => {
+test("renderDesktop makes a 16:10 JPEG original, a 16:9 JPEG crop and a 960x600 WebP thumbnail", async () => {
   const bytes = await sharp({create: {width: 2600, height: 1700, channels: 3, background: "navy"}}).png().toBuffer();
   const out = await renderDesktop(bytes);
   assert.deepEqual(await metadataOf(out.original), {format: "jpeg", width: 2560, height: 1600});
   assert.deepEqual(await metadataOf(out.wide), {format: "jpeg", width: 2560, height: 1440});
-  assert.deepEqual(await metadataOf(out.thumb), {format: "jpeg", width: 960, height: 600});
+  assert.deepEqual(await metadataOf(out.thumb), {format: "webp", width: 960, height: 600});
 });
 
 test("renderDesktop refuses an output smaller than 2560x1600", async () => {
@@ -179,10 +179,11 @@ test("makeDesktopCompanion makes a ready companion for an approved Studio wall, 
     assert.equal((manifest?.wide as Doc).height, 1440);
 
     assert.deepEqual(put.mock.calls.map((call) => call.arguments[0]), ["private", "private", "preview"]);
+    assert.deepEqual(put.mock.calls.map((call) => call.arguments[4]), ["image/jpeg", "image/jpeg", "image/webp"]);
     const objects = put.mock.calls.map((call) => String(call.arguments[1]));
     assert.ok(objects[0].startsWith("desktop-originals/WALL1/"));
     assert.ok(objects[1].startsWith("desktop-originals/WALL1/"));
-    assert.match(objects[2], /^previews\/desktop-[a-f0-9]{64}\.jpg$/);
+    assert.match(objects[2], /^previews\/desktop-[a-f0-9]{64}\.webp$/);
 
     assert.equal(remove.mock.callCount(), 0);
     assert.ok(calls.some((call) => call.method === "GET" && call.url === STUDIO_ASSET_URL));
@@ -572,4 +573,26 @@ test("resolveOriginalAccess refuses a desktop variant on edit, any phone variant
   await assert.rejects(() => resolveOriginalAccess.run(request({variant: "phone"})), {code: "invalid-argument"});
   await assert.rejects(() => resolveOriginalAccess.run(request({assetId: undefined, action: undefined,
     assets: [{assetId: "asset", action: "set"}], variant: "desktop"})), {code: "invalid-argument"});
+});
+
+test("removeDesktopCompanion cleans both legacy .jpg and new .webp preview thumbnails", async (t) => {
+  for (const ext of ["jpg", "webp"] as const) {
+    await t.test(ext, async (subtest) => {
+      setEnv(subtest);
+      const thumbObj = `previews/desktop-${"cd".repeat(32)}.${ext}`;
+      const store = installFakeDb(subtest, {"desktopCompanions/WALL1": {
+        status: "ready",
+        original: {object: `desktop-originals/WALL1/${"aa".repeat(32)}.jpg`},
+        wide: {object: `desktop-originals/WALL1/${"bb".repeat(32)}.jpg`},
+        thumb: {object: thumbObj},
+      }});
+      const deleted: string[] = [];
+      subtest.mock.method(R2Storage.prototype, "delete", async (_kind: string, object: string) => {
+        deleted.push(object);
+      });
+      await removeDesktopCompanion("WALL1", {worker: {base: "https://worker.test", secret: "s"}});
+      assert.equal(store.has("desktopCompanions/WALL1"), false);
+      assert.ok(deleted.includes(thumbObj));
+    });
+  }
 });
