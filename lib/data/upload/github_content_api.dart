@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/network/prism_http_client.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:crypto/crypto.dart';
@@ -171,7 +172,10 @@ class GitHubContentApi {
   /// eliminating +33% base64 JSON inflation and the Cloud Functions body double-hop.
   ///
   /// Falls back gracefully to legacy [putFile] (`githubPutFile`) when the deployed backend does not yet expose the
-  /// presigned upload callables or when direct upload is not applicable for this asset.
+  /// presigned upload callables or when direct upload is not applicable for this asset. Only a refused
+  /// `requestOwnedUploadUrl` falls back: a later failure means that direct upload is available, so it is thrown.
+  /// Throws a [StateError] instead of requesting an upload or falling back when the account changed, or the new account
+  /// would own the upload.
   Future<GitHubContent> putBinaryFile({
     required String repo,
     required String path,
@@ -199,31 +203,38 @@ class GitHubContentApi {
       );
     }
 
-    try {
-      return await _putViaPresignedR2(
-        repo: repo,
-        path: path.trim(),
-        bytes: data,
-        directPurpose: directPurpose,
-        contentType: contentType,
-        timeout: timeout,
-      );
-    } on FirebaseFunctionsException catch (error) {
-      if (!_isDirectUploadUnavailable(error)) rethrow;
-      logger.i('Presigned upload unavailable (${error.code}); falling back to githubPutFile.', tag: 'Upload');
-      return putFile(
-        repo: repo,
-        path: path,
-        contentBase64: base64Encode(data),
-        message: message,
-        sha: sha,
-        purpose: purpose,
-        timeout: timeout,
-      );
-    }
+    final (String, bool) session = _currentSession();
+    final GitHubContent? direct = await _putViaPresignedR2(
+      session: session,
+      repo: repo,
+      path: path.trim(),
+      bytes: data,
+      directPurpose: directPurpose,
+      contentType: contentType,
+      timeout: timeout,
+    );
+    if (direct != null) return direct;
+    _requireSession(session);
+    return putFile(
+      repo: repo,
+      path: path,
+      contentBase64: base64Encode(data),
+      message: message,
+      sha: sha,
+      purpose: purpose,
+      timeout: timeout,
+    );
   }
 
-  Future<GitHubContent> _putViaPresignedR2({
+  static (String, bool) _currentSession() => (app_state.prismUser.id, app_state.prismUser.loggedIn);
+
+  static void _requireSession((String, bool) session) {
+    if (_currentSession() != session) throw StateError('The session changed during the upload.');
+  }
+
+  /// Null when the backend does not offer direct uploads.
+  Future<GitHubContent?> _putViaPresignedR2({
+    required (String, bool) session,
     required String repo,
     required String path,
     required Uint8List bytes,
@@ -234,18 +245,27 @@ class GitHubContentApi {
     final String digest = bytes.length >= _isolateHashThresholdBytes
         ? await compute(_computeSha256Hex, bytes, debugLabel: 'upload.sha256')
         : _computeSha256Hex(bytes);
+    // A large file is hashed in an isolate, and the account can change meanwhile.
+    _requireSession(session);
 
     final String trimmedRepo = repo.trim();
-    final HttpsCallableResult<Object?> requestResult = await appFunctions
-        .httpsCallable('requestOwnedUploadUrl', options: HttpsCallableOptions(timeout: const Duration(seconds: 30)))
-        .call<Object?>(<String, Object?>{
-          'purpose': directPurpose,
-          'path': path,
-          'contentType': contentType,
-          'contentLength': bytes.length,
-          'sha256': digest,
-          if (trimmedRepo.isNotEmpty) 'repo': trimmedRepo,
-        });
+    final HttpsCallableResult<Object?> requestResult;
+    try {
+      requestResult = await appFunctions
+          .httpsCallable('requestOwnedUploadUrl', options: HttpsCallableOptions(timeout: const Duration(seconds: 30)))
+          .call<Object?>(<String, Object?>{
+            'purpose': directPurpose,
+            'path': path,
+            'contentType': contentType,
+            'contentLength': bytes.length,
+            'sha256': digest,
+            if (trimmedRepo.isNotEmpty) 'repo': trimmedRepo,
+          });
+    } on FirebaseFunctionsException catch (error) {
+      if (!_isDirectUploadUnavailable(error)) rethrow;
+      logger.i('Presigned upload unavailable (${error.code}); falling back to githubPutFile.', tag: 'Upload');
+      return null;
+    }
 
     final Object? rawGrant = requestResult.data;
     if (rawGrant is! Map) {

@@ -2,8 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:Prism/auth/user_model.dart';
+import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/network/prism_http_client.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/data/upload/github_content_api.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:crypto/crypto.dart';
@@ -331,6 +334,95 @@ void main() {
         ),
       );
       expect(names, <String>['requestOwnedUploadUrl']);
+    });
+
+    for (final bool signOut in <bool>[true, false]) {
+      test('does not fall back to githubPutFile after ${signOut ? 'sign-out' : 'an account switch'}', () async {
+        final PrismUsersV2 user = app_state.prismUser;
+        addTearDown(() => app_state.prismUser = user);
+        final List<String> names = <String>[];
+        backend.onCall = (String name, Map<String, dynamic> _) async {
+          names.add(name);
+          // A signed-out user can keep the old id for a moment.
+          app_state.prismUser = createGuestPrismUser()
+            ..id = signOut ? user.id : 'other'
+            ..loggedIn = !signOut;
+          throw FirebaseFunctionsException(code: 'not-found', message: 'Not deployed');
+        };
+
+        await expectLater(
+          GitHubContentApi().putBinaryFile(
+            repo: 'walls',
+            path: 'profile_uid1_1_avatar.jpg',
+            bytes: _jpegBytes,
+            message: 'profile_uid1_1_avatar.jpg',
+            purpose: 'profile',
+          ),
+          throwsStateError,
+        );
+        expect(names, <String>['requestOwnedUploadUrl']);
+      });
+    }
+
+    test('does not request an upload when the account changes while a large file is hashed', () async {
+      final PrismUsersV2 user = app_state.prismUser;
+      addTearDown(() => app_state.prismUser = user);
+      final List<String> names = <String>[];
+      backend.onCall = (String name, Map<String, dynamic> _) async {
+        names.add(name);
+        throw FirebaseFunctionsException(code: 'resource-exhausted', message: 'Daily upload limit reached.');
+      };
+
+      final Future<GitHubContent> upload = GitHubContentApi().putBinaryFile(
+        repo: 'walls',
+        path: 'uid1_1_wall.jpg',
+        bytes: Uint8List(256 * 1024)..setAll(0, _jpegBytes),
+        message: 'uid1_1_wall.jpg',
+        purpose: 'wallpaper',
+      );
+      app_state.prismUser = createGuestPrismUser()
+        ..id = 'other'
+        ..loggedIn = true;
+
+      await expectLater(upload, throwsStateError);
+      expect(names, isEmpty);
+    });
+
+    test('does not fall back to githubPutFile when finalizeOwnedUpload fails', () async {
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final HttpServer server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        server.listen((HttpRequest request) async {
+          await request.drain<void>();
+          await request.response.close();
+        });
+
+        final List<String> names = <String>[];
+        backend.onCall = (String name, Map<String, dynamic> parameters) async {
+          names.add(name);
+          if (name == 'requestOwnedUploadUrl') {
+            return <String, Object?>{
+              'uploadId': 'upload_gone',
+              'uploadUrl': 'http://127.0.0.1:${server.port}/staging/upload_gone',
+              'method': 'PUT',
+              'requiredHeaders': <String, String>{'content-type': '${parameters['contentType']}'},
+            };
+          }
+          throw FirebaseFunctionsException(code: 'not-found', message: 'Upload session was not found.');
+        };
+
+        await expectLater(
+          GitHubContentApi().putBinaryFile(
+            repo: 'walls',
+            path: 'uid1_1_wall.jpg',
+            bytes: _jpegBytes,
+            message: 'uid1_1_wall.jpg',
+            purpose: 'wallpaper',
+          ),
+          throwsA(isA<FirebaseFunctionsException>().having((e) => e.code, 'code', 'not-found')),
+        );
+        expect(names, <String>['requestOwnedUploadUrl', 'finalizeOwnedUpload']);
+      }, _RealHttpOverrides());
     });
 
     test('aborts without calling finalizeOwnedUpload when presigned PUT returns non-2xx', () async {
