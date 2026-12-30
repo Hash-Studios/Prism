@@ -98,7 +98,10 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
   }
 
   void _onLowDataModeChanged() {
-    if (!mounted) return;
+    // The setting changes only what is downloaded. Starting over for a local or empty link would drop its callbacks.
+    if (!mounted || !isValidNetworkUrl(widget.display.full)) return;
+    // A full picture on screen is already paid for. Do not download a smaller one to replace it.
+    if (_shown && LowDataMode.enabled.value) return;
     _failed = false;
     _errorReported = false;
     _attempt = 0;

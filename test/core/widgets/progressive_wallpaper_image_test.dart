@@ -1017,4 +1017,86 @@ void main() {
     expect(wallCache.requests.containsKey(preview), isFalse);
     expect(wallCache.requests[capped], 1);
   });
+
+  testWidgets('a Data saver change mid-load still reports a failed thumbnail of a wall with no full link', (
+    tester,
+  ) async {
+    final Completer<void> gate = wallCache.gates[_thumb] = Completer<void>();
+    wallCache.failing.add(_thumb);
+    int errors = 0;
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: _display(full: ''),
+          onError: () => errors++,
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => wallCache.requests.containsKey(_thumb));
+    LowDataMode.enabled.value = true;
+    await tester.pump();
+    gate.complete();
+
+    await _pumpUntil(tester, () => errors > 0);
+    expect(errors, 1);
+  });
+
+  testWidgets('a Data saver change does not report the same thumbnail-only wall twice', (tester) async {
+    int thumbnailOnly = 0;
+    Widget build() => _app(
+      ProgressiveWallpaperImage(
+        display: _display(full: ''),
+        onThumbnailOnly: () => thumbnailOnly++,
+      ),
+    );
+
+    await tester.pumpWidget(build());
+    await _pumpUntil(tester, () => thumbnailOnly > 0);
+    LowDataMode.enabled.value = true;
+    await tester.pumpWidget(build());
+    await tester.pump();
+
+    expect(thumbnailOnly, 1);
+  });
+
+  testWidgets('a Data saver change mid-load still reports a local file that does not decode', (tester) async {
+    final File corrupt = File('${directory.path}/corrupt.png')..writeAsStringSync('not an image');
+    int errors = 0;
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: WallpaperDisplaySource(thumbnail: '', full: corrupt.path),
+          onError: () => errors++,
+          errorBuilder: (_, _) => const Text('error'),
+        ),
+      ),
+    );
+    LowDataMode.enabled.value = true;
+
+    await _pumpUntil(tester, () => errors > 0);
+    await tester.pump();
+    expect(errors, 1);
+    expect(find.text('error'), findsOneWidget);
+  });
+
+  testWidgets('turning Data saver on keeps a shown full picture whose file has left the cache', (tester) async {
+    const String preview = 'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&fmt=webp&w=1170';
+    const String capped = 'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&fmt=webp&w=600';
+    await tester.pumpWidget(_app(ProgressiveWallpaperImage(display: _display(full: preview))));
+    await _pumpUntil(tester, () => _painted(tester).contains(preview));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(_painted(tester), isNot(contains(_thumb)));
+
+    LowDataMode.enabled.value = true;
+    for (int i = 0; i < 10; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+
+    expect(wallCache.requests.containsKey(capped), isFalse);
+    expect(_painted(tester), contains(preview));
+  });
 }
