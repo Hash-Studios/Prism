@@ -649,6 +649,41 @@ void main() {
     expect(store.topics, <FollowedTopic>[pastel]);
   });
 
+  test('a refresh loads an account that is not loaded yet, also within the cooldown', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    firestore.docs['usersv2/u1/private'] = <String, Map<String, dynamic>>{
+      'session': <String, dynamic>{
+        'followedTopics': <String>[pastel.key],
+        'followedTopicsOffset': deviceOffset,
+      },
+    };
+    await newStore().ensureLoaded();
+
+    final FollowedTopicsStore restarted = newStore();
+    await restarted.refresh();
+
+    expect(restarted.topics, <FollowedTopic>[pastel]);
+  });
+
+  test('a second follow during the first load is kept', () async {
+    await newStore().ensureLoaded();
+    now = now.add(const Duration(minutes: 31));
+    final Completer<void> started = firestore.holdU1Session = Completer<void>();
+    firestore.releaseU1Session = Completer<void>();
+    final FollowedTopicsStore store = newStore();
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    final FollowedTopic dreamy = FollowedTopic.mood(WallMood.dreamy);
+    final Future<TopicFollowResult> first = store.follow(pastel);
+    await started.future;
+    final Future<TopicFollowResult> second = store.follow(dreamy);
+    await pumpEventQueue();
+    firestore.releaseU1Session!.complete();
+
+    expect(await first.timeout(const Duration(seconds: 2)), TopicFollowResult.done);
+    expect(await second.timeout(const Duration(seconds: 2)), TopicFollowResult.done);
+    expect(store.topics, <FollowedTopic>[pastel, dreamy]);
+  });
+
   test('a restart shows a topic again when its queued unfollow failed', () async {
     final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
     final FollowedTopic dreamy = FollowedTopic.mood(WallMood.dreamy);

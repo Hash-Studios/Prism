@@ -8,7 +8,12 @@ import 'package:Prism/features/place/domain/place_canvas.dart';
 import 'package:cloud_functions/cloud_functions.dart' as cf;
 import 'package:flutter_test/flutter_test.dart';
 
-class _SpecFirestore extends Fake implements FirestoreClient {
+class _SpecFirestore extends Fake implements FirestoreClient, FirestoreQueryCacheInvalidator {
+  final List<String?> invalidated = <String?>[];
+
+  @override
+  void clearQueryCache({String? collection}) => invalidated.add(collection);
+
   FirestoreQuerySpec? spec;
   final List<FirestoreQuerySpec> specs = <FirestoreQuerySpec>[];
   bool? lastPreferCacheFirst;
@@ -117,14 +122,28 @@ void main() {
     await repo.latestFrozen();
     firestore.rowData = <String, dynamic>{'status': 'removed', 'startsAt': 1000, 'endsAt': 2000};
     await repo.latest();
-    final Stopwatch waited = Stopwatch()..start();
+    expect(firestore.invalidated, <String>['placeCanvases']);
     firestore.queryError = StateError('offline');
-    Object? error;
-    while (error == null && waited.elapsed < const Duration(seconds: 5)) {
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-      await repo.latestFrozen().then<void>((_) {}, onError: (Object e) => error = e);
-    }
-    expect(error, isA<StateError>());
+    await expectLater(repo.latestFrozen(), throwsStateError);
+  });
+
+  test('a takedown of an older week keeps the saved newer one', () async {
+    final Directory tmpDir = await Directory.systemTemp.createTemp('prism-place-repo-test-');
+    addTearDown(() => tmpDir.delete(recursive: true));
+    final _SpecFirestore firestore = _SpecFirestore()..rowId = '2027-W02';
+    final PlaceRepository repo = PlaceRepository.withCaller(
+      firestore,
+      (_, _) async => null,
+      snapshots: DurableJsonStore('place_repo_test', directory: tmpDir),
+    );
+    await repo.latestFromServer();
+    firestore
+      ..rowId = '2027-W01'
+      ..rowData = <String, dynamic>{'status': 'removed', 'startsAt': 1000, 'endsAt': 2000};
+    await repo.latestFromServer();
+
+    firestore.queryError = StateError('offline');
+    expect((await repo.latest())?.weekKey, '2027-W02');
   });
 
   test('latest asks the server when the saved canvas is an old frozen week', () async {
@@ -136,11 +155,11 @@ void main() {
     ).latest();
     expect(firestore.specs.map((s) => s.cachePolicy), <FirestoreCachePolicy>[
       FirestoreCachePolicy.diskFirst,
-      FirestoreCachePolicy.networkOnly,
+      FirestoreCachePolicy.serverOnly,
     ]);
   });
 
-  test('latest uses diskFirst, forces networkOnly once open canvas ends, and falls back to disk offline', () async {
+  test('latest uses diskFirst, asks the server once the open canvas ends, and falls back to disk offline', () async {
     final Directory tmpDir = await Directory.systemTemp.createTemp('prism-place-repo-test-');
     addTearDown(() => tmpDir.delete(recursive: true));
     final DurableJsonStore snapshots = DurableJsonStore('place_repo_test', directory: tmpDir);
@@ -167,14 +186,14 @@ void main() {
     expect(offline?.weekKey, '2027-W01');
     expect(offline?.status, PlaceStatus.open);
 
-    // Once endsAt passes, latest() forces a networkOnly check to catch the freeze transition.
+    // Once endsAt passes, latest() asks the server to catch the freeze transition.
     firestore.queryError = null;
     firestore.specs.clear();
     now = DateTime.fromMillisecondsSinceEpoch(2500);
     await repo.latest();
     expect(firestore.specs.map((s) => s.cachePolicy).toList(), <FirestoreCachePolicy>[
       FirestoreCachePolicy.diskFirst,
-      FirestoreCachePolicy.networkOnly,
+      FirestoreCachePolicy.serverOnly,
     ]);
 
     await repo.canvasForWeek('2027-W01');

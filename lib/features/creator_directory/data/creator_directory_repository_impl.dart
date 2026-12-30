@@ -136,55 +136,81 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
       }
     }
 
-    try {
-      // Overlap loading blocked creators with the directory query.
-      final (List<CreatorDirectoryEntry> entries, BlockedCreators blocked) = await (
-        _firestore.query<CreatorDirectoryEntry>(
-          FirestoreQuerySpec(
-            collection: _collection,
-            sourceTag: 'creator_directory.page',
-            filters: <FirestoreFilter>[
-              if (category != null)
-                FirestoreFilter(field: 'categories', op: FirestoreFilterOp.arrayContains, value: category),
-            ],
-            orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'rank')],
-            startAfterFieldValues: afterRank == null ? null : <Object?>[afterRank],
-            limit: limit,
-            cachePolicy: FirestoreCachePolicy.staleWhileRevalidate,
-            dedupeWindowMs: 30000,
-          ),
-          (data, docId) => CreatorDirectoryEntry.fromMap(data, docId),
-        ),
-        _blocks.loadBlockedCreators(),
-      ).wait;
-
-      final List<CreatorDirectoryEntry> visibleEntries = _filterVisible(entries, blocked, viewer);
-      final _LoadedDirectoryCreators loaded = await _withWallsAndDtos(visibleEntries);
+    const CreatorPage dropped = CreatorPage(creators: <DirectoryCreator>[], nextRank: null);
+    if (diskKey == null) {
+      final _FetchedPage next = await _fetchFrom(
+        viewer: viewer,
+        category: category,
+        afterRank: afterRank,
+        limit: limit,
+        confirmed: false,
+      );
       // A guest reads the directory too. A sign-in or sign-out during the read drops the page.
-      if (_viewer != viewer) return const CreatorPage(creators: <DirectoryCreator>[], nextRank: null);
-      final int? nextRank = entries.length < limit ? null : entries.last.rank;
-      final CreatorPage page = CreatorPage(creators: loaded.creators, nextRank: nextRank);
-      if (isDefaultPage && blocked is KnownBlockedCreators) {
-        _saveDefaultPageCache(defaultKey, page, blocked.uids);
-      }
-      if (diskKey != null && blocked is KnownBlockedCreators) {
-        unawaited(_writeDiskPage(viewer, diskKey, loaded.records, nextRank: nextRank, blockedUids: blocked.uids));
-      }
-      return page;
-    } catch (_) {
-      if (diskKey != null) {
-        final _DiskCreatorPage? fallback = await _readDiskPage(diskKey);
-        if (fallback != null && _viewer == viewer) {
-          final List<DirectoryCreator> visible = _filterCachedCreators(
-            fallback.page.creators,
-            _blocks.blockedCreators,
-            viewer,
-          );
-          return CreatorPage(creators: visible, nextRank: fallback.page.nextRank);
-        }
-      }
-      rethrow;
+      return _viewer == viewer ? next.page : dropped;
     }
+    try {
+      final _FetchedPage first = await _fetchFrom(viewer: viewer, category: category, limit: limit, confirmed: true);
+      if (_viewer != viewer) return dropped;
+      if (first.blocked case KnownBlockedCreators(:final uids)) {
+        if (isDefaultPage) _saveDefaultPageCache(defaultKey, first.page, uids);
+        unawaited(_writeDiskPage(viewer, diskKey, first.records, nextRank: first.page.nextRank, blockedUids: uids));
+      }
+      return first.page;
+    } catch (_) {
+      final _DiskCreatorPage? fallback = await _readDiskPage(diskKey);
+      if (_viewer != viewer) return dropped;
+      if (fallback != null) {
+        final List<DirectoryCreator> visible = _filterCachedCreators(
+          fallback.page.creators,
+          _blocks.blockedCreators,
+          viewer,
+        );
+        return CreatorPage(creators: visible, nextRank: fallback.page.nextRank);
+      }
+      // Nothing is saved yet. The SDK cache can still have a part of the page, which is shown but not saved.
+      final _FetchedPage part = await _fetchFrom(viewer: viewer, category: category, limit: limit, confirmed: false);
+      return _viewer == viewer ? part.page : dropped;
+    }
+  }
+
+  /// Reads one page. With [confirmed] every read must come from the server, because offline any other policy can
+  /// answer with a part of the page, and only a complete page may be saved.
+  Future<_FetchedPage> _fetchFrom({
+    required String viewer,
+    required String? category,
+    required int limit,
+    required bool confirmed,
+    int? afterRank,
+  }) async {
+    // Overlap loading blocked creators with the directory query.
+    final (List<CreatorDirectoryEntry> entries, BlockedCreators blocked) = await (
+      _firestore.query<CreatorDirectoryEntry>(
+        FirestoreQuerySpec(
+          collection: _collection,
+          sourceTag: 'creator_directory.page',
+          filters: <FirestoreFilter>[
+            if (category != null)
+              FirestoreFilter(field: 'categories', op: FirestoreFilterOp.arrayContains, value: category),
+          ],
+          orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'rank')],
+          startAfterFieldValues: afterRank == null ? null : <Object?>[afterRank],
+          limit: limit,
+          cachePolicy: confirmed ? FirestoreCachePolicy.serverOnly : FirestoreCachePolicy.staleWhileRevalidate,
+          dedupeWindowMs: confirmed ? 0 : 30000,
+        ),
+        (data, docId) => CreatorDirectoryEntry.fromMap(data, docId),
+      ),
+      _blocks.loadBlockedCreators(),
+    ).wait;
+    final _LoadedDirectoryCreators loaded = await _withWallsAndDtos(
+      _filterVisible(entries, blocked, viewer),
+      cachePolicy: confirmed ? FirestoreCachePolicy.serverOnly : FirestoreCachePolicy.memoryFirst,
+    );
+    return (
+      page: CreatorPage(creators: loaded.creators, nextRank: entries.length < limit ? null : entries.last.rank),
+      records: loaded.records,
+      blocked: blocked,
+    );
   }
 
   void _saveDefaultPageCache(String key, CreatorPage page, Set<String> blockedUids) {
@@ -216,40 +242,13 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
     if (!_revalidatingPages.add(diskKey)) return;
     unawaited(() async {
       try {
-        final (List<CreatorDirectoryEntry> entries, BlockedCreators blocked) = await (
-          _firestore.query<CreatorDirectoryEntry>(
-            FirestoreQuerySpec(
-              collection: _collection,
-              sourceTag: 'creator_directory.page',
-              filters: <FirestoreFilter>[
-                if (category != null)
-                  FirestoreFilter(field: 'categories', op: FirestoreFilterOp.arrayContains, value: category),
-              ],
-              orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'rank')],
-              limit: limit,
-              // Offline, networkOnly answers from the SDK cache, and the old page would count as new.
-              cachePolicy: FirestoreCachePolicy.serverOnly,
-            ),
-            (data, docId) => CreatorDirectoryEntry.fromMap(data, docId),
-          ),
-          _blocks.loadBlockedCreators(),
-        ).wait;
-        final List<CreatorDirectoryEntry> visibleEntries = _filterVisible(entries, blocked, viewer);
-        // Offline, any other policy can answer with a part of the walls, and that part would replace the saved page.
-        final _LoadedDirectoryCreators loaded = await _withWallsAndDtos(
-          visibleEntries,
-          cachePolicy: FirestoreCachePolicy.serverOnly,
-        );
+        final _FetchedPage fresh = await _fetchFrom(viewer: viewer, category: category, limit: limit, confirmed: true);
         // After an account change the block list can be the new viewer's.
+        final BlockedCreators blocked = fresh.blocked;
         if (_viewer != viewer || blocked is! KnownBlockedCreators) return;
-        final int? nextRank = entries.length < limit ? null : entries.last.rank;
-        await _writeDiskPage(viewer, diskKey, loaded.records, nextRank: nextRank, blockedUids: blocked.uids);
+        await _writeDiskPage(viewer, diskKey, fresh.records, nextRank: fresh.page.nextRank, blockedUids: blocked.uids);
         if (category == null && _viewer == viewer) {
-          _saveDefaultPageCache(
-            '$viewer::$limit',
-            CreatorPage(creators: loaded.creators, nextRank: nextRank),
-            blocked.uids,
-          );
+          _saveDefaultPageCache('$viewer::$limit', fresh.page, blocked.uids);
         }
       } catch (_) {
         // Offline or transient failure during background SWR refresh: keep disk snapshot.
@@ -381,7 +380,7 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
           ),
       ]);
       final Set<String> found = batches.expand((rows) => rows).toSet();
-      final Set<String> followed = _withSessionFollows(uids, found);
+      final Set<String> followed = _withSessionFollows(viewer, uids, found);
       // [uids] is only a part of the list, so keep what is known about the others.
       final Set<String> saved = await savedFollowed ?? <String>{};
       if (_clearedViewers.contains(viewer)) return followed;
@@ -397,14 +396,19 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
       return followed;
     } catch (_) {
       final Set<String>? saved = await savedFollowed;
-      return _withSessionFollows(uids, _followedByViewerCache[viewer] ?? saved ?? const <String>{});
+      return _withSessionFollows(viewer, uids, _followedByViewerCache[viewer] ?? saved ?? const <String>{});
     }
   }
 
   /// The [uids] in [known], with the follows and unfollows of this session on top. Those are newer than a saved list
   /// or an SDK cache answer.
-  static Set<String> _withSessionFollows(List<String> uids, Set<String> known) =>
-      uids.where((uid) => creatorFollowChanges.following(uid) ?? known.contains(uid)).toSet();
+  Set<String> _withSessionFollows(String viewer, List<String> uids, Set<String> known) {
+    // The session follows belong to the current account, which can change during a read.
+    final bool sameViewer = _sameViewer(viewer);
+    return uids
+        .where((uid) => (sameViewer ? creatorFollowChanges.following(uid) : null) ?? known.contains(uid))
+        .toSet();
+  }
 
   static String _followedDiskKey(String viewer) => 'v1::followed::$viewer';
 
@@ -682,6 +686,8 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
     return _LoadedDirectoryCreators(creators: creators, records: records);
   }
 }
+
+typedef _FetchedPage = ({CreatorPage page, List<_SerializedDirectoryCreator> records, BlockedCreators blocked});
 
 class _LoadedDirectoryCreators {
   const _LoadedDirectoryCreators({required this.creators, required this.records});

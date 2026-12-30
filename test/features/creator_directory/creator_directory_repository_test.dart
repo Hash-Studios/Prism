@@ -107,6 +107,9 @@ class _FakeBlocks extends Fake implements UserBlockRepository {
   Set<String> uids = <String>{'blocked'};
 
   @override
+  BlockedCreators get blockedCreators => KnownBlockedCreators(uids);
+
+  @override
   Future<BlockedCreators> loadBlockedCreators() async {
     await gate?.future;
     return KnownBlockedCreators(uids);
@@ -194,7 +197,7 @@ void main() {
         expect((await repo.fetchPage()).creators, isEmpty, reason: restriction.toString());
         expect(
           firestore.specs.singleWhere((spec) => spec.collection == FirebaseCollections.walls).cachePolicy,
-          FirestoreCachePolicy.memoryFirst,
+          FirestoreCachePolicy.serverOnly,
         );
       }
     });
@@ -551,6 +554,28 @@ void main() {
         await pumpEventQueue();
 
         expect(await snapshots.readAll(), hasLength(1));
+      });
+
+      test('an unblock while the connection drops keeps the whole saved page', () async {
+        final _FakeBlocks blocks = _FakeBlocks()..uids = <String>{'z'};
+        expect(await uidsOf(open(serve(<String>['a', 'b']), blocks)), <String>['a', 'b']);
+        await open(serve(<String>['a', 'b'])..wallsOffline = true, blocks..uids = <String>{}).fetchPage(limit: 2);
+        await pumpEventQueue();
+
+        expect((await snapshots.readAll()).toString(), allOf(contains('uid: a,'), contains('uid: b,')));
+      });
+
+      test('a follow by the next account does not change the saved follows of the first one', () async {
+        addTearDown(() => creatorFollowChanges.resetForViewer(''));
+        final _FakeFirestore firestore = _FakeFirestore(directory: const <_Row>[]);
+        final Completer<void> gate = firestore.gate = Completer<void>();
+        final Future<Set<String>> lookup = open(firestore).followedAmong(<String>['x']);
+        await pumpEventQueue();
+        app_state.prismUser = profileUser(id: 'other');
+        creatorFollowChanges.record('x', true);
+        gate.complete();
+
+        expect(await lookup, isEmpty);
       });
 
       test('a saved wall whose collection is premium now stays out', () async {

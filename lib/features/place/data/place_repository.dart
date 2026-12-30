@@ -53,12 +53,12 @@ class PlaceRepository {
       } else if (!_clock().isBefore(canvas.endsAt)) {
         // After its end time a saved canvas can hide the final wall or the next open week, so ask the server.
         try {
-          canvas = await _queryLatest(cachePolicy: FirestoreCachePolicy.networkOnly, dedupeWindowMs: 0);
+          canvas = await _queryLatest(cachePolicy: FirestoreCachePolicy.serverOnly, dedupeWindowMs: 0);
         } catch (_) {
           // Keep the last known canvas when offline past endsAt.
         }
       }
-      _persistCanvasSnapshot(_latestSnapshotKey, canvas);
+      await _persistCanvasSnapshot(_latestSnapshotKey, canvas);
       return canvas;
     } catch (_) {
       final PlaceCanvas? cached = await _readCanvasSnapshot(_latestSnapshotKey);
@@ -85,7 +85,7 @@ class PlaceRepository {
   /// The newest canvas as the server has it now. It throws when the server cannot be read.
   Future<PlaceCanvas?> latestFromServer() async {
     final PlaceCanvas? canvas = await _queryLatest(cachePolicy: FirestoreCachePolicy.serverOnly, dedupeWindowMs: 0);
-    _persistCanvasSnapshot(_latestSnapshotKey, canvas);
+    await _persistCanvasSnapshot(_latestSnapshotKey, canvas);
     return canvas;
   }
 
@@ -116,7 +116,7 @@ class PlaceRepository {
         PlaceCanvas.fromMap,
       );
       final PlaceCanvas? canvas = rows.nonNulls.firstOrNull;
-      _persistCanvasSnapshot(_latestFrozenSnapshotKey, canvas);
+      await _persistCanvasSnapshot(_latestFrozenSnapshotKey, canvas);
       return canvas;
     } catch (_) {
       final PlaceCanvas? cached = await _readCanvasSnapshot(_latestFrozenSnapshotKey);
@@ -125,10 +125,16 @@ class PlaceRepository {
     }
   }
 
-  void _persistCanvasSnapshot(String key, PlaceCanvas? canvas) {
-    if (canvas == null || canvas.status == PlaceStatus.removed) {
+  /// Waits only for a removal, so the next read cannot restore a canvas that was taken down.
+  Future<void> _persistCanvasSnapshot(String key, PlaceCanvas? canvas) async {
+    if (canvas == null) {
       unawaited(_snapshots.delete(key).catchError((Object _) {}));
-      if (canvas != null) unawaited(_forgetRemovedCanvas(canvas.weekKey));
+      return;
+    }
+    if (canvas.status == PlaceStatus.removed) {
+      // An earlier read can still have it as open in memory.
+      _client.invalidateQueryCache(collection: FirebaseCollections.placeCanvases);
+      await _forgetRemovedCanvas(canvas.weekKey);
       return;
     }
     unawaited(

@@ -1916,6 +1916,23 @@ void main() {
       expect(await users(restarted), 5);
     });
 
+    test('a first relation page without its profiles is not saved', () async {
+      final List<FakeDocRow> Function(FirestoreQuerySpec) online = _relationQuery(_relationEdges().take(5).toList());
+      client.onQuery = (spec) {
+        if (spec.collection != 'profiles') return online(spec);
+        if (spec.cachePolicy == FirestoreCachePolicy.serverOnly) throw StateError('offline');
+        return const <FakeDocRow>[];
+      };
+      final Result<RelationPage> page = await repo.fetchRelationPage(profileUid: 'P', kind: UserRelationKind.followers);
+      await repo.flushPendingSnapshotWrites();
+
+      expect(page.isSuccess, isFalse);
+      expect(
+        (await DurableJsonStore('public_profiles').readAll()).keys.where((k) => k.contains('relation_page')),
+        isEmpty,
+      );
+    });
+
     test('a saved relation page keeps its age after a restart', () async {
       DateTime now = DateTime.utc(2026, 12, 1, 12);
       PublicProfileRepositoryImpl open() => PublicProfileRepositoryImpl(client, blocks, clock: () => now);

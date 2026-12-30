@@ -60,7 +60,8 @@ class FollowedTopicsStore extends ChangeNotifier {
   final Set<({String uid, Object token})> _refreshes = <({String uid, Object token})>{};
   int _nextIntentId = 0;
 
-  bool _isRefreshing(String uid) => _refreshes.any((refresh) => refresh.uid == uid);
+  /// While a read is waiting or running, a change must queue behind it, or the answer would replace that change.
+  bool _isReading(String uid) => _loading.containsKey(uid) || _refreshes.any((refresh) => refresh.uid == uid);
 
   /// Followed topics in follow order. Empty for a guest.
   List<FollowedTopic> get topics =>
@@ -102,6 +103,7 @@ class FollowedTopicsStore extends ChangeNotifier {
   Future<void> refresh({bool force = false}) {
     if (!app_state.prismUser.loggedIn) return Future<void>.value();
     final String uid = app_state.prismUser.id;
+    if (!force && _loadedFor != uid) return ensureLoaded();
     if (!force && _isWithinCooldown(uid)) return Future<void>.value();
     final int generation = _seenGenerations[uid] ?? 0;
     final ({String uid, Object token}) refresh = (uid: uid, token: Object());
@@ -298,7 +300,7 @@ class FollowedTopicsStore extends ChangeNotifier {
     if (!app_state.prismUser.loggedIn) return Future<TopicFollowResult>.value(TopicFollowResult.failed);
     final String uid = app_state.prismUser.id;
     final int generation = _seenGenerations[uid] ?? 0;
-    if (_loadedFor == uid && !_isRefreshing(uid)) {
+    if (_loadedFor == uid && !_isReading(uid)) {
       if (isFollowed(topic)) return Future<TopicFollowResult>.value(TopicFollowResult.done);
       if (topics.length >= FollowedTopic.maxFollowed) return Future<TopicFollowResult>.value(TopicFollowResult.limit);
       final int intentId = _applyOptimisticFollow(uid, topic, generation: generation);
@@ -328,7 +330,7 @@ class FollowedTopicsStore extends ChangeNotifier {
     if (!app_state.prismUser.loggedIn) return Future<bool>.value(true);
     final String uid = app_state.prismUser.id;
     final int generation = _seenGenerations[uid] ?? 0;
-    if (_loadedFor == uid && !_isRefreshing(uid)) {
+    if (_loadedFor == uid && !_isReading(uid)) {
       if (!isFollowed(topic)) return Future<bool>.value(true);
       final int intentId = _applyOptimisticUnfollow(uid, topic);
       return _enqueueMutation<bool>(

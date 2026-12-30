@@ -998,7 +998,11 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
         .where((id) => !blocked.blocks(id))
         .toList(growable: false);
     return RelationPage(
-      users: await _summaries(ids),
+      // The first page is saved, so its profiles and follow states must be complete too.
+      users: await _summaries(
+        ids,
+        cachePolicy: cursor == null ? FirestoreCachePolicy.serverOnly : FirestoreCachePolicy.memoryFirst,
+      ),
       next: edges.length < PublicProfileRepository.relationPageSize ? null : edges.last,
     );
   }
@@ -1199,7 +1203,10 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
   List<String> _uniqueUserIds(List<String> ids) =>
       ids.map((id) => id.trim()).where((id) => id.isNotEmpty && !id.contains('@')).toSet().toList();
 
-  Future<Set<String>> _followingIds(List<String> ids) async {
+  Future<Set<String>> _followingIds(
+    List<String> ids, {
+    FirestoreCachePolicy cachePolicy = FirestoreCachePolicy.memoryFirst,
+  }) async {
     final String currentUserId = app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
     if (currentUserId.isEmpty || ids.isEmpty) return <String>{};
     final List<String> found = <String>[];
@@ -1218,7 +1225,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
                 FirestoreFilter(field: firestoreDocumentIdField, op: FirestoreFilterOp.whereIn, value: chunk),
               ],
               limit: chunk.length,
-              cachePolicy: FirestoreCachePolicy.memoryFirst,
+              cachePolicy: cachePolicy,
               dedupeWindowMs: _profileReadDedupeMs,
             ),
             (_, docId) => docId,
@@ -1241,9 +1248,12 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
   );
 
   /// Summaries for [ids] in the same order. Ids without a profile are left out.
-  Future<List<UserSummaryEntity>> _summaries(List<String> ids) async {
+  Future<List<UserSummaryEntity>> _summaries(
+    List<String> ids, {
+    FirestoreCachePolicy cachePolicy = FirestoreCachePolicy.memoryFirst,
+  }) async {
     if (ids.isEmpty) return const <UserSummaryEntity>[];
-    final followingFuture = _followingIds(ids);
+    final followingFuture = _followingIds(ids, cachePolicy: cachePolicy);
     followingFuture.ignore();
     final chunkedResults = await Future.wait(<Future<List<_UserRow>>>[
       for (int i = 0; i < ids.length; i += 30)
@@ -1259,7 +1269,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
               ),
             ],
             limit: math.min(30, ids.length - i),
-            cachePolicy: FirestoreCachePolicy.memoryFirst,
+            cachePolicy: cachePolicy,
             dedupeWindowMs: _profileReadDedupeMs,
           ),
           (data, docId) => _UserRow(docId: docId, doc: PublicUserDocDto.fromJson(data)),

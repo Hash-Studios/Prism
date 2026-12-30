@@ -187,22 +187,24 @@ class CoinHistoryRepository {
           ),
           (data, docId) => CoinTransactionEntry.fromJson(data, fallbackId: docId),
         );
-    List<CoinTransactionEntry> items = await read(
-      forceNetwork ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
-      forceNetwork ? 0 : _pageDedupeWindowMs,
-    );
-    if (items.isEmpty && startAfterDocId == null) {
-      // Offline, an empty SDK cache also answers with no rows. Only the server can say that the history is empty.
-      items = await read(FirestoreCachePolicy.serverOnly, 0);
-    }
-    final CoinHistoryBatch batch = CoinHistoryBatch(
+    CoinHistoryBatch batchOf(List<CoinTransactionEntry> items) => CoinHistoryBatch(
       items: items.where((CoinTransactionEntry e) => e.delta != 0).toList(growable: false),
       hasMore: items.length >= pageSize,
       cursor: items.isEmpty ? null : items.last.id,
     );
-    if (startAfterDocId == null) {
-      unawaited(_writeSnapshot(_snapshots, uid, batch, clearCount: clearCount));
+    if (startAfterDocId != null) {
+      return batchOf(
+        await read(
+          forceNetwork ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
+          forceNetwork ? 0 : _pageDedupeWindowMs,
+        ),
+      );
     }
+    // Offline, the SDK cache can answer with a part of the history. The first page replaces the rows on screen and the
+    // saved page, so it must come from the server.
+    final List<CoinTransactionEntry> items = await read(FirestoreCachePolicy.serverOnly, 0);
+    final CoinHistoryBatch batch = batchOf(items);
+    unawaited(_writeSnapshot(_snapshots, uid, batch, clearCount: clearCount));
     return batch;
   }
 }

@@ -105,7 +105,7 @@ void main() {
       expect((await fresh).items.single.id, 'tx-1');
     });
 
-    test('an empty answer without the server keeps the saved history', () async {
+    test('an empty or partial answer without the server keeps the saved history', () async {
       final Directory tmpDir = await Directory.systemTemp.createTemp('prism-coin-history-test-');
       addTearDown(() => tmpDir.delete(recursive: true));
       final DurableJsonStore store = DurableJsonStore('coin_history_test', directory: tmpDir);
@@ -117,7 +117,10 @@ void main() {
       firestore.onQuery = (spec) =>
           spec.cachePolicy == FirestoreCachePolicy.serverOnly ? throw StateError('offline') : const <FakeDocRow>[];
       await expectLater(repository.fetchPage(forceNetwork: true), throwsStateError);
-      expect((await repository.readCachedFirstPage())?.items, hasLength(1));
+      firestore.onQuery = (spec) =>
+          spec.cachePolicy == FirestoreCachePolicy.serverOnly ? throw StateError('offline') : <FakeDocRow>[_row(5)];
+      await expectLater(repository.fetchPage(), throwsStateError);
+      expect((await repository.readCachedFirstPage())?.items.single.id, 'tx-0');
 
       firestore.onQuery = (_) => const <FakeDocRow>[];
       expect((await repository.fetchPage(forceNetwork: true)).items, isEmpty);
@@ -184,7 +187,7 @@ void main() {
         final CoinHistoryRepository repo = CoinHistoryRepository(client: firestore, snapshotStore: store);
         final CoinHistoryBatch live = await repo.fetchPage();
         expect(live.items, hasLength(2));
-        expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.memoryFirst);
+        expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.serverOnly);
 
         // Wait briefly for off-critical-path disk write to finish.
         await pumpEventQueue();
