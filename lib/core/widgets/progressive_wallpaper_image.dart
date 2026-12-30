@@ -221,34 +221,27 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
           });
           return;
         }
-        String resolvedUrl = full;
+        final String link = _downloadLink(full);
         File? cachedLowData;
-        if (LowDataMode.enabled.value) {
-          final String capped = lowDataWallpaperPreviewUrl(full);
-          if (capped.isNotEmpty) {
-            resolvedUrl = capped;
-            if (capped != full) {
-              cachedLowData = await _cachedFullFile(capped);
-              if (!mounted || generation != _generation) return;
-            }
-          } else if (_thumbnail.isNotEmpty) {
-            // Unresizable multi-MB original (e.g. Wallhaven): stay on the thumbnail in Data saver mode.
-            setState(() {
-              _fullFile = null;
-              _instant = true;
-              _full = '';
-            });
-            _notifyThumbnailOnly();
-            return;
-          }
+        if (link.isNotEmpty && link != full) {
+          cachedLowData = await _cachedFullFile(link);
+          if (!mounted || generation != _generation) return;
         }
         setState(() {
           _fullFile = cachedLowData;
-          _instant = cachedLowData != null;
-          _full = resolvedUrl;
+          _instant = cachedLowData != null || link.isEmpty;
+          _full = link;
         });
       }),
     );
+  }
+
+  /// What to download for [full]. Data saver mode takes the capped preview. An original that cannot be resized (such as
+  /// Wallhaven's) gives an empty link, so the thumbnail stays.
+  String _downloadLink(String full) {
+    if (!LowDataMode.enabled.value || !isValidNetworkUrl(full)) return full;
+    final String capped = lowDataWallpaperPreviewUrl(full);
+    return capped.isEmpty && _thumbnail.isEmpty ? full : capped;
   }
 
   Future<File?> _cachedFullFile(String url) async {
@@ -280,6 +273,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
         _attempt++;
         _instant = false;
         _fullFile = null;
+        _full = _downloadLink(full);
       });
       return;
     }

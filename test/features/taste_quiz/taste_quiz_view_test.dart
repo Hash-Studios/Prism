@@ -1,9 +1,13 @@
+// ignore_for_file: depend_on_referenced_packages
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/taste_signals.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
@@ -11,6 +15,7 @@ import 'package:Prism/features/taste_quiz/domain/entities/taste_quiz.dart';
 import 'package:Prism/features/taste_quiz/domain/taste_quiz_rules.dart';
 import 'package:Prism/features/taste_quiz/views/widgets/taste_quiz_view.dart';
 import 'package:Prism/l10n/generated/app_localizations.dart';
+import 'package:file/local.dart' as local;
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +26,8 @@ import '../../support/in_memory_local_store.dart';
 import 'taste_quiz_fixtures.dart';
 
 class _QuizImageCache extends Mock implements BaseCacheManager {}
+
+class _SlowIndexStore extends Mock implements DurableJsonStore {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -61,6 +68,23 @@ void main() {
     );
   }
 
+  /// A full-size cache with nothing on disk and downloads that never finish.
+  _QuizImageCache useEmptyFullCache() {
+    final _QuizImageCache fullCache = _QuizImageCache();
+    when(() => fullCache.getFileFromCache(any())).thenAnswer((_) async => null);
+    when(
+      () => fullCache.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    ).thenAnswer((_) => const Stream<FileResponse>.empty());
+    PrismFullImageCache.testOverride = fullCache;
+    addTearDown(() => PrismFullImageCache.testOverride = null);
+    return fullCache;
+  }
+
   Finder leftPick() => find.bySemanticsLabel('Pick this wallpaper, 1 of 2');
   Finder rightPick() => find.bySemanticsLabel('Pick this wallpaper, 2 of 2');
 
@@ -83,6 +107,7 @@ void main() {
   });
 
   testWidgets('Data saver shows thumbnails only, with no full-size layer', (tester) async {
+    useEmptyFullCache();
     await pumpQuiz(tester);
     await tester.pump();
     final int withFull = tester.widgetList<Image>(find.byType(Image)).length;
@@ -295,23 +320,62 @@ void main() {
   });
 
   testWidgets('checks PrismFullImageCache via getFileFromCache before streaming full preview', (tester) async {
-    final _QuizImageCache fullCache = _QuizImageCache();
-    when(() => fullCache.getFileFromCache(any())).thenAnswer((_) async => null);
-    when(
-      () => fullCache.getFileStream(
-        any(),
-        key: any(named: 'key'),
-        headers: any(named: 'headers'),
-        withProgress: any(named: 'withProgress'),
-      ),
-    ).thenAnswer((_) => const Stream<FileResponse>.empty());
-    PrismFullImageCache.testOverride = fullCache;
-    addTearDown(() => PrismFullImageCache.testOverride = null);
+    final _QuizImageCache fullCache = useEmptyFullCache();
 
     await pumpQuiz(tester);
     await tester.pump();
     await tester.pump();
 
     verify(() => fullCache.getFileFromCache(any())).called(greaterThanOrEqualTo(2));
+  });
+
+  testWidgets('uses an expired preview on disk while the full image index is still loading', (tester) async {
+    final Directory directory = Directory.systemTemp.createTempSync('taste-quiz-test-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final File cached = File('${directory.path}/preview.gif')
+      ..writeAsBytesSync(base64Decode('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='));
+    final _SlowIndexStore indexStore = _SlowIndexStore();
+    when(() => indexStore.read(any())).thenAnswer((_) => Completer<Map<String, Object?>?>().future);
+    when(() => indexStore.write(any(), any())).thenAnswer((_) async {});
+    final _QuizImageCache delegate = _QuizImageCache();
+    when(() => delegate.getFileFromCache(any())).thenAnswer(
+      (Invocation invocation) async => FileInfo(
+        const local.LocalFileSystem().file(cached.path),
+        FileSource.Cache,
+        DateTime(2020),
+        invocation.positionalArguments.first as String,
+      ),
+    );
+    when(
+      () => delegate.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    ).thenAnswer((_) => const Stream<FileResponse>.empty());
+    PrismFullImageCache.testOverride = IndexedFullImageCacheManager(() => delegate, indexStore: indexStore);
+    addTearDown(() => PrismFullImageCache.testOverride = null);
+
+    await pumpQuiz(tester);
+    await tester.pump();
+    await tester.pump();
+
+    expect(PrismFullImageCache.isIndexLoaded, isFalse);
+    expect(
+      find.byWidgetPredicate(
+        (Widget widget) =>
+            widget is Image && widget.image is ResizeImage && (widget.image as ResizeImage).imageProvider is FileImage,
+      ),
+      findsNWidgets(2),
+    );
+    verifyNever(
+      () => delegate.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    );
   });
 }

@@ -950,4 +950,71 @@ void main() {
     verify(() => wallCache.manager.getFileFromCache(_full)).called(1);
     verifyNever(() => wallCache.manager.getSingleFile(any()));
   });
+
+  testWidgets('LowDataMode reports a failed thumbnail as an error, not as a thumbnail-only success', (tester) async {
+    LowDataMode.enabled.value = true;
+    const String wallhavenThumb = 'https://th.wallhaven.cc/orig/ab/ab1234.jpg';
+    const String wallhavenFull = 'https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg';
+    final Completer<void> gate = wallCache.gates[wallhavenThumb] = Completer<void>();
+    wallCache.failing.add(wallhavenThumb);
+    int thumbnailOnly = 0;
+    int errors = 0;
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: _display(thumbnail: wallhavenThumb, full: wallhavenFull),
+          onThumbnailOnly: () => thumbnailOnly++,
+          onError: () => errors++,
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => wallCache.requests.containsKey(wallhavenThumb));
+    for (int i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(thumbnailOnly, 0);
+
+    gate.complete();
+    await _pumpUntil(tester, () => errors > 0);
+    expect(errors, 1);
+    expect(thumbnailOnly, 0);
+  });
+
+  testWidgets('LowDataMode keeps the thumbnail when the copy on the device does not decode', (tester) async {
+    LowDataMode.enabled.value = true;
+    const String wallhavenThumb = 'https://th.wallhaven.cc/orig/ab/ab1234.jpg';
+    const String wallhavenFull = 'https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg';
+    final File corrupt = File('${directory.path}/corrupt.png')..writeAsStringSync('not an image');
+    ProgressiveWallpaperImage.offlineCopyOverride = (_) async => corrupt;
+    int thumbnailOnly = 0;
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: _display(thumbnail: wallhavenThumb, full: wallhavenFull),
+          onThumbnailOnly: () => thumbnailOnly++,
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => thumbnailOnly > 0 || wallCache.requests.containsKey(wallhavenFull));
+
+    expect(wallCache.requests.containsKey(wallhavenFull), isFalse);
+    expect(_painted(tester), contains(wallhavenThumb));
+  });
+
+  testWidgets('LowDataMode retries a broken device copy with the 600px preview', (tester) async {
+    LowDataMode.enabled.value = true;
+    const String preview = 'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&fmt=webp&w=2560';
+    const String capped = 'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&fmt=webp&w=600';
+    final File corrupt = File('${directory.path}/corrupt.png')..writeAsStringSync('not an image');
+    ProgressiveWallpaperImage.offlineCopyOverride = (_) async => corrupt;
+
+    await tester.pumpWidget(_app(ProgressiveWallpaperImage(display: _display(full: preview))));
+    await _pumpUntil(tester, () => wallCache.requests.containsKey(preview) || wallCache.requests.containsKey(capped));
+
+    expect(wallCache.requests.containsKey(preview), isFalse);
+    expect(wallCache.requests[capped], 1);
+  });
 }

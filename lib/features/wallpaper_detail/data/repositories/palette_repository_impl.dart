@@ -46,7 +46,7 @@ class PaletteRepositoryImpl implements PaletteRepository {
 
   static Future<File> _defaultResolveFile(String url) async {
     if (isValidNetworkUrl(url)) {
-      return PrismImageCache.instance.getSingleFile(url);
+      return PrismImageCache.instance.getSingleFile(url).timeout(const Duration(seconds: 30));
     }
     final Uri? uri = Uri.tryParse(url);
     final File local = File(uri?.scheme == 'file' ? uri!.toFilePath() : url);

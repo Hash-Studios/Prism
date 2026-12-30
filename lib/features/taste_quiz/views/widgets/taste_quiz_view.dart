@@ -496,10 +496,13 @@ class _CachedFullFadeInImageState extends State<_CachedFullFadeInImage> {
       _resolved = true;
       return;
     }
-    if (identical(target.cache, PrismFullImageCache.instance) && PrismFullImageCache.hasSyncIndex) {
+    if (identical(target.cache, PrismFullImageCache.instance)) {
+      // A miss in the index counts only once the index has loaded. Until then the disk cache is asked.
+      if (PrismFullImageCache.isIndexLoaded) {
+        _resolved = true;
+        return;
+      }
       PrismFullImageCache.warmIndex();
-      _resolved = true;
-      return;
     }
     final Future<FileInfo?> lookup;
     try {

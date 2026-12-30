@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/wallpaper_detail/data/repositories/palette_repository_impl.dart';
+import 'package:Prism/features/wallpaper_detail/domain/entities/palette_entity.dart';
 import 'package:file/local.dart' as local;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -109,5 +112,22 @@ void main() {
     expect(result.data?.dominantColorValue, 0xff00aa44);
     verify(() => thumbCache.getSingleFile(url)).called(1);
     verifyZeroInteractions(fullCache);
+  });
+
+  testWidgets('gives up on a thumbnail download that takes longer than 30 seconds', (tester) async {
+    const String url = 'https://img.prismwalls.com/previews/slow-palette.jpg';
+    final _MockCacheManager thumbCache = _MockCacheManager();
+    PrismImageCache.testOverride = thumbCache;
+    addTearDown(() => PrismImageCache.testOverride = null);
+    when(() => thumbCache.getFileFromCache(url)).thenAnswer((_) async => null);
+    when(() => thumbCache.getSingleFile(url)).thenAnswer((_) => Completer<Never>().future);
+
+    Result<PaletteEntity>? result;
+    unawaited(PaletteRepositoryImpl().generatePalette(url).then((value) => result = value));
+    await tester.pump(const Duration(seconds: 29));
+    expect(result, isNull);
+    await tester.pump(const Duration(seconds: 2));
+
+    expect(result?.failure, isA<NetworkFailure>());
   });
 }
