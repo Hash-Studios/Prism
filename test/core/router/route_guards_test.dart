@@ -342,29 +342,6 @@ void main() {
     verify(() => resolver.next()).called(1);
   });
 
-  testWidgets('a nameless session is asked to sign in for pages about other people', (tester) async {
-    app_state.prismUser
-      ..loggedIn = true
-      ..nameless = true;
-    final root = _MockRootRouter();
-    when(() => router.root).thenReturn(root);
-    when(() => router.isRoot).thenReturn(true);
-    when(() => root.root).thenReturn(root);
-    when(() => root.stackData).thenReturn([]);
-    when(() => resolver.route).thenReturn(AppRouter().matcher.matchByRoute(const SharePrismRoute())!);
-    when(() => resolver.pendingRoutes).thenReturn([]);
-    when(
-      () => root.pushPath<Object?>('/onboarding/v2', onFailure: any(named: 'onFailure')),
-    ).thenAnswer((_) => Completer<Object?>().future);
-    addTearDown(AuthNavigationContinuation.of(root).dispose);
-
-    const PlatformAccountGuard().onNavigation(resolver, router);
-    await tester.pump();
-
-    verify(() => root.pushPath<Object?>('/onboarding/v2', onFailure: any(named: 'onFailure'))).called(1);
-    verify(() => resolver.next(false)).called(1);
-  });
-
   test('a signed-in non-admin stays denied without starting sign-in', () {
     app_state.prismUser.loggedIn = true;
     when(() => router.pushPath<Object?>('/not-found')).thenAnswer((_) async => null);

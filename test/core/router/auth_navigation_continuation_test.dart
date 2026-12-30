@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/auth_navigation_continuation.dart';
@@ -127,6 +128,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(router.current.name, OnboardingV2ShellRoute.name);
   });
+
+  for (final bool signsIn in <bool>[true, false]) {
+    testWidgets('a nameless person gets the sign-in sheet over their page, result $signsIn', (tester) async {
+      final original = signedInActionSignIn;
+      addTearDown(() => signedInActionSignIn = original);
+      await pumpRouter(tester);
+      app_state.prismUser
+        ..loggedIn = true
+        ..nameless = true;
+      var sheets = 0;
+      signedInActionSignIn = (_) async {
+        sheets++;
+        if (signsIn) app_state.prismUser.nameless = false;
+        return signsIn;
+      };
+      unawaited(router.push(destination));
+      await tester.pumpAndSettle();
+
+      expect(sheets, 1);
+      expect(router.current.name, signsIn ? 'GuardedRoute' : DashboardRoute.name);
+      expect(router.stackData.where((route) => route.name == OnboardingV2ShellRoute.name), isEmpty);
+      expect(continuation.pendingNavigation, isNull);
+    });
+  }
 
   testWidgets('a guarded request from a post-frame callback opens sign-in without another event', (tester) async {
     await pumpRouter(tester);

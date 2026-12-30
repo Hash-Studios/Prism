@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/router/push_tap_startup.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
 
 /// Keeps the matched destination across onboarding's replacement of the router stack.
 class AuthNavigationContinuation {
@@ -96,6 +98,17 @@ class AuthNavigationContinuation {
         return;
       }
       if (app_state.prismUser.hasAccount) {
+        _authWasVisible = true;
+        _flush();
+        return;
+      }
+      if (app_state.prismUser.nameless) {
+        // The person is already in the app, so a sheet over their page asks. The welcome page would replace it.
+        final BuildContext? context = _router.navigatorKey.currentContext;
+        final bool signedIn =
+            context != null && context.mounted && await requireAccountAction(context, triggerSource: 'route');
+        if (!identical(_pending, pending) || _disposed) return;
+        if (!signedIn) return _cancelIfCurrent(pending);
         _authWasVisible = true;
         _flush();
         return;
