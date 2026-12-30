@@ -1,10 +1,15 @@
+import 'dart:async';
+
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/coins/coin_transaction_entry.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/json_utils.dart';
+import 'package:flutter/foundation.dart';
 
 /// One page of the coin ledger. [hasMore] is true when the page is full, so a next page may exist.
 /// [cursor] is the last row read, including hidden zero rows. Pass it as `startAfterDocId` for the next page.
@@ -34,12 +39,20 @@ class _RecentTransactionsCache {
 
 /// Reads the signed-in user's coin ledger, newest first, one page at a time.
 class CoinHistoryRepository {
-  CoinHistoryRepository({FirestoreClient? client, String Function()? userId})
-    : _client = client,
-      _userId = userId ?? (() => app_state.prismUser.id);
+  CoinHistoryRepository({
+    FirestoreClient? client,
+    String Function()? userId,
+    @visibleForTesting DurableJsonStore? snapshotStore,
+  }) : _client = client,
+       _userId = userId ?? (() => app_state.prismUser.id),
+       _snapshots = snapshotStore ?? DurableJsonStore(_storeName);
 
   static const int pageSize = 40;
+  static const int _pageDedupeWindowMs = 15000;
+  static const String _storeName = 'coin_history';
   static _RecentTransactionsCache? _recentCache;
+
+  static String _snapshotKey(String userId) => 'v1::$userId::page0';
 
   /// Stores the most recent non-zero transactions for cached-first display while an authoritative server read runs.
   /// Keyed by exact session user instance, userId, server-confirmed balance, and FirestoreClient instance so account
@@ -54,12 +67,20 @@ class CoinHistoryRepository {
       if (_recentCache?.userId == user.id) _recentCache = null;
       return;
     }
+    final List<CoinTransactionEntry> unmodifiable = List<CoinTransactionEntry>.unmodifiable(items);
     _recentCache = _RecentTransactionsCache(
       user: user,
       userId: user.id,
       balance: balance,
       client: client ?? firestoreClient,
-      items: List<CoinTransactionEntry>.unmodifiable(items),
+      items: unmodifiable,
+    );
+    unawaited(
+      _writeSnapshot(
+        DurableJsonStore(_storeName),
+        user.id,
+        CoinHistoryBatch(items: unmodifiable, hasMore: unmodifiable.length >= pageSize),
+      ),
     );
   }
 
@@ -81,27 +102,94 @@ class CoinHistoryRepository {
     return entry.items;
   }
 
+  /// Clears cached coin history snapshots for [userId] on sign-out or account deletion.
+  static Future<void> clearForUser(String userId, {@visibleForTesting DurableJsonStore? snapshotStore}) async {
+    final String uid = userId.trim();
+    if (uid.isEmpty) return;
+    if (_recentCache?.userId == uid) _recentCache = null;
+    try {
+      await (snapshotStore ?? DurableJsonStore(_storeName)).delete(_snapshotKey(uid));
+    } catch (_) {
+      // Ignore storage errors (e.g. missing path_provider in unit tests).
+    }
+  }
+
+  static Future<void> _writeSnapshot(DurableJsonStore store, String userId, CoinHistoryBatch batch) async {
+    final String uid = userId.trim();
+    if (uid.isEmpty) return;
+    try {
+      if (batch.items.isEmpty) {
+        if (!batch.hasMore) await store.delete(_snapshotKey(uid));
+        return;
+      }
+      await store.write(_snapshotKey(uid), <String, Object?>{
+        'items': batch.items
+            .take(pageSize)
+            .map((CoinTransactionEntry e) => toJsonSafe(e.toJson()))
+            .toList(growable: false),
+        'hasMore': batch.hasMore,
+        'cursor': batch.cursor,
+        'cachedAtMs': DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (_) {
+      // Best-effort offline snapshot: never fail coin history reads on disk errors.
+    }
+  }
+
   final FirestoreClient? _client;
   final String Function() _userId;
+  final DurableJsonStore _snapshots;
+
+  /// Reads the persisted first page from disk for instant offline/cold-start display, or null when absent/empty.
+  Future<CoinHistoryBatch?> readCachedFirstPage() async {
+    final String uid = _userId().trim();
+    if (uid.isEmpty) return null;
+    try {
+      final Map<String, Object?>? saved = await _snapshots.read(_snapshotKey(uid));
+      if (saved == null) return null;
+      final Object? rawItems = saved['items'];
+      if (rawItems is! List || rawItems.isEmpty) return null;
+      final List<CoinTransactionEntry> items = <CoinTransactionEntry>[
+        for (final Object? raw in rawItems)
+          if (raw is Map) CoinTransactionEntry.fromJson(toJsonMap(raw)),
+      ].where((CoinTransactionEntry e) => e.delta != 0).toList(growable: false);
+      if (items.isEmpty) return null;
+      final Object? rawCursor = saved['cursor'];
+      return CoinHistoryBatch(
+        items: items,
+        hasMore: saved['hasMore'] == true,
+        cursor: rawCursor is String && rawCursor.isNotEmpty ? rawCursor : items.last.id,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Reads a page after the ledger row [startAfterDocId]. A null cursor reads the newest page.
   /// Free outcomes (grace, pass, premium bypass) leave `delta: 0` receipts. They are hidden.
-  Future<CoinHistoryBatch> fetchPage({String? startAfterDocId}) async {
+  Future<CoinHistoryBatch> fetchPage({String? startAfterDocId, bool forceNetwork = false}) async {
+    final String uid = _userId();
     final List<CoinTransactionEntry> items = await (_client ?? firestoreClient).query<CoinTransactionEntry>(
       FirestoreQuerySpec(
         collection: FirebaseCollections.coinTransactions,
         sourceTag: 'coin_history.page',
-        filters: <FirestoreFilter>[FirestoreFilter(field: 'userId', op: FirestoreFilterOp.isEqualTo, value: _userId())],
+        filters: <FirestoreFilter>[FirestoreFilter(field: 'userId', op: FirestoreFilterOp.isEqualTo, value: uid)],
         orderBy: <FirestoreOrderBy>[const FirestoreOrderBy(field: 'createdAt', descending: true)],
         limit: pageSize,
         startAfterDocId: startAfterDocId,
+        cachePolicy: forceNetwork ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.staleWhileRevalidate,
+        dedupeWindowMs: forceNetwork ? 0 : _pageDedupeWindowMs,
       ),
       (data, docId) => CoinTransactionEntry.fromJson(data, fallbackId: docId),
     );
-    return CoinHistoryBatch(
+    final CoinHistoryBatch batch = CoinHistoryBatch(
       items: items.where((CoinTransactionEntry e) => e.delta != 0).toList(growable: false),
       hasMore: items.length >= pageSize,
       cursor: items.isEmpty ? null : items.last.id,
     );
+    if (startAfterDocId == null) {
+      unawaited(_writeSnapshot(_snapshots, uid, batch));
+    }
+    return batch;
   }
 }

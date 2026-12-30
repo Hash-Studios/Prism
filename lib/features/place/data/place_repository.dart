@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/features/place/domain/place_canvas.dart';
 import 'package:cloud_functions/cloud_functions.dart' as cf;
 import 'package:flutter/foundation.dart';
@@ -12,13 +15,25 @@ typedef PlaceCaller = Future<Object?> Function(String name, Map<String, Object?>
 /// Reads Prism Place from Firestore. Every write goes through the Place callables.
 @lazySingleton
 class PlaceRepository {
-  PlaceRepository(this._client) : _call = _callable;
+  PlaceRepository(this._client, {@ignoreParam DurableJsonStore? snapshots, @ignoreParam DateTime Function()? clock})
+    : _call = _callable,
+      _snapshots = snapshots ?? DurableJsonStore('place_canvas_snapshots'),
+      _clock = clock ?? DateTime.now;
 
   @visibleForTesting
-  PlaceRepository.withCaller(this._client, this._call);
+  PlaceRepository.withCaller(this._client, this._call, {DurableJsonStore? snapshots, DateTime Function()? clock})
+    : _snapshots = snapshots ?? DurableJsonStore('place_canvas_snapshots'),
+      _clock = clock ?? DateTime.now;
+
+  static const int _latestCacheWindowMs = 5 * 60 * 1000;
+  static const int _latestFrozenCacheWindowMs = 15 * 60 * 1000;
+  static const String _latestSnapshotKey = 'v1::latest';
+  static const String _latestFrozenSnapshotKey = 'v1::latest_frozen';
 
   final FirestoreClient _client;
   final PlaceCaller _call;
+  final DurableJsonStore _snapshots;
+  final DateTime Function() _clock;
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
       (await appFunctions
@@ -28,13 +43,37 @@ class PlaceRepository {
 
   /// The newest canvas, open or frozen, or null when there has never been one.
   Future<PlaceCanvas?> latest() async {
+    try {
+      PlaceCanvas? canvas = await _queryLatest(
+        cachePolicy: FirestoreCachePolicy.diskFirst,
+        dedupeWindowMs: _latestCacheWindowMs,
+      );
+      // If a cached open canvas has passed its end time, force one fresh check for the freeze/next-week flip.
+      if (canvas != null && canvas.status == PlaceStatus.open && !_clock().isBefore(canvas.endsAt)) {
+        try {
+          canvas = await _queryLatest(cachePolicy: FirestoreCachePolicy.networkOnly, dedupeWindowMs: 0);
+        } catch (_) {
+          // Keep the last known canvas when offline past endsAt.
+        }
+      }
+      _persistCanvasSnapshot(_latestSnapshotKey, canvas);
+      return canvas;
+    } catch (_) {
+      final PlaceCanvas? cached = await _readCanvasSnapshot(_latestSnapshotKey);
+      if (cached != null) return cached;
+      rethrow;
+    }
+  }
+
+  Future<PlaceCanvas?> _queryLatest({required FirestoreCachePolicy cachePolicy, required int dedupeWindowMs}) async {
     final List<PlaceCanvas?> rows = await _client.query<PlaceCanvas?>(
-      const FirestoreQuerySpec(
+      FirestoreQuerySpec(
         collection: FirebaseCollections.placeCanvases,
         sourceTag: 'place.latest',
-        orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'endsAt', descending: true)],
+        orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'endsAt', descending: true)],
         limit: 1,
-        cachePolicy: FirestoreCachePolicy.serverOnly,
+        cachePolicy: cachePolicy,
+        dedupeWindowMs: dedupeWindowMs,
       ),
       PlaceCanvas.fromMap,
     );
@@ -47,22 +86,68 @@ class PlaceRepository {
     weekKey,
     PlaceCanvas.fromMap,
     sourceTag: 'place.canvas',
+    preferCacheFirst: true,
   );
 
   /// The newest frozen canvas, even when the next week is already open.
   Future<PlaceCanvas?> latestFrozen() async {
-    final List<PlaceCanvas?> rows = await _client.query<PlaceCanvas?>(
-      const FirestoreQuerySpec(
-        collection: FirebaseCollections.placeCanvases,
-        sourceTag: 'place.latest_frozen',
-        filters: <FirestoreFilter>[FirestoreFilter(field: 'status', op: FirestoreFilterOp.isEqualTo, value: 'frozen')],
-        orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'endsAt', descending: true)],
-        limit: 1,
-        cachePolicy: FirestoreCachePolicy.serverOnly,
-      ),
-      PlaceCanvas.fromMap,
+    try {
+      final List<PlaceCanvas?> rows = await _client.query<PlaceCanvas?>(
+        const FirestoreQuerySpec(
+          collection: FirebaseCollections.placeCanvases,
+          sourceTag: 'place.latest_frozen',
+          filters: <FirestoreFilter>[
+            FirestoreFilter(field: 'status', op: FirestoreFilterOp.isEqualTo, value: 'frozen'),
+          ],
+          orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'endsAt', descending: true)],
+          limit: 1,
+          cachePolicy: FirestoreCachePolicy.diskFirst,
+          dedupeWindowMs: _latestFrozenCacheWindowMs,
+        ),
+        PlaceCanvas.fromMap,
+      );
+      final PlaceCanvas? canvas = rows.nonNulls.firstOrNull;
+      _persistCanvasSnapshot(_latestFrozenSnapshotKey, canvas);
+      return canvas;
+    } catch (_) {
+      final PlaceCanvas? cached = await _readCanvasSnapshot(_latestFrozenSnapshotKey);
+      if (cached != null) return cached;
+      rethrow;
+    }
+  }
+
+  void _persistCanvasSnapshot(String key, PlaceCanvas? canvas) {
+    if (canvas == null || canvas.status == PlaceStatus.removed) {
+      unawaited(_snapshots.delete(key).catchError((Object _) {}));
+      return;
+    }
+    unawaited(
+      _snapshots
+          .write(key, <String, Object?>{
+            'weekKey': canvas.weekKey,
+            'status': canvas.status.name,
+            'startsAt': canvas.startsAt.millisecondsSinceEpoch,
+            'endsAt': canvas.endsAt.millisecondsSinceEpoch,
+            if (canvas.finalPixels != null) 'final': canvas.finalPixels,
+            'wallUrl': canvas.wallUrl,
+            'thumbUrl': canvas.thumbUrl,
+            'contributors': canvas.contributors,
+            'placements': canvas.placements,
+          })
+          .catchError((Object _) {}),
     );
-    return rows.nonNulls.firstOrNull;
+  }
+
+  Future<PlaceCanvas?> _readCanvasSnapshot(String key) async {
+    try {
+      final Map<String, Object?>? saved = await _snapshots.read(key);
+      if (saved == null) return null;
+      final Object? weekKey = saved['weekKey'];
+      if (weekKey is! String || weekKey.isEmpty) return null;
+      return PlaceCanvas.fromMap(Map<String, dynamic>.from(saved), weekKey);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The 15 chunks of an open canvas, live: chunk index -> palette indices. One query listener.

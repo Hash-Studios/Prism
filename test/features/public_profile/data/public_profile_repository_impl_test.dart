@@ -37,6 +37,8 @@ class _WatchingClient extends FakeFirestoreClient {
   Future<List<FakeDocRow>> Function(FirestoreQuerySpec)? delayedQuery;
 
   final List<String> getByIdCalls = <String>[];
+  final List<bool> getByIdPreferCacheFirst = <bool>[];
+  Object? getByIdError;
 
   @override
   Future<T?> getById<T>(
@@ -47,6 +49,9 @@ class _WatchingClient extends FakeFirestoreClient {
     bool preferCacheFirst = false,
   }) {
     getByIdCalls.add('$collection/$id');
+    getByIdPreferCacheFirst.add(preferCacheFirst);
+    final Object? error = getByIdError;
+    if (error != null) return Future<T?>.error(error);
     return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
   }
 
@@ -1298,6 +1303,8 @@ void main() {
     test('onCached emits the saved walls first and the fresh response replaces removed or updated walls', () async {
       const String owner = 'walls-swr-memory-owner';
       app_state.prismUser = profileUser(id: owner);
+      DateTime now = DateTime.utc(2026, 12, 1, 12);
+      final PublicProfileRepositoryImpl timedRepo = PublicProfileRepositoryImpl(client, blocks, clock: () => now);
       client.onQuery = (_) => <FakeDocRow>[
         (
           id: 'doc-1',
@@ -1317,13 +1324,15 @@ void main() {
           },
         ),
       ];
-      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
-      await repo.flushPendingSnapshotWrites();
+      await timedRepo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await timedRepo.flushPendingSnapshotWrites();
 
+      // Advance past the 2-minute memory TTL so SWR revalidates from network while painting cached walls first.
+      now = now.add(const Duration(minutes: 3));
       final Completer<List<FakeDocRow>> network = Completer<List<FakeDocRow>>();
       client.delayedQuery = (_) => network.future;
       final Completer<List<String>> cachedIds = Completer<List<String>>();
-      final refresh = repo.fetchWalls(
+      final refresh = timedRepo.fetchWalls(
         userId: 'creator-uid',
         refresh: true,
         onCached: (cached) => cachedIds.complete(cached.items.map((w) => w.id).toList()),
@@ -1345,6 +1354,52 @@ void main() {
       expect(result.isSuccess, isTrue);
       expect(result.data!.items.map((w) => w.id), <String>['w2']);
       expect(result.data!.items.single.collections, <String>['Pro']);
+    });
+
+    test(
+      'returns fresh memory walls cache before querying network on profile reopen and bypasses on pull-to-refresh',
+      () async {
+        DateTime now = DateTime.utc(2026, 12, 1, 12);
+        final PublicProfileRepositoryImpl timedRepo = PublicProfileRepositoryImpl(client, blocks, clock: () => now);
+        client.onQuery = (_) => wallRows('cached', count: 12);
+
+        final first = await timedRepo.fetchWalls(userId: 'creator-uid', refresh: true, onCached: (_) {});
+        expect(first.isSuccess, isTrue);
+        expect(client.querySpecs, hasLength(1));
+
+        // Reopening the profile within TTL serves memory cache with 0 Firestore queries.
+        final second = await timedRepo.fetchWalls(userId: 'creator-uid', refresh: true, onCached: (_) {});
+        expect(second.isSuccess, isTrue);
+        expect(second.data!.items.map((w) => w.id), first.data!.items.map((w) => w.id));
+        expect(client.querySpecs, hasLength(1));
+
+        // Explicit pull-to-refresh (onCached: null) bypasses memory cache and fetches from network.
+        client.onQuery = (_) => wallRows('refreshed', count: 2);
+        final refreshed = await timedRepo.fetchWalls(userId: 'creator-uid', refresh: true);
+        expect(refreshed.isSuccess, isTrue);
+        expect(refreshed.data!.items.map((w) => w.id), <String>['refreshed-0', 'refreshed-1']);
+        expect(client.querySpecs, hasLength(2));
+      },
+    );
+
+    test('falls back to cached walls offline even when blocked creators load times out and query times out', () async {
+      app_state.prismUser = profileUser(id: 'walls-offline-unknown-blocks');
+      client.onQuery = (_) => wallRows('saved', count: 2);
+      await repo.fetchWalls(userId: 'creator-uid', refresh: true);
+      await repo.flushPendingSnapshotWrites();
+
+      final FakeUserBlockRepository unknownBlocks = FakeUserBlockRepository.pending()..timeOutInitialLoad();
+      final _WatchingClient stalledClient = _WatchingClient()
+        ..delayedQuery = (_) => Completer<List<FakeDocRow>>().future;
+      final PublicProfileRepositoryImpl offlineRepo = PublicProfileRepositoryImpl(
+        stalledClient,
+        unknownBlocks,
+        wallsQueryTimeout: const Duration(milliseconds: 25),
+      );
+
+      final result = await offlineRepo.fetchWalls(userId: 'creator-uid', refresh: true);
+      expect(result.isSuccess, isTrue);
+      expect(result.data!.items.map((w) => w.id), <String>['saved-0', 'saved-1']);
     });
 
     test('onCached emits disk-cached walls after restart before a slow refresh fails offline', () async {
@@ -1684,6 +1739,121 @@ void main() {
       expect(await repo.fetchProfile('person@example.test'), isNull);
       expect(client.watchSpecs, isEmpty);
       expect(client.getByIdCalls, isEmpty);
+    });
+
+    test('passes preferCacheFirst true when resolving UID and username projections', () async {
+      client.docs['usernames'] = <String, Map<String, dynamic>>{
+        'ana': <String, dynamic>{'uid': 'uid-ana'},
+      };
+      client.docs['profiles'] = <String, Map<String, dynamic>>{
+        'uid-ana': <String, dynamic>{'name': 'Ana', 'username': 'ana'},
+      };
+
+      final PublicProfileEntity? profile = await repo.fetchProfile('ana');
+
+      expect(profile?.id, 'uid-ana');
+      expect(client.getByIdPreferCacheFirst, isNotEmpty);
+      expect(client.getByIdPreferCacheFirst.every((bool v) => v), isTrue);
+    });
+  });
+
+  group('offline cache-first profiles and relations', () {
+    test('watchProfile emits disk snapshot immediately offline without waiting on _resolveProfile', () async {
+      const String uid = 'cold-offline-uid';
+      await DurableJsonStore(
+        'public_profiles',
+      ).write('v2::__guest::$uid', <String, Object?>{'id': uid, 'name': 'Offline Ana', 'username': 'offline_ana'});
+      client.getByIdError = StateError('offline');
+
+      final PublicProfileEntity? first = await repo.watchProfile(uid).first.timeout(const Duration(seconds: 2));
+
+      expect(first?.id, uid);
+      expect(first?.name, 'Offline Ana');
+      expect(
+        client.getByIdCalls,
+        isEmpty,
+        reason: 'disk snapshot with matching UID skips redundant pre-stream getById',
+      );
+    });
+
+    test('watchProfile by username emits disk snapshot immediately even when resolve fails offline', () async {
+      await DurableJsonStore('public_profiles').write('v2::__guest::offline_ana', <String, Object?>{
+        'id': 'cold-uid-2',
+        'name': 'Offline Ana',
+        'username': 'offline_ana',
+      });
+      client.getByIdError = StateError('offline');
+
+      final PublicProfileEntity? first = await repo
+          .watchProfile('offline_ana')
+          .first
+          .timeout(const Duration(seconds: 2));
+
+      expect(first?.id, 'cold-uid-2');
+      expect(first?.name, 'Offline Ana');
+    });
+
+    test('fetchRelationPage caches page 0 in memory & disk with SWR and opens offline after restart', () async {
+      DateTime now = DateTime.utc(2026, 12, 1, 12);
+      final PublicProfileRepositoryImpl timedRepo = PublicProfileRepositoryImpl(client, blocks, clock: () => now);
+      final List<_Edge> edges = _relationEdges().take(5).toList();
+      client.onQuery = _relationQuery(edges);
+
+      final Result<RelationPage> first = await timedRepo.fetchRelationPage(
+        profileUid: 'P',
+        kind: UserRelationKind.followers,
+      );
+      expect(first.isSuccess, isTrue);
+      expect(first.data!.users, hasLength(5));
+      await timedRepo.flushPendingSnapshotWrites();
+      final int queriesAfterFirst = client.querySpecs.length;
+
+      // Second tap within TTL returns cached page with 0 Firestore queries.
+      final Result<RelationPage> cachedTap = await timedRepo.fetchRelationPage(
+        profileUid: 'P',
+        kind: UserRelationKind.followers,
+      );
+      expect(cachedTap.isSuccess, isTrue);
+      expect(cachedTap.data!.users.map((u) => u.id), first.data!.users.map((u) => u.id));
+      expect(client.querySpecs, hasLength(queriesAfterFirst));
+
+      // Cold restart while completely offline (even with unknown block list) still opens cached followers!
+      final _WatchingClient offlineClient = _WatchingClient()..queryError = StateError('offline');
+      final FakeUserBlockRepository unknownBlocks = FakeUserBlockRepository.pending()..timeOutInitialLoad();
+      final PublicProfileRepositoryImpl restartedOffline = PublicProfileRepositoryImpl(
+        offlineClient,
+        unknownBlocks,
+        clock: () => now,
+      );
+      final Result<RelationPage> offlineResult = await restartedOffline.fetchRelationPage(
+        profileUid: 'P',
+        kind: UserRelationKind.followers,
+      );
+      expect(offlineResult.isSuccess, isTrue);
+      expect(offlineResult.data!.users.map((u) => u.id), first.data!.users.map((u) => u.id));
+      expect(offlineClient.querySpecs, isEmpty);
+
+      // After TTL expires, SWR returns cached snapshot immediately and revalidates in background.
+      now = now.add(const Duration(minutes: 6));
+      final _WatchingClient revalidateClient = _WatchingClient()..onQuery = _relationQuery(edges.take(2).toList());
+      final PublicProfileRepositoryImpl restartedOnline = PublicProfileRepositoryImpl(
+        revalidateClient,
+        blocks,
+        clock: () => now,
+      );
+      final Result<RelationPage> staleImmediate = await restartedOnline.fetchRelationPage(
+        profileUid: 'P',
+        kind: UserRelationKind.followers,
+      );
+      expect(staleImmediate.data!.users, hasLength(5));
+      await pumpEventQueue();
+      await restartedOnline.flushPendingSnapshotWrites();
+
+      final Result<RelationPage> afterRevalidate = await restartedOnline.fetchRelationPage(
+        profileUid: 'P',
+        kind: UserRelationKind.followers,
+      );
+      expect(afterRevalidate.data!.users, hasLength(2));
     });
   });
 }

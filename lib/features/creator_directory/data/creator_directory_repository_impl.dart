@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'dart:collection';
 
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/user_blocks/blocked_creators_filter.dart';
+import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/creator_directory/domain/creator_directory_entities.dart';
 import 'package:Prism/features/creator_directory/domain/creator_directory_repository.dart';
@@ -19,15 +22,25 @@ import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: CreatorDirectoryRepository)
 class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
-  CreatorDirectoryRepositoryImpl(this._firestore, this._blocks) : _call = _callable, _clock = DateTime.now;
+  CreatorDirectoryRepositoryImpl(this._firestore, this._blocks, {@ignoreParam DurableJsonStore? snapshots})
+    : _call = _callable,
+      _clock = DateTime.now,
+      _snapshots = snapshots ?? DurableJsonStore('creator_directory_snapshots');
 
   @visibleForTesting
-  CreatorDirectoryRepositoryImpl.withCaller(this._firestore, this._blocks, this._call, {DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now;
+  CreatorDirectoryRepositoryImpl.withCaller(
+    this._firestore,
+    this._blocks,
+    this._call, {
+    DateTime Function()? clock,
+    DurableJsonStore? snapshots,
+  }) : _clock = clock ?? DateTime.now,
+       _snapshots = snapshots ?? DurableJsonStore('creator_directory_snapshots');
 
   static const String _collection = 'creatorDirectory';
   static const int _inLimit = 30;
   static const Duration _cacheTtl = Duration(minutes: 5);
+  static const Duration _diskSnapshotTtl = Duration(minutes: 30);
   static const Duration followedByCacheTtl = Duration(minutes: 3);
   static const int _maxFollowedByEntries = 64;
   static const int _similarCacheSize = 32;
@@ -37,11 +50,14 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
   final UserBlockRepository _blocks;
   final Future<Object?> Function(String name, Map<String, Object?> data) _call;
   final DateTime Function() _clock;
+  final DurableJsonStore _snapshots;
   final LinkedHashMap<String, _CachedFollowedBy> _followedByCache = LinkedHashMap<String, _CachedFollowedBy>();
   final Map<String, Future<FollowedBy>> _inFlightFollowedBy = <String, Future<FollowedBy>>{};
   final Map<String, _CachedEntry<List<DirectoryCreator>>> _similarCache =
       <String, _CachedEntry<List<DirectoryCreator>>>{};
   final Map<String, _CachedPage> _defaultPageCache = <String, _CachedPage>{};
+  final Set<String> _revalidatingPages = <String>{};
+  final Map<String, Set<String>> _followedByViewerCache = <String, Set<String>>{};
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
       (await appFunctions.httpsCallable(name).call<Object?>(data)).data;
@@ -53,16 +69,18 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
   T? _readCache<T>(Map<String, _CachedEntry<T>> cache, String key) {
     final _CachedEntry<T>? hit = cache.remove(key);
     if (hit == null) return null;
-    if (!DateTime.now().isBefore(hit.expiresAt)) return null;
+    if (!_clock().isBefore(hit.expiresAt)) return null;
     cache[key] = hit;
     return hit.value;
   }
 
   void _writeCache<T>(Map<String, _CachedEntry<T>> cache, String key, T value, int maxSize) {
     cache.remove(key);
-    cache[key] = _CachedEntry<T>(value: value, expiresAt: DateTime.now().add(_cacheTtl));
+    cache[key] = _CachedEntry<T>(value: value, expiresAt: _clock().add(_cacheTtl));
     if (cache.length > maxSize) cache.remove(cache.keys.first);
   }
+
+  static String _diskPageKey(String? category, int limit) => 'v1::page::${category ?? '__all'}::$limit';
 
   @override
   Future<CreatorPage> fetchPage({
@@ -76,7 +94,7 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
 
     if (isDefaultPage) {
       final _CachedPage? hit = _defaultPageCache.remove(defaultKey);
-      if (hit != null && DateTime.now().isBefore(hit.expiresAt)) {
+      if (hit != null && _clock().isBefore(hit.expiresAt)) {
         final BlockedCreators blocked = await _blocks.loadBlockedCreators();
         if (_viewer != viewer) return const CreatorPage(creators: <DirectoryCreator>[], nextRank: null);
         if (blocked is KnownBlockedCreators && hit.blockedUids != null && setEquals(blocked.uids, hit.blockedUids)) {
@@ -86,70 +104,270 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
       }
     }
 
-    // Overlap loading blocked creators with the directory query.
-    final (List<CreatorDirectoryEntry> entries, BlockedCreators blocked) = await (
-      _firestore.query<CreatorDirectoryEntry>(
-        FirestoreQuerySpec(
-          collection: _collection,
-          sourceTag: 'creator_directory.page',
-          filters: <FirestoreFilter>[
-            if (category != null)
-              FirestoreFilter(field: 'categories', op: FirestoreFilterOp.arrayContains, value: category),
-          ],
-          orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'rank')],
-          startAfterFieldValues: afterRank == null ? null : <Object?>[afterRank],
-          limit: limit,
-          cachePolicy: FirestoreCachePolicy.staleWhileRevalidate,
-          dedupeWindowMs: 30000,
-        ),
-        (data, docId) => CreatorDirectoryEntry.fromMap(data, docId),
-      ),
-      _blocks.loadBlockedCreators(),
-    ).wait;
-
-    final List<DirectoryCreator> creators = await _withWalls(_filterVisible(entries, blocked, viewer));
-    // A guest reads the directory too. A sign-in or sign-out during the read drops the page.
-    if (_viewer != viewer) return const CreatorPage(creators: <DirectoryCreator>[], nextRank: null);
-    final CreatorPage page = CreatorPage(
-      creators: creators,
-      nextRank: entries.length < limit ? null : entries.last.rank,
-    );
-    if (isDefaultPage && blocked is KnownBlockedCreators) {
-      _defaultPageCache.remove(defaultKey);
-      _defaultPageCache[defaultKey] = _CachedPage(
-        page: page,
-        blockedUids: Set<String>.of(blocked.uids),
-        expiresAt: DateTime.now().add(_cacheTtl),
-      );
-      if (_defaultPageCache.length > _defaultPageCacheSize) {
-        _defaultPageCache.remove(_defaultPageCache.keys.first);
+    final String? diskKey = afterRank == null ? _diskPageKey(category, limit) : null;
+    if (diskKey != null) {
+      final _DiskCreatorPage? diskHit = await _readDiskPage(diskKey);
+      if (diskHit != null) {
+        final BlockedCreators blocked = await _blocks.loadBlockedCreators();
+        if (_viewer != viewer) return const CreatorPage(creators: <DirectoryCreator>[], nextRank: null);
+        final List<DirectoryCreator> visible = _filterCachedCreators(diskHit.page.creators, blocked, viewer);
+        final CreatorPage page = CreatorPage(creators: visible, nextRank: diskHit.page.nextRank);
+        if (isDefaultPage && blocked is KnownBlockedCreators) {
+          _saveDefaultPageCache(defaultKey, page, blocked.uids);
+        }
+        final bool isFresh = _clock().millisecondsSinceEpoch - diskHit.cachedAtMs < _diskSnapshotTtl.inMilliseconds;
+        if (!isFresh) {
+          _revalidatePageInBackground(category: category, limit: limit, diskKey: diskKey);
+        }
+        return page;
       }
     }
-    return page;
+
+    try {
+      // Overlap loading blocked creators with the directory query.
+      final (List<CreatorDirectoryEntry> entries, BlockedCreators blocked) = await (
+        _firestore.query<CreatorDirectoryEntry>(
+          FirestoreQuerySpec(
+            collection: _collection,
+            sourceTag: 'creator_directory.page',
+            filters: <FirestoreFilter>[
+              if (category != null)
+                FirestoreFilter(field: 'categories', op: FirestoreFilterOp.arrayContains, value: category),
+            ],
+            orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'rank')],
+            startAfterFieldValues: afterRank == null ? null : <Object?>[afterRank],
+            limit: limit,
+            cachePolicy: FirestoreCachePolicy.staleWhileRevalidate,
+            dedupeWindowMs: 30000,
+          ),
+          (data, docId) => CreatorDirectoryEntry.fromMap(data, docId),
+        ),
+        _blocks.loadBlockedCreators(),
+      ).wait;
+
+      final List<CreatorDirectoryEntry> visibleEntries = _filterVisible(entries, blocked, viewer);
+      final _LoadedDirectoryCreators loaded = await _withWallsAndDtos(visibleEntries);
+      // A guest reads the directory too. A sign-in or sign-out during the read drops the page.
+      if (_viewer != viewer) return const CreatorPage(creators: <DirectoryCreator>[], nextRank: null);
+      final int? nextRank = entries.length < limit ? null : entries.last.rank;
+      final CreatorPage page = CreatorPage(creators: loaded.creators, nextRank: nextRank);
+      if (isDefaultPage && blocked is KnownBlockedCreators) {
+        _saveDefaultPageCache(defaultKey, page, blocked.uids);
+      }
+      if (diskKey != null && loaded.creators.isNotEmpty) {
+        unawaited(_writeDiskPage(diskKey, loaded.records, nextRank: nextRank));
+      }
+      return page;
+    } catch (_) {
+      if (diskKey != null) {
+        final _DiskCreatorPage? fallback = await _readDiskPage(diskKey);
+        if (fallback != null && _viewer == viewer) {
+          final List<DirectoryCreator> visible = _filterCachedCreators(
+            fallback.page.creators,
+            _blocks.blockedCreators,
+            viewer,
+          );
+          return CreatorPage(creators: visible, nextRank: fallback.page.nextRank);
+        }
+      }
+      rethrow;
+    }
+  }
+
+  void _saveDefaultPageCache(String key, CreatorPage page, Set<String> blockedUids) {
+    _defaultPageCache.remove(key);
+    _defaultPageCache[key] = _CachedPage(
+      page: page,
+      blockedUids: Set<String>.of(blockedUids),
+      expiresAt: _clock().add(_cacheTtl),
+    );
+    if (_defaultPageCache.length > _defaultPageCacheSize) {
+      _defaultPageCache.remove(_defaultPageCache.keys.first);
+    }
+  }
+
+  List<DirectoryCreator> _filterCachedCreators(
+    List<DirectoryCreator> creators,
+    BlockedCreators blocked,
+    String viewer,
+  ) => creators
+      .where((DirectoryCreator c) => c.uid != viewer && (blocked is! KnownBlockedCreators || !blocked.blocks(c.uid)))
+      .toList(growable: false);
+
+  void _revalidatePageInBackground({required String? category, required int limit, required String diskKey}) {
+    if (!_revalidatingPages.add(diskKey)) return;
+    unawaited(() async {
+      try {
+        final (List<CreatorDirectoryEntry> entries, BlockedCreators blocked) = await (
+          _firestore.query<CreatorDirectoryEntry>(
+            FirestoreQuerySpec(
+              collection: _collection,
+              sourceTag: 'creator_directory.page',
+              filters: <FirestoreFilter>[
+                if (category != null)
+                  FirestoreFilter(field: 'categories', op: FirestoreFilterOp.arrayContains, value: category),
+              ],
+              orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'rank')],
+              limit: limit,
+              cachePolicy: FirestoreCachePolicy.networkOnly,
+            ),
+            (data, docId) => CreatorDirectoryEntry.fromMap(data, docId),
+          ),
+          _blocks.loadBlockedCreators(),
+        ).wait;
+        final String viewer = _viewer;
+        final List<CreatorDirectoryEntry> visibleEntries = _filterVisible(entries, blocked, viewer);
+        final _LoadedDirectoryCreators loaded = await _withWallsAndDtos(visibleEntries);
+        final int? nextRank = entries.length < limit ? null : entries.last.rank;
+        if (loaded.creators.isNotEmpty) {
+          await _writeDiskPage(diskKey, loaded.records, nextRank: nextRank);
+          if (category == null && blocked is KnownBlockedCreators && _viewer == viewer) {
+            _saveDefaultPageCache(
+              '$viewer::$limit',
+              CreatorPage(creators: loaded.creators, nextRank: nextRank),
+              blocked.uids,
+            );
+          }
+        }
+      } catch (_) {
+        // Offline or transient failure during background SWR refresh: keep disk snapshot.
+      } finally {
+        _revalidatingPages.remove(diskKey);
+      }
+    }());
+  }
+
+  Future<void> _writeDiskPage(String key, List<_SerializedDirectoryCreator> records, {required int? nextRank}) async {
+    try {
+      await _snapshots.write(key, <String, Object?>{
+        'cachedAtMs': _clock().millisecondsSinceEpoch,
+        'nextRank': nextRank,
+        'creators': records
+            .map(
+              (_SerializedDirectoryCreator record) => <String, Object?>{
+                'entry': <String, Object?>{
+                  'uid': record.entry.uid,
+                  'name': record.entry.name,
+                  'username': record.entry.username,
+                  'profilePhoto': record.entry.photoUrl,
+                  'followerCount': record.entry.followerCount,
+                  'walls': <Map<String, Object?>>[
+                    for (final String id in record.entry.wallIds) <String, Object?>{'id': id},
+                  ],
+                  'categories': record.entry.categories,
+                  'similar': record.entry.similar,
+                  'rank': record.entry.rank,
+                },
+                'walls': record.walls
+                    .map(
+                      (({String docId, PrismWallDocDto doc}) wall) => <String, Object?>{
+                        'docId': wall.docId,
+                        'doc': toJsonSafe(wall.doc.toJson()),
+                      },
+                    )
+                    .toList(growable: false),
+              },
+            )
+            .toList(growable: false),
+      });
+    } catch (_) {
+      // Best-effort offline snapshot: ignore storage errors (e.g. unit tests without path_provider).
+    }
+  }
+
+  Future<_DiskCreatorPage?> _readDiskPage(String key) async {
+    try {
+      final Map<String, Object?>? saved = await _snapshots.read(key);
+      if (saved == null) return null;
+      final Object? rawCreators = saved['creators'];
+      if (rawCreators is! List || rawCreators.isEmpty) return null;
+      final List<DirectoryCreator> creators = <DirectoryCreator>[];
+      for (final Object? rawItem in rawCreators) {
+        if (rawItem is! Map) continue;
+        final Map<String, Object?> item = Map<String, Object?>.from(rawItem);
+        final Object? rawEntry = item['entry'];
+        final Object? rawWalls = item['walls'];
+        if (rawEntry is! Map || rawWalls is! List) continue;
+        final Map<String, Object?> entryMap = Map<String, Object?>.from(rawEntry);
+        final Object? uid = entryMap['uid'];
+        if (uid is! String || uid.isEmpty) continue;
+        final CreatorDirectoryEntry entry = CreatorDirectoryEntry.fromMap(entryMap, uid);
+        final List<PrismWallpaper> walls = <PrismWallpaper>[];
+        for (final Object? rawWall in rawWalls) {
+          if (rawWall is! Map) continue;
+          final Object? docId = rawWall['docId'];
+          final Object? docData = rawWall['doc'];
+          if (docId is! String || docId.isEmpty || docData is! Map) continue;
+          walls.add(PrismWallDocDto.fromJson(toJsonMap(docData)).toDomain(docId: docId));
+        }
+        if (walls.isNotEmpty) {
+          creators.add(DirectoryCreator(entry: entry, walls: walls));
+        }
+      }
+      if (creators.isEmpty) return null;
+      final Object? rawNextRank = saved['nextRank'];
+      final Object? rawCachedAt = saved['cachedAtMs'];
+      return _DiskCreatorPage(
+        page: CreatorPage(creators: creators, nextRank: rawNextRank is num ? rawNextRank.toInt() : null),
+        cachedAtMs: rawCachedAt is num ? rawCachedAt.toInt() : 0,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   @override
   Future<Set<String>> followedAmong(List<String> uids) async {
     final String viewer = _viewer;
     if (viewer.isEmpty || uids.isEmpty) return <String>{};
-    final List<List<String>> batches = await Future.wait<List<String>>(<Future<List<String>>>[
-      for (int i = 0; i < uids.length; i += _inLimit)
-        _firestore.query<String>(
-          FirestoreQuerySpec(
-            collection: FirebaseCollections.profileFollowing(viewer),
-            sourceTag: 'creator_directory.followed_among',
-            filters: <FirestoreFilter>[
-              FirestoreFilter(
-                field: 'targetUid',
-                op: FirestoreFilterOp.whereIn,
-                value: uids.sublist(i, (i + _inLimit).clamp(0, uids.length)),
-              ),
-            ],
+    final String followedDiskKey = 'v1::followed::$viewer';
+    try {
+      final List<List<String>> batches = await Future.wait<List<String>>(<Future<List<String>>>[
+        for (int i = 0; i < uids.length; i += _inLimit)
+          _firestore.query<String>(
+            FirestoreQuerySpec(
+              collection: FirebaseCollections.profileFollowing(viewer),
+              sourceTag: 'creator_directory.followed_among',
+              filters: <FirestoreFilter>[
+                FirestoreFilter(
+                  field: 'targetUid',
+                  op: FirestoreFilterOp.whereIn,
+                  value: uids.sublist(i, (i + _inLimit).clamp(0, uids.length)),
+                ),
+              ],
+              cachePolicy: FirestoreCachePolicy.memoryFirst,
+              dedupeWindowMs: 30000,
+            ),
+            (_, docId) => docId,
           ),
-          (_, docId) => docId,
-        ),
-    ]);
-    return batches.expand((rows) => rows).toSet();
+      ]);
+      final Set<String> followed = batches.expand((rows) => rows).toSet();
+      final Set<String> known = _followedByViewerCache.putIfAbsent(viewer, () => <String>{});
+      known
+        ..removeAll(uids)
+        ..addAll(followed);
+      unawaited(
+        _snapshots
+            .write(followedDiskKey, <String, Object?>{'uids': known.toList(growable: false)})
+            .catchError((Object _) {}),
+      );
+      return followed;
+    } catch (_) {
+      final Set<String>? memoryFollowed = _followedByViewerCache[viewer];
+      if (memoryFollowed != null) {
+        return uids.where(memoryFollowed.contains).toSet();
+      }
+      try {
+        final Map<String, Object?>? saved = await _snapshots.read(followedDiskKey);
+        final Object? rawUids = saved?['uids'];
+        if (rawUids is List) {
+          final Set<String> restored = rawUids.whereType<String>().toSet();
+          _followedByViewerCache[viewer] = restored;
+          return uids.where(restored.contains).toSet();
+        }
+      } catch (_) {}
+      return <String>{};
+    }
   }
 
   @override
@@ -326,9 +544,13 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
 
   /// Loads every creator's top walls in parallel `in` chunks. A wall removed since the job ran is left out, and a
   /// creator with no walls left is dropped.
-  Future<List<DirectoryCreator>> _withWalls(List<CreatorDirectoryEntry> entries) async {
+  Future<List<DirectoryCreator>> _withWalls(List<CreatorDirectoryEntry> entries) async =>
+      (await _withWallsAndDtos(entries)).creators;
+
+  Future<_LoadedDirectoryCreators> _withWallsAndDtos(List<CreatorDirectoryEntry> entries) async {
     final List<String> ids = <String>{for (final e in entries) ...e.wallIds}.toList(growable: false);
-    final Map<String, PrismWallpaper> walls = <String, PrismWallpaper>{};
+    final Map<String, ({String docId, PrismWallDocDto doc, PrismWallpaper wall})> walls =
+        <String, ({String docId, PrismWallDocDto doc, PrismWallpaper wall})>{};
     if (ids.isNotEmpty) {
       final List<List<({String docId, PrismWallDocDto? doc})>> batches =
           await Future.wait<List<({String docId, PrismWallDocDto? doc})>>(
@@ -368,19 +590,49 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
         final PrismWallDocDto? doc = row.doc;
         if (doc == null) continue;
         final PrismWallpaper wall = doc.toDomain(docId: row.docId);
-        walls[doc.id] = wall;
+        walls[doc.id] = (docId: row.docId, doc: doc, wall: wall);
       }
     }
-    return <DirectoryCreator>[
-      for (final e in entries)
-        if (<PrismWallpaper>[
-              for (final String id in e.wallIds)
-                if (walls[id] case final PrismWallpaper w) w,
-            ]
-            case final List<PrismWallpaper> own when own.isNotEmpty)
-          DirectoryCreator(entry: e, walls: own),
-    ];
+    final List<DirectoryCreator> creators = <DirectoryCreator>[];
+    final List<_SerializedDirectoryCreator> records = <_SerializedDirectoryCreator>[];
+    for (final CreatorDirectoryEntry e in entries) {
+      final List<PrismWallpaper> ownWalls = <PrismWallpaper>[];
+      final List<({String docId, PrismWallDocDto doc})> ownDtos = <({String docId, PrismWallDocDto doc})>[];
+      for (final String id in e.wallIds) {
+        final ({String docId, PrismWallDocDto doc, PrismWallpaper wall})? found = walls[id];
+        if (found != null) {
+          ownWalls.add(found.wall);
+          ownDtos.add((docId: found.docId, doc: found.doc));
+        }
+      }
+      if (ownWalls.isNotEmpty) {
+        creators.add(DirectoryCreator(entry: e, walls: ownWalls));
+        records.add(_SerializedDirectoryCreator(entry: e, walls: ownDtos));
+      }
+    }
+    return _LoadedDirectoryCreators(creators: creators, records: records);
   }
+}
+
+class _LoadedDirectoryCreators {
+  const _LoadedDirectoryCreators({required this.creators, required this.records});
+
+  final List<DirectoryCreator> creators;
+  final List<_SerializedDirectoryCreator> records;
+}
+
+class _SerializedDirectoryCreator {
+  const _SerializedDirectoryCreator({required this.entry, required this.walls});
+
+  final CreatorDirectoryEntry entry;
+  final List<({String docId, PrismWallDocDto doc})> walls;
+}
+
+class _DiskCreatorPage {
+  const _DiskCreatorPage({required this.page, required this.cachedAtMs});
+
+  final CreatorPage page;
+  final int cachedAtMs;
 }
 
 class _CachedEntry<T> {

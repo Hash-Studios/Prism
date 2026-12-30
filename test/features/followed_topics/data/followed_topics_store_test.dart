@@ -25,6 +25,7 @@ class _FailingWritesFirestore extends FakeFirestoreClient {
   Completer<void>? releaseUnfollow;
   bool failUnfollow = false;
   final List<String> operations = <String>[];
+  final List<bool> preferCacheFirstCalls = <bool>[];
   String? holdMutationTag;
   Completer<void>? mutationStarted;
   Completer<void>? releaseMutation;
@@ -38,6 +39,7 @@ class _FailingWritesFirestore extends FakeFirestoreClient {
     bool preferCacheFirst = false,
   }) async {
     operations.add('$sourceTag:$collection');
+    preferCacheFirstCalls.add(preferCacheFirst);
     if (collection == 'usersv2/u1/private' && holdU1Session != null) {
       holdU1Session!.complete();
       holdU1Session = null;
@@ -127,13 +129,16 @@ void main() {
   late InMemoryLocalStore localStore;
   late SettingsLocalDataSource settings;
   late _FailingWritesFirestore firestore;
+  late DateTime now;
 
-  FollowedTopicsStore newStore() => FollowedTopicsStore(settings, firestore);
+  FollowedTopicsStore newStore({Duration? refreshCooldown}) =>
+      FollowedTopicsStore(settings, firestore, clock: () => now, refreshCooldown: refreshCooldown);
 
   setUp(() {
     localStore = InMemoryLocalStore();
     settings = SettingsLocalDataSource(localStore);
     firestore = _FailingWritesFirestore();
+    now = DateTime.utc(2026, 12, 1, 12);
     app_state.prismUser = profileUser();
   });
 
@@ -406,6 +411,7 @@ void main() {
     firestore.docs['topicNews']!['current'] = <String, dynamic>{
       'latest': <String, int>{'category:Pastel': 3000},
     };
+    now = now.add(const Duration(minutes: 31));
     final FollowedTopicsStore later = newStore();
     await later.ensureLoaded();
 
@@ -442,10 +448,49 @@ void main() {
     await store.ensureLoaded();
     expect(store.topics, <FollowedTopic>[pastel], reason: 'ensureLoaded does not read again');
 
+    // Within 30-minute cooldown, refresh skips redundant Firestore reads.
+    firestore.operations.clear();
+    await store.refresh();
+    expect(firestore.operations, isEmpty);
+    expect(store.topics, <FollowedTopic>[pastel]);
+
+    // Once cooldown expires, refresh reads session and news again.
+    now = now.add(const Duration(minutes: 31));
     await store.refresh();
 
     expect(store.topics, <FollowedTopic>[pastel, dreamy]);
     expect(store.hasNew(pastel), isTrue);
+  });
+
+  test('cold restart hydrates from local disk cache immediately offline and skips reads within cooldown', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    firestore.docs['usersv2/u1/private'] = <String, Map<String, dynamic>>{
+      'session': <String, dynamic>{
+        'followedTopics': <String>[pastel.key],
+        'followedTopicsOffset': deviceOffset,
+      },
+    };
+    firestore.docs['topicNews'] = <String, Map<String, dynamic>>{
+      'current': <String, dynamic>{
+        'latest': <String, int>{pastel.key: 2000},
+      },
+    };
+    final FollowedTopicsStore first = newStore();
+    await first.ensureLoaded();
+    expect(firestore.preferCacheFirstCalls, <bool>[true, true]);
+
+    // Cold restart on a fresh store instance with zero network reads within 30m TTL.
+    firestore.operations.clear();
+    final FollowedTopicsStore restarted = newStore();
+    await restarted.ensureLoaded();
+    expect(restarted.topics, <FollowedTopic>[pastel]);
+    expect(firestore.operations, isEmpty);
+
+    // Sign-out cleanup wipes cached topics too.
+    await restarted.clearLocalSeenForUser('u1');
+    final FollowedTopicsStore afterLogout = newStore();
+    await afterLogout.ensureLoaded();
+    expect(firestore.operations, isNotEmpty);
   });
 
   for (final bool following in <bool>[true, false]) {
@@ -466,6 +511,7 @@ void main() {
       firestore.releaseMutation = Completer<void>();
       final Future<Object> mutation = following ? store.follow(pastel) : store.unfollow(pastel);
       await firestore.mutationStarted!.future;
+      now = now.add(const Duration(minutes: 31));
       final Future<void> refreshing = store.refresh();
       await pumpEventQueue();
       final List<String> operationsWhilePending = List<String>.of(firestore.operations);
@@ -532,6 +578,7 @@ void main() {
         };
         final FollowedTopicsStore store = newStore();
         await store.ensureLoaded();
+        now = now.add(const Duration(minutes: 31));
         firestore.holdU1Session = Completer<void>();
         final Completer<void> started = firestore.holdU1Session!;
         firestore.releaseU1Session = Completer<void>();

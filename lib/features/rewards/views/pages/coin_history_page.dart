@@ -58,6 +58,7 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
   int _generation = 0;
   String? _owner;
   bool _refreshPending = false;
+  bool _hasLoadedFromNetwork = false;
   StreamSubscription<PrismUsersV2>? _sessionSubscription;
 
   String? get _currentOwner => app_state.prismUser.loggedIn ? app_state.prismUser.id : null;
@@ -77,43 +78,65 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
       _items.addAll(cached);
       _loading = false;
     }
-    CoinsService.instance.balanceNotifier.addListener(_refresh);
+    CoinsService.instance.balanceNotifier.addListener(_onBalanceChanged);
     if (getIt.isRegistered<SessionRepository>()) {
       _sessionSubscription = getIt<SessionRepository>().watchCurrentUser().listen((_) {
-        if (_owner != _currentOwner) _refresh();
+        if (_owner != _currentOwner) _refresh(forceNetwork: true);
       });
     }
-    _refresh();
+    _refresh(forceNetwork: false);
+    if (_items.isEmpty && _owner != null && _owner!.isNotEmpty) {
+      unawaited(_hydrateFromDisk());
+    }
   }
 
   @override
   void dispose() {
-    CoinsService.instance.balanceNotifier.removeListener(_refresh);
+    CoinsService.instance.balanceNotifier.removeListener(_onBalanceChanged);
     unawaited(_sessionSubscription?.cancel());
     super.dispose();
   }
 
-  void _refresh() {
+  void _onBalanceChanged() => _refresh(forceNetwork: true);
+
+  Future<void> _hydrateFromDisk() async {
+    final String? owner = _owner;
+    final CoinHistoryBatch? saved = await _repository.readCachedFirstPage();
+    if (!mounted || saved == null || saved.items.isEmpty) return;
+    if (owner != _currentOwner || _hasLoadedFromNetwork || _items.isNotEmpty) return;
+    setState(() {
+      _items.addAll(saved.items);
+      _hasMore = saved.hasMore;
+      _cursor = saved.cursor;
+      _loading = false;
+    });
+  }
+
+  void _refresh({bool forceNetwork = true}) {
     final bool changedOwner = _owner != _currentOwner;
     _owner = _currentOwner;
     _generation++;
     _cursor = null;
     _hasMore = false;
     _refreshPending = true;
-    if (changedOwner) _items.clear();
+    if (changedOwner) {
+      _items.clear();
+      _hasLoadedFromNetwork = false;
+    }
     if (_owner == null || _owner!.isEmpty) {
       setState(() {
         _items.clear();
+        _hasLoadedFromNetwork = false;
         _loading = false;
         _loadingMore = false;
         _failed = false;
       });
       return;
     }
-    _load(refresh: true);
+    _load(refresh: true, forceNetwork: forceNetwork);
   }
 
-  Future<void> _load({bool refresh = false}) async {
+  Future<void> _load({bool refresh = false, bool forceNetwork = false}) async {
     if (!refresh && (_loading || _loadingMore)) return;
     final int generation = ++_generation;
     final String? owner = _owner;
@@ -143,7 +166,10 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
       CoinHistoryBatch batch;
       int pages = 0;
       do {
-        final Future<CoinHistoryBatch> request = _repository.fetchPage(startAfterDocId: cursor);
+        final Future<CoinHistoryBatch> request = _repository.fetchPage(
+          startAfterDocId: cursor,
+          forceNetwork: forceNetwork,
+        );
         _pendingPages[owner] = request;
         try {
           batch = await request;
@@ -166,6 +192,7 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
       setState(() {
         if (first) _items.clear();
         _items.addAll(fetched);
+        _hasLoadedFromNetwork = true;
         _refreshPending = false;
         _hasMore = batch.hasMore;
         _cursor = cursor;
@@ -234,7 +261,7 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
                   actionLabel: l10n.economyAiTryAgain,
                   onAction: () {
                     unawaited(analytics.track(CoinHistoryActionEvent(action: 'retry', filter: filter?.name ?? 'all')));
-                    _load();
+                    _load(forceNetwork: true);
                   },
                 ),
               ),
@@ -278,7 +305,7 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
                             unawaited(
                               analytics.track(CoinHistoryActionEvent(action: 'retry', filter: filter?.name ?? 'all')),
                             );
-                            _load();
+                            _load(forceNetwork: true);
                           },
                           variant: PrismButtonVariant.ghost,
                           size: PrismButtonSize.compact,

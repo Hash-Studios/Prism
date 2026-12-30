@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
@@ -7,8 +8,10 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/rewards/data/coin_history_repository.dart';
@@ -132,6 +135,62 @@ void main() {
       expect(second.items.single.id, 'tx-40');
       expect(second.hasMore, isFalse);
     });
+
+    test('persists first page to DurableJsonStore for offline cold-start reads and uses SWR unless forced', () async {
+      final Directory tmpDir = await Directory.systemTemp.createTemp('prism-coin-history-test-');
+      addTearDown(() => tmpDir.delete(recursive: true));
+      final DurableJsonStore store = DurableJsonStore('coin_history_test', directory: tmpDir);
+      firestore.onQuery = (_) => <FakeDocRow>[_row(0, delta: -5, description: 'Sunset'), _row(1, delta: 8)];
+
+      final CoinHistoryRepository repo = CoinHistoryRepository(client: firestore, snapshotStore: store);
+      final CoinHistoryBatch live = await repo.fetchPage();
+      expect(live.items, hasLength(2));
+      expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.staleWhileRevalidate);
+
+      // Wait briefly for off-critical-path disk write to finish.
+      await pumpEventQueue();
+      final CoinHistoryBatch? cached = await CoinHistoryRepository(
+        client: FakeFirestoreClient()..queryError = StateError('offline'),
+        snapshotStore: store,
+      ).readCachedFirstPage();
+
+      expect(cached, isNotNull);
+      expect(cached!.items.map((e) => e.id).toList(), <String>['tx-0', 'tx-1']);
+      expect(cached.items.first.description, 'Sunset');
+
+      await CoinHistoryRepository.clearForUser('user-1', snapshotStore: store);
+      expect(await repo.readCachedFirstPage(), isNull);
+    });
+
+    test(
+      'CoinsService.fetchTransactions bounds missing-index fallback limit and uses memoryFirst when not fresh',
+      () async {
+        getIt.registerSingleton<FirestoreClient>(firestore);
+        int call = 0;
+        firestore.onQuery = (spec) {
+          call++;
+          if (call == 1) {
+            throw FirestoreError(
+              code: 'failed-precondition',
+              message: 'missing index',
+              operation: 'queryGet',
+              collection: 'coinTransactions',
+              sourceTag: 'coins.transactions.fetch',
+            );
+          }
+          return <FakeDocRow>[_row(1), _row(0)];
+        };
+
+        final rows = await CoinsService.instance.fetchTransactions(limit: 30, fresh: false);
+
+        expect(rows.map((e) => e.id).toList(), <String>['tx-0', 'tx-1']);
+        expect(firestore.querySpecs, hasLength(2));
+        expect(firestore.querySpecs[0].cachePolicy, FirestoreCachePolicy.memoryFirst);
+        expect(firestore.querySpecs[1].sourceTag, 'coins.transactions.fetch.missing_index_fallback');
+        expect(firestore.querySpecs[1].limit, 60);
+        expect(firestore.querySpecs[1].cachePolicy, FirestoreCachePolicy.memoryFirst);
+      },
+    );
   });
 
   group('zero-delta receipts', () {
@@ -753,6 +812,47 @@ void main() {
       await tester.pump();
       await tester.pump();
       expect(find.text('Wallpaper download'), findsOneWidget);
+    });
+
+    testWidgets('opens offline from persisted disk snapshot instead of showing a full-screen error', (tester) async {
+      final Directory tmpDir = Directory.systemTemp.createTempSync('prism-coin-page-offline-');
+      final TestDefaultBinaryMessenger messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (_) async => tmpDir.path,
+      );
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), null);
+        if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
+      });
+
+      try {
+        // Seed the default DurableJsonStore('coin_history') snapshot as an earlier online session would.
+        await tester.runAsync(() async {
+          final FakeFirestoreClient online = FakeFirestoreClient()
+            ..onQuery = (_) => <FakeDocRow>[_row(0, delta: -12, description: 'Cached offline wall')];
+          final CoinHistoryRepository seedingRepo = CoinHistoryRepository(client: online);
+          await seedingRepo.fetchPage();
+          for (int i = 0; i < 50 && await seedingRepo.readCachedFirstPage() == null; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 10));
+          }
+        });
+
+        // Simulate cold offline restart: in-memory recent cache empty, Firestore offline.
+        CoinHistoryRepository.cacheRecent(const [], user: app_state.prismUser, balance: 0);
+        firestore.queryError = StateError('offline');
+        await pumpPage(tester);
+        for (int i = 0; i < 10 && find.text('Cached offline wall').evaluate().isEmpty; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await tester.pump();
+        }
+
+        expect(find.text('Cached offline wall'), findsOneWidget);
+        expect(find.text('-12'), findsOneWidget);
+        expect(find.text("Couldn't load your coin history."), findsNothing);
+      } finally {
+        await tester.runAsync(() => CoinHistoryRepository.clearForUser('user-1'));
+      }
     });
   });
 }

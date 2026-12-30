@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -22,14 +23,26 @@ enum TopicFollowResult { done, limit, failed }
 /// the daily push job queries; it exists only while the list is not empty. A guest follows nothing.
 @lazySingleton
 class FollowedTopicsStore extends ChangeNotifier {
-  FollowedTopicsStore(this._settings, this._firestore);
+  FollowedTopicsStore(
+    this._settings,
+    this._firestore, {
+    @ignoreParam DateTime Function()? clock,
+    @ignoreParam Duration? refreshCooldown,
+  }) : _clock = clock ?? DateTime.now,
+       _refreshCooldown = refreshCooldown ?? _defaultRefreshCooldown;
 
   static const String topicsField = 'followedTopics';
   static const String offsetField = 'followedTopicsOffset';
   static const String _seenPrefix = 'followed_topics.seen.';
+  static const String _cacheTopicsPrefix = 'followed_topics.cache.topics.';
+  static const String _cacheNewsPrefix = 'followed_topics.cache.news.';
+  static const String _cacheSyncedAtPrefix = 'followed_topics.cache.synced_at.';
+  static const Duration _defaultRefreshCooldown = Duration(minutes: 30);
 
   final SettingsLocalDataSource _settings;
   final FirestoreClient _firestore;
+  final DateTime Function() _clock;
+  final Duration _refreshCooldown;
 
   List<FollowedTopic> _topics = const <FollowedTopic>[];
   Map<String, int> _latestMs = const <String, int>{};
@@ -38,6 +51,7 @@ class FollowedTopicsStore extends ChangeNotifier {
   final Map<String, int> _seenGenerations = <String, int>{};
   final Map<String, Future<void>> _mutationTails = <String, Future<void>>{};
   final Map<String, int> _seenCache = <String, int>{};
+  final Map<String, int> _lastSyncedAtMs = <String, int>{};
   final Map<String, Map<FollowedTopic, int>> _intentIdByUser = <String, Map<FollowedTopic, int>>{};
   final Map<String, Map<FollowedTopic, bool>> _confirmedByUser = <String, Map<FollowedTopic, bool>>{};
   final Set<String> _refreshingUsers = <String>{};
@@ -59,18 +73,26 @@ class FollowedTopicsStore extends ChangeNotifier {
 
   static int get _deviceOffset => roundedTimezoneOffsetMinutes(DateTime.now().timeZoneOffset);
 
-  /// Reads the account list once per signed-in user. A second call for the same user does nothing.
+  /// Reads the account list once per signed-in user. Hydrates immediately from local disk cache so startup and offline
+  /// opens paint instantaneously, and skips Firestore reads while the local cache is within the refresh cooldown.
   Future<void> ensureLoaded() {
     if (!app_state.prismUser.loggedIn) return Future<void>.value();
-    if (_loadedFor == app_state.prismUser.id) return Future<void>.value();
-    return _startLoad(app_state.prismUser.id);
+    final String uid = app_state.prismUser.id;
+    if (_loadedFor == uid) return Future<void>.value();
+    final bool hydrated = _hydrateFromLocalCache(uid);
+    if (hydrated && _isWithinCooldown(uid)) {
+      return Future<void>.value();
+    }
+    return _startLoad(uid, preferCacheFirst: !hydrated);
   }
 
   /// Reads the account list and the topic news again, for example when the app comes back to the front. It waits
-  /// for a follow or unfollow in flight, so it never replaces that change with an older copy.
-  Future<void> refresh() {
+  /// for a follow or unfollow in flight, so it never replaces that change with an older copy. Skips redundant reads
+  /// while within the refresh cooldown unless [force] is true.
+  Future<void> refresh({bool force = false}) {
     if (!app_state.prismUser.loggedIn) return Future<void>.value();
     final String uid = app_state.prismUser.id;
+    if (!force && _isWithinCooldown(uid)) return Future<void>.value();
     final int generation = _seenGenerations[uid] ?? 0;
     _refreshingUsers.add(uid);
     return _enqueueMutation<void>(uid, () async {
@@ -80,25 +102,25 @@ class FollowedTopicsStore extends ChangeNotifier {
             generation != (_seenGenerations[uid] ?? 0)) {
           return;
         }
-        await _startLoad(uid);
+        await _startLoad(uid, preferCacheFirst: false);
       } finally {
         _refreshingUsers.remove(uid);
       }
     });
   }
 
-  Future<void> _startLoad(String uid) {
+  Future<void> _startLoad(String uid, {required bool preferCacheFirst}) {
     final Future<void>? pending = _loading[uid];
     if (pending != null) return pending;
     late final Future<void> loading;
-    loading = _load(uid).whenComplete(() {
+    loading = _load(uid, preferCacheFirst: preferCacheFirst).whenComplete(() {
       if (identical(_loading[uid], loading)) _loading.remove(uid);
     });
     _loading[uid] = loading;
     return loading;
   }
 
-  Future<void> _load(String uid) async {
+  Future<void> _load(String uid, {required bool preferCacheFirst}) async {
     final int generation = _seenGenerations[uid] ?? 0;
     try {
       final (List<FollowedTopic>, Object?)? session = await _firestore.getById(
@@ -106,8 +128,9 @@ class FollowedTopicsStore extends ChangeNotifier {
         'session',
         (data, _) => (_parseTopics(data[topicsField]), data[offsetField]),
         sourceTag: 'followed_topics.load',
+        preferCacheFirst: preferCacheFirst,
       );
-      final Map<String, int> latest = await _readNews();
+      final Map<String, int> latest = await _readNews(preferCacheFirst: preferCacheFirst);
       if (!app_state.prismUser.loggedIn ||
           app_state.prismUser.id != uid ||
           generation != (_seenGenerations[uid] ?? 0)) {
@@ -116,6 +139,8 @@ class FollowedTopicsStore extends ChangeNotifier {
       _topics = session?.$1 ?? const <FollowedTopic>[];
       _latestMs = latest;
       _loadedFor = uid;
+      final int nowMs = _clock().millisecondsSinceEpoch;
+      _lastSyncedAtMs[uid] = nowMs;
       _confirmedByUser[uid] = <FollowedTopic, bool>{for (final FollowedTopic t in _topics) t: true};
       for (final FollowedTopic topic in _topics) {
         if (_settings.get<int?>(_seenKey(uid, topic)) == null) {
@@ -127,6 +152,7 @@ class FollowedTopicsStore extends ChangeNotifier {
           generation != (_seenGenerations[uid] ?? 0)) {
         return;
       }
+      await _persistLocalCache(uid, _topics, _latestMs, syncedAtMs: nowMs, generation: generation);
       notifyListeners();
       // The user changed time zone since the last write: move the daily push to the new 16:00.
       if ((_topics.isNotEmpty && session?.$2 != _deviceOffset) || (_topics.isEmpty && session?.$2 != null)) {
@@ -137,20 +163,100 @@ class FollowedTopicsStore extends ChangeNotifier {
     }
   }
 
-  Future<Map<String, int>> _readNews() async {
+  Future<Map<String, int>> _readNews({bool preferCacheFirst = false}) async {
     try {
-      return await _firestore.getById('topicNews', 'current', (data, _) {
-            final Object? latest = data['latest'];
-            return <String, int>{
-              if (latest is Map)
-                for (final MapEntry<Object?, Object?> entry in latest.entries)
-                  if (entry.key is String && entry.value is num) entry.key! as String: (entry.value! as num).toInt(),
-            };
-          }, sourceTag: 'followed_topics.news') ??
+      return await _firestore.getById(
+            'topicNews',
+            'current',
+            (data, _) {
+              final Object? latest = data['latest'];
+              return <String, int>{
+                if (latest is Map)
+                  for (final MapEntry<Object?, Object?> entry in latest.entries)
+                    if (entry.key is String && entry.value is num) entry.key! as String: (entry.value! as num).toInt(),
+              };
+            },
+            sourceTag: 'followed_topics.news',
+            preferCacheFirst: preferCacheFirst,
+          ) ??
           const <String, int>{};
     } catch (error, stackTrace) {
       logger.w('Topic news did not load.', tag: 'Topics', error: error, stackTrace: stackTrace);
       return const <String, int>{};
+    }
+  }
+
+  bool _isWithinCooldown(String uid) {
+    if (_refreshCooldown <= Duration.zero) return false;
+    final int? syncedAt = _lastSyncedAtMs[uid] ?? _settings.get<int?>('$_cacheSyncedAtPrefix$uid');
+    if (syncedAt == null) return false;
+    return _clock().millisecondsSinceEpoch - syncedAt < _refreshCooldown.inMilliseconds;
+  }
+
+  bool _hydrateFromLocalCache(String uid) {
+    try {
+      final int? syncedAt = _settings.get<int?>('$_cacheSyncedAtPrefix$uid');
+      if (syncedAt == null) return false;
+      final String? rawTopics = _settings.get<String?>('$_cacheTopicsPrefix$uid');
+      final String? rawNews = _settings.get<String?>('$_cacheNewsPrefix$uid');
+      final List<FollowedTopic> topics = rawTopics == null
+          ? const <FollowedTopic>[]
+          : _parseTopics(jsonDecode(rawTopics));
+      final Map<String, int> news = <String, int>{};
+      if (rawNews != null && rawNews.isNotEmpty) {
+        final Object? decodedNews = jsonDecode(rawNews);
+        if (decodedNews is Map) {
+          for (final MapEntry<Object?, Object?> entry in decodedNews.entries) {
+            if (entry.key is String && entry.value is num) {
+              news[entry.key! as String] = (entry.value! as num).toInt();
+            }
+          }
+        }
+      }
+      _topics = List<FollowedTopic>.unmodifiable(topics);
+      _latestMs = Map<String, int>.unmodifiable(news);
+      _loadedFor = uid;
+      _lastSyncedAtMs[uid] = syncedAt;
+      _confirmedByUser[uid] = <FollowedTopic, bool>{for (final FollowedTopic t in _topics) t: true};
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _persistLocalCache(
+    String uid,
+    List<FollowedTopic> topics,
+    Map<String, int> latestMs, {
+    required int syncedAtMs,
+    required int generation,
+  }) async {
+    if (generation != (_seenGenerations[uid] ?? 0)) return;
+    try {
+      await _settings.set(
+        '$_cacheTopicsPrefix$uid',
+        jsonEncode(topics.map((FollowedTopic t) => t.key).toList(growable: false)),
+      );
+      await _settings.set('$_cacheNewsPrefix$uid', jsonEncode(latestMs));
+      await _settings.set('$_cacheSyncedAtPrefix$uid', syncedAtMs);
+      if (generation != (_seenGenerations[uid] ?? 0)) {
+        await _clearLocalCacheKeys(uid);
+      }
+    } catch (_) {
+      // Best-effort local cache; never fail live topic loading on local storage errors.
+    }
+  }
+
+  Future<void> _clearLocalCacheKeys(String uid) async {
+    for (final String key in <String>[
+      '$_cacheTopicsPrefix$uid',
+      '$_cacheNewsPrefix$uid',
+      '$_cacheSyncedAtPrefix$uid',
+    ]) {
+      try {
+        await _settings.delete(key);
+      } catch (_) {}
     }
   }
 
@@ -263,6 +369,11 @@ class FollowedTopicsStore extends ChangeNotifier {
     final TopicFollowResult result = await _changeTopic(uid, topic, generation: generation, follow: follow);
     if (result == TopicFollowResult.done) {
       _confirmedByUser.putIfAbsent(uid, () => <FollowedTopic, bool>{})[topic] = follow;
+      if (_loadedFor == uid && generation == (_seenGenerations[uid] ?? 0)) {
+        final int syncedAtMs = _lastSyncedAtMs[uid] ?? _clock().millisecondsSinceEpoch;
+        _lastSyncedAtMs[uid] = syncedAtMs;
+        unawaited(_persistLocalCache(uid, _topics, _latestMs, syncedAtMs: syncedAtMs, generation: generation));
+      }
     }
     if (_intentIdByUser[uid]?[topic] != intentId) {
       // A newer flip arrived while this transaction was in flight; let that intent reconcile.
@@ -306,9 +417,11 @@ class FollowedTopicsStore extends ChangeNotifier {
   Future<void> clearLocalSeenForUser(String uid) async {
     _seenGenerations[uid] = (_seenGenerations[uid] ?? 0) + 1;
     _loading.remove(uid);
+    _lastSyncedAtMs.remove(uid);
     _intentIdByUser.remove(uid);
     _confirmedByUser.remove(uid);
     _refreshingUsers.remove(uid);
+    await _clearLocalCacheKeys(uid);
     for (final String key in <String>[
       for (final String category in prismClassifierCategories) ...<String>[
         '$_seenPrefix$uid.category:$category',

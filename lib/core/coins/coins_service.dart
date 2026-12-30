@@ -39,6 +39,7 @@ import 'package:Prism/features/ads/domain/entities/rewarded_session.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_charge_mode.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_quality_tier.dart';
 import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
+import 'package:Prism/features/rewards/data/coin_history_repository.dart';
 import 'package:Prism/features/rewards/domain/creator_progress.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -782,6 +783,7 @@ class CoinsService with WidgetsBindingObserver {
       _resetEconomy('');
     }
     await _economySnapshots.clearForUser(userId);
+    await CoinHistoryRepository.clearForUser(userId);
   }
 
   @visibleForTesting
@@ -944,6 +946,10 @@ class CoinsService with WidgetsBindingObserver {
       return const <CoinTransactionEntry>[];
     }
     final String userId = app_state.prismUser.id;
+    final FirestoreCachePolicy cachePolicy = fresh
+        ? FirestoreCachePolicy.networkOnly
+        : FirestoreCachePolicy.memoryFirst;
+    final int dedupeWindowMs = fresh ? 0 : 30000;
     try {
       final rows = await firestoreClient.query<CoinTransactionEntry>(
         FirestoreQuerySpec(
@@ -952,7 +958,8 @@ class CoinsService with WidgetsBindingObserver {
           filters: <FirestoreFilter>[FirestoreFilter(field: 'userId', op: FirestoreFilterOp.isEqualTo, value: userId)],
           orderBy: <FirestoreOrderBy>[const FirestoreOrderBy(field: 'createdAt', descending: true)],
           limit: limit,
-          dedupeWindowMs: fresh ? 0 : 1500,
+          cachePolicy: cachePolicy,
+          dedupeWindowMs: dedupeWindowMs,
         ),
         (data, docId) => CoinTransactionEntry.fromJson(data, fallbackId: docId),
       );
@@ -967,12 +974,15 @@ class CoinsService with WidgetsBindingObserver {
         stackTrace: stackTrace,
         recovered: true,
       );
+      final int fallbackLimit = limit > 0 ? min(limit * 2, 200) : 200;
       final fallbackRows = await firestoreClient.query<CoinTransactionEntry>(
         FirestoreQuerySpec(
           collection: _txCollection,
           sourceTag: 'coins.transactions.fetch.missing_index_fallback',
           filters: <FirestoreFilter>[FirestoreFilter(field: 'userId', op: FirestoreFilterOp.isEqualTo, value: userId)],
-          dedupeWindowMs: fresh ? 0 : 1500,
+          limit: fallbackLimit,
+          cachePolicy: cachePolicy,
+          dedupeWindowMs: dedupeWindowMs,
         ),
         (data, docId) => CoinTransactionEntry.fromJson(data, fallbackId: docId),
       );

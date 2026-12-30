@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/features/creator_directory/data/creator_directory_repository_impl.dart';
@@ -24,6 +27,7 @@ class _FakeFirestore extends Fake implements FirestoreClient {
   final List<_Row> walls;
   final List<String> following;
   final List<FirestoreQuerySpec> specs = <FirestoreQuerySpec>[];
+  Object? queryError;
 
   List<_Row> _rows(String collection) {
     if (collection == 'creatorDirectory') return directory;
@@ -49,6 +53,7 @@ class _FakeFirestore extends Fake implements FirestoreClient {
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
     specs.add(spec);
+    if (queryError != null) throw queryError!;
     final List<_Row> rows = <_Row>[
       for (final _Row row in _rows(spec.collection))
         if (spec.filters.every((f) => _matches(f, row))) row,
@@ -314,5 +319,75 @@ void main() {
       expect(calls, 2);
       expect(result.count, 1);
     });
+
+    test(
+      'fetchPage persists SWR disk snapshot, opens instantly offline within 30m TTL, and revalidates when stale',
+      () async {
+        final Directory tmpDir = await Directory.systemTemp.createTemp('prism-creator-dir-test-');
+        addTearDown(() => tmpDir.delete(recursive: true));
+        DateTime now = DateTime.utc(2026, 12, 1, 12);
+        final DurableJsonStore snapshots = DurableJsonStore('creator_dir_test', directory: tmpDir);
+
+        final _FakeFirestore onlineFirestore = _FakeFirestore(
+          directory: <_Row>[
+            _dir('a', 1, walls: const <String>['w-a']),
+            _dir('b', 2, walls: const <String>['w-b']),
+          ],
+          walls: <_Row>[_wall('w-a'), _wall('w-b')],
+          following: const <String>['a'],
+        );
+        final CreatorDirectoryRepositoryImpl onlineRepo = CreatorDirectoryRepositoryImpl.withCaller(
+          onlineFirestore,
+          _FakeBlocks(),
+          _noCall,
+          clock: () => now,
+          snapshots: snapshots,
+        );
+
+        final CreatorPage first = await onlineRepo.fetchPage(limit: 2);
+        expect(first.creators.map((c) => c.uid).toList(), <String>['a', 'b']);
+        expect(await onlineRepo.followedAmong(<String>['a', 'b']), <String>{'a'});
+        await pumpEventQueue();
+
+        // Cold restart while completely offline: opens instantly from DurableJsonStore with 0 Firestore queries!
+        final _FakeFirestore offlineFirestore = _FakeFirestore(directory: const <_Row>[])
+          ..queryError = StateError('offline');
+        final CreatorDirectoryRepositoryImpl offlineRepo = CreatorDirectoryRepositoryImpl.withCaller(
+          offlineFirestore,
+          _FakeBlocks(),
+          _noCall,
+          clock: () => now,
+          snapshots: snapshots,
+        );
+        final CreatorPage restored = await offlineRepo.fetchPage(limit: 2);
+        expect(restored.creators.map((c) => c.uid).toList(), <String>['a', 'b']);
+        expect(restored.nextRank, 2);
+        expect(offlineFirestore.specs, isEmpty);
+        expect(await offlineRepo.followedAmong(<String>['a', 'b']), <String>{'a'});
+
+        // After 30m TTL expires, SWR returns cached page immediately and revalidates in background.
+        now = now.add(const Duration(minutes: 31));
+        final _FakeFirestore refreshedFirestore = _FakeFirestore(
+          directory: <_Row>[
+            _dir('c', 1, walls: const <String>['w-c']),
+          ],
+          walls: <_Row>[_wall('w-c')],
+        );
+        final CreatorDirectoryRepositoryImpl swrRepo = CreatorDirectoryRepositoryImpl.withCaller(
+          refreshedFirestore,
+          _FakeBlocks(),
+          _noCall,
+          clock: () => now,
+          snapshots: snapshots,
+        );
+        final CreatorPage staleImmediate = await swrRepo.fetchPage(limit: 2);
+        expect(staleImmediate.creators.map((c) => c.uid).toList(), <String>['a', 'b']);
+        await pumpEventQueue();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+
+        final CreatorPage afterRevalidate = await swrRepo.fetchPage(limit: 2);
+        expect(afterRevalidate.creators.map((c) => c.uid).toList(), <String>['c']);
+      },
+    );
   });
 }
