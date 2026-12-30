@@ -45,6 +45,12 @@ class _WatchingClient extends FakeFirestoreClient implements FirestoreQueryCache
   final List<bool> getByIdPreferCacheFirst = <bool>[];
   Object? getByIdError;
 
+  /// Fails only the profile read of this uid.
+  String? failProfileUid;
+
+  /// Offline, the SDK answers a normal query from its cache. Only a server read fails.
+  bool offlineWithCache = false;
+
   @override
   Future<T?> getById<T>(
     String collection,
@@ -57,11 +63,16 @@ class _WatchingClient extends FakeFirestoreClient implements FirestoreQueryCache
     getByIdPreferCacheFirst.add(preferCacheFirst);
     final Object? error = getByIdError;
     if (error != null) return Future<T?>.error(error);
+    if (collection == 'profiles' && id == failProfileUid) return Future<T?>.error(StateError('offline'));
     return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
   }
 
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic>, String) map) async {
+    if (offlineWithCache && spec.cachePolicy == FirestoreCachePolicy.serverOnly) {
+      querySpecs.add(spec);
+      throw StateError('offline');
+    }
     final delayed = delayedQuery;
     if (delayed == null) return super.query(spec, map);
     querySpecs.add(spec);
@@ -1818,6 +1829,93 @@ void main() {
       expect(emitted.map((profile) => profile?.id), <String>['old-uid', 'new-uid']);
     });
 
+    test('a moved username still opens the new profile when its first read fails', () async {
+      await DurableJsonStore(
+        'public_profiles',
+      ).write('v2::__guest::ana', <String, Object?>{'id': 'old-uid', 'name': 'Old Ana', 'username': 'ana'});
+      client
+        ..docs['usernames'] = <String, Map<String, dynamic>>{
+          'ana': <String, dynamic>{'uid': 'new-uid'},
+        }
+        ..failProfileUid = 'new-uid';
+      final List<Object?> emitted = <Object?>[];
+      final StreamSubscription<PublicProfileEntity?> subscription = repo
+          .watchProfile('ana')
+          .listen((profile) => emitted.add(profile?.id), onError: (Object _) => emitted.add('error'));
+      addTearDown(subscription.cancel);
+
+      await client.waitForWatchers(1).timeout(const Duration(seconds: 2));
+      client.rows.add(<FakeDocRow>[
+        (id: 'new-uid', data: <String, dynamic>{'name': 'New Ana', 'username': 'ana'}),
+      ]);
+      await pumpEventQueue();
+
+      expect(emitted, <Object?>['old-uid', null, 'new-uid']);
+    });
+
+    test('an offline relation answer from the SDK cache is not saved as the list', () async {
+      Future<Result<RelationPage>> page({bool refresh = false}) =>
+          repo.fetchRelationPage(profileUid: 'P', kind: UserRelationKind.followers, refresh: refresh);
+      client
+        ..offlineWithCache = true
+        ..onQuery = _relationQuery(const <_Edge>[]);
+      expect((await page()).isSuccess, isFalse);
+
+      client
+        ..offlineWithCache = false
+        ..onQuery = _relationQuery(_relationEdges().take(5).toList());
+      expect((await page()).data!.users, hasLength(5));
+
+      client.offlineWithCache = true;
+      expect((await page(refresh: true)).isSuccess, isFalse);
+      expect((await page()).data!.users, hasLength(5));
+    });
+
+    test('an old relation page is refreshed from the server only, also after the clock went back', () async {
+      DateTime now = DateTime.utc(2027, 12);
+      PublicProfileRepositoryImpl open() => PublicProfileRepositoryImpl(client, blocks, clock: () => now);
+      Future<int> users(PublicProfileRepositoryImpl from) async =>
+          (await from.fetchRelationPage(profileUid: 'P', kind: UserRelationKind.followers)).data!.users.length;
+      Future<void> settle(PublicProfileRepositoryImpl of) async {
+        await pumpEventQueue();
+        await of.flushPendingSnapshotWrites();
+      }
+
+      client.onQuery = _relationQuery(_relationEdges().take(5).toList());
+      final PublicProfileRepositoryImpl first = open();
+      expect(await users(first), 5);
+      await settle(first);
+
+      now = DateTime.utc(2026, 12);
+      client.offlineWithCache = true;
+      final PublicProfileRepositoryImpl offline = open();
+      expect(await users(offline), 5);
+      await settle(offline);
+
+      client
+        ..offlineWithCache = false
+        ..onQuery = _relationQuery(_relationEdges().take(2).toList());
+      final PublicProfileRepositoryImpl online = open();
+      expect(await users(online), 5);
+      await settle(online);
+      expect(await users(online), 2);
+    });
+
+    test('an unblocked user comes back to a saved relation page at once', () async {
+      client.onQuery = _relationQuery(_relationEdges().take(5).toList());
+      blocks.completeInitial(<String>{'u01'});
+      Future<int> users(PublicProfileRepositoryImpl from) async =>
+          (await from.fetchRelationPage(profileUid: 'P', kind: UserRelationKind.followers)).data!.users.length;
+      expect(await users(repo), 4);
+      await repo.flushPendingSnapshotWrites();
+      final PublicProfileRepositoryImpl restarted = PublicProfileRepositoryImpl(client, blocks);
+      expect(await users(restarted), 4);
+
+      blocks.completeInitial(<String>{});
+      expect(await users(repo), 5);
+      expect(await users(restarted), 5);
+    });
+
     test('a relation refresh reads the server and reports a failure', () async {
       client.onQuery = _relationQuery(_relationEdges().take(5).toList());
       Future<Result<RelationPage>> page({bool refresh = false}) =>
@@ -1828,7 +1926,7 @@ void main() {
       expect((await page(refresh: true)).data!.users, hasLength(2));
       expect(
         client.querySpecs.lastWhere((spec) => spec.collection == 'profiles/P/followers').cachePolicy,
-        FirestoreCachePolicy.networkOnly,
+        FirestoreCachePolicy.serverOnly,
       );
 
       client.queryError = StateError('offline');
@@ -1873,6 +1971,63 @@ void main() {
 
       expect(await savedPages(), isEmpty);
       expect(client.invalidatedCollections, <String>['profiles/relation-viewer/following', 'profiles/u01/followers']);
+    });
+
+    test('a search of a relation list shows a follow made after the last search', () async {
+      app_state.prismUser = profileUser(id: 'relation-viewer');
+      final PublicProfileRepositoryImpl followRepo = PublicProfileRepositoryImpl(
+        client,
+        blocks,
+        setFollow: (_, _) async {},
+      );
+      bool followed = false;
+      client.onQuery = (spec) {
+        if (spec.collection == 'profiles') return _profileRows(spec);
+        return <FakeDocRow>[if (followed) (id: 'u01', data: const <String, dynamic>{})];
+      };
+      Future<bool> searchShowsFollowed() async => (await followRepo.searchUsersByUsername(
+        query: 'u01',
+        scopeUserIds: const <String>['u01', 'u02'],
+      )).data!.single.isFollowedByCurrentUser;
+      expect(await searchShowsFollowed(), isFalse);
+
+      followed = true;
+      await followRepo.follow(
+        currentUserId: 'relation-viewer',
+        currentUserEmail: '',
+        targetUserId: 'u01',
+        targetUserEmail: '',
+      );
+
+      expect(await searchShowsFollowed(), isTrue);
+      await followRepo.flushPendingSnapshotWrites();
+    });
+
+    test('a follow during the disk read of a relation page does not bring the old page back', () async {
+      app_state.prismUser = profileUser(id: 'relation-viewer');
+      client.onQuery = _relationQuery(_relationEdges().take(5).toList());
+      Future<Result<RelationPage>> page(PublicProfileRepositoryImpl from) =>
+          from.fetchRelationPage(profileUid: 'P', kind: UserRelationKind.followers);
+      await page(repo);
+      await repo.flushPendingSnapshotWrites();
+      client.onQuery = _relationQuery(_relationEdges().take(2).toList());
+      final PublicProfileRepositoryImpl restarted = PublicProfileRepositoryImpl(
+        client,
+        blocks,
+        setFollow: (_, _) async {},
+      );
+
+      final Future<Result<RelationPage>> loading = page(restarted);
+      await restarted.follow(
+        currentUserId: 'relation-viewer',
+        currentUserEmail: '',
+        targetUserId: 'u01',
+        targetUserEmail: '',
+      );
+      await loading;
+      await restarted.flushPendingSnapshotWrites();
+
+      expect((await page(restarted)).data!.users, hasLength(2));
     });
 
     test('fetchRelationPage caches page 0 in memory & disk with SWR and opens offline after restart', () async {

@@ -264,9 +264,13 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     return hit;
   }
 
-  void _putRelationPageCache(String key, RelationPage page) {
+  void _putRelationPageCache(String key, RelationPage page, Set<String> blockedUids) {
     _relationPageCache.remove(key);
-    _relationPageCache[key] = _CachedRelationPage(page: page, expiresAt: _clock().add(_relationPageCacheTtl));
+    _relationPageCache[key] = _CachedRelationPage(
+      page: page,
+      blockedUids: blockedUids,
+      expiresAt: _clock().add(_relationPageCacheTtl),
+    );
     if (_relationPageCache.length > _relationPageCacheSize) {
       _relationPageCache.remove(_relationPageCache.keys.first);
     }
@@ -489,15 +493,20 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
               _rememberProfile(value, resolved.profile!);
               _rememberProfile(uid, resolved.profile!);
             }
+            PublicProfileEntity? profile = resolved.profile;
             if (diskProfile != null && diskProfile.id != uid) {
               // The username belongs to someone else now, so the saved profile must leave the screen.
               baseProfile = null;
               lastPublished = null;
               unawaited(_deleteSnapshot(owner, key));
-              if (resolved.profile == null && _getProfileCache(owner, uid) == null) {
-                resolved = await _resolveProfile(uid) ?? resolved;
+              if (profile == null && _getProfileCache(owner, uid) == null) {
+                try {
+                  profile = (await _resolveProfile(uid))?.profile;
+                } catch (_) {
+                  // The live profile below still loads it.
+                }
                 if (cancelled || _snapshotOwner != owner) return;
-                if (resolved.profile == null) controller.add(null);
+                if (profile == null) controller.add(null);
               }
             }
             final _CachedProfile? byUidCache = _getProfileCache(owner, uid);
@@ -505,9 +514,9 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
               baseProfile = byUidCache.profile;
               if (byUidCache.isFollowed != null) isFollowed = byUidCache.isFollowed!;
               publishProfile();
-            } else if (resolved.profile != null) {
-              baseProfile = resolved.profile;
-              _putProfileCache(owner, uid, baseProfile!);
+            } else if (profile != null) {
+              baseProfile = profile;
+              _putProfileCache(owner, uid, profile);
               publishProfile();
             }
           }
@@ -927,6 +936,10 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     }
   }
 
+  /// A saved page has no user that was blocked when it was saved, so an unblock needs a new read.
+  static bool _missesUnblocked(Set<String> savedBlockedUids, BlockedCreators blocked) =>
+      blocked is KnownBlockedCreators && !blocked.uids.containsAll(savedBlockedUids);
+
   RelationPage _filterRelationPage(RelationPage page, BlockedCreators blocked) {
     if (blocked is! KnownBlockedCreators) return page;
     final List<UserSummaryEntity> filtered = page.users
@@ -951,7 +964,6 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     required UserRelationKind kind,
     required BlockedCreators blocked,
     RelationCursor? cursor,
-    bool refresh = false,
   }) async {
     final source = _relationSource(uid, kind, 'page');
     // The document id breaks createdAt ties, so a page boundary never repeats or skips an edge.
@@ -965,8 +977,9 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
         ],
         startAfterFieldValues: cursor == null ? null : <Object?>[cursor.createdAt, cursor.edgeId],
         limit: PublicProfileRepository.relationPageSize,
-        cachePolicy: refresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
-        dedupeWindowMs: refresh ? 0 : _profileReadDedupeMs,
+        // The first page is saved. Offline, any other policy can answer with a partial list from the SDK cache.
+        cachePolicy: cursor == null ? FirestoreCachePolicy.serverOnly : FirestoreCachePolicy.memoryFirst,
+        dedupeWindowMs: cursor == null ? 0 : _profileReadDedupeMs,
       ),
       (data, docId) => RelationCursor(createdAt: data['createdAt'], edgeId: docId),
     );
@@ -992,14 +1005,18 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     unawaited(() async {
       try {
         final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
-        if (blocked is UnknownBlockedCreators || _snapshotOwner != owner) return;
+        if (blocked is! KnownBlockedCreators || _snapshotOwner != owner) return;
         final RelationPage fresh = await _fetchRelationPageRemote(uid: uid, kind: kind, blocked: blocked);
         if (_snapshotOwner != owner || epoch != _followEpoch) return;
-        _putRelationPageCache(memKey, fresh);
+        _putRelationPageCache(memKey, fresh, blocked.uids);
         await _writeSnapshot(
           owner,
           diskKey,
-          PublicProfileSnapshotCodec.encodeRelationPage(fresh, cachedAtMs: _clock().millisecondsSinceEpoch),
+          PublicProfileSnapshotCodec.encodeRelationPage(
+            fresh,
+            cachedAtMs: _clock().millisecondsSinceEpoch,
+            blockedUids: blocked.uids,
+          ),
         );
       } catch (_) {
         // Offline or transient failure: keep serving the cached snapshot.
@@ -1026,38 +1043,36 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
       if (cursor == null && !refresh) {
         final _CachedRelationPage? memoryHit = _getRelationPageCache(memKey);
-        if (memoryHit != null) {
+        if (memoryHit != null && !_missesUnblocked(memoryHit.blockedUids, blocked)) {
           return Result.success(_filterRelationPage(memoryHit.page, blocked));
         }
         final CachedRelationPageSnapshot? diskHit = await _readSavedRelationPage(owner, diskKey);
-        if (diskHit != null && _snapshotOwner == owner) {
+        if (diskHit != null && _snapshotOwner == owner && !_missesUnblocked(diskHit.blockedUids, blocked)) {
           final RelationPage filtered = _filterRelationPage(diskHit.page, blocked);
-          final bool fresh =
-              _clock().millisecondsSinceEpoch - diskHit.cachedAtMs < _relationPageCacheTtl.inMilliseconds;
-          _putRelationPageCache(memKey, filtered);
+          final int ageMs = _clock().millisecondsSinceEpoch - diskHit.cachedAtMs;
+          final bool fresh = ageMs >= 0 && ageMs < _relationPageCacheTtl.inMilliseconds;
+          if (epoch == _followEpoch) _putRelationPageCache(memKey, diskHit.page, diskHit.blockedUids);
           if (!fresh && blocked is KnownBlockedCreators) {
             _revalidateRelationPageInBackground(owner: owner, uid: uid, kind: kind, memKey: memKey, diskKey: diskKey);
           }
           return Result.success(filtered);
         }
       }
-      if (blocked is UnknownBlockedCreators) {
+      if (blocked is! KnownBlockedCreators) {
         return Result.error(const ServerFailure('Unable to load blocked creators.'));
       }
-      final RelationPage page = await _fetchRelationPageRemote(
-        uid: uid,
-        kind: kind,
-        blocked: blocked,
-        cursor: cursor,
-        refresh: refresh,
-      );
+      final RelationPage page = await _fetchRelationPageRemote(uid: uid, kind: kind, blocked: blocked, cursor: cursor);
       if (cursor == null && _snapshotOwner == owner && epoch == _followEpoch) {
-        _putRelationPageCache(memKey, page);
+        _putRelationPageCache(memKey, page, blocked.uids);
         unawaited(
           _writeSnapshot(
             owner,
             diskKey,
-            PublicProfileSnapshotCodec.encodeRelationPage(page, cachedAtMs: _clock().millisecondsSinceEpoch),
+            PublicProfileSnapshotCodec.encodeRelationPage(
+              page,
+              cachedAtMs: _clock().millisecondsSinceEpoch,
+              blockedUids: blocked.uids,
+            ),
           ).catchError((Object _) {}),
         );
       }
@@ -1139,6 +1154,7 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
     _followEpoch++;
     final String owner = _snapshotOwner;
     _relationPageCache.removeWhere((key, _) => key.startsWith('$owner::'));
+    _relationSearchCache.removeWhere((key, _) => key.startsWith('$owner::'));
     // The follow callable writes on the server, so the client does not drop these reads by itself.
     _firestoreClient
       ..invalidateQueryCache(collection: FirebaseCollections.profileFollowing(viewer))
@@ -1396,9 +1412,10 @@ class _CachedRelationScope {
 }
 
 class _CachedRelationPage {
-  const _CachedRelationPage({required this.page, required this.expiresAt});
+  const _CachedRelationPage({required this.page, required this.blockedUids, required this.expiresAt});
 
   final RelationPage page;
+  final Set<String> blockedUids;
   final DateTime expiresAt;
 }
 

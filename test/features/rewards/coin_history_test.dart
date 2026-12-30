@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/coins/coin_transaction_entry.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
@@ -383,6 +384,20 @@ void main() {
       expect(find.text('-2'), findsOneWidget);
       expect(find.text('+5'), findsNothing);
       expect(tester.widget<PrismChip>(find.widgetWithText(PrismChip, 'Spent')).selected, isTrue);
+    });
+
+    testWidgets('a refresh under a filter keeps every row for the next open', (tester) async {
+      firestore.onQuery = (_) => <FakeDocRow>[_row(0, delta: -2), _row(1, delta: 5)];
+      await pumpPage(tester);
+      await tester.tap(find.widgetWithText(PrismChip, 'Spent'));
+      CoinsService.instance.balanceNotifier.value++;
+      await tester.pumpAndSettle();
+
+      final List<CoinTransactionEntry>? cached = CoinHistoryRepository.cachedRecent(
+        user: app_state.prismUser,
+        balance: CoinsService.instance.balanceNotifier.value,
+      );
+      expect(cached?.map((entry) => entry.delta), <int>[-2, 5]);
     });
 
     testWidgets('refresh resets pagination and a late older page cannot append or hide a newer refresh', (

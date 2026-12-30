@@ -11,7 +11,7 @@ import 'package:Prism/features/public_profile/domain/entities/user_summary_entit
 import 'package:Prism/features/public_profile/domain/repositories/public_profile_repository.dart';
 
 typedef PublicProfileSnapshotWall = ({WallDocDto doc, String? documentId});
-typedef CachedRelationPageSnapshot = ({RelationPage page, int cachedAtMs});
+typedef CachedRelationPageSnapshot = ({RelationPage page, int cachedAtMs, Set<String> blockedUids});
 
 class PublicProfileSnapshotCodec {
   const PublicProfileSnapshotCodec._();
@@ -49,11 +49,17 @@ class PublicProfileSnapshotCodec {
           )
           .toList(growable: false);
 
-  static Map<String, Object?> encodeRelationPage(RelationPage page, {required int cachedAtMs}) {
+  /// [blockedUids] are the users the viewer blocked at the time. The page leaves them out.
+  static Map<String, Object?> encodeRelationPage(
+    RelationPage page, {
+    required int cachedAtMs,
+    required Set<String> blockedUids,
+  }) {
     final RelationCursor? next = page.next;
     final Map<String, Object?> encoded = <String, Object?>{
       ...encodeSummaries(page.users, hasMore: next != null),
       'cachedAtMs': cachedAtMs,
+      'blockedUids': blockedUids.toList(growable: false),
     };
     if (next != null) {
       encoded['nextEdgeId'] = next.edgeId;
@@ -96,7 +102,12 @@ class PublicProfileSnapshotCodec {
         };
         next = RelationCursor(createdAt: createdAt, edgeId: rawEdgeId);
       }
-      return (page: RelationPage(users: users, next: next), cachedAtMs: cachedAtMs);
+      final Object? rawBlocked = record['blockedUids'];
+      return (
+        page: RelationPage(users: users, next: next),
+        cachedAtMs: cachedAtMs,
+        blockedUids: rawBlocked is List ? rawBlocked.whereType<String>().toSet() : const <String>{},
+      );
     } catch (_) {
       return null;
     }

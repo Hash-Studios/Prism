@@ -47,8 +47,11 @@ class PlaceRepository {
         cachePolicy: FirestoreCachePolicy.diskFirst,
         dedupeWindowMs: _latestCacheWindowMs,
       );
-      // After its end time a saved canvas can hide the final wall or the next open week, so ask the server.
-      if (canvas != null && !_clock().isBefore(canvas.endsAt)) {
+      if (canvas == null) {
+        // Offline, or before the first canvas was cached, an empty answer does not mean that there is no canvas.
+        canvas = await _queryLatest(cachePolicy: FirestoreCachePolicy.serverOnly, dedupeWindowMs: 0);
+      } else if (!_clock().isBefore(canvas.endsAt)) {
+        // After its end time a saved canvas can hide the final wall or the next open week, so ask the server.
         try {
           canvas = await _queryLatest(cachePolicy: FirestoreCachePolicy.networkOnly, dedupeWindowMs: 0);
         } catch (_) {

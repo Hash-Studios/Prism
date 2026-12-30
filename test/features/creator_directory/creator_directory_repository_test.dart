@@ -29,6 +29,9 @@ class _FakeFirestore extends Fake implements FirestoreClient {
   final List<String> following;
   final List<FirestoreQuerySpec> specs = <FirestoreQuerySpec>[];
   Object? queryError;
+
+  /// Offline, the SDK answers a normal query from its cache. Only a server read fails.
+  bool offlineWithCache = false;
   Completer<void>? gate;
 
   List<_Row> _rows(String collection) {
@@ -56,6 +59,7 @@ class _FakeFirestore extends Fake implements FirestoreClient {
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
     specs.add(spec);
     if (queryError != null) throw queryError!;
+    if (offlineWithCache && spec.cachePolicy == FirestoreCachePolicy.serverOnly) throw StateError('offline');
     await gate?.future;
     final List<_Row> rows = <_Row>[
       for (final _Row row in _rows(spec.collection))
@@ -488,6 +492,29 @@ void main() {
         expect(await uidsOf(open(serve(<String>['a', 'b']), blocks)), <String>['b']);
 
         expect(await uidsOf(open(serve(<String>['a', 'b']), blocks..uids = <String>{})), <String>['a', 'b']);
+      });
+
+      test('an offline refresh does not make an old page look new', () async {
+        expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
+        now = now.add(const Duration(minutes: 31));
+        final _FakeFirestore offline = serve(<String>['a', 'b'])..offlineWithCache = true;
+        expect(await uidsOf(open(offline)), <String>['a', 'b']);
+        await pumpEventQueue();
+        await snapshots.readAll();
+        now = now.add(const Duration(minutes: 1));
+
+        expect(await uidsOf(open(serve(<String>['c']))), <String>['a', 'b']);
+        await waitForSaved('c');
+      });
+
+      test('a page saved with a clock in the future is refreshed', () async {
+        now = now.add(const Duration(days: 365));
+        expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
+        await waitForSaved('b');
+        now = now.subtract(const Duration(days: 365));
+
+        expect(await uidsOf(open(serve(<String>['c']))), <String>['a', 'b']);
+        await waitForSaved('c');
       });
 
       test('an empty server answer removes the saved creators', () async {

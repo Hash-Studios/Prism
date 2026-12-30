@@ -13,6 +13,12 @@ class _SpecFirestore extends Fake implements FirestoreClient {
   final List<FirestoreQuerySpec> specs = <FirestoreQuerySpec>[];
   bool? lastPreferCacheFirst;
   Object? queryError;
+
+  /// Offline, the SDK answers a normal query from its cache, here an empty one. Only a server read fails.
+  bool offlineWithEmptyCache = false;
+
+  /// The memory cache holds an empty answer from before the first canvas.
+  bool emptyCache = false;
   Map<String, dynamic> rowData = <String, dynamic>{'status': 'frozen', 'startsAt': 1000, 'endsAt': 2000};
   String rowId = '2027-W01';
 
@@ -21,6 +27,12 @@ class _SpecFirestore extends Fake implements FirestoreClient {
     this.spec = spec;
     specs.add(spec);
     if (queryError != null) throw queryError!;
+    final bool server = spec.cachePolicy == FirestoreCachePolicy.serverOnly;
+    if (offlineWithEmptyCache) {
+      if (server) throw StateError('offline');
+      return <T>[];
+    }
+    if (emptyCache && !server) return <T>[];
     return <T>[map(rowData, rowId)];
   }
 
@@ -144,5 +156,38 @@ void main() {
 
     await repo.canvasForWeek('2027-W01');
     expect(firestore.lastPreferCacheFirst, isFalse);
+  });
+
+  test('latest does not take an empty cache answer as no canvas', () async {
+    final Directory tmpDir = await Directory.systemTemp.createTemp('prism-place-repo-test-');
+    addTearDown(() => tmpDir.delete(recursive: true));
+    final DurableJsonStore snapshots = DurableJsonStore('place_repo_test', directory: tmpDir);
+    final _SpecFirestore firestore = _SpecFirestore()
+      ..rowData = <String, dynamic>{'status': 'open', 'startsAt': 1000, 'endsAt': 2000}
+      ..emptyCache = true;
+    final PlaceRepository repo = PlaceRepository.withCaller(
+      firestore,
+      (_, _) async => null,
+      snapshots: snapshots,
+      clock: () => DateTime.fromMillisecondsSinceEpoch(1500),
+    );
+    expect((await repo.latest())?.weekKey, '2027-W01');
+    await snapshots.readAll();
+
+    firestore.offlineWithEmptyCache = true;
+    expect((await repo.latest())?.weekKey, '2027-W01');
+    await pumpEventQueue();
+    expect(await snapshots.readAll(), hasLength(1));
+  });
+
+  test('latest fails when offline with nothing saved, so Home can try again', () async {
+    final Directory tmpDir = await Directory.systemTemp.createTemp('prism-place-repo-test-');
+    addTearDown(() => tmpDir.delete(recursive: true));
+    final PlaceRepository repo = PlaceRepository.withCaller(
+      _SpecFirestore()..offlineWithEmptyCache = true,
+      (_, _) async => null,
+      snapshots: DurableJsonStore('place_repo_test', directory: tmpDir),
+    );
+    await expectLater(repo.latest(), throwsStateError);
   });
 }

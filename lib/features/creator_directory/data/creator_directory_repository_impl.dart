@@ -127,7 +127,8 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
             identical(_defaultPageCache[defaultKey], memoryBefore)) {
           _saveDefaultPageCache(defaultKey, page, blocked.uids);
         }
-        final bool isFresh = _clock().millisecondsSinceEpoch - diskHit.cachedAtMs < _diskSnapshotTtl.inMilliseconds;
+        final int ageMs = _clock().millisecondsSinceEpoch - diskHit.cachedAtMs;
+        final bool isFresh = ageMs >= 0 && ageMs < _diskSnapshotTtl.inMilliseconds;
         if (!isFresh) {
           _revalidatePageInBackground(viewer: viewer, category: category, limit: limit, diskKey: diskKey);
         }
@@ -226,7 +227,8 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
               ],
               orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'rank')],
               limit: limit,
-              cachePolicy: FirestoreCachePolicy.networkOnly,
+              // Offline, networkOnly answers from the SDK cache, and the old page would count as new.
+              cachePolicy: FirestoreCachePolicy.serverOnly,
             ),
             (data, docId) => CreatorDirectoryEntry.fromMap(data, docId),
           ),

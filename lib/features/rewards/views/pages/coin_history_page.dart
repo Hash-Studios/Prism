@@ -184,7 +184,7 @@ class _CoinHistoryPageState extends State<CoinHistoryPage> {
       if (!isCurrent()) return;
       if (first) {
         CoinHistoryRepository.cacheRecent(
-          _visible(fetched),
+          fetched,
           user: app_state.prismUser,
           balance: CoinsService.instance.balanceNotifier.value,
         );

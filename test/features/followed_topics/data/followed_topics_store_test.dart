@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/data/categories/category_definition.dart';
@@ -17,7 +18,10 @@ import '../../../support/in_memory_local_store.dart';
 import '../../../support/profile_user_fixture.dart';
 
 /// Fails every write while [failWrites] is true, so a test can break the save after the list has loaded.
-class _FailingWritesFirestore extends FakeFirestoreClient {
+class _FailingWritesFirestore extends FakeFirestoreClient implements FirestoreUnaryServerReader {
+  /// Offline, the SDK answers a normal read from its cache. Only a server read fails.
+  bool offlineWithCache = false;
+
   bool failWrites = false;
   Completer<void>? holdU1Session;
   Completer<void>? releaseU1Session;
@@ -25,6 +29,9 @@ class _FailingWritesFirestore extends FakeFirestoreClient {
   Completer<void>? releaseUnfollow;
   bool failUnfollow = false;
   bool failNews = false;
+
+  /// What the SDK disk cache still holds for the u1 session. Only a cache-first read returns it.
+  Map<String, dynamic>? diskSession;
   final List<String> operations = <String>[];
   final List<bool> preferCacheFirstCalls = <bool>[];
   String? holdMutationTag;
@@ -47,8 +54,25 @@ class _FailingWritesFirestore extends FakeFirestoreClient {
       holdU1Session = null;
       await releaseU1Session!.future;
     }
+    if (preferCacheFirst && collection == 'usersv2/u1/private' && diskSession != null) return map(diskSession!, id);
     return super.getById<T>(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
   }
+
+  @override
+  Future<T?> getByIdUnaryServer<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic> data, String docId) map, {
+    required String sourceTag,
+  }) => offlineWithCache
+      ? Future<T?>.error(StateError('offline'))
+      : getById<T>(collection, id, map, sourceTag: sourceTag);
+
+  @override
+  Future<List<T>> queryUnaryServer<T>(
+    FirestoreQuerySpec spec,
+    T Function(Map<String, dynamic> data, String docId) map,
+  ) => throw UnimplementedError();
 
   @override
   Future<T> runTransaction<T>(
@@ -115,6 +139,22 @@ class _TestTransaction implements FirestoreTransaction {
 
   @override
   void deleteDoc(String collection, String id) => firestore.docs[collection]?.remove(id);
+}
+
+class _GatedSeenLocalStore extends InMemoryLocalStore {
+  Completer<void>? seenStarted;
+  final Completer<void> releaseSeen = Completer<void>();
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    final Completer<void>? started = seenStarted;
+    if (started != null && key.startsWith('settings.followed_topics.seen.')) {
+      seenStarted = null;
+      started.complete();
+      await releaseSeen.future;
+    }
+    await super.set(key, value);
+  }
 }
 
 class _FailingSeenLocalStore extends InMemoryLocalStore {
@@ -416,6 +456,144 @@ void main() {
     expect(restarted.topics, <FollowedTopic>[pastel]);
   });
 
+  test('the first load asks the server, not an old list in the disk cache', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    final FollowedTopic dreamy = FollowedTopic.mood(WallMood.dreamy);
+    firestore.diskSession = <String, dynamic>{
+      'followedTopics': <String>[pastel.key],
+      'followedTopicsOffset': deviceOffset,
+    };
+    firestore.docs['usersv2/u1/private'] = <String, Map<String, dynamic>>{
+      'session': <String, dynamic>{
+        'followedTopics': <String>[pastel.key, dreamy.key],
+        'followedTopicsOffset': deviceOffset,
+      },
+    };
+
+    final FollowedTopicsStore store = newStore();
+    await store.ensureLoaded();
+    await store.refresh();
+
+    expect(store.topics, <FollowedTopic>[pastel, dreamy]);
+  });
+
+  test('a follow made while the second of two refreshes reads stays on screen', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    await newStore().ensureLoaded();
+    now = now.add(const Duration(minutes: 31));
+    final Completer<void> firstStarted = firestore.holdU1Session = Completer<void>();
+    final Completer<void> releaseFirst = firestore.releaseU1Session = Completer<void>();
+    final FollowedTopicsStore store = newStore();
+    final Future<void> loading = store.ensureLoaded();
+    await firstStarted.future;
+    // The app comes back to the front while the first read is still open.
+    final Future<void> resumed = store.refresh();
+    final Completer<void> secondStarted = firestore.holdU1Session = Completer<void>();
+    final Completer<void> releaseSecond = firestore.releaseU1Session = Completer<void>();
+    releaseFirst.complete();
+    await loading;
+    await secondStarted.future;
+
+    final Future<TopicFollowResult> following = store.follow(pastel);
+    await pumpEventQueue();
+    releaseSecond.complete();
+    await resumed;
+
+    expect(await following, TopicFollowResult.done);
+    expect(store.topics, <FollowedTopic>[pastel]);
+  });
+
+  test('a topic followed again is saved at the end, as on the server', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    final FollowedTopic dreamy = FollowedTopic.mood(WallMood.dreamy);
+    firestore.docs['usersv2/u1/private'] = <String, Map<String, dynamic>>{
+      'session': <String, dynamic>{
+        'followedTopics': <String>[pastel.key, dreamy.key],
+        'followedTopicsOffset': deviceOffset,
+      },
+    };
+    final FollowedTopicsStore store = newStore();
+    await store.ensureLoaded();
+    expect(await store.unfollow(pastel), isTrue);
+    firestore.docs['usersv2/u1/private']!['session'] = <String, dynamic>{
+      'followedTopics': <String>[dreamy.key],
+      'followedTopicsOffset': deviceOffset,
+    };
+    expect(await store.follow(pastel), TopicFollowResult.done);
+    expect(store.topics, <FollowedTopic>[dreamy, pastel]);
+    await pumpEventQueue();
+
+    final FollowedTopicsStore restarted = newStore();
+    await restarted.ensureLoaded();
+    expect(restarted.topics, <FollowedTopic>[dreamy, pastel]);
+  });
+
+  test('a failed follow made while the first load ends is not saved', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    final FollowedTopic dreamy = FollowedTopic.mood(WallMood.dreamy);
+    firestore.docs['usersv2/u1/private'] = <String, Map<String, dynamic>>{
+      'session': <String, dynamic>{
+        'followedTopics': <String>[pastel.key],
+        'followedTopicsOffset': deviceOffset,
+      },
+    };
+    final _GatedSeenLocalStore gated = _GatedSeenLocalStore();
+    settings = SettingsLocalDataSource(gated);
+    final Completer<void> started = gated.seenStarted = Completer<void>();
+    final FollowedTopicsStore store = newStore();
+    final Future<void> loading = store.ensureLoaded();
+    await started.future;
+    firestore
+      ..failWrites = true
+      ..holdMutationTag = 'followed_topics.follow'
+      ..mutationStarted = Completer<void>()
+      ..releaseMutation = Completer<void>();
+    final Future<TopicFollowResult> following = store.follow(dreamy);
+    await firestore.mutationStarted!.future;
+    gated.releaseSeen.complete();
+    await loading;
+    firestore.releaseMutation!.complete();
+    expect(await following, TopicFollowResult.failed);
+    await pumpEventQueue();
+
+    final FollowedTopicsStore restarted = newStore();
+    await restarted.ensureLoaded();
+    expect(restarted.topics, <FollowedTopic>[pastel]);
+  });
+
+  test('an offline refresh does not count as synced', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    await newStore().ensureLoaded();
+    now = now.add(const Duration(minutes: 31));
+    firestore.offlineWithCache = true;
+    final FollowedTopicsStore store = newStore();
+    await store.ensureLoaded();
+    expect(store.topics, isEmpty);
+
+    firestore
+      ..offlineWithCache = false
+      ..docs['usersv2/u1/private'] = <String, Map<String, dynamic>>{
+        'session': <String, dynamic>{
+          'followedTopics': <String>[pastel.key],
+          'followedTopicsOffset': deviceOffset,
+        },
+      };
+    await store.refresh();
+
+    expect(store.topics, <FollowedTopic>[pastel]);
+  });
+
+  test('a sync time in the future does not stop the refresh', () async {
+    now = now.add(const Duration(days: 365));
+    await newStore().ensureLoaded();
+    now = now.subtract(const Duration(days: 365));
+    firestore.operations.clear();
+
+    await newStore().ensureLoaded();
+
+    expect(firestore.operations, isNotEmpty);
+  });
+
   test('a failed news read keeps the dots and tries again on the next refresh', () async {
     final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
     firestore.docs['usersv2/u1/private'] = <String, Map<String, dynamic>>{
@@ -559,7 +737,7 @@ void main() {
     };
     final FollowedTopicsStore first = newStore();
     await first.ensureLoaded();
-    expect(firestore.preferCacheFirstCalls, <bool>[true, true]);
+    expect(firestore.preferCacheFirstCalls, <bool>[false, false]);
 
     // Cold restart on a fresh store instance with zero network reads within 30m TTL.
     firestore.operations.clear();
