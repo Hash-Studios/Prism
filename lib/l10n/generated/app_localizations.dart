@@ -12667,12 +12667,6 @@ abstract class AppLocalizations {
   /// **'Skip'**
   String get onboardingSkipLower;
 
-  /// No description provided for @onboardingTermsRequired.
-  ///
-  /// In en, this message translates to:
-  /// **'Please agree to the Terms and Privacy policy first.'**
-  String get onboardingTermsRequired;
-
   /// No description provided for @onboardingTryAgainLower.
   ///
   /// In en, this message translates to:

@@ -137,6 +137,23 @@ class OriginalAccessService {
     return value;
   }
 
+  /// True when an earlier attempt of this request started its retry deadline, so that attempt can have charged.
+  bool _hasDeadline(String owner, String id, OriginalAccessAction action) {
+    final key = _key(owner, id, action);
+    return (_pendingUntil[key] ?? _settings?.get<int?>('$key.until', hasDefault: true)) != null;
+  }
+
+  /// Nothing was sent, so a deadline that only this attempt started does not run on for the next one. The request id
+  /// stays in every case.
+  Future<Never> _cancel(String owner, String id, OriginalAccessAction action, {required bool hadDeadline}) async {
+    if (!hadDeadline) {
+      final key = _key(owner, id, action);
+      _pendingUntil.remove(key);
+      await _settings?.delete('$key.until');
+    }
+    throw const OriginalAccessCancelled();
+  }
+
   Future<void> complete({String? owner, required String wallpaperId, required OriginalAccessAction action}) async {
     final key = _key(owner ?? _owner(), wallpaperId, action);
     _pending.remove(key);
@@ -264,7 +281,12 @@ class OriginalAccessService {
     );
   }
 
-  Future<Map<String, String>> resolvePair(List<String> assetIds, {required int maxCoins}) async {
+  /// [isActive] is read last, right before the request that can charge. False throws and sends nothing.
+  Future<Map<String, String>> resolvePair(
+    List<String> assetIds, {
+    required int maxCoins,
+    bool Function()? isActive,
+  }) async {
     final owner = _owner();
     final local = <String, String>{};
     final remoteIds = <String>[];
@@ -288,11 +310,16 @@ class OriginalAccessService {
           wallpaperSource: WallpaperSource.prism,
           action: OriginalAccessAction.set,
           maxCoins: maxCoins,
+          isActive: isActive,
         ),
       };
     }
+    final bool hadDeadline = _hasDeadline(owner, _pairId(assetIds), OriginalAccessAction.set);
     final requestId = await _requestId(owner, _pairId(assetIds), OriginalAccessAction.set, null);
     if (owner != _owner()) throw StateError('Original access unavailable');
+    if (!(isActive?.call() ?? true)) {
+      await _cancel(owner, _pairId(assetIds), OriginalAccessAction.set, hadDeadline: hadDeadline);
+    }
     final reply = await _callForOperation(
       {
         'assets': [
@@ -459,9 +486,10 @@ class OriginalAccessService {
       final local = await _acquiredLocal(wallpaperId);
       if (local != null) return local;
     }
+    final bool hadDeadline = _hasDeadline(owner, key, action);
     final stableRequestId = await _requestId(owner, key, action, requestId, renewExpired: maxCoins == 0);
     if (_owner() != owner) throw StateError('Original access unavailable');
-    if (!(isActive?.call() ?? true)) throw const OriginalAccessCancelled();
+    if (!(isActive?.call() ?? true)) await _cancel(owner, key, action, hadDeadline: hadDeadline);
     final reply = await _callForOperation(
       {
         'assetId': wallpaperId,

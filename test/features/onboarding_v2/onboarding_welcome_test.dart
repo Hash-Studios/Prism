@@ -4,7 +4,6 @@ import 'package:Prism/features/onboarding_v2/src/views/pages/f0_auth_page.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_terms_row.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
-import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -23,24 +22,22 @@ void main() {
   int apple = 0;
   int browse = 0;
   int reviewer = 0;
-  bool? terms;
+  int agreed = 0;
 
   setUp(() {
     bloc = _MockOnboardingBloc();
     legalTap = TapGestureRecognizer();
     privacyTap = TapGestureRecognizer();
-    google = apple = browse = reviewer = 0;
-    terms = null;
+    google = apple = browse = reviewer = agreed = 0;
     when(() => bloc.state).thenReturn(OnboardingV2State.initial());
   });
 
   tearDown(() {
     legalTap.dispose();
     privacyTap.dispose();
-    toasts.overlayResolver = null;
   });
 
-  Future<void> pumpWelcome(WidgetTester tester, {required bool accepted, bool loading = false}) async {
+  Future<void> pumpWelcome(WidgetTester tester, {bool loading = false}) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -53,12 +50,10 @@ void main() {
         home: Scaffold(
           body: Builder(
             builder: (context) {
-              toasts.overlayResolver = () => Overlay.maybeOf(context);
               return BlocProvider<OnboardingV2Bloc>.value(
                 value: bloc,
                 child: F0AuthPage(
-                  termsAccepted: accepted,
-                  onTermsChanged: (value) => terms = value,
+                  onTermsAgreed: () => agreed++,
                   legalTap: legalTap,
                   privacyTap: privacyTap,
                   onGoogle: () => google++,
@@ -78,49 +73,88 @@ void main() {
   }
 
   testWidgets('the welcome step shows the pitch and the terms row', (tester) async {
-    final SemanticsHandle semantics = tester.ensureSemantics();
-    await pumpWelcome(tester, accepted: false);
+    await pumpWelcome(tester);
 
     expect(find.text('Your screen, reimagined.'), findsOneWidget);
     expect(find.text('Continue with Google'), findsOneWidget);
     expect(find.text('Continue with Apple'), findsNothing);
     expect(find.text('Browse without an account'), findsOneWidget);
-    expect(
-      tester.getSemantics(find.byType(OnboardingTermsRow)).label,
-      'By continuing you agree to the Terms and Privacy policy',
-    );
+    expect(find.text('By continuing you agree to the Terms and Privacy policy', findRichText: true), findsOneWidget);
+    expect(find.byIcon(Icons.check_rounded), findsNothing);
+  });
+
+  testWidgets('the first tap on a button agrees to the terms and goes on', (tester) async {
+    await pumpWelcome(tester);
+
+    await tester.tap(find.text('Continue with Google'));
+
+    expect((agreed, google), (1, 1));
+  });
+
+  testWidgets('a screen reader reaches and activates both links', (tester) async {
+    int legalTaps = 0;
+    int privacyTaps = 0;
+    legalTap.onTap = () => legalTaps++;
+    privacyTap.onTap = () => privacyTaps++;
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    await pumpWelcome(tester);
+
+    for (final String link in <String>['Terms', 'Privacy policy']) {
+      final SemanticsFinder node = find.semantics.byLabel(link);
+      expect(node, findsOne, reason: link);
+      tester.semantics.tap(node);
+    }
+    expect((legalTaps, privacyTaps), (1, 1));
     semantics.dispose();
   });
 
-  testWidgets('an unticked box blocks sign-in, shakes the row and says why', (tester) async {
-    await pumpWelcome(tester, accepted: false);
+  testWidgets('welcome page fits all locales at 320x568 with 2x text without overflow', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      for (final Locale locale in AppLocalizations.supportedLocales) {
+        tester.view.physicalSize = const Size(320, 568);
+        tester.view.devicePixelRatio = 1;
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: locale,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: prismLightThemes.first.theme,
+            home: MediaQuery(
+              data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+              child: Scaffold(
+                body: BlocProvider<OnboardingV2Bloc>.value(
+                  value: bloc,
+                  child: F0AuthPage(
+                    onTermsAgreed: () => agreed++,
+                    legalTap: legalTap,
+                    privacyTap: privacyTap,
+                    onGoogle: () => google++,
+                    onApple: () => apple++,
+                    onBrowse: () => browse++,
+                    onReviewer: () => reviewer++,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
 
-    await tester.tap(find.text('Continue with Google'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(google, 0);
-    expect(find.text('Please agree to the Terms and Privacy policy first.'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 8));
+        expect(tester.takeException(), isNull, reason: 'locale $locale');
+        expect(find.byType(OnboardingTermsRow), findsOneWidget, reason: 'locale $locale');
+      }
+    } finally {
+      tester.view.reset();
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
-  testWidgets('a ticked box lets the sign-in button through', (tester) async {
-    await pumpWelcome(tester, accepted: true);
-
-    await tester.tap(find.text('Continue with Google'));
-
-    expect(google, 1);
-  });
-
-  testWidgets('only a hold on the headline opens the reviewer sign-in, after the terms', (tester) async {
+  testWidgets('only a hold on the headline opens the reviewer sign-in', (tester) async {
     const String headline = 'Your screen, reimagined.';
-    await pumpWelcome(tester, accepted: false);
-    await tester.longPress(find.text(headline));
-    expect(reviewer, 0);
+    await pumpWelcome(tester);
     expect(find.textContaining('eviewer'), findsNothing);
-    await tester.pump(const Duration(seconds: 8));
-
-    await pumpWelcome(tester, accepted: true);
     await tester.tap(find.text(headline));
     await tester.tap(find.text('Continue with Google'));
     expect((reviewer, google), (0, 1));
@@ -129,35 +163,26 @@ void main() {
     expect((reviewer, google), (1, 1));
   });
 
-  testWidgets('tapping the terms row toggles the box', (tester) async {
-    await pumpWelcome(tester, accepted: false);
-
-    await tester.tapAt(tester.getTopLeft(find.byIcon(Icons.check_rounded)));
-
-    expect(terms, isTrue);
-  });
-
-  testWidgets('iOS adds Apple and guest browsing, both behind the same gate', (tester) async {
+  testWidgets('iOS adds Apple and guest browsing, and both agree to the terms', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
-      await pumpWelcome(tester, accepted: true);
+      await pumpWelcome(tester);
       expect(find.text('Continue with Apple'), findsOneWidget);
 
       await tester.tap(find.text('Continue with Apple'));
       await tester.tap(find.text('Browse without an account'));
 
-      expect(apple, 1);
-      expect(browse, 1);
+      expect((apple, browse, agreed), (1, 1, 2));
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
   });
 
   for (final TargetPlatform platform in <TargetPlatform>[TargetPlatform.android, TargetPlatform.iOS]) {
-    testWidgets('the terms box comes before every button on ${platform.name}', (tester) async {
+    testWidgets('the terms come before every button on ${platform.name}', (tester) async {
       debugDefaultTargetPlatformOverride = platform;
       try {
-        await pumpWelcome(tester, accepted: false);
+        await pumpWelcome(tester);
 
         final double termsBottom = tester.getBottomLeft(find.byType(OnboardingTermsRow)).dy;
         for (final String label in <String>[
@@ -173,10 +198,10 @@ void main() {
     });
   }
 
-  testWidgets('Android offers guest browsing once the terms are accepted', (tester) async {
+  testWidgets('Android offers guest browsing', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
-      await pumpWelcome(tester, accepted: true);
+      await pumpWelcome(tester);
       expect(find.text('Continue with Apple'), findsNothing);
 
       await tester.tap(find.text('Browse without an account'));
@@ -187,24 +212,8 @@ void main() {
     }
   });
 
-  testWidgets('guest browsing on iOS also needs the terms', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    try {
-      await pumpWelcome(tester, accepted: false);
-
-      await tester.tap(find.text('Browse without an account'));
-      await tester.pump();
-
-      expect(browse, 0);
-      expect(find.text('Please agree to the Terms and Privacy policy first.'), findsOneWidget);
-      await tester.pump(const Duration(seconds: 8));
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
-
   testWidgets('a running sign-in puts a spinner in the button and blocks a second tap', (tester) async {
-    await pumpWelcome(tester, accepted: true, loading: true);
+    await pumpWelcome(tester, loading: true);
 
     expect(find.byType(PrismSpinner), findsOneWidget);
     await tester.tap(find.byType(PrismSpinner));
@@ -214,7 +223,7 @@ void main() {
   testWidgets('a running sign-in also blocks guest browsing', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     try {
-      await pumpWelcome(tester, accepted: true, loading: true);
+      await pumpWelcome(tester, loading: true);
 
       final Finder guest = find.text('Browse without an account');
       final Rect atRest = tester.getRect(guest);

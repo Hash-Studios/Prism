@@ -246,8 +246,6 @@ void main() {
         ..registerSingleton<OnboardingV2Bloc>(bloc)
         ..registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
       await pump(tester, const OnboardingV2Shell());
-      await tester.tapAt(tester.getTopLeft(find.byIcon(Icons.check_rounded)));
-      await tester.pump();
       await tester.longPress(find.text('Your screen, reimagined.'));
       await settle(tester);
     }

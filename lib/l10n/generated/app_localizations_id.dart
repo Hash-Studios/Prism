@@ -8195,9 +8195,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get onboardingSkipLower => 'Lewati';
 
   @override
-  String get onboardingTermsRequired => 'Setujui Ketentuan dan Kebijakan Privasi terlebih dahulu.';
-
-  @override
   String get onboardingTryAgainLower => 'Coba lagi';
 
   @override

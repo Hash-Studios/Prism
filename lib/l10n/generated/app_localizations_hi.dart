@@ -8314,9 +8314,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get onboardingSkipLower => 'छोड़ें';
 
   @override
-  String get onboardingTermsRequired => 'कृपया पहले नियमों और गोपनीयता नीति से सहमत हों।';
-
-  @override
   String get onboardingTryAgainLower => 'फिर कोशिश करें';
 
   @override

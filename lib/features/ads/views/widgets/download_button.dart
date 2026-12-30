@@ -480,6 +480,11 @@ class _DownloadButtonState extends State<DownloadButton> {
       return;
     }
     if (_signInPending) return;
+    final String? tappedContentId = widget.contentId;
+    final WallpaperSource? tappedSource = widget.wallpaperSource;
+    final String tappedLink = widget.link?.trim() ?? '';
+    final WallDesktopVariant? tappedDesktop = widget.desktop;
+    final String? tappedSetKey = widget.set?.key;
     _signInPending = true;
     late final bool signedIn;
     try {
@@ -488,6 +493,13 @@ class _DownloadButtonState extends State<DownloadButton> {
       _signInPending = false;
     }
     if (!signedIn || !mounted) return;
+    final bool sameWall =
+        widget.contentId == tappedContentId &&
+        widget.wallpaperSource == tappedSource &&
+        widget.desktop == tappedDesktop &&
+        widget.set?.key == tappedSetKey &&
+        ((tappedContentId?.trim().isNotEmpty ?? false) || (widget.link?.trim() ?? '') == tappedLink);
+    if (!sameWall) return;
 
     final String link = widget.link?.trim() ?? '';
     if (link.isEmpty && widget.wallpaperSource != WallpaperSource.prism) {
@@ -845,6 +857,15 @@ class _DownloadButtonState extends State<DownloadButton> {
 
   bool _ownerStillMatches(_DownloadTap tap) => app_state.prismUser.loggedIn && tap.ownerId == app_state.prismUser.id;
 
+  bool _sameWall(_DownloadTap tap) =>
+      widget.contentId == tap.contentId &&
+      widget.wallpaperSource == tap.wallpaperSource &&
+      widget.desktop == tap.desktop &&
+      widget.set?.key == tap.set?.key &&
+      ((tap.contentId?.trim().isNotEmpty ?? false) || (widget.link?.trim() ?? '') == tap.link);
+
+  bool _tapActive(_DownloadTap tap) => mounted && _ownerStillMatches(tap) && _sameWall(tap);
+
   void _cancelAfterAccountSwitch() {
     _track(const DownloadResultEvent(result: 'cancelled', reason: 'account_changed', stage: 'gate'));
     if (mounted) toasts.error(context.l10n.economyDownloadAccountChanged);
@@ -986,7 +1007,7 @@ class _DownloadButtonState extends State<DownloadButton> {
       setDesktopCoins = desktopQuote.requiredCoins;
       serverRequiredCoins = phoneQuote.requiredCoins + desktopQuote.requiredCoins;
       serverBalance = desktopQuote.currentBalance;
-      if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
+      if (!_tapActive(_tap)) return CoinGateResult.cancelled;
       CoinsService.instance.applyServerBalance(desktopQuote.currentBalance, ownerId: _tap.ownerId);
     } else if (needPhoneQuote) {
       if (expectsFreeOriginal(
@@ -1008,13 +1029,13 @@ class _DownloadButtonState extends State<DownloadButton> {
             maxCoins: 0,
             desktop: _tap.desktop != null,
             desktopVersion: _tap.desktop?.version,
-            isActive: () => mounted && _ownerStillMatches(_tap),
+            isActive: () => _tapActive(_tap),
           );
           if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
         } on OriginalAccessCancelled {
           return CoinGateResult.cancelled;
         } on OriginalAccessInsufficientBalance catch (error) {
-          if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
+          if (!_tapActive(_tap)) return CoinGateResult.cancelled;
           phoneCoins = serverRequiredCoins = error.requiredCoins;
           serverBalance = error.currentBalance;
           CoinsService.instance.applyServerBalance(error.currentBalance, ownerId: _tap.ownerId);
@@ -1028,7 +1049,7 @@ class _DownloadButtonState extends State<DownloadButton> {
         );
         phoneCoins = serverRequiredCoins = quote.requiredCoins;
         serverBalance = quote.currentBalance;
-        if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
+        if (!_tapActive(_tap)) return CoinGateResult.cancelled;
         CoinsService.instance.applyServerBalance(quote.currentBalance, ownerId: _tap.ownerId);
       }
     } else if (setDesktop != null) {
@@ -1041,11 +1062,11 @@ class _DownloadButtonState extends State<DownloadButton> {
       setDesktopCoins = quote.requiredCoins;
       serverRequiredCoins = (serverRequiredCoins ?? 0) + quote.requiredCoins;
       serverBalance = quote.currentBalance;
-      if (!mounted || !_ownerStillMatches(_tap)) return CoinGateResult.cancelled;
+      if (!_tapActive(_tap)) return CoinGateResult.cancelled;
       CoinsService.instance.applyServerBalance(quote.currentBalance, ownerId: _tap.ownerId);
     }
     // The gate needs the page for its sheets. It cancels a closed page too, but reading its context would throw first.
-    if (!mounted) return CoinGateResult.cancelled;
+    if (!mounted || (_authorizedSource == null && !_sameWall(_tap))) return CoinGateResult.cancelled;
     final AppLocalizations l10n = _tap.l10n;
     return CoinGate.forContext(context).run(
       CoinGateSpec(
@@ -1079,6 +1100,7 @@ class _DownloadButtonState extends State<DownloadButton> {
                     maxCoins: setDesktop == null ? serverRequiredCoins : phoneCoins,
                     desktop: _tap.desktop != null,
                     desktopVersion: _tap.desktop?.version,
+                    isActive: () => _tapActive(_tap),
                   );
                   if (setDesktop != null) _authorizedDesktop = await _resolveSetDesktop(setDesktop, setDesktopCoins);
                   return CoinMutationResult(
@@ -1119,7 +1141,8 @@ class _DownloadButtonState extends State<DownloadButton> {
         precheckBalance: !originalAccess && !_downloadIsFree(_tap.isPremiumContent),
         repromptOnNudgeSpendInsufficient: false,
         onPaid: (String txId) => _paidTxId = txId,
-        isMounted: () => mounted && _ownerStillMatches(_tap),
+        isMounted: () =>
+            (_authorizedSource != null || _paidTxId != null) ? mounted && _ownerStillMatches(_tap) : _tapActive(_tap),
         perform: !originalAccess
             ? _performDownload
             : () async {

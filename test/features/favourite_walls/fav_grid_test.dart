@@ -606,6 +606,46 @@ void main() {
       await settle(tester);
     }
 
+    testWidgets('a set that ends late closes only its own selection', (tester) async {
+      createToolsBloc(<FavouriteWallEntity>[prismFav('a'), prismFav('b')]);
+      await pumpLoaded(tester);
+      await selectWithHold(tester, find.byType(FavouriteTileImage).first);
+      await tester.pump();
+      final SetWallpaperButton first = tester.widget<SetWallpaperButton>(find.byType(SetWallpaperButton));
+
+      await tester.tap(find.byType(FavouriteTileImage).last);
+      await tester.tap(find.byType(FavouriteTileImage).first);
+      await tester.pump();
+      final SetWallpaperButton second = tester.widget<SetWallpaperButton>(find.byType(SetWallpaperButton));
+      expect(second.wallpaperId, isNot(first.wallpaperId));
+      first.onSet!();
+      await tester.pump();
+      expect(find.byType(SetWallpaperButton), findsOneWidget);
+
+      second.onSet!();
+      await tester.pump();
+      expect(find.byType(SetWallpaperButton), findsNothing);
+    });
+
+    testWidgets('a remove that ends after the grid is gone does not use its selection', (tester) async {
+      createToolsBloc(<FavouriteWallEntity>[prismFav('a'), prismFav('b')]);
+      final Completer<Result<bool>> removing = Completer<Result<bool>>();
+      when(() => clearUseCase(any())).thenAnswer((_) => removing.future);
+      await pumpLoaded(tester);
+      await selectWithHold(tester, find.byType(FavouriteTileImage).first);
+      await tester.pump();
+      await tester.tap(find.bySemanticsLabel('Remove from favourites'));
+      await tester.pump();
+
+      await tester.pumpWidget(const SizedBox());
+      removing.complete(Result.success(true));
+      await tester.pump();
+      await tester.pump();
+
+      verify(() => clearUseCase(any())).called(1);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('selecting one favourite and tapping Set opens the Set screen', (tester) async {
       final List<SetScreenRequest> opened = <SetScreenRequest>[];
       final original = SetWallpaperFlow.screenOpener;

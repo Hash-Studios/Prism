@@ -78,6 +78,11 @@ class _PushedOnboardingRouter extends RootStackRouter {
   ];
 }
 
+class _FailingSetLocalStore extends InMemoryLocalStore {
+  @override
+  Future<void> set(String key, Object? value) => Future<void>.error(StateError('disk full'));
+}
+
 class _FakeUrlLauncher extends UrlLauncherPlatform {
   final List<String> launched = <String>[];
 
@@ -190,12 +195,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   }
 
-  /// Ticks the terms box. The check icon sits at the start of the row, away from the two links.
-  Future<void> tickTerms(WidgetTester tester) async {
-    await tester.tapAt(tester.getTopLeft(find.byIcon(Icons.check_rounded)));
-    await tester.pump();
-  }
-
   /// Lets the toast timer run out so no timer outlives the test.
   Future<void> settleToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 2));
 
@@ -219,32 +218,46 @@ void main() {
       expect(urlLauncher.launched, <String>[OnboardingV2Config.termsUrl, OnboardingV2Config.privacyUrl]);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-    testWidgets('ticking the checkbox records terms_accepted once', (tester) async {
+    testWidgets('the first button records the agreement once', (tester) async {
       await pumpShell(tester, OnboardingV2State.initial());
+      expect(settings.get<bool>(OnboardingV2Config.termsAcceptedKey, defaultValue: false), isFalse);
 
-      await tickTerms(tester);
-
-      expect(analytics.events.map((e) => e.eventName), <String>['terms_accepted']);
-      expect(settings.get<bool>(OnboardingV2Config.termsAcceptedKey, defaultValue: false), isTrue);
-
-      await tickTerms(tester);
-
-      expect(analytics.events.map((e) => e.eventName), <String>['terms_accepted']);
-    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
-
-    testWidgets('the blocked button tells the user to accept the Terms and Privacy policy', (tester) async {
-      await pumpShell(tester, OnboardingV2State.initial());
-
-      await tester.tap(find.text('Continue with Google'), warnIfMissed: false);
+      await tester.tap(find.text('Browse without an account'));
+      await tester.tap(find.text('Browse without an account'));
       await tester.pump();
 
-      expect(toasts, <String>['Please agree to the Terms and Privacy policy first.']);
-      await settleToasts(tester);
+      expect(analytics.events.where((e) => e.eventName == 'terms_accepted'), hasLength(1));
+      expect(analytics.events.first.eventName, 'terms_accepted');
+      expect(settings.get<bool>(OnboardingV2Config.termsAcceptedKey, defaultValue: false), isTrue);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-    testWidgets('Android starts the guest path after the terms are accepted', (tester) async {
+    testWidgets('a failed settings write still records terms_accepted only once without throwing', (tester) async {
+      await getIt.unregister<SettingsLocalDataSource>();
+      final _FailingSetLocalStore failingStore = _FailingSetLocalStore();
+      settings = SettingsLocalDataSource(failingStore);
+      getIt.registerSingleton<SettingsLocalDataSource>(settings);
       await pumpShell(tester, OnboardingV2State.initial());
-      await tickTerms(tester);
+
+      await tester.tap(find.text('Browse without an account'));
+      await tester.tap(find.text('Browse without an account'));
+      await tester.pump();
+
+      expect(analytics.events.where((e) => e.eventName == 'terms_accepted'), hasLength(1));
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('a phone that already accepted the terms does not record terms_accepted again', (tester) async {
+      await settings.set(OnboardingV2Config.termsAcceptedKey, true);
+      await pumpShell(tester, OnboardingV2State.initial());
+
+      await tester.tap(find.text('Browse without an account'));
+      await tester.pump();
+
+      expect(analytics.events.where((e) => e.eventName == 'terms_accepted'), isEmpty);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('Android starts the guest path', (tester) async {
+      await pumpShell(tester, OnboardingV2State.initial());
 
       await tester.tap(find.text('Browse without an account'));
       await tester.pump();

@@ -8280,9 +8280,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get onboardingSkipLower => 'Überspringen';
 
   @override
-  String get onboardingTermsRequired => 'Bitte stimme zuerst den Nutzungsbedingungen und der Datenschutzerklärung zu.';
-
-  @override
   String get onboardingTryAgainLower => 'Erneut versuchen';
 
   @override

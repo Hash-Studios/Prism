@@ -169,8 +169,7 @@ void main() {
                 return BlocProvider<OnboardingV2Bloc>.value(
                   value: bloc,
                   child: F0AuthPage(
-                    termsAccepted: true,
-                    onTermsChanged: (_) {},
+                    onTermsAgreed: () {},
                     legalTap: legalTap,
                     privacyTap: privacyTap,
                     onGoogle: () {},
