@@ -250,7 +250,9 @@ class _DownloadsBodyState extends State<DownloadsBody> {
     });
   }
 
-  void _exitSelection() => setState(_selected.clear);
+  void _exitSelection() {
+    if (mounted) setState(_selected.clear);
+  }
 
   void _openFile(File file, String heroTag) {
     PrismHaptics.tap();
