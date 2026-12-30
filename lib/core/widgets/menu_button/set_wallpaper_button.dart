@@ -221,7 +221,7 @@ class SetWallpaperFlow {
       choice = SetWallpaperChoice(saved);
       usedDefault = target == null;
     }
-    if (!context.mounted) return null;
+    if (!context.mounted || !_isSignedInOwner(owner)) return null;
     String? authorizedUrl;
     String? authorizedOriginalUrl;
     // Consent and the colour variation run once, on Adjust or on Set, whichever comes first.
@@ -280,6 +280,10 @@ class SetWallpaperFlow {
       return source;
     }
 
+    // A colour variation sets a rendered copy, so the picture itself is not what Set will use.
+    if (choice == null && prepareAuthorized == null) {
+      unawaited(WallpaperService.prewarm(url, wallpaperId: wallpaperId, wallpaperSource: wallpaperSource));
+    }
     choice ??= await openScreen(
       context,
       SetScreenRequest(

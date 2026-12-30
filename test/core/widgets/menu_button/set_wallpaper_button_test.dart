@@ -82,6 +82,7 @@ class _Client implements WallpaperClient {
 
   /// Per target overrides, for a half that fails.
   Object? capabilitiesError;
+  Future<aw.WallpaperCapabilities> Function()? capabilitiesProbe;
   final Map<aw.WallpaperTarget, aw.WallpaperOperationStatus> statusFor =
       <aw.WallpaperTarget, aw.WallpaperOperationStatus>{};
   String? errorCode;
@@ -90,6 +91,8 @@ class _Client implements WallpaperClient {
 
   @override
   Future<aw.WallpaperCapabilities> getCapabilities() async {
+    final Future<aw.WallpaperCapabilities> Function()? probe = capabilitiesProbe;
+    if (probe != null) return probe();
     final Object? error = capabilitiesError;
     if (error != null) throw error;
     return capabilities;
@@ -947,6 +950,87 @@ void main() {
     expect(client.requests.single.scaleMode, aw.WallpaperScaleMode.centerCrop);
     expect(analytics.events.whereType<SetWallEvent>().single.result, BinaryResultValue.success);
     await tester.pumpAndSettle(const Duration(seconds: 2));
+  });
+
+  testWidgets('opening the Set screen prepares the picture, except when Set will use a rendered copy', (tester) async {
+    final List<String?> prepared = <String?>[];
+    aw.AsyncWallpaper.debugSetClient(_Client());
+    aw.AsyncWallpaper.debugSetPrewarmHandler((request) async {
+      prepared.add(request.source.filePath);
+      return true;
+    });
+    await pumpButton(tester);
+    await openSetScreen(tester);
+    expect(prepared, <String>[wallFilePath]);
+    await setOn(tester, WallpaperTarget.home);
+    expect(prepared, hasLength(1));
+
+    prepared.clear();
+    await pumpButton(tester, prepareAuthorized: (source) async => source);
+    await openSetScreen(tester);
+    expect(setScreen, findsOneWidget);
+    expect(prepared, isEmpty);
+  });
+
+  testWidgets('a set without the Set screen does not prepare the picture first', (tester) async {
+    final List<aw.StaticWallpaperRequest> prepared = <aw.StaticWallpaperRequest>[];
+    final _Client client = _Client();
+    aw.AsyncWallpaper.debugSetClient(client);
+    aw.AsyncWallpaper.debugSetPrewarmHandler((request) async {
+      prepared.add(request);
+      return true;
+    });
+    await pumpButton(tester, target: WallpaperTarget.lock);
+    await tester.tap(find.bySemanticsLabel(RegExp('^${l10n.coreSetWallpaper}')));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(client.requests, hasLength(1));
+    expect(prepared, isEmpty);
+  });
+
+  testWidgets('Set tapped before prewarm finishes still applies without waiting on prewarm', (tester) async {
+    final Completer<bool> prewarmGate = Completer<bool>();
+    final List<String?> prepared = <String?>[];
+    final _Client client = _Client();
+    aw.AsyncWallpaper.debugSetClient(client);
+    aw.AsyncWallpaper.debugSetPrewarmHandler((request) {
+      prepared.add(request.source.filePath);
+      return prewarmGate.future;
+    });
+    await pumpButton(tester);
+    await openSetScreen(tester);
+    expect(prepared, <String>[wallFilePath]);
+
+    await setOn(tester, WallpaperTarget.home);
+    expect(client.requests.single.source.filePath, wallFilePath);
+    expect(client.requests.single.target, aw.WallpaperTarget.home);
+
+    prewarmGate.complete(true);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('account change while checking saved default support stops before prewarm and Set screen', (
+    tester,
+  ) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'lock');
+    final List<String?> prepared = <String?>[];
+    final Completer<aw.WallpaperCapabilities> capGate = Completer<aw.WallpaperCapabilities>();
+    final _Client client = _Client()..capabilitiesProbe = () => capGate.future;
+    aw.AsyncWallpaper.debugSetClient(client);
+    aw.AsyncWallpaper.debugSetPrewarmHandler((request) async {
+      prepared.add(request.source.filePath);
+      return true;
+    });
+    await pumpButton(tester);
+
+    await tester.tap(find.bySemanticsLabel(l10n.coreSetWallpaperOn(l10n.coreLockScreen)));
+    await tester.pump();
+    app_state.prismUser = profileUser(id: 'other-user');
+    capGate.complete(const aw.WallpaperCapabilities(supportsStaticWallpaper: true, supportsHomeWallpaper: true));
+    await tester.pumpAndSettle();
+
+    expect(setScreen, findsNothing);
+    expect(prepared, isEmpty);
+    expect(client.requests, isEmpty);
   });
 
   const List<(WallpaperTarget, aw.WallpaperTarget)> targetCases = <(WallpaperTarget, aw.WallpaperTarget)>[
