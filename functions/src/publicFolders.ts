@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import {randomUUID} from "node:crypto";
 import {onDocumentWritten} from "firebase-functions/v2/firestore";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {db, CALLABLE_REGIONS, readDailyCount, REGION, str, utcDateString, ADMIN_CALLABLE} from "./common";
 import {isAdminCaller} from "./adminConfig";
 import {buildPushGallery, isPreviewUrl, type GalleryDeps} from "./pushGallery";
@@ -533,7 +534,7 @@ async function countDaily(tx: admin.firestore.Transaction, ref: admin.firestore.
 export const setFolderPublic = onCall(
   {region: CALLABLE_REGIONS, cors: true, secrets: r2Secrets, memory: "512MiB"},
   async (request: CallableRequest<{folderId?: unknown; public?: unknown}>): Promise<{public: boolean}> => {
-    const uid = request.auth?.uid;
+    const uid = accountUid(request.auth);
     if (!uid) throw new HttpsError("unauthenticated", "Sign in to share folders.");
     const folderId = folderIdFrom(request.data?.folderId);
     const makePublic = request.data?.public;
@@ -567,7 +568,7 @@ export const setFolderPublic = onCall(
 export const setFolderFollow = onCall(
   {region: CALLABLE_REGIONS, cors: true},
   async (request: CallableRequest<{folderId?: unknown; following?: unknown}>): Promise<{following: boolean}> => {
-    const uid = request.auth?.uid;
+    const uid = accountUid(request.auth);
     if (!uid) throw new HttpsError("unauthenticated", "Sign in to follow folders.");
     const folderId = folderIdFrom(request.data?.folderId);
     const follow = request.data?.following;

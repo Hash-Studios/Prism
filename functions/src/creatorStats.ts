@@ -3,6 +3,7 @@ import {FieldPath, FieldValue, Timestamp} from "firebase-admin/firestore";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {logger} from "firebase-functions/v2";
+import {accountUid} from "./callerAccount";
 import {db, CALLABLE_REGIONS, REGION, str} from "./common";
 import {normalizeId} from "./viewStats";
 import {notificationCopyPayload} from "./notificationCatalog";
@@ -289,7 +290,7 @@ export async function readCreatorStats(uid: string, input: unknown, now = Date.n
 }
 export const getCreatorStats = onCall(
   {region: CALLABLE_REGIONS, cors: true, timeoutSeconds: 120},
-  async (request: CallableRequest<unknown>) => readCreatorStats(request.auth?.uid ?? "", request.data),
+  async (request: CallableRequest<unknown>) => readCreatorStats(accountUid(request.auth) ?? "", request.data),
 );
 export async function deliverCreatorWeek(uid: string, now: number): Promise<boolean> {
   const week = isoWeek(weekStart(now) - 7 * 86400000);

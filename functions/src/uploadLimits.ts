@@ -1,4 +1,5 @@
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {CALLABLE_REGIONS, db, int, str} from "./common";
 import {canSellWalls} from "./creatorWalls";
 import {weeklyUploadsUsed} from "./githubContent";
@@ -42,7 +43,7 @@ export const getUploadLimits = onCall(
   async (
     request: CallableRequest<{rejectedDocId?: unknown; seller?: unknown} | null>,
   ): Promise<UploadLimitsResponse> => {
-    const uid = str(request.auth?.uid);
+    const uid = str(accountUid(request.auth));
     if (!uid) throw new HttpsError("unauthenticated", "You must be signed in.");
     const data = request.data && typeof request.data === "object" && !Array.isArray(request.data) ? request.data : {};
     const rejectedDocId = data.rejectedDocId;

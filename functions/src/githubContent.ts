@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import {createHash, randomUUID} from "node:crypto";
 import {defineSecret} from "firebase-functions/params";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {isAdminCaller} from "./adminConfig";
 import {db, readDailyCount, CALLABLE_REGIONS, utcDateString} from "./common";
 import {deleteRetainedUpload, FIREBASE_STORAGE_REPO, ownedAssetStorageEnabled, ownedThumbnailUrl, retainUpload, stored,
@@ -632,7 +633,7 @@ export async function verifyGithubUpload(repo: string, path: string, sha: string
 export const githubPutFile = onCall(
   {...CALLABLE_OPTIONS, secrets: [githubToken, ...r2Secrets], timeoutSeconds: 120, memory: "512MiB", concurrency: 1, maxInstances: 2},
   async (request: CallableRequest<GithubContentData>) => {
-    const callerUid = request.auth?.uid;
+    const callerUid = accountUid(request.auth);
     if (!callerUid) throw new HttpsError("unauthenticated", "Sign in to upload files.");
     const rawSha = request.data?.sha;
     if (rawSha != null) throw new HttpsError("invalid-argument", "Overwrites are not allowed.");
@@ -781,7 +782,7 @@ export const githubPutFile = onCall(
 export const githubDeleteFile = onCall(
   {...CALLABLE_OPTIONS, secrets: [githubToken, ...r2Secrets], timeoutSeconds: 60},
   async (request: CallableRequest<GithubContentData>) => {
-    const callerUid = request.auth?.uid;
+    const callerUid = accountUid(request.auth);
     if (!callerUid) throw new HttpsError("unauthenticated", "Sign in to delete files.");
     const isAdmin = await isAdminCaller(request.auth);
     const data = request.data ?? {};

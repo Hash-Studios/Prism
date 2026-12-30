@@ -96,7 +96,7 @@ async function fetchClassification(): Promise<string[]> {
 export const resolveOriginalAccess = onCall({region: CALLABLE_REGIONS, cors: true, secrets: r2Secrets},
   async (request: CallableRequest<Input>) => {
     const uid = request.auth?.uid;
-    if (!uid || request.auth?.token.firebase?.sign_in_provider === "anonymous") {
+    if (!uid) {
       throw new HttpsError("unauthenticated", "Sign in to access originals.");
     }
     const {assetId, action, assets, requestId, mode = "acquire", maxCoins, variant} = request.data ?? {};

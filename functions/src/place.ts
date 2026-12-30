@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
+import {accountUid} from "./callerAccount";
 import {ADMIN_CALLABLE, db, int, str, US_REGION} from "./common";
 import {isAdminCaller} from "./adminConfig";
 import {isValidRequestId} from "./coinsCallables";
@@ -152,7 +153,7 @@ export const placeIo = {
 };
 
 function signedInUid(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid?.trim() ?? "";
+  const uid = accountUid(request.auth)?.trim() ?? "";
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to use Prism Place.");
   return uid;
 }

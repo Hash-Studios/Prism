@@ -36,6 +36,12 @@ test("a username that another profile holds gets a short suffix from the uid", a
   assert.equal(store.get("usersv2/first")?.username, "JohnSmith");
 });
 
+test("a nameless account takes no username", async (t) => {
+  const store = installFakeDb(t, {"usersv2/phone": {id: "phone", nameless: true, username: "user"}});
+  assert.deepEqual(await create(store, "phone"), {id: "phone", nameless: true, username: "user"});
+  assert.deepEqual([...store.keys()], ["usersv2/phone"]);
+});
+
 test("a longer suffix is used when the short one is taken too", async (t) => {
   const store = installFakeDb(t, {
     "usersv2/first": {username: "John", usernameLower: "john"},

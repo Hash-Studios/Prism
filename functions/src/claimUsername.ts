@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {logger} from "firebase-functions/v2";
+import {accountUid} from "./callerAccount";
 import {db, CALLABLE_REGIONS} from "./common";
 import {usernameLowerOf} from "./usernameLower";
 
@@ -96,7 +97,7 @@ export const claimUsername = onCall(
     cors: true,
   },
   async (request: CallableRequest<{username?: string; initial?: boolean}>): Promise<{username: string; usernameLower: string}> => {
-    const uid = request.auth?.uid;
+    const uid = accountUid(request.auth);
     if (!uid) throw new HttpsError("unauthenticated", "Sign in to choose a username.");
     if (request.data?.initial !== undefined && typeof request.data.initial !== "boolean") {
       throw new HttpsError("invalid-argument", "initial must be a boolean.");

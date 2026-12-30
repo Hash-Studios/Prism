@@ -112,6 +112,21 @@ test("profile projection keeps exactly the allowlisted fields", async (t) => {
   });
 });
 
+test("a nameless account gets no public profile, from the trigger or a direct sync", async (t) => {
+  const observed = {reads: 0, writes: 0};
+  const user = {id: "phone", nameless: true, coins: 5};
+  const store = installFakeDb(t, {"usersv2/phone": user}, observed);
+
+  await projectUserProfile.run({
+    params: {uid: "phone"},
+    data: {before: {exists: false, data: () => undefined}, after: {exists: true, data: () => user}},
+  } as unknown as Parameters<typeof projectUserProfile.run>[0]);
+  assert.deepEqual(observed, {reads: 0, writes: 0});
+
+  assert.equal(await syncPublicProfile("phone"), false);
+  assert.deepEqual([...store.keys()], ["usersv2/phone"]);
+});
+
 test("profile projection skips the write when the public fields did not change", async (t) => {
   const store = installFakeDb(t, {
     "usersv2/alice": {name: "Alice", coins: 5, lastAppOpenAt: 9},

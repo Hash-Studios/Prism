@@ -288,6 +288,10 @@ class SetWallpaperFlow {
       return source;
     }
 
+    // A colour variation sets a rendered copy, so the picture itself is not what Set will use.
+    if (choice == null && prepareAuthorized == null) {
+      unawaited(WallpaperService.prewarm(url, wallpaperId: wallpaperId, wallpaperSource: wallpaperSource));
+    }
     choice ??= await openScreen(
       context,
       SetScreenRequest(

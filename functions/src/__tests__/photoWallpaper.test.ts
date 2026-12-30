@@ -5,7 +5,7 @@ import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import sharp from "sharp";
 import {db} from "../common";
-import {ECONOMY_CONFIG_DOC, resetEconomyCache} from "../economy";
+import {DEFAULT_ECONOMY, ECONOMY_CONFIG_DOC, resetEconomyCache} from "../economy";
 import {
   createPhotoWallpaper,
   failPhotoJob,
@@ -120,14 +120,12 @@ function mockDeps(t: TestContext, opts: {falStatus?: number; deleteStatus?: numb
   return {calls, stored, counts, fal: () => calls.filter((c) => c.url.startsWith("https://fal.run/"))};
 }
 
-test("no auth and anonymous auth are refused before any charge", async (t) => {
+test("a caller with no session is refused before any charge", async (t) => {
   const store = installFakeDb(t, {"usersv2/u1": {coins: 200}});
   const deps = mockDeps(t);
   const data = await extendData();
   await assert.rejects(() => createPhotoWallpaper.run({data} as unknown as
     Parameters<typeof createPhotoWallpaper.run>[0]), {code: "unauthenticated"});
-  await assert.rejects(() => run(data, {uid: "a", token: {firebase: {sign_in_provider: "anonymous"}}}),
-    {code: "unauthenticated"});
   assert.equal(store.get("usersv2/u1")?.coins, 200);
   assert.equal(coinTxCount(store), 0);
   assert.equal(deps.fal().length, 0);
@@ -1436,11 +1434,17 @@ test("lookup refuses a mismatched stored owner without revealing or changing tha
   assert.deepEqual(deps.calls, []);
 });
 
-test("lookup needs a signed-in, non-anonymous user and a valid requestId", async (t) => {
+test("a nameless account pays with its own coins", async (t) => {
+  const store = installFakeDb(t, {"usersv2/phone": {coins: 200, nameless: true}});
+  mockDeps(t);
+  const result = await run(await extendData(), {uid: "phone", token: {firebase: {sign_in_provider: "anonymous", identities: {}}}});
+  assert.equal((result as Succeeded).state, "succeeded");
+  assert.equal(store.get("usersv2/phone")?.coins, 200 - DEFAULT_ECONOMY.spend.photoExtend);
+});
+
+test("lookup needs a session and a valid requestId", async (t) => {
   installFakeDb(t);
   await assert.rejects(() => lookup({requestId: "req-00000001"}, null), {code: "unauthenticated"});
-  await assert.rejects(() => lookup({requestId: "req-00000001"},
-    {uid: "a", token: {firebase: {sign_in_provider: "anonymous"}}}), {code: "unauthenticated"});
   await assert.rejects(() => lookup({requestId: "x"}), {code: "invalid-argument"});
 });
 

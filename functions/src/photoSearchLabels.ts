@@ -1,6 +1,7 @@
 import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {isValidRequestId} from "./coinsCallables";
 import {CALLABLE_REGIONS, db, readDailyCount, utcDateString} from "./common";
 import {DEFAULT_CATEGORY, detectLabelsInImage, mapLabelsToCategory} from "./wallCategory";
@@ -57,8 +58,8 @@ function isPendingClaim(slot: Slot | undefined, claim: Claim): boolean {
  * retry of a request that stopped while it was running, so a user never gets more than 20 Vision calls a day.
  */
 export const photoSearchLabels = onCall({region: CALLABLE_REGIONS, timeoutSeconds: 60}, async (request) => {
-  const uid = request.auth?.uid;
-  if (!uid || request.auth?.token.firebase?.sign_in_provider === "anonymous") {
+  const uid = accountUid(request.auth);
+  if (!uid) {
     throw new HttpsError("unauthenticated", "Sign in to search by photo.");
   }
   const requestId = request.data?.requestId;

@@ -519,6 +519,28 @@ test("a stale sign-in is refused before anything is read or deleted", async (t) 
   assert.deepEqual([...log], []);
 });
 
+test("a nameless account can be deleted at any time, because it cannot sign in again", async (t) => {
+  const log = fake(t);
+  const old = Math.floor(Date.now() / 1000) - 90 * 86_400;
+  await deleteAccount.run({auth: {uid: "u1", token: {auth_time: old,
+    firebase: {sign_in_provider: "anonymous", identities: {}}}}, data: {}} as unknown as
+    Parameters<typeof deleteAccount.run>[0]);
+  assert.ok(log.includes("auth"));
+});
+
+test("an old nameless token cannot delete an account that has signed in since", async (t) => {
+  const log = fake(t);
+  t.mock.method(admin.auth(), "getUser", async () => ({uid: "u1", email: "sam@example.com", emailVerified: true,
+    providerData: [{providerId: "google.com"}]}));
+  const old = Math.floor(Date.now() / 1000) - 90 * 86_400;
+  await assert.rejects(async () => {
+    await deleteAccount.run({auth: {uid: "u1", token: {auth_time: old,
+      firebase: {sign_in_provider: "anonymous", identities: {}}}}, data: {}} as unknown as
+      Parameters<typeof deleteAccount.run>[0]);
+  }, {code: "failed-precondition", message: "requires-recent-login"});
+  assert.deepEqual([...log], []);
+});
+
 test("a sign-in with no auth_time is refused", async (t) => {
   const log = fake(t);
   await assert.rejects(async () => {

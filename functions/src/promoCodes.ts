@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import {createHash, randomBytes} from "node:crypto";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {isAdminCaller} from "./adminConfig";
 import {isValidRequestId} from "./coinsCallables";
 import {CALLABLE_REGIONS, coinTransactionDoc, db, int, str, ADMIN_CALLABLE} from "./common";
@@ -209,9 +210,9 @@ async function promoAccountCreatedMs(uid: string): Promise<number> {
 export const redeemCode = onCall(
   CALLABLE_OPTIONS,
   async (request: CallableRequest<{code?: unknown; requestId?: unknown; platform?: unknown}>): Promise<RedeemResponse> => {
-    const uid = str(request.auth?.uid);
+    const uid = str(accountUid(request.auth));
     const token = request.auth?.token;
-    if (!uid || token?.firebase?.sign_in_provider === "anonymous" || token?.email_verified !== true) {
+    if (!uid || token?.email_verified !== true) {
       throw new HttpsError("unauthenticated", "Sign in to redeem a code.");
     }
     const requestId = request.data?.requestId;

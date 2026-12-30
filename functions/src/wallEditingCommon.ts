@@ -2,6 +2,7 @@ import * as admin from "firebase-admin";
 import {createHash} from "node:crypto";
 import {HttpsError, type CallableRequest} from "firebase-functions/v2/https";
 import {db} from "./common";
+import {accountUid} from "./callerAccount";
 import {verifiedUidForEmail} from "./authoredContentUid";
 
 export const digest = (text: string | Buffer): string => createHash("sha256").update(text).digest("hex");
@@ -26,8 +27,9 @@ export function revisionOf(snapshot: admin.firestore.DocumentSnapshot): string {
   return digest(`${timestampKey(snapshot.createTime)}|${timestampKey(snapshot.updateTime)}`);
 }
 export function signedIn(request: CallableRequest<unknown>): string {
-  if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Sign in to edit uploads.");
-  return request.auth.uid;
+  const uid = accountUid(request.auth);
+  if (!uid) throw new HttpsError("unauthenticated", "Sign in to edit uploads.");
+  return uid;
 }
 export async function openAccount(tx: admin.firestore.Transaction, uid: string): Promise<admin.firestore.DocumentData> {
   const [user, barrier] = await Promise.all([

@@ -3,6 +3,7 @@ import {createHmac, timingSafeEqual} from "node:crypto";
 import {defineBoolean, defineSecret} from "firebase-functions/params";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, onRequest, type CallableRequest} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {isAdminCaller} from "./adminConfig";
 import {coinTransactionDoc, db, US_REGION} from "./common";
 import {type CoinPackDef, loadCoinPacks} from "./economy";
@@ -337,8 +338,8 @@ export const verifyCoinPurchase = onCall(
   // The app calls us-central1 only (lib/core/constants/app_functions.dart), and asia-south1 has no CPU budget left.
   {region: US_REGION, cors: true, maxInstances: 2, secrets: [revenueCatSecret]},
   async (request: CallableRequest<{transactionId?: unknown}>) => {
-    const uid = request.auth?.uid;
-    if (!uid || request.auth?.token.firebase?.sign_in_provider === "anonymous") {
+    const uid = accountUid(request.auth);
+    if (!uid) {
       throw new HttpsError("unauthenticated", "Sign in to buy coins.");
     }
     const transactionId = request.data?.transactionId;

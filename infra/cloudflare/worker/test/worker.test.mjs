@@ -2024,6 +2024,19 @@ test('anonymous users and tokens without a sign-in provider get 403 for the free
   assert.equal(stats.firestore ?? 0, 0);
 });
 
+test('an account that linked Google gets the free trial even when its token still says anonymous', async () => {
+  const env = chargedEnv(aiKv(5), new AiQuotaCoordinator({ storage: new MemoryStorage() }));
+  const restore = mockFal({ firestore: () => chargeDoc() });
+  try {
+    const linked = { sign_in_provider: 'anonymous', identities: { 'google.com': ['1'] } };
+    assert.equal((await postGeneration(env, { freeTrial: true }, await makeToken({ sub: 'linked', firebase: linked }))).status, 200);
+    const nameless = { sign_in_provider: 'anonymous', identities: {} };
+    assert.equal((await postGeneration(env, { freeTrial: true }, await makeToken({ sub: 'phone', firebase: nameless }))).status, 403);
+  } finally {
+    restore();
+  }
+});
+
 test('anonymous users keep paid generations', async () => {
   const env = chargedEnv(aiKv(5), new AiQuotaCoordinator({ storage: new MemoryStorage() }));
   const token = await makeToken({ sub: 'alice', firebase: { sign_in_provider: 'anonymous' } });

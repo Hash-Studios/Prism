@@ -14,7 +14,8 @@ export const onUserCreated = onDocumentCreated(
   },
   async (event) => {
     const data = event.data?.data();
-    if (!data) return;
+    // A nameless account has no public identity. It gets a username when the person signs in.
+    if (!data || data.nameless === true) return;
     const candidate = data.usernameCandidate ?? data.username;
     if (typeof candidate !== "string" || !candidate.trim()) {
       if (typeof data.name === "string") await event.data?.ref.update({nameLower: usernameLowerOf(data.name)});

@@ -3,6 +3,7 @@ import {PHOTO_SEARCH_RATE} from "./photoSearchLabels";
 import {removeChallengeVotesForAccount} from "./weeklyChallenges";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {logger} from "firebase-functions/v2";
+import {isNameless} from "./callerAccount";
 import {db, CALLABLE_REGIONS, str} from "./common";
 import {closeCreatorProgressForDeletion} from "./creatorProgressDeletion";
 import {verifiedEmailForUid} from "./wallAuthor";
@@ -126,6 +127,18 @@ async function releaseUsernames(uid: string): Promise<void> {
   }
 }
 
+/** True when Firebase Auth lists Google, Apple, email or another real sign-in for the account. */
+async function hasSignedIn(uid: string): Promise<boolean> {
+  try {
+    const providers = (await admin.auth().getUser(uid)).providerData ?? [];
+    return providers.some((provider) => !!provider.providerId && provider.providerId !== "anonymous");
+  } catch (err) {
+    // Already gone: an earlier call removed the auth user, and this one finishes the rest.
+    if ((err as {code?: string}).code === "auth/user-not-found") return false;
+    throw err;
+  }
+}
+
 /**
  * Every step before the auth deletion can run again: deletes of missing docs succeed, the email used to find
  * draft setups is read before the profile is anonymized, and any failed delete throws before the profile is
@@ -137,7 +150,10 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
 
   const authTimeS = request.auth?.token?.auth_time;
   const nowS = Date.now() / 1000;
-  if (typeof authTimeS !== "number" || nowS - authTimeS > RECENT_LOGIN_WINDOW_S) {
+  // A nameless account has nothing to sign in with again. Only the phone that made it can delete it.
+  // The token can be an hour older than a sign-in, so Firebase Auth has the last word on whether one happened.
+  const nameless = isNameless(request.auth) && !(await hasSignedIn(callerUid));
+  if (!nameless && (typeof authTimeS !== "number" || nowS - authTimeS > RECENT_LOGIN_WINDOW_S)) {
     throw new HttpsError("failed-precondition", "requires-recent-login");
   }
 

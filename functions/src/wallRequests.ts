@@ -4,6 +4,7 @@ import * as admin from "firebase-admin";
 import {createHash} from "node:crypto";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
+import {accountUid} from "./callerAccount";
 import {isAdminCaller} from "./adminConfig";
 import {db, CALLABLE_REGIONS, findUserByEmail, readDailyCount, str, utcDateString, ADMIN_CALLABLE} from "./common";
 import {notificationCopyPayload} from "./notificationCatalog";
@@ -626,7 +627,7 @@ export async function removeWallRequestsForAccount(uid: string): Promise<void> {
 }
 
 function signedIn(request: CallableRequest<unknown>): string {
-  const uid = request.auth?.uid;
+  const uid = accountUid(request.auth);
   if (!uid) throw new HttpsError("unauthenticated", "Sign in to request walls.");
   return uid;
 }
