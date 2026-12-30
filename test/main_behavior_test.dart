@@ -199,6 +199,16 @@ void main() {
     expect(source, contains('startAds: () => ensureAdsSdkInitialized('));
   });
 
+  test('startup marks a stored guest entitlement as due before it wipes the stored premium', () {
+    final String source = File('lib/main.dart').readAsStringSync();
+    final int mark = source.indexOf(
+      'if (hadStoredPremium) await PurchasesService.instance.keepCheckingGuestEntitlement()',
+    );
+    final int wipe = source.indexOf('..premium = false');
+    expect(mark, isNonNegative);
+    expect(wipe, greaterThan(mark));
+  });
+
   test('startAdsAfterOnboarding defers past first-paint and skips when cancelled', () async {
     expect(adsStartupDelay, const Duration(seconds: 9));
     final List<Duration> waited = <Duration>[];

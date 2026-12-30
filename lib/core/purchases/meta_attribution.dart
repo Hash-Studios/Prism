@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/purchases/meta_ads_flag.dart';
-import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/env/env.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
 import 'package:Prism/logger/logger.dart';
@@ -52,7 +51,7 @@ class MetaAttribution {
     DateTime Function() now = DateTime.now,
     void Function(MetaGate gate)? reportGate,
     SettingsLocalDataSource? Function()? settings,
-    String Function()? userIdProvider,
+    Future<String> Function()? customerId,
   }) : _flagEnabled = flagEnabled,
        _configured = configured,
        _tracking = tracking,
@@ -66,7 +65,7 @@ class MetaAttribution {
        _now = now,
        _reportGate = reportGate ?? _ignoreGate,
        _settings = settings,
-       _userIdProvider = userIdProvider;
+       _customerId = customerId;
 
   static void _ignoreGate(MetaGate gate) {}
 
@@ -75,8 +74,6 @@ class MetaAttribution {
     final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
     return settings.isOpen ? settings : null;
   }
-
-  static String _defaultUserId() => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
 
   static final bool _ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -93,7 +90,7 @@ class MetaAttribution {
     collectDeviceIdentifiers: Purchases.collectDeviceIdentifiers,
     reportGate: _platformReportGate,
     settings: _defaultSettings,
-    userIdProvider: _defaultUserId,
+    customerId: () => Purchases.appUserID,
   );
 
   /// Request removal of every ID that can qualify a customer for Meta delivery.
@@ -113,7 +110,9 @@ class MetaAttribution {
   final DateTime Function() _now;
   final void Function(MetaGate gate) _reportGate;
   final SettingsLocalDataSource? Function()? _settings;
-  final String Function()? _userIdProvider;
+
+  /// The current RevenueCat customer. Each logout makes a new anonymous one, so an account ID cannot stand in for it.
+  final Future<String> Function()? _customerId;
 
   /// Meta's own session timeout: a return within it is the same session, not a new app open.
   static const Duration _sessionTimeout = Duration(seconds: 60);
@@ -130,7 +129,6 @@ class MetaAttribution {
   bool _recheck = false;
   Future<void>? _tagging;
   bool _tagAgain = false;
-  String? _requestedUserId;
   String _anonymousId = '';
 
   /// The gate once it is final. It does not change for the rest of the process: iOS ends the app when the user
@@ -177,8 +175,7 @@ class MetaAttribution {
   /// Tags the current RevenueCat customer. PurchasesService runs it after configure and after each account change.
   ///
   /// Pending calls share the consent decision. A switch during a write needs another pass for the latest customer.
-  Future<void> tagCustomer({String? userId}) {
-    if (userId != null) _requestedUserId = userId;
+  Future<void> tagCustomer() {
     final Future<void>? running = _tagging;
     if (running != null) {
       if (_gate.isCompleted) _tagAgain = true;
@@ -198,28 +195,39 @@ class MetaAttribution {
     }
   }
 
-  String _clearedKeyForCurrentUser() {
-    final String raw = (_requestedUserId ?? _userIdProvider?.call() ?? '').trim();
-    return '$_clearedMarkerPrefix${raw.isEmpty ? 'guest' : raw}';
+  /// Null when the customer is unknown. Then no marker is read or written, and the clear always runs.
+  Future<String?> _clearedKeyForCurrentCustomer() async {
+    final Future<String> Function()? customerId = _customerId;
+    if (customerId == null) return null;
+    try {
+      final String id = (await customerId()).trim();
+      return id.isEmpty ? null : '$_clearedMarkerPrefix$id';
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _tagOnce() async {
     final MetaGate gate = await _gate.future;
     final SettingsLocalDataSource? settings = _settings?.call();
-    final String clearedKey = _clearedKeyForCurrentUser();
+    final String? clearedKey = await _clearedKeyForCurrentCustomer();
+    final bool marked =
+        settings != null &&
+        settings.isOpen &&
+        clearedKey != null &&
+        settings.get<bool>(clearedKey, defaultValue: false);
     if (gate == MetaGate.allowed) {
+      // Before the identifiers go out, so a run that stops halfway cannot leave them set and marked as cleared.
+      if (marked) await _safely('reset the cleared marker', () => settings.delete(clearedKey));
       final String id = _anonymousId;
       if (id.isNotEmpty) await _safely('set the Meta anonymous ID', () => _setFBAnonymousID(id));
       await _safely('collect device identifiers', _collectDeviceIdentifiers);
-      if (settings != null && settings.isOpen && settings.get<bool>(clearedKey, defaultValue: false)) {
-        unawaited(settings.delete(clearedKey).catchError((Object _) {}));
-      }
     } else if (gate.refused) {
-      if (settings != null && settings.isOpen && settings.get<bool>(clearedKey, defaultValue: false)) {
-        return;
-      }
+      if (marked) return;
       final bool cleared = await _safely('clear the Meta identifiers', () => _setAttributes(_clearedKeys));
-      if (cleared && settings != null && settings.isOpen) {
+      if (!cleared || settings == null || clearedKey == null) return;
+      // An account switch during the write sends the clear to the new customer, so this one is not marked.
+      if (await _clearedKeyForCurrentCustomer() == clearedKey && settings.isOpen) {
         unawaited(settings.set(clearedKey, true).catchError((Object _) {}));
       }
     }

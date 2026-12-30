@@ -200,9 +200,7 @@ class PurchasesService {
 
   /// Attribution is best effort: a failure must never block purchases.
   void _startAttributionTagging() {
-    final String ownerKey = _configuredUserId;
-    final Future<void> Function() tagCall =
-        _tagAttributionOverride ?? () => _tagAdAttribution(ownerKey: ownerKey, settings: _settings);
+    final Future<void> Function() tagCall = _tagAttributionOverride ?? () => _tagAdAttribution(settings: _settings);
     unawaited(
       Future<void>(tagCall).catchError((Object error, StackTrace stackTrace) {
         logger.w('RevenueCat attribution tagging failed.', error: error, stackTrace: stackTrace);
@@ -214,8 +212,8 @@ class PurchasesService {
   /// campaign and keyword. Standard attribution needs no ATT answer, so this does not wait for one. The SDK posts the
   /// token once for each customer, so an account switch gets it too. The Firebase app instance id lets RevenueCat's
   /// Google Analytics events join this install's Firebase events. Meta tagging waits for its own gate and never throws.
-  static Future<void> _tagAdAttribution({required String ownerKey, SettingsLocalDataSource? settings}) {
-    unawaited(MetaAttribution.instance.tagCustomer(userId: ownerKey));
+  static Future<void> _tagAdAttribution({SettingsLocalDataSource? settings}) {
+    unawaited(MetaAttribution.instance.tagCustomer());
     return tagAdAttribution(
       isIOS: Platform.isIOS,
       enableAdServices: Purchases.enableAdServicesAttributionTokenCollection,
@@ -223,13 +221,13 @@ class PurchasesService {
       appInstanceId: FirebaseAnalyticsProvider.appInstanceId,
       setFirebaseAppInstanceId: Purchases.setFirebaseAppInstanceId,
       settings: settings,
-      ownerKey: ownerKey,
+      customerId: () => Purchases.appUserID,
     );
   }
 
   /// Startup configures RevenueCat after the first frame while Firebase may still be starting, so the instance id
   /// waits for Firebase. Reading it earlier throws, and this customer would never get it. Persists the last tagged
-  /// instance id per user so cold starts skip redundant subscriber-attribute POSTs.
+  /// instance id per RevenueCat customer so cold starts skip redundant subscriber-attribute POSTs.
   @visibleForTesting
   static Future<void> tagAdAttribution({
     required bool isIOS,
@@ -238,19 +236,24 @@ class PurchasesService {
     required Future<String?> Function() appInstanceId,
     required Future<void> Function(String id) setFirebaseAppInstanceId,
     SettingsLocalDataSource? settings,
-    String ownerKey = '',
+    Future<String> Function()? customerId,
   }) async {
     if (isIOS) await enableAdServices();
     if (!await firebaseReady()) return;
     final String instanceId = (await appInstanceId())?.trim() ?? '';
     if (instanceId.isEmpty) return;
-    final String normalizedOwner = ownerKey.trim().isEmpty ? 'guest' : ownerKey.trim();
-    final String storageKey = '$_firebaseInstanceIdTaggedPrefix$normalizedOwner';
-    if (settings != null && settings.isOpen && settings.get<String>(storageKey, defaultValue: '') == instanceId) {
+    final String customer = (await customerId?.call())?.trim() ?? '';
+    final String storageKey = '$_firebaseInstanceIdTaggedPrefix$customer';
+    if (customer.isNotEmpty &&
+        settings != null &&
+        settings.isOpen &&
+        settings.get<String>(storageKey, defaultValue: '') == instanceId) {
       return;
     }
     await setFirebaseAppInstanceId(instanceId);
-    if (settings != null && settings.isOpen) {
+    if (customer.isEmpty || settings == null) return;
+    // The SDK tags whoever is current, so an account switch during the write leaves this customer unmarked.
+    if ((await customerId?.call())?.trim() == customer && settings.isOpen) {
       unawaited(settings.set(storageKey, instanceId).catchError((Object _) {}));
     }
   }
@@ -298,6 +301,16 @@ class PurchasesService {
   /// True when this install previously saw an active store entitlement while anonymous (iOS 5.1.1(v)),
   /// so cold start still restores it automatically instead of waiting for a paywall/restore tap.
   bool hasKnownGuestEntitlement() => _settings?.get<bool>(_guestHasEntitlementKey, defaultValue: false) ?? false;
+
+  /// Startup calls this before it wipes a signed-out user's stored premium. Only a RevenueCat answer clears it, so a
+  /// check that fails or never finishes runs again on the next launch.
+  Future<void> keepCheckingGuestEntitlement() async {
+    try {
+      await _settings?.set(_guestHasEntitlementKey, true);
+    } catch (error, stackTrace) {
+      logger.w('Could not save the guest entitlement marker.', error: error, stackTrace: stackTrace);
+    }
+  }
 
   /// Configures RevenueCat after the first frame so startup is not blocked.
   /// No-op if already configured, if API key is empty, or for an anonymous guest with no known store entitlement

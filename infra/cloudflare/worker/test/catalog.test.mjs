@@ -1229,6 +1229,27 @@ test('preview image streams the wallpaperPreview derivative and falls back to th
   assert.equal(h.state.previewCalls.length, 1, 'the function was not called for G1');
 });
 
+test('preview forwards the card width under its own cache key and ignores any other width', async (t) => {
+  const h = setup(t);
+  const widths = () => h.state.previewCalls.map((url) => new URL(url).searchParams.get('w'));
+  const load = async (query) => {
+    const response = await h.get(`/api/catalog/preview/W1.jpg${query}`);
+    await response.arrayBuffer();
+    await h.flush();
+    assert.equal(response.status, 200);
+  };
+
+  await load('');
+  await load('?w=600&fmt=webp');
+  assert.deepEqual(widths(), [null, '600'], 'the card does not reuse the full-size entry');
+
+  await load('?w=600&fmt=webp');
+  await load('?w=601');
+  await load('?w=600x');
+  await load('?w=');
+  assert.deepEqual(widths(), [null, '600'], 'a repeat and every other width are cache hits');
+});
+
 test('preview stale refresh reuses the live check read and refreshes the cache', async (t) => {
   const clock = stubClock(t);
   const h = setup(t);

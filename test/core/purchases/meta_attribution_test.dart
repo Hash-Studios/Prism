@@ -216,10 +216,11 @@ void main() {
     expect(eea.rcCalls, <String>[_cleared]);
   });
 
-  test('persisted attribution-cleared marker skips redundant RevenueCat clear POSTs per user', () async {
+  test('persisted attribution-cleared marker skips redundant RevenueCat clear POSTs per customer', () async {
     final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
     final List<String> clears = <String>[];
     bool failClear = true;
+    String customer = 'u1';
 
     MetaAttribution makeRefused() => MetaAttribution(
       flagEnabled: () async => true,
@@ -236,31 +237,34 @@ void main() {
       },
       collectDeviceIdentifiers: () async {},
       settings: () => settings,
+      customerId: () async => customer,
     );
 
     // Failed clear must not persist the marker so a later launch retries.
     final MetaAttribution failedRun = makeRefused();
     await failedRun.start();
-    await failedRun.tagCustomer(userId: 'u1');
+    await failedRun.tagCustomer();
     expect(clears, hasLength(1));
 
     // Successful clear persists the marker for u1.
     failClear = false;
     final MetaAttribution firstSuccess = makeRefused();
     await firstSuccess.start();
-    await firstSuccess.tagCustomer(userId: 'u1');
+    await firstSuccess.tagCustomer();
     expect(clears, hasLength(2));
 
     // Subsequent cold launch for u1 skips redundant RevenueCat setAttributes POST.
     final MetaAttribution nextLaunch = makeRefused();
     await nextLaunch.start();
-    await nextLaunch.tagCustomer(userId: 'u1');
+    await nextLaunch.tagCustomer();
     expect(clears, hasLength(2));
 
     // A different account still gets cleared once.
-    await nextLaunch.tagCustomer(userId: 'u2');
-    await nextLaunch.tagCustomer(userId: 'u2');
+    customer = 'u2';
+    await nextLaunch.tagCustomer();
+    await nextLaunch.tagCustomer();
     expect(clears, hasLength(3));
+    customer = 'u1';
 
     // If tracking is later allowed for u1, the cleared marker resets so a future refusal clears again.
     final MetaAttribution allowedRun = MetaAttribution(
@@ -275,14 +279,47 @@ void main() {
       setAttributes: (Map<String, String> _) async {},
       collectDeviceIdentifiers: () async {},
       settings: () => settings,
+      customerId: () async => customer,
     );
     await allowedRun.start();
-    await allowedRun.tagCustomer(userId: 'u1');
+    await allowedRun.tagCustomer();
 
     final MetaAttribution refusedAgain = makeRefused();
     await refusedAgain.start();
-    await refusedAgain.tagCustomer(userId: 'u1');
+    await refusedAgain.tagCustomer();
     expect(clears, hasLength(4));
+  });
+
+  test('an account switch during the clear leaves the first customer unmarked', () async {
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    final List<String> cleared = <String>[];
+    String customer = 'u1';
+    bool switchDuringClear = true;
+    final MetaAttribution meta = MetaAttribution(
+      flagEnabled: () async => true,
+      configured: () => true,
+      tracking: () async => false,
+      adIdAllowed: () async => true,
+      consentNotRequired: () async => true,
+      activateSdk: () async => 'anon',
+      logAppOpen: () async {},
+      setFBAnonymousID: (String _) async {},
+      setAttributes: (Map<String, String> _) async {
+        if (switchDuringClear) customer = 'u2';
+        switchDuringClear = false;
+        cleared.add(customer);
+      },
+      collectDeviceIdentifiers: () async {},
+      settings: () => settings,
+      customerId: () async => customer,
+    );
+    await meta.start();
+    await meta.tagCustomer();
+    expect(cleared, <String>['u2']);
+
+    customer = 'u1';
+    await meta.tagCustomer();
+    expect(cleared, <String>['u2', 'u1']);
   });
 
   test('a failed clear never escapes', () async {

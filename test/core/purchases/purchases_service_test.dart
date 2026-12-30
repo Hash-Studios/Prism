@@ -522,35 +522,100 @@ void main() {
     expect(await tag(isIOS: false, firebase: Completer<bool>()..complete(false)), isEmpty);
   });
 
-  test('ad attribution persists tagged Firebase App Instance ID per user and skips cold-start duplicates', () async {
-    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
-    final List<String> setCalls = <String>[];
-    String instanceId = 'firebase-id-1';
+  test(
+    'ad attribution persists tagged Firebase App Instance ID per customer and skips cold-start duplicates',
+    () async {
+      final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+      final List<String> setCalls = <String>[];
+      String instanceId = 'firebase-id-1';
 
-    Future<void> runFor(String ownerKey) => PurchasesService.tagAdAttribution(
+      Future<void> runFor(String customer) => PurchasesService.tagAdAttribution(
+        isIOS: false,
+        enableAdServices: () async {},
+        firebaseReady: () async => true,
+        appInstanceId: () async => instanceId,
+        setFirebaseAppInstanceId: (String id) async => setCalls.add('$customer:$id'),
+        settings: settings,
+        customerId: () async => customer,
+      );
+
+      await runFor('u1');
+      await runFor('u1');
+      expect(setCalls, <String>['u1:firebase-id-1']);
+
+      // Switching account tags the new user once.
+      await runFor('u2');
+      await runFor('u2');
+      expect(setCalls, <String>['u1:firebase-id-1', 'u2:firebase-id-1']);
+
+      // A rotated instance id re-tags.
+      instanceId = 'firebase-id-2';
+      await runFor('u1');
+      await runFor('u1');
+      expect(setCalls, <String>['u1:firebase-id-1', 'u2:firebase-id-1', 'u1:firebase-id-2']);
+    },
+  );
+
+  test('ad attribution tags each new anonymous customer and skips the marker when the account switches', () async {
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    final List<String> tagged = <String>[];
+    String customer = r'$RCAnonymousID:1';
+    String? switchTo;
+
+    Future<void> tag() => PurchasesService.tagAdAttribution(
       isIOS: false,
       enableAdServices: () async {},
       firebaseReady: () async => true,
-      appInstanceId: () async => instanceId,
-      setFirebaseAppInstanceId: (String id) async => setCalls.add('$ownerKey:$id'),
+      appInstanceId: () async => 'firebase-id',
+      setFirebaseAppInstanceId: (String _) async {
+        customer = switchTo ?? customer;
+        switchTo = null;
+        tagged.add(customer);
+      },
       settings: settings,
-      ownerKey: ownerKey,
+      customerId: () async => customer,
     );
 
-    await runFor('u1');
-    await runFor('u1');
-    expect(setCalls, <String>['u1:firebase-id-1']);
+    await tag();
+    await tag();
+    customer = r'$RCAnonymousID:2';
+    await tag();
+    expect(tagged, <String>[r'$RCAnonymousID:1', r'$RCAnonymousID:2']);
 
-    // Switching account tags the new user once.
-    await runFor('u2');
-    await runFor('u2');
-    expect(setCalls, <String>['u1:firebase-id-1', 'u2:firebase-id-1']);
+    // The write lands on B while A is being tagged, so A still needs its own tag later.
+    customer = 'a';
+    switchTo = 'b';
+    await tag();
+    customer = 'a';
+    await tag();
+    expect(tagged.skip(2), <String>['b', 'a']);
+  });
 
-    // A rotated instance id re-tags.
-    instanceId = 'firebase-id-2';
-    await runFor('u1');
-    await runFor('u1');
-    expect(setCalls, <String>['u1:firebase-id-1', 'u2:firebase-id-1', 'u1:firebase-id-2']);
+  test('a guest entitlement check that fails stays due until RevenueCat answers', () async {
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    getIt.registerSingleton<SettingsLocalDataSource>(settings);
+    app_state.prismUser = profileUser(id: '', loggedIn: false);
+    bool offline = true;
+    int configures = 0;
+    PurchasesService launch() => buildService(
+      apiKey: () => 'test-key',
+      configurePurchases: (_) async => configures++,
+      getCustomerInfo: () async => offline ? throw PlatformException(code: 'offline') : _freeCustomer,
+    );
+
+    final PurchasesService first = launch();
+    expect(first.hasKnownGuestEntitlement(), isFalse);
+    await first.keepCheckingGuestEntitlement();
+    await first.checkAndPersistPremium();
+    expect(first.hasKnownGuestEntitlement(), isTrue);
+
+    offline = false;
+    final PurchasesService second = launch();
+    configures = 0;
+    await second.configureEarly();
+    expect(configures, 1);
+    await second.checkAndPersistPremium();
+    expect(second.hasKnownGuestEntitlement(), isFalse);
   });
 
   test('an account switch clears the prior trial and reminder before waiting for login', () async {

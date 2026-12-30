@@ -180,6 +180,8 @@ void main() {
       analytics: FakeAppAnalytics(),
       release: () => (version: '3.14.0', build: '353'),
     );
+    // Without this, Flutter keeps the first host's State and the second host never starts a timer.
+    await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('en'),

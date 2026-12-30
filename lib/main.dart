@@ -732,6 +732,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
           user.followers.isNotEmpty ||
           user.following.isNotEmpty ||
           user.links.isNotEmpty;
+      if (hadStoredPremium) await PurchasesService.instance.keepCheckingGuestEntitlement();
       if (userChanged) {
         user
           ..loggedIn = false

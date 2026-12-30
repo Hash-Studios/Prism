@@ -269,6 +269,14 @@ class _HomeTabPageState extends State<HomeTabPage> {
     }
   }
 
+  /// The stream does not replay its last value, so an offline result from before Home opened must be read here.
+  /// The service answers from its cache or joins the running probe.
+  Future<void> _readConnection() async {
+    final bool isOnline = await getIt<ConnectivityService>().hasConnection();
+    if (!mounted || isOnline == _isOnline) return;
+    setState(() => _isOnline = isOnline);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -285,6 +293,7 @@ class _HomeTabPageState extends State<HomeTabPage> {
     _connectivitySubscription = getIt<ConnectivityService>().onConnectionChange.listen((bool isOnline) {
       if (mounted && isOnline != _isOnline) setState(() => _isOnline = isOnline);
     });
+    unawaited(_readConnection());
     unawaited(_startMessaging());
   }
 

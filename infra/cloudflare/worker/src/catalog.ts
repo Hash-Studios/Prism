@@ -98,6 +98,8 @@ const FIRESTORE_TIMEOUT_MS = 4000;
 // A shared link has a card to show without Firestore, so it waits less than a page that has nothing else.
 const LINK_TIMEOUT_MS = 2000;
 const PREVIEW_TIMEOUT_MS = 15000;
+/** The card width that prismwalls.com pages request with `?w=600`. */
+const CARD_PREVIEW_WIDTH = 600;
 // A page stays fresh for 10 minutes, then serves stale for up to a day while one request refreshes it in the
 // background. A takedown therefore reaches each edge location within about 10 minutes plus one request.
 const FRESH_SECONDS = 600;
@@ -134,7 +136,7 @@ type Route =
   | { kind: 'sitemap-index' }
   | { kind: 'sitemap'; name: string }
   | { kind: 'og'; id: string }
-  | { kind: 'preview'; id: string }
+  | { kind: 'preview'; id: string; width?: typeof CARD_PREVIEW_WIDTH }
   | { kind: 'desktop-image'; id: string; version: string | null }
   | { kind: 'download'; id: string; file: DownloadKind }
   | { kind: 'style'; hash: string }
@@ -238,7 +240,12 @@ function matchRoute(url: URL): Route | null {
   const og = /^\/og\/wall\/([A-Za-z0-9_-]{1,200})\.jpg$/.exec(path);
   if (og) return { kind: 'og', id: og[1] };
   const preview = /^\/api\/catalog\/preview\/([A-Za-z0-9_-]{1,200})\.jpg$/.exec(path);
-  if (preview) return { kind: 'preview', id: preview[1] };
+  if (preview) {
+    // Only the one card width is honoured, so a query string cannot create more cache entries.
+    return url.searchParams.get('w') === `${CARD_PREVIEW_WIDTH}`
+      ? { kind: 'preview', id: preview[1], width: CARD_PREVIEW_WIDTH }
+      : { kind: 'preview', id: preview[1] };
+  }
   const style = /^\/api\/catalog\/style\.([a-f0-9]{8,32})\.css$/.exec(path);
   if (style) return { kind: 'style', hash: style[1] };
   const desktopImage = /^\/api\/catalog\/desktop\/([A-Za-z0-9_-]{1,200})\.jpg$/.exec(path);
@@ -283,7 +290,7 @@ function wantsWebpPreview(request: Request): boolean {
 function cacheKeyOf(route: Route, acceptWebp = false): string {
   switch (route.kind) {
     case 'wall': return route.desktop ? `wall/${route.id}/desktop` : `wall/${route.id}`;
-    case 'preview': return `preview/${route.id}/${acceptWebp ? 'webp' : 'jpeg'}`;
+    case 'preview': return `preview/${route.id}/${route.width ? `w${route.width}/` : ''}${acceptWebp ? 'webp' : 'jpeg'}`;
     case 'folder': case 'og': return `${route.kind}/${route.id}`;
     case 'folders': return 'folders';
     case 'desktop-image': return `${route.kind}/${route.id}/${route.version ?? 'unversioned'}`;
@@ -446,7 +453,7 @@ async function render(
     case 'sitemap-index': return renderSitemapIndex(env);
     case 'sitemap': return renderSitemap(route.name, env);
     case 'og': return renderOgImage(route.id, request, env, limitOgRender);
-    case 'preview': return renderPreview(route.id, acceptWebp, env, checkedWall);
+    case 'preview': return renderPreview(route.id, acceptWebp, env, checkedWall, route.width);
     case 'desktop-image': return renderDesktopImage(route.id, env, checkedWall);
     default: return renderMissing(404, 'page', env);
   }
@@ -1247,9 +1254,11 @@ async function renderOgImage(
 }
 
 /** [wall] is the live wall that handleCatalogRequest just checked for this request. */
-async function renderPreview(id: string, acceptWebp: boolean, env: CatalogEnv, wall: WebWall | undefined): Promise<Response> {
+async function renderPreview(
+  id: string, acceptWebp: boolean, env: CatalogEnv, wall: WebWall | undefined, width?: number,
+): Promise<Response> {
   if (!wall?.thumb) return new Response('Not found', { status: 404 });
-  const response = await fetchRendition(id, wall, 'phone', env, acceptWebp);
+  const response = await fetchRendition(id, wall, 'phone', env, acceptWebp, false, width);
   if (!response) return redirect(wall.thumb, 302);
   const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'image/webp'
     ? 'image/webp'
@@ -1275,11 +1284,13 @@ async function renderDesktopImage(id: string, env: CatalogEnv, wall: WebWall | u
  */
 async function fetchRendition(
   id: string, wall: WebWall, file: DownloadKind, env: CatalogEnv, acceptWebp = false, throwRefusal = false,
+  width?: number,
 ): Promise<Response | null> {
   const origin = env.CATALOG_PREVIEW_ORIGIN || `https://us-central1-${env.FIREBASE_PROJECT_ID}.cloudfunctions.net`;
   const url = new URL(`${origin}/wallpaperPreview`);
   url.searchParams.set('id', id);
   url.searchParams.set('thumb', wall.thumb ?? '');
+  if (width) url.searchParams.set('w', `${width}`);
   if (file !== 'phone') {
     url.searchParams.set('variant', DOWNLOADS[file].variant);
     url.searchParams.set('v', wall.desktop?.v ?? '');
