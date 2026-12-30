@@ -57,6 +57,7 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
       <String, _CachedEntry<List<DirectoryCreator>>>{};
   final Map<String, _CachedPage> _defaultPageCache = <String, _CachedPage>{};
   final Set<String> _revalidatingPages = <String>{};
+  final Set<String> _clearedViewers = <String>{};
   final Map<String, Set<String>> _followedByViewerCache = <String, Set<String>>{};
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
@@ -112,13 +113,18 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
 
     final String? diskKey = afterRank == null ? _diskPageKey(viewer, category, limit) : null;
     if (diskKey != null) {
+      final _CachedPage? memoryBefore = _defaultPageCache[defaultKey];
       final _DiskCreatorPage? diskHit = await _readDiskPage(diskKey);
-      if (diskHit != null) {
-        final BlockedCreators blocked = await _blocks.loadBlockedCreators();
-        if (_viewer != viewer) return const CreatorPage(creators: <DirectoryCreator>[], nextRank: null);
+      final BlockedCreators? blocked = diskHit == null ? null : await _blocks.loadBlockedCreators();
+      if (_viewer != viewer) return const CreatorPage(creators: <DirectoryCreator>[], nextRank: null);
+      // The page has no creator that was blocked when it was saved, so an unblock needs a new read.
+      if (diskHit != null && blocked != null && !diskHit.missesUnblocked(blocked)) {
         final List<DirectoryCreator> visible = _filterCachedCreators(diskHit.page.creators, blocked, viewer);
         final CreatorPage page = CreatorPage(creators: visible, nextRank: diskHit.page.nextRank);
-        if (isDefaultPage && blocked is KnownBlockedCreators) {
+        // A background refresh can save a newer page during the reads above. Keep that one.
+        if (isDefaultPage &&
+            blocked is KnownBlockedCreators &&
+            identical(_defaultPageCache[defaultKey], memoryBefore)) {
           _saveDefaultPageCache(defaultKey, page, blocked.uids);
         }
         final bool isFresh = _clock().millisecondsSinceEpoch - diskHit.cachedAtMs < _diskSnapshotTtl.inMilliseconds;
@@ -160,8 +166,8 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
       if (isDefaultPage && blocked is KnownBlockedCreators) {
         _saveDefaultPageCache(defaultKey, page, blocked.uids);
       }
-      if (diskKey != null && loaded.creators.isNotEmpty) {
-        unawaited(_writeDiskPage(diskKey, loaded.records, nextRank: nextRank));
+      if (diskKey != null && blocked is KnownBlockedCreators) {
+        unawaited(_writeDiskPage(viewer, diskKey, loaded.records, nextRank: nextRank, blockedUids: blocked.uids));
       }
       return page;
     } catch (_) {
@@ -228,16 +234,16 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
         ).wait;
         final List<CreatorDirectoryEntry> visibleEntries = _filterVisible(entries, blocked, viewer);
         final _LoadedDirectoryCreators loaded = await _withWallsAndDtos(visibleEntries);
+        // After an account change the block list can be the new viewer's.
+        if (_viewer != viewer || blocked is! KnownBlockedCreators) return;
         final int? nextRank = entries.length < limit ? null : entries.last.rank;
-        if (loaded.creators.isNotEmpty) {
-          await _writeDiskPage(diskKey, loaded.records, nextRank: nextRank);
-          if (category == null && blocked is KnownBlockedCreators && _viewer == viewer) {
-            _saveDefaultPageCache(
-              '$viewer::$limit',
-              CreatorPage(creators: loaded.creators, nextRank: nextRank),
-              blocked.uids,
-            );
-          }
+        await _writeDiskPage(viewer, diskKey, loaded.records, nextRank: nextRank, blockedUids: blocked.uids);
+        if (category == null && _viewer == viewer) {
+          _saveDefaultPageCache(
+            '$viewer::$limit',
+            CreatorPage(creators: loaded.creators, nextRank: nextRank),
+            blocked.uids,
+          );
         }
       } catch (_) {
         // Offline or transient failure during background SWR refresh: keep disk snapshot.
@@ -247,9 +253,22 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
     }());
   }
 
-  Future<void> _writeDiskPage(String key, List<_SerializedDirectoryCreator> records, {required int? nextRank}) async {
+  /// Saves the page, or removes the saved one when the server has no creators any more.
+  Future<void> _writeDiskPage(
+    String viewer,
+    String key,
+    List<_SerializedDirectoryCreator> records, {
+    required int? nextRank,
+    required Set<String> blockedUids,
+  }) async {
+    if (_clearedViewers.contains(viewer)) return;
     try {
+      if (records.isEmpty) {
+        await _snapshots.delete(key);
+        return;
+      }
       await _snapshots.write(key, <String, Object?>{
+        'blockedUids': blockedUids.toList(growable: false),
         'cachedAtMs': _clock().millisecondsSinceEpoch,
         'nextRank': nextRank,
         'creators': records
@@ -317,9 +336,11 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
       if (creators.isEmpty) return null;
       final Object? rawNextRank = saved['nextRank'];
       final Object? rawCachedAt = saved['cachedAtMs'];
+      final Object? rawBlocked = saved['blockedUids'];
       return _DiskCreatorPage(
         page: CreatorPage(creators: creators, nextRank: rawNextRank is num ? rawNextRank.toInt() : null),
         cachedAtMs: rawCachedAt is num ? rawCachedAt.toInt() : 0,
+        blockedUids: rawBlocked is List ? rawBlocked.whereType<String>().toSet() : const <String>{},
       );
     } catch (_) {
       return null;
@@ -330,7 +351,7 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
   Future<Set<String>> followedAmong(List<String> uids) async {
     final String viewer = _viewer;
     if (viewer.isEmpty || uids.isEmpty) return <String>{};
-    final String followedDiskKey = 'v1::followed::$viewer';
+    final Future<Set<String>?> savedFollowed = _savedFollowed(viewer);
     try {
       final List<List<String>> batches = await Future.wait<List<String>>(<Future<List<String>>>[
         for (int i = 0; i < uids.length; i += _inLimit)
@@ -352,31 +373,52 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
           ),
       ]);
       final Set<String> followed = batches.expand((rows) => rows).toSet();
-      final Set<String> known = _followedByViewerCache.putIfAbsent(viewer, () => <String>{});
+      // [uids] is only a part of the list, so keep what is known about the others.
+      final Set<String> saved = await savedFollowed ?? <String>{};
+      if (_clearedViewers.contains(viewer)) return followed;
+      final Set<String> known = _followedByViewerCache.putIfAbsent(viewer, () => saved);
       known
         ..removeAll(uids)
         ..addAll(followed);
       unawaited(
         _snapshots
-            .write(followedDiskKey, <String, Object?>{'uids': known.toList(growable: false)})
+            .write(_followedDiskKey(viewer), <String, Object?>{'uids': known.toList(growable: false)})
             .catchError((Object _) {}),
       );
       return followed;
     } catch (_) {
-      final Set<String>? memoryFollowed = _followedByViewerCache[viewer];
-      if (memoryFollowed != null) {
-        return uids.where(memoryFollowed.contains).toSet();
-      }
-      try {
-        final Map<String, Object?>? saved = await _snapshots.read(followedDiskKey);
-        final Object? rawUids = saved?['uids'];
-        if (rawUids is List) {
-          final Set<String> restored = rawUids.whereType<String>().toSet();
-          _followedByViewerCache[viewer] = restored;
-          return uids.where(restored.contains).toSet();
-        }
-      } catch (_) {}
-      return <String>{};
+      final Set<String> known = await savedFollowed ?? const <String>{};
+      // A follow or unfollow from this session is newer than the saved list.
+      return uids.where((uid) => creatorFollowChanges.following(uid) ?? known.contains(uid)).toSet();
+    }
+  }
+
+  static String _followedDiskKey(String viewer) => 'v1::followed::$viewer';
+
+  Future<Set<String>?> _savedFollowed(String viewer) async {
+    final Set<String>? memory = _followedByViewerCache[viewer];
+    if (memory != null) return memory;
+    try {
+      final Object? raw = (await _snapshots.read(_followedDiskKey(viewer)))?['uids'];
+      return raw is List ? raw.whereType<String>().toSet() : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Removes everything saved for a deleted account, and stops reads in flight from saving it again.
+  Future<void> clearForUser(String userId) async {
+    final String viewer = userId.trim();
+    if (viewer.isEmpty) return;
+    _clearedViewers.add(viewer);
+    _followedByViewerCache.remove(viewer);
+    _defaultPageCache.removeWhere((key, _) => key.startsWith('$viewer::'));
+    _similarCache.removeWhere((key, _) => key.startsWith('$viewer::'));
+    _followedByCache.removeWhere((key, _) => key.startsWith('$viewer|'));
+    await _snapshots.delete(_followedDiskKey(viewer));
+    final Map<String, Map<String, Object?>> records = await _snapshots.readAll();
+    for (final String key in records.keys.where((key) => key.startsWith('v2::page::$viewer::'))) {
+      await _snapshots.delete(key);
     }
   }
 
@@ -639,10 +681,16 @@ class _SerializedDirectoryCreator {
 }
 
 class _DiskCreatorPage {
-  const _DiskCreatorPage({required this.page, required this.cachedAtMs});
+  const _DiskCreatorPage({required this.page, required this.cachedAtMs, required this.blockedUids});
 
   final CreatorPage page;
   final int cachedAtMs;
+
+  /// The creators the viewer blocked when the page was saved.
+  final Set<String> blockedUids;
+
+  bool missesUnblocked(BlockedCreators blocked) =>
+      blocked is KnownBlockedCreators && !blocked.uids.containsAll(blockedUids);
 }
 
 class _CachedEntry<T> {

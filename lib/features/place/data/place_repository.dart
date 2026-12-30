@@ -26,7 +26,6 @@ class PlaceRepository {
       _clock = clock ?? DateTime.now;
 
   static const int _latestCacheWindowMs = 5 * 60 * 1000;
-  static const int _latestFrozenCacheWindowMs = 15 * 60 * 1000;
   static const String _latestSnapshotKey = 'v1::latest';
   static const String _latestFrozenSnapshotKey = 'v1::latest_frozen';
 
@@ -48,8 +47,8 @@ class PlaceRepository {
         cachePolicy: FirestoreCachePolicy.diskFirst,
         dedupeWindowMs: _latestCacheWindowMs,
       );
-      // If a cached open canvas has passed its end time, force one fresh check for the freeze/next-week flip.
-      if (canvas != null && canvas.status == PlaceStatus.open && !_clock().isBefore(canvas.endsAt)) {
+      // After its end time a saved canvas can hide the final wall or the next open week, so ask the server.
+      if (canvas != null && !_clock().isBefore(canvas.endsAt)) {
         try {
           canvas = await _queryLatest(cachePolicy: FirestoreCachePolicy.networkOnly, dedupeWindowMs: 0);
         } catch (_) {
@@ -85,11 +84,12 @@ class PlaceRepository {
     FirebaseCollections.placeCanvases,
     weekKey,
     PlaceCanvas.fromMap,
+    // Not cache-first: a saved copy can still say open after the freeze, or miss a takedown.
     sourceTag: 'place.canvas',
-    preferCacheFirst: true,
   );
 
-  /// The newest frozen canvas, even when the next week is already open.
+  /// The newest frozen canvas, even when the next week is already open. Its screens read it once and have no later
+  /// re-check, so it comes from the server, and from disk only when that fails.
   Future<PlaceCanvas?> latestFrozen() async {
     try {
       final List<PlaceCanvas?> rows = await _client.query<PlaceCanvas?>(
@@ -101,8 +101,7 @@ class PlaceRepository {
           ],
           orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'endsAt', descending: true)],
           limit: 1,
-          cachePolicy: FirestoreCachePolicy.diskFirst,
-          dedupeWindowMs: _latestFrozenCacheWindowMs,
+          cachePolicy: FirestoreCachePolicy.serverOnly,
         ),
         PlaceCanvas.fromMap,
       );

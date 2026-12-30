@@ -974,13 +974,12 @@ class CoinsService with WidgetsBindingObserver {
         stackTrace: stackTrace,
         recovered: true,
       );
-      final int fallbackLimit = limit > 0 ? min(limit * 2, 200) : 200;
       final fallbackRows = await firestoreClient.query<CoinTransactionEntry>(
         FirestoreQuerySpec(
           collection: _txCollection,
           sourceTag: 'coins.transactions.fetch.missing_index_fallback',
           filters: <FirestoreFilter>[FirestoreFilter(field: 'userId', op: FirestoreFilterOp.isEqualTo, value: userId)],
-          limit: fallbackLimit,
+          // No limit: without the index the rows have no order, so a limit could drop the newest ones.
           cachePolicy: cachePolicy,
           dedupeWindowMs: dedupeWindowMs,
         ),

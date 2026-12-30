@@ -79,7 +79,7 @@ void main() {
     expect((guest as PlaceRefused).refusal, PlaceRefusal.guest);
   });
 
-  test('latestFrozen asks for the newest frozen canvas only using diskFirst cache policy', () async {
+  test('latestFrozen asks for the newest frozen canvas only, from the server', () async {
     final _SpecFirestore firestore = _SpecFirestore();
     final PlaceCanvas? canvas = await PlaceRepository.withCaller(firestore, (_, _) async => null).latestFrozen();
     expect(canvas?.weekKey, '2027-W01');
@@ -89,8 +89,20 @@ void main() {
     expect(spec.filters.single.value, 'frozen');
     expect(spec.orderBy.single.field, 'endsAt');
     expect(spec.orderBy.single.descending, isTrue);
-    expect(spec.cachePolicy, FirestoreCachePolicy.diskFirst);
-    expect(spec.dedupeWindowMs, greaterThan(0));
+    expect(spec.cachePolicy, FirestoreCachePolicy.serverOnly);
+  });
+
+  test('latest asks the server when the saved canvas is an old frozen week', () async {
+    final _SpecFirestore firestore = _SpecFirestore();
+    await PlaceRepository.withCaller(
+      firestore,
+      (_, _) async => null,
+      clock: () => DateTime.fromMillisecondsSinceEpoch(2500),
+    ).latest();
+    expect(firestore.specs.map((s) => s.cachePolicy), <FirestoreCachePolicy>[
+      FirestoreCachePolicy.diskFirst,
+      FirestoreCachePolicy.networkOnly,
+    ]);
   });
 
   test('latest uses diskFirst, forces networkOnly once open canvas ends, and falls back to disk offline', () async {
@@ -131,6 +143,6 @@ void main() {
     ]);
 
     await repo.canvasForWeek('2027-W01');
-    expect(firestore.lastPreferCacheFirst, isTrue);
+    expect(firestore.lastPreferCacheFirst, isFalse);
   });
 }

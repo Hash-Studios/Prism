@@ -85,11 +85,12 @@ class _FakeFirestore extends Fake implements FirestoreClient {
 
 class _FakeBlocks extends Fake implements UserBlockRepository {
   Completer<void>? gate;
+  Set<String> uids = <String>{'blocked'};
 
   @override
   Future<BlockedCreators> loadBlockedCreators() async {
     await gate?.future;
-    return KnownBlockedCreators(<String>{'blocked'});
+    return KnownBlockedCreators(uids);
   }
 }
 
@@ -468,20 +469,101 @@ void main() {
         expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
       });
 
-      test('a refresh that ends after an account change saves the page of the viewer who started it', () async {
+      test('a refresh that ends after an account change is saved for nobody', () async {
         expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
         now = now.add(const Duration(minutes: 31));
-        final _FakeFirestore refreshed = serve(<String>['a', 'b']);
+        final _FakeFirestore refreshed = serve(<String>['c']);
         final Completer<void> gate = refreshed.gate = Completer<void>();
         expect(await uidsOf(open(refreshed)), <String>['a', 'b']);
 
-        app_state.prismUser = profileUser(id: 'a');
+        app_state.prismUser = profileUser(id: 'other');
         gate.complete();
         await pumpEventQueue();
 
-        app_state.prismUser = profileUser(id: _viewer);
-        expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
+        expect((await snapshots.readAll()).toString(), isNot(contains('uid: c,')));
       });
+
+      test('an unblocked creator comes back at once', () async {
+        final _FakeBlocks blocks = _FakeBlocks()..uids = <String>{'a'};
+        expect(await uidsOf(open(serve(<String>['a', 'b']), blocks)), <String>['b']);
+
+        expect(await uidsOf(open(serve(<String>['a', 'b']), blocks..uids = <String>{})), <String>['a', 'b']);
+      });
+
+      test('an empty server answer removes the saved creators', () async {
+        expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
+        now = now.add(const Duration(minutes: 31));
+        expect(await uidsOf(open(serve(<String>[]))), <String>['a', 'b']);
+        final Stopwatch waited = Stopwatch()..start();
+        while ((await snapshots.readAll()).isNotEmpty && waited.elapsed < const Duration(seconds: 5)) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+
+        expect(await uidsOf(open(serve(<String>[]))), isEmpty);
+      });
+
+      test('a slow disk read does not put the old page over a refreshed one', () async {
+        expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
+        now = now.add(const Duration(minutes: 31));
+        final _FakeBlocks blocks = _FakeBlocks();
+        final _FakeFirestore refreshed = serve(<String>['c']);
+        final Completer<void> network = refreshed.gate = Completer<void>();
+        final CreatorDirectoryRepositoryImpl repo = open(refreshed, blocks);
+        expect(await uidsOf(repo), <String>['a', 'b']);
+        now = now.add(const Duration(minutes: 6));
+
+        final Completer<void> gate = blocks.gate = Completer<void>();
+        final Future<List<String>> waiting = uidsOf(repo);
+        await snapshots.readAll();
+        await pumpEventQueue();
+        network.complete();
+        await waitForSaved('c');
+        await pumpEventQueue();
+        gate.complete();
+        await waiting;
+
+        expect(await uidsOf(repo), <String>['c']);
+      });
+
+      test('a later part of the follow list keeps the saved follows, and an unfollow counts offline', () async {
+        _FakeFirestore follows(List<String> uids) => _FakeFirestore(directory: const <_Row>[], following: uids);
+        await open(follows(<String>['a', 'b'])).followedAmong(<String>['a', 'b']);
+        await open(follows(<String>[])).followedAmong(<String>['c']);
+
+        final CreatorDirectoryRepositoryImpl offline = open(follows(<String>[])..queryError = StateError('offline'));
+        expect(await offline.followedAmong(<String>['a', 'b', 'c']), <String>{'a', 'b'});
+        creatorFollowChanges.record('a', false);
+        addTearDown(() => creatorFollowChanges.resetForViewer(''));
+        expect(await offline.followedAmong(<String>['a', 'b', 'c']), <String>{'b'});
+      });
+
+      test(
+        'account deletion removes the saved pages and follows, and a read in flight does not bring them back',
+        () async {
+          final _FakeFirestore firestore = _FakeFirestore(
+            directory: <_Row>[
+              _dir('a', 1, walls: const <String>['w-a']),
+            ],
+            walls: <_Row>[_wall('w-a')],
+            following: const <String>['a'],
+          );
+          final CreatorDirectoryRepositoryImpl repo = open(firestore);
+          await repo.fetchPage(limit: 2);
+          await repo.followedAmong(<String>['a']);
+          expect(await snapshots.readAll(), hasLength(2));
+          final Completer<void> gate = firestore.gate = Completer<void>();
+          final Future<CreatorPage> page = repo.fetchPage(category: 'nature', limit: 2);
+          final Future<Set<String>> followed = repo.followedAmong(<String>['a']);
+          await pumpEventQueue();
+
+          await repo.clearForUser(_viewer);
+          gate.complete();
+          await Future.wait<Object>(<Future<Object>>[page, followed]);
+          await pumpEventQueue();
+
+          expect(await snapshots.readAll(), isEmpty);
+        },
+      );
     });
   });
 }

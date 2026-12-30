@@ -52,6 +52,9 @@ class CoinHistoryRepository {
   static const String _storeName = 'coin_history';
   static _RecentTransactionsCache? _recentCache;
 
+  /// Goes up when a user's history is cleared, so a read or write in flight cannot save it again.
+  static final Map<String, int> _clearCounts = <String, int>{};
+
   static String _snapshotKey(String userId) => 'v1::$userId::page0';
 
   /// Stores the most recent non-zero transactions for cached-first display while an authoritative server read runs.
@@ -67,20 +70,12 @@ class CoinHistoryRepository {
       if (_recentCache?.userId == user.id) _recentCache = null;
       return;
     }
-    final List<CoinTransactionEntry> unmodifiable = List<CoinTransactionEntry>.unmodifiable(items);
     _recentCache = _RecentTransactionsCache(
       user: user,
       userId: user.id,
       balance: balance,
       client: client ?? firestoreClient,
-      items: unmodifiable,
-    );
-    unawaited(
-      _writeSnapshot(
-        DurableJsonStore(_storeName),
-        user.id,
-        CoinHistoryBatch(items: unmodifiable, hasMore: unmodifiable.length >= pageSize),
-      ),
+      items: List<CoinTransactionEntry>.unmodifiable(items),
     );
   }
 
@@ -102,10 +97,12 @@ class CoinHistoryRepository {
     return entry.items;
   }
 
-  /// Clears cached coin history snapshots for [userId] on sign-out or account deletion.
+  /// Clears the saved coin history of [userId] when the account is deleted. Like the other private snapshots, it stays
+  /// on the device after a normal sign-out, and only the same account can read it.
   static Future<void> clearForUser(String userId, {@visibleForTesting DurableJsonStore? snapshotStore}) async {
     final String uid = userId.trim();
     if (uid.isEmpty) return;
+    _clearCounts[uid] = (_clearCounts[uid] ?? 0) + 1;
     if (_recentCache?.userId == uid) _recentCache = null;
     try {
       await (snapshotStore ?? DurableJsonStore(_storeName)).delete(_snapshotKey(uid));
@@ -114,9 +111,14 @@ class CoinHistoryRepository {
     }
   }
 
-  static Future<void> _writeSnapshot(DurableJsonStore store, String userId, CoinHistoryBatch batch) async {
+  static Future<void> _writeSnapshot(
+    DurableJsonStore store,
+    String userId,
+    CoinHistoryBatch batch, {
+    required int clearCount,
+  }) async {
     final String uid = userId.trim();
-    if (uid.isEmpty) return;
+    if (uid.isEmpty || clearCount != (_clearCounts[uid] ?? 0)) return;
     try {
       if (batch.items.isEmpty) {
         if (!batch.hasMore) await store.delete(_snapshotKey(uid));
@@ -131,6 +133,7 @@ class CoinHistoryRepository {
         'cursor': batch.cursor,
         'cachedAtMs': DateTime.now().millisecondsSinceEpoch,
       });
+      if (clearCount != (_clearCounts[uid] ?? 0)) await store.delete(_snapshotKey(uid));
     } catch (_) {
       // Best-effort offline snapshot: never fail coin history reads on disk errors.
     }
@@ -169,6 +172,7 @@ class CoinHistoryRepository {
   /// Free outcomes (grace, pass, premium bypass) leave `delta: 0` receipts. They are hidden.
   Future<CoinHistoryBatch> fetchPage({String? startAfterDocId, bool forceNetwork = false}) async {
     final String uid = _userId();
+    final int clearCount = _clearCounts[uid.trim()] ?? 0;
     final List<CoinTransactionEntry> items = await (_client ?? firestoreClient).query<CoinTransactionEntry>(
       FirestoreQuerySpec(
         collection: FirebaseCollections.coinTransactions,
@@ -177,7 +181,7 @@ class CoinHistoryRepository {
         orderBy: <FirestoreOrderBy>[const FirestoreOrderBy(field: 'createdAt', descending: true)],
         limit: pageSize,
         startAfterDocId: startAfterDocId,
-        cachePolicy: forceNetwork ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.staleWhileRevalidate,
+        cachePolicy: forceNetwork ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
         dedupeWindowMs: forceNetwork ? 0 : _pageDedupeWindowMs,
       ),
       (data, docId) => CoinTransactionEntry.fromJson(data, fallbackId: docId),
@@ -188,7 +192,7 @@ class CoinHistoryRepository {
       cursor: items.isEmpty ? null : items.last.id,
     );
     if (startAfterDocId == null) {
-      unawaited(_writeSnapshot(_snapshots, uid, batch));
+      unawaited(_writeSnapshot(_snapshots, uid, batch, clearCount: clearCount));
     }
     return batch;
   }

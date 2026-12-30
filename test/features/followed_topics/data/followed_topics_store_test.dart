@@ -24,6 +24,7 @@ class _FailingWritesFirestore extends FakeFirestoreClient {
   Completer<void>? unfollowStarted;
   Completer<void>? releaseUnfollow;
   bool failUnfollow = false;
+  bool failNews = false;
   final List<String> operations = <String>[];
   final List<bool> preferCacheFirstCalls = <bool>[];
   String? holdMutationTag;
@@ -40,6 +41,7 @@ class _FailingWritesFirestore extends FakeFirestoreClient {
   }) async {
     operations.add('$sourceTag:$collection');
     preferCacheFirstCalls.add(preferCacheFirst);
+    if (failNews && collection == 'topicNews') throw StateError('offline');
     if (collection == 'usersv2/u1/private' && holdU1Session != null) {
       holdU1Session!.complete();
       holdU1Session = null;
@@ -378,7 +380,7 @@ void main() {
     firestore.releaseUnfollow = Completer<void>();
     final Future<bool> unfollowing = store.unfollow(pastel);
     await firestore.unfollowStarted!.future;
-    final Future<void> refreshing = store.refresh();
+    final Future<void> refreshing = store.refresh(force: true);
 
     await store.clearLocalSeenForUser('u1');
     final int writesAfterCleanup = firestore.writes.length;
@@ -389,6 +391,86 @@ void main() {
     expect(settings.get<int?>('followed_topics.seen.u1.${pastel.key}'), isNull);
     expect(store.topics, isEmpty);
     expect(firestore.writes.length, writesAfterCleanup);
+  });
+
+  test('a follow made while an old saved list refreshes is kept', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    await newStore().ensureLoaded();
+    now = now.add(const Duration(minutes: 31));
+    final Completer<void> started = firestore.holdU1Session = Completer<void>();
+    firestore.releaseU1Session = Completer<void>();
+    final FollowedTopicsStore store = newStore();
+    final Future<void> loading = store.ensureLoaded();
+    await started.future;
+
+    final Future<TopicFollowResult> following = store.follow(pastel);
+    await pumpEventQueue();
+    firestore.releaseU1Session!.complete();
+
+    await loading.timeout(const Duration(seconds: 2));
+    expect(await following.timeout(const Duration(seconds: 2)), TopicFollowResult.done);
+    expect(store.topics, <FollowedTopic>[pastel]);
+    await pumpEventQueue();
+    final FollowedTopicsStore restarted = newStore();
+    await restarted.ensureLoaded();
+    expect(restarted.topics, <FollowedTopic>[pastel]);
+  });
+
+  test('a failed news read keeps the dots and tries again on the next refresh', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    firestore.docs['usersv2/u1/private'] = <String, Map<String, dynamic>>{
+      'session': <String, dynamic>{
+        'followedTopics': <String>[pastel.key],
+        'followedTopicsOffset': deviceOffset,
+      },
+    };
+    void news(int ms) => firestore.docs['topicNews'] = <String, Map<String, dynamic>>{
+      'current': <String, dynamic>{
+        'latest': <String, int>{pastel.key: ms},
+      },
+    };
+    news(1000);
+    final FollowedTopicsStore store = newStore();
+    await store.ensureLoaded();
+    news(2000);
+    await store.refresh(force: true);
+    expect(store.hasNew(pastel), isTrue);
+
+    firestore.failNews = true;
+    await store.refresh(force: true);
+    expect(store.hasNew(pastel), isTrue);
+
+    firestore.failNews = false;
+    firestore.operations.clear();
+    await store.refresh();
+    expect(firestore.operations, contains('followed_topics.news:topicNews'));
+  });
+
+  test('a restart shows a topic again when its queued unfollow failed', () async {
+    final FollowedTopic pastel = FollowedTopic.category('Pastel')!;
+    final FollowedTopic dreamy = FollowedTopic.mood(WallMood.dreamy);
+    firestore.docs['usersv2/u1/private'] = <String, Map<String, dynamic>>{
+      'session': <String, dynamic>{
+        'followedTopics': <String>[pastel.key, dreamy.key],
+        'followedTopicsOffset': deviceOffset,
+      },
+    };
+    final FollowedTopicsStore store = newStore();
+    await store.ensureLoaded();
+    firestore.unfollowStarted = Completer<void>();
+    firestore.releaseUnfollow = Completer<void>();
+    final Future<bool> first = store.unfollow(pastel);
+    final Future<bool> second = store.unfollow(dreamy);
+    await firestore.unfollowStarted!.future;
+    firestore.failUnfollow = true;
+    firestore.releaseUnfollow!.complete();
+    expect(await first, isTrue);
+    expect(await second, isFalse);
+    await pumpEventQueue();
+
+    final FollowedTopicsStore restarted = newStore();
+    await restarted.ensureLoaded();
+    expect(restarted.topics, <FollowedTopic>[dreamy]);
   });
 
   test('a topic followed on another device shows no dot until a newer wall lands, and markSeen clears it', () async {

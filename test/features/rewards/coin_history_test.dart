@@ -104,6 +104,22 @@ void main() {
       expect((await fresh).items.single.id, 'tx-1');
     });
 
+    test('a page that arrives after the history was cleared is not saved', () async {
+      final Directory tmpDir = await Directory.systemTemp.createTemp('prism-coin-history-test-');
+      addTearDown(() => tmpDir.delete(recursive: true));
+      final DurableJsonStore store = DurableJsonStore('coin_history_test', directory: tmpDir);
+      final delayed = _DelayedFirestore();
+      final repository = CoinHistoryRepository(client: delayed, snapshotStore: store);
+      final Future<CoinHistoryBatch> page = repository.fetchPage();
+
+      await CoinHistoryRepository.clearForUser('user-1', snapshotStore: store);
+      delayed.pending.single.complete(<FakeDocRow>[_row(0)]);
+      await page;
+      await pumpEventQueue();
+
+      expect(await store.readAll(), isEmpty);
+    });
+
     test('reads the newest page for the user with the history source tag', () async {
       firestore.onQuery = (_) => <FakeDocRow>[_row(0), _row(1)];
 
@@ -136,34 +152,37 @@ void main() {
       expect(second.hasMore, isFalse);
     });
 
-    test('persists first page to DurableJsonStore for offline cold-start reads and uses SWR unless forced', () async {
-      final Directory tmpDir = await Directory.systemTemp.createTemp('prism-coin-history-test-');
-      addTearDown(() => tmpDir.delete(recursive: true));
-      final DurableJsonStore store = DurableJsonStore('coin_history_test', directory: tmpDir);
-      firestore.onQuery = (_) => <FakeDocRow>[_row(0, delta: -5, description: 'Sunset'), _row(1, delta: 8)];
+    test(
+      'persists first page to DurableJsonStore for offline cold-start reads and never shows old rows as loaded',
+      () async {
+        final Directory tmpDir = await Directory.systemTemp.createTemp('prism-coin-history-test-');
+        addTearDown(() => tmpDir.delete(recursive: true));
+        final DurableJsonStore store = DurableJsonStore('coin_history_test', directory: tmpDir);
+        firestore.onQuery = (_) => <FakeDocRow>[_row(0, delta: -5, description: 'Sunset'), _row(1, delta: 8)];
 
-      final CoinHistoryRepository repo = CoinHistoryRepository(client: firestore, snapshotStore: store);
-      final CoinHistoryBatch live = await repo.fetchPage();
-      expect(live.items, hasLength(2));
-      expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.staleWhileRevalidate);
+        final CoinHistoryRepository repo = CoinHistoryRepository(client: firestore, snapshotStore: store);
+        final CoinHistoryBatch live = await repo.fetchPage();
+        expect(live.items, hasLength(2));
+        expect(firestore.querySpecs.single.cachePolicy, FirestoreCachePolicy.memoryFirst);
 
-      // Wait briefly for off-critical-path disk write to finish.
-      await pumpEventQueue();
-      final CoinHistoryBatch? cached = await CoinHistoryRepository(
-        client: FakeFirestoreClient()..queryError = StateError('offline'),
-        snapshotStore: store,
-      ).readCachedFirstPage();
+        // Wait briefly for off-critical-path disk write to finish.
+        await pumpEventQueue();
+        final CoinHistoryBatch? cached = await CoinHistoryRepository(
+          client: FakeFirestoreClient()..queryError = StateError('offline'),
+          snapshotStore: store,
+        ).readCachedFirstPage();
 
-      expect(cached, isNotNull);
-      expect(cached!.items.map((e) => e.id).toList(), <String>['tx-0', 'tx-1']);
-      expect(cached.items.first.description, 'Sunset');
+        expect(cached, isNotNull);
+        expect(cached!.items.map((e) => e.id).toList(), <String>['tx-0', 'tx-1']);
+        expect(cached.items.first.description, 'Sunset');
 
-      await CoinHistoryRepository.clearForUser('user-1', snapshotStore: store);
-      expect(await repo.readCachedFirstPage(), isNull);
-    });
+        await CoinHistoryRepository.clearForUser('user-1', snapshotStore: store);
+        expect(await repo.readCachedFirstPage(), isNull);
+      },
+    );
 
     test(
-      'CoinsService.fetchTransactions bounds missing-index fallback limit and uses memoryFirst when not fresh',
+      'CoinsService.fetchTransactions reads every row without the index and uses memoryFirst when not fresh',
       () async {
         getIt.registerSingleton<FirestoreClient>(firestore);
         int call = 0;
@@ -187,7 +206,7 @@ void main() {
         expect(firestore.querySpecs, hasLength(2));
         expect(firestore.querySpecs[0].cachePolicy, FirestoreCachePolicy.memoryFirst);
         expect(firestore.querySpecs[1].sourceTag, 'coins.transactions.fetch.missing_index_fallback');
-        expect(firestore.querySpecs[1].limit, 60);
+        expect(firestore.querySpecs[1].limit, isNull);
         expect(firestore.querySpecs[1].cachePolicy, FirestoreCachePolicy.memoryFirst);
       },
     );
