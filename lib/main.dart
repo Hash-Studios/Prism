@@ -772,8 +772,8 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       ),
     ]);
     // Defer anonymous guest RevenueCat network checks until paywall/restore/purchase tap unless the user is
-    // signed in or this install has a known guest store entitlement (iOS 5.1.1(v)).
-    if (value || hadStoredPremium || PurchasesService.instance.hasKnownGuestEntitlement()) {
+    // signed in, or RevenueCat has not answered for a guest here yet or last answered Pro (iOS 5.1.1(v)).
+    if (value || hadStoredPremium || PurchasesService.instance.guestEntitlementCheckDue()) {
       unawaited(
         PurchasesService.instance.checkAndPersistPremium().timeout(const Duration(seconds: 8)).catchError((
           Object error,

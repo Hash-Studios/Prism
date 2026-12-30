@@ -307,11 +307,11 @@ class PurchasesService {
     });
   }
 
-  /// True when this install previously saw an active store entitlement while anonymous (iOS 5.1.1(v)),
-  /// so cold start still restores it automatically instead of waiting for a paywall/restore tap.
-  bool hasKnownGuestEntitlement() => _settings?.get<bool>(_guestHasEntitlementKey, defaultValue: false) ?? false;
+  /// True until RevenueCat has answered once for a guest on this install, and after that only while the answer was Pro.
+  /// The first check covers a guest who paid on an older version, which saved no marker (iOS 5.1.1(v)).
+  bool guestEntitlementCheckDue() => _settings?.get<bool>(_guestHasEntitlementKey, defaultValue: true) ?? false;
 
-  /// Startup calls this before it wipes a signed-out user's stored premium. Only a RevenueCat answer clears it, so a
+  /// Startup calls this before it wipes a signed-out user's stored premium. Only a RevenueCat answer changes it, so a
   /// check that fails or never finishes runs again on the next launch.
   Future<void> keepCheckingGuestEntitlement() async {
     try {
@@ -322,7 +322,7 @@ class PurchasesService {
   }
 
   /// Configures RevenueCat after the first frame so startup is not blocked.
-  /// No-op if already configured, if API key is empty, or for an anonymous guest with no known store entitlement
+  /// No-op if already configured, if API key is empty, or for an anonymous guest whose last check found no Pro
   /// (deferred until paywall/restore/purchase tap to save cold-start wire bytes).
   ///
   /// A saved account configures as itself. An anonymous ID can take the account's subscription when the SDK posts
@@ -331,7 +331,7 @@ class PurchasesService {
     if (kDebugMode && Env.localQa) return;
     if (_apiKey().isEmpty) return;
     final String savedUserId = app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
-    if (savedUserId.isEmpty && !app_state.prismUser.premium && !hasKnownGuestEntitlement()) {
+    if (savedUserId.isEmpty && !app_state.prismUser.premium && !guestEntitlementCheckDue()) {
       return;
     }
     try {
@@ -675,12 +675,8 @@ class PurchasesService {
     app_state.persistPrismUser();
     if (!loggedIn && userId.isEmpty) {
       final SettingsLocalDataSource? settings = _settings;
-      if (settings != null) {
-        if (isPremium) {
-          unawaited(settings.set(_guestHasEntitlementKey, true).catchError((Object _) {}));
-        } else if (settings.get<bool>(_guestHasEntitlementKey, defaultValue: false)) {
-          unawaited(settings.delete(_guestHasEntitlementKey).catchError((Object _) {}));
-        }
+      if (settings != null && settings.get<bool>(_guestHasEntitlementKey, defaultValue: !isPremium) != isPremium) {
+        unawaited(settings.set(_guestHasEntitlementKey, isPremium).catchError((Object _) {}));
       }
     }
     activeTrial.value = nextTrial;

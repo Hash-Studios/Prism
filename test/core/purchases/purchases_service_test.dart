@@ -607,31 +607,67 @@ void main() {
     expect(store.data, isEmpty);
   });
 
-  test('a guest entitlement check that fails stays due until RevenueCat answers', () async {
-    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
-    getIt.registerSingleton<SettingsLocalDataSource>(settings);
-    app_state.prismUser = profileUser(id: '', loggedIn: false);
-    bool offline = true;
-    int configures = 0;
-    PurchasesService launch() => buildService(
-      apiKey: () => 'test-key',
-      configurePurchases: (_) async => configures++,
-      getCustomerInfo: () async => offline ? throw PlatformException(code: 'offline') : _freeCustomer,
-    );
+  group('the guest entitlement check at startup', () {
+    late CustomerInfo? answer;
+    late int configures;
 
-    final PurchasesService first = launch();
-    expect(first.hasKnownGuestEntitlement(), isFalse);
-    await first.keepCheckingGuestEntitlement();
-    await first.checkAndPersistPremium();
-    expect(first.hasKnownGuestEntitlement(), isTrue);
+    setUp(() {
+      getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
+      addTearDown(() => getIt.unregister<SettingsLocalDataSource>());
+      app_state.prismUser = profileUser(id: '', loggedIn: false);
+      answer = _freeCustomer;
+      configures = 0;
+    });
 
-    offline = false;
-    final PurchasesService second = launch();
-    configures = 0;
-    await second.configureEarly();
-    expect(configures, 1);
-    await second.checkAndPersistPremium();
-    expect(second.hasKnownGuestEntitlement(), isFalse);
+    /// One cold start, with the same condition for the check as main.dart. A null [answer] means offline.
+    Future<PurchasesService> launch() async {
+      final PurchasesService service = buildService(
+        apiKey: () => 'test-key',
+        configurePurchases: (_) async => configures++,
+        getCustomerInfo: () async => answer ?? (throw PlatformException(code: 'offline')),
+      );
+      await service.configureEarly();
+      if (service.guestEntitlementCheckDue()) await service.checkAndPersistPremium();
+      return service;
+    }
+
+    test('runs once for a guest without Pro', () async {
+      await launch();
+      expect(configures, 1);
+      await launch();
+      expect(configures, 1);
+    });
+
+    test('restores a guest who paid on a version that saved no marker, and keeps checking', () async {
+      app_state.prismUser.premium = false;
+      answer = _proCustomer;
+      await launch();
+      expect(app_state.prismUser.premium, isTrue);
+
+      app_state.prismUser.premium = false;
+      await launch();
+      expect(configures, 2);
+      expect(app_state.prismUser.premium, isTrue);
+    });
+
+    test('stays due after a failed check', () async {
+      answer = null;
+      await launch();
+      await launch();
+      expect(configures, 2);
+
+      answer = _freeCustomer;
+      await launch();
+      expect((await launch()).guestEntitlementCheckDue(), isFalse);
+      expect(configures, 3);
+    });
+
+    test('runs again when startup is about to wipe a stored Pro', () async {
+      final PurchasesService service = await launch();
+      expect(service.guestEntitlementCheckDue(), isFalse);
+      await service.keepCheckingGuestEntitlement();
+      expect(service.guestEntitlementCheckDue(), isTrue);
+    });
   });
 
   test('an account switch clears the prior trial and reminder before waiting for login', () async {
