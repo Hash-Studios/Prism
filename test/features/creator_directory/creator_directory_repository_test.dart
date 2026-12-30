@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
@@ -28,6 +29,7 @@ class _FakeFirestore extends Fake implements FirestoreClient {
   final List<String> following;
   final List<FirestoreQuerySpec> specs = <FirestoreQuerySpec>[];
   Object? queryError;
+  Completer<void>? gate;
 
   List<_Row> _rows(String collection) {
     if (collection == 'creatorDirectory') return directory;
@@ -54,6 +56,7 @@ class _FakeFirestore extends Fake implements FirestoreClient {
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
     specs.add(spec);
     if (queryError != null) throw queryError!;
+    await gate?.future;
     final List<_Row> rows = <_Row>[
       for (final _Row row in _rows(spec.collection))
         if (spec.filters.every((f) => _matches(f, row))) row,
@@ -81,8 +84,13 @@ class _FakeFirestore extends Fake implements FirestoreClient {
 }
 
 class _FakeBlocks extends Fake implements UserBlockRepository {
+  Completer<void>? gate;
+
   @override
-  Future<BlockedCreators> loadBlockedCreators() async => KnownBlockedCreators(<String>{'blocked'});
+  Future<BlockedCreators> loadBlockedCreators() async {
+    await gate?.future;
+    return KnownBlockedCreators(<String>{'blocked'});
+  }
 }
 
 Future<Object?> _noCall(String name, Map<String, Object?> data) async => null;
@@ -393,5 +401,87 @@ void main() {
         expect(afterRevalidate.creators.map((c) => c.uid).toList(), <String>['c']);
       },
     );
+
+    group('saved pages', () {
+      late DurableJsonStore snapshots;
+      late DateTime now;
+
+      setUp(() async {
+        final Directory tmpDir = await Directory.systemTemp.createTemp('prism-creator-dir-test-');
+        snapshots = DurableJsonStore('creator_dir_test', directory: tmpDir);
+        addTearDown(() async {
+          // clear() runs after the writes that fetchPage does not wait for.
+          await snapshots.clear();
+          await tmpDir.delete(recursive: true);
+        });
+        now = DateTime.utc(2026, 12, 1, 12);
+      });
+
+      _FakeFirestore serve(List<String> uids) => _FakeFirestore(
+        directory: <_Row>[
+          for (final (int i, String uid) in uids.indexed) _dir(uid, i + 1, walls: <String>['w-$uid']),
+        ],
+        walls: <_Row>[for (final String uid in uids) _wall('w-$uid')],
+      );
+
+      CreatorDirectoryRepositoryImpl open(_FakeFirestore firestore, [_FakeBlocks? blocks]) =>
+          CreatorDirectoryRepositoryImpl.withCaller(
+            firestore,
+            blocks ?? _FakeBlocks(),
+            _noCall,
+            clock: () => now,
+            snapshots: snapshots,
+          );
+
+      Future<List<String>> uidsOf(CreatorDirectoryRepositoryImpl repo) async =>
+          (await repo.fetchPage(limit: 2)).creators.map((c) => c.uid).toList();
+
+      Future<void> waitForSaved(String uid) async {
+        final Stopwatch waited = Stopwatch()..start();
+        while (!(await snapshots.readAll()).toString().contains('uid: $uid,')) {
+          if (waited.elapsed > const Duration(seconds: 5)) fail('No saved page has $uid.');
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+      }
+
+      test('a read that waits for the blocked list does not put the old page back over a refreshed one', () async {
+        expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
+        now = now.add(const Duration(minutes: 31));
+        final _FakeBlocks blocks = _FakeBlocks();
+        final CreatorDirectoryRepositoryImpl repo = open(serve(<String>['c']), blocks);
+        expect(await uidsOf(repo), <String>['a', 'b']);
+
+        final Completer<void> gate = blocks.gate = Completer<void>();
+        final Future<List<String>> waiting = uidsOf(repo);
+        await waitForSaved('c');
+        gate.complete();
+        await waiting;
+
+        expect(await uidsOf(repo), <String>['c']);
+      });
+
+      test('a page saved for one viewer is not shown to another', () async {
+        app_state.prismUser = profileUser(id: 'a');
+        expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['b']);
+
+        app_state.prismUser = profileUser(id: _viewer);
+        expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
+      });
+
+      test('a refresh that ends after an account change saves the page of the viewer who started it', () async {
+        expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
+        now = now.add(const Duration(minutes: 31));
+        final _FakeFirestore refreshed = serve(<String>['a', 'b']);
+        final Completer<void> gate = refreshed.gate = Completer<void>();
+        expect(await uidsOf(open(refreshed)), <String>['a', 'b']);
+
+        app_state.prismUser = profileUser(id: 'a');
+        gate.complete();
+        await pumpEventQueue();
+
+        app_state.prismUser = profileUser(id: _viewer);
+        expect(await uidsOf(open(serve(<String>['a', 'b']))), <String>['a', 'b']);
+      });
+    });
   });
 }

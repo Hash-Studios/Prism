@@ -80,7 +80,9 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
     if (cache.length > maxSize) cache.remove(cache.keys.first);
   }
 
-  static String _diskPageKey(String? category, int limit) => 'v1::page::${category ?? '__all'}::$limit';
+  /// A saved page leaves out the viewer and the creators they block, so each viewer has their own.
+  static String _diskPageKey(String viewer, String? category, int limit) =>
+      'v2::page::$viewer::${category ?? '__all'}::$limit';
 
   @override
   Future<CreatorPage> fetchPage({
@@ -93,18 +95,22 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
     final String defaultKey = '$viewer::$limit';
 
     if (isDefaultPage) {
-      final _CachedPage? hit = _defaultPageCache.remove(defaultKey);
+      final _CachedPage? hit = _defaultPageCache[defaultKey];
       if (hit != null && _clock().isBefore(hit.expiresAt)) {
         final BlockedCreators blocked = await _blocks.loadBlockedCreators();
         if (_viewer != viewer) return const CreatorPage(creators: <DirectoryCreator>[], nextRank: null);
         if (blocked is KnownBlockedCreators && hit.blockedUids != null && setEquals(blocked.uids, hit.blockedUids)) {
-          _defaultPageCache[defaultKey] = hit;
+          // A background refresh can save a newer page during the wait above. Keep that one.
+          if (identical(_defaultPageCache[defaultKey], hit)) {
+            _defaultPageCache.remove(defaultKey);
+            _defaultPageCache[defaultKey] = hit;
+          }
           return hit.page;
         }
       }
     }
 
-    final String? diskKey = afterRank == null ? _diskPageKey(category, limit) : null;
+    final String? diskKey = afterRank == null ? _diskPageKey(viewer, category, limit) : null;
     if (diskKey != null) {
       final _DiskCreatorPage? diskHit = await _readDiskPage(diskKey);
       if (diskHit != null) {
@@ -117,7 +123,7 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
         }
         final bool isFresh = _clock().millisecondsSinceEpoch - diskHit.cachedAtMs < _diskSnapshotTtl.inMilliseconds;
         if (!isFresh) {
-          _revalidatePageInBackground(category: category, limit: limit, diskKey: diskKey);
+          _revalidatePageInBackground(viewer: viewer, category: category, limit: limit, diskKey: diskKey);
         }
         return page;
       }
@@ -194,7 +200,12 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
       .where((DirectoryCreator c) => c.uid != viewer && (blocked is! KnownBlockedCreators || !blocked.blocks(c.uid)))
       .toList(growable: false);
 
-  void _revalidatePageInBackground({required String? category, required int limit, required String diskKey}) {
+  void _revalidatePageInBackground({
+    required String viewer,
+    required String? category,
+    required int limit,
+    required String diskKey,
+  }) {
     if (!_revalidatingPages.add(diskKey)) return;
     unawaited(() async {
       try {
@@ -215,7 +226,6 @@ class CreatorDirectoryRepositoryImpl implements CreatorDirectoryRepository {
           ),
           _blocks.loadBlockedCreators(),
         ).wait;
-        final String viewer = _viewer;
         final List<CreatorDirectoryEntry> visibleEntries = _filterVisible(entries, blocked, viewer);
         final _LoadedDirectoryCreators loaded = await _withWallsAndDtos(visibleEntries);
         final int? nextRank = entries.length < limit ? null : entries.last.rank;

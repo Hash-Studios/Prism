@@ -430,7 +430,12 @@ class PublicProfileRepositoryImpl implements PublicProfileRepository {
         try {
           // Emit any valid disk snapshot IMMEDIATELY before awaiting network resolution so cold offline opens paint at 0ms.
           PublicProfileEntity? diskProfile;
-          final Map<String, Object?>? diskCached = await _readSnapshot(owner, key);
+          Map<String, Object?>? diskCached;
+          try {
+            diskCached = await _readSnapshot(owner, key);
+          } catch (_) {
+            // The saved copy is optional: load the profile from the network.
+          }
           if (cancelled || _snapshotOwner != owner) return;
           if (diskCached != null) {
             final PublicProfileEntity candidate = _profileFromMap(diskCached);

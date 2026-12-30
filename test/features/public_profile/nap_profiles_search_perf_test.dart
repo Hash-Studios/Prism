@@ -264,6 +264,22 @@ void main() {
       expect(profile?.username, 'OldHandle');
     });
 
+    test('a profile still loads when the saved copy cannot be read', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (_) async => throw PlatformException(code: 'unavailable'),
+      );
+      client.docs[FirebaseCollections.profiles] = <String, Map<String, dynamic>>{
+        'creator-1': <String, dynamic>{'name': 'Maya', 'username': 'maya'},
+      };
+
+      final PublicProfileEntity? profile = await repo
+          .watchProfile('creator-1')
+          .first
+          .timeout(const Duration(seconds: 2));
+      expect(profile?.name, 'Maya');
+    });
+
     test('searchUsersByUsername caches resolved scope so subsequent keystrokes fire 0 Firestore queries', () async {
       final List<String> scope = List<String>.generate(40, (i) => 'uid-$i');
       client.onQuery = (spec) {
