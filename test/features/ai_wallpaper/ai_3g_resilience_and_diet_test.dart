@@ -141,6 +141,42 @@ class _MemoryDurableStore extends Fake implements DurableJsonStore {
   }
 }
 
+class _UndeletableQueueStore extends _MemoryDurableStore {
+  @override
+  Future<void> delete(String key) async {
+    if (key.startsWith('queued_job/')) throw const FileSystemException('disk is read-only');
+    await super.delete(key);
+  }
+}
+
+class _UnwritablePendingStore extends _MemoryDurableStore {
+  @override
+  Future<void> write(String key, Map<String, Object?> value) async {
+    if (key.startsWith('pending_job/')) throw const FileSystemException('disk is full');
+    await super.write(key, value);
+  }
+}
+
+class _HeldWriteFirestore extends FakeFirestoreClient {
+  final Completer<void> release = Completer<void>();
+  final Completer<void> started = Completer<void>();
+
+  @override
+  Future<void> setDoc(
+    String collection,
+    String id,
+    Map<String, dynamic> data, {
+    bool merge = false,
+    required String sourceTag,
+  }) async {
+    if (id == 'gen-a' && !started.isCompleted) {
+      started.complete();
+      await release.future;
+    }
+    await super.setDoc(collection, id, data, merge: merge, sourceTag: sourceTag);
+  }
+}
+
 class _SlowQueryFirestore extends FakeFirestoreClient {
   _SlowQueryFirestore({required this.delay});
 
@@ -442,17 +478,17 @@ void main() {
 
       final Future<File> future = aiResolveAsset(
         'https://prismwalls.com/api/ai/assets/ai/full/slow.jpg',
-        silenceTimeout: const Duration(milliseconds: 250),
-        maxTotalDuration: const Duration(seconds: 2),
+        silenceTimeout: const Duration(seconds: 1),
+        maxTotalDuration: const Duration(seconds: 20),
         cacheManager: cache,
       );
 
-      // Total transfer duration (~300ms) exceeds silenceTimeout (250ms), but chunks arrive every 100ms.
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      // Total transfer duration (~1.2s) exceeds silenceTimeout (1s), but chunks arrive every 400ms.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
       controller.add(DownloadProgress('https://prismwalls.com/api/ai/assets/ai/full/slow.jpg', 1000, 300));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
       controller.add(DownloadProgress('https://prismwalls.com/api/ai/assets/ai/full/slow.jpg', 1000, 700));
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
       controller.add(FileInfo(downloaded, FileSource.Online, DateTime.now().add(const Duration(days: 1)), 'slow.jpg'));
 
       final File result = await future;
@@ -538,6 +574,82 @@ void main() {
         ),
         isTrue,
       );
+    });
+
+    test('a retry never sends an older copy over a record that was saved meanwhile', () async {
+      final _MemoryDurableStore store = _MemoryDurableStore();
+      final AiGenerationRecord a = _sampleRecord(id: 'gen-a', createdAt: DateTime.utc(2026, 10, 15));
+      final AiGenerationRecord b = _sampleRecord(id: 'gen-b', createdAt: DateTime.utc(2026, 10, 10));
+      for (final AiGenerationRecord record in <AiGenerationRecord>[a, b]) {
+        await store.write('history/user-1/${record.id}', <String, Object?>{
+          ...record.toJson(),
+          'createdAt': record.createdAt.toIso8601String(),
+          '_syncState': 'pending',
+        });
+      }
+      final _HeldWriteFirestore firestore = _HeldWriteFirestore();
+      getIt.registerSingleton<FirestoreClient>(firestore);
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient((_) async => http.Response('{}', 200)),
+        auth: _FakeAuth(),
+        localStore: store,
+      );
+
+      final Future<List<AiGenerationRecord>> retry = repo.retryPendingHistorySync(userId: 'user-1');
+      await firestore.started.future;
+      await repo.saveHistoryRecord(b.copyWith(status: 'submitted'));
+      firestore.release.complete();
+      await retry;
+
+      expect(firestore.docs.values.single['gen-b']?['status'], 'submitted');
+      expect(store.records['history/user-1/gen-b']?['status'], 'submitted');
+      expect(store.records['history/user-1/gen-b']?['_syncState'], 'synced');
+      expect(store.records['history/user-1/gen-a']?['_syncState'], 'synced');
+    });
+
+    test('a generation saved after a failed first fetch does not hide older server records', () async {
+      final FakeFirestoreClient firestore = FakeFirestoreClient()..queryError = const SocketException('offline');
+      getIt.registerSingleton<FirestoreClient>(firestore);
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient((_) async => http.Response('{}', 200)),
+        auth: _FakeAuth(),
+        localStore: _MemoryDurableStore(),
+      );
+      await expectLater(repo.fetchHistory(userId: 'user-1'), throwsA(isA<SocketException>()));
+      final AiGenerationRecord made = _sampleRecord(id: 'gen-new', createdAt: DateTime.utc(2026, 10, 20));
+      final AiGenerationRecord older = _sampleRecord(id: 'gen-old', createdAt: DateTime.utc(2026, 10, 2));
+      await repo.saveHistoryRecord(made);
+      firestore
+        ..queryError = null
+        ..onQuery = (_) => <FakeDocRow>[(id: made.id, data: made.toJson()), (id: older.id, data: older.toJson())];
+
+      final List<AiGenerationRecord> result = await repo.fetchHistory(userId: 'user-1');
+
+      expect(firestore.querySpecs.last.filters.any((f) => f.field == 'createdAt'), isFalse);
+      expect(result.map((r) => r.id), <String>['gen-new', 'gen-old']);
+    });
+
+    test('a record deleted on the server stays gone after a full refresh', () async {
+      final AiGenerationRecord kept = _sampleRecord(id: 'gen-kept', createdAt: DateTime.utc(2026, 10, 15));
+      final AiGenerationRecord deleted = _sampleRecord(id: 'gen-deleted', createdAt: DateTime.utc(2026, 10, 10));
+      List<AiGenerationRecord> server = <AiGenerationRecord>[kept, deleted];
+      getIt.registerSingleton<FirestoreClient>(
+        FakeFirestoreClient()
+          ..onQuery = (FirestoreQuerySpec spec) => spec.filters.any((f) => f.field == 'createdAt')
+              ? <FakeDocRow>[]
+              : <FakeDocRow>[for (final AiGenerationRecord r in server) (id: r.id, data: r.toJson())],
+      );
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient((_) async => http.Response('{}', 200)),
+        auth: _FakeAuth(),
+        localStore: _MemoryDurableStore(),
+      );
+      expect(await repo.fetchHistory(userId: 'user-1'), hasLength(2));
+      server = <AiGenerationRecord>[kept];
+      expect((await repo.fetchFullHistory(userId: 'user-1')).map((r) => r.id), <String>['gen-kept']);
+
+      expect((await repo.fetchHistory(userId: 'user-1')).map((r) => r.id), <String>['gen-kept']);
+      expect((await repo.fetchLocalHistory(userId: 'user-1')).map((r) => r.id), <String>['gen-kept']);
     });
 
     test('fetchHistory falls back to local history when remote exceeds timeout cap', () async {
@@ -909,6 +1021,227 @@ void main() {
       expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
       expect(find.byType(AiResultView), findsOneWidget);
       expect(tester.widget<AiResultView>(find.byType(AiResultView)).record.id, 'gen-recovered-1');
+    });
+
+    QueuedAiGeneration queuedItem(String id, {int createdAtMs = 1}) => QueuedAiGeneration(
+      id: id,
+      userId: 'user-1',
+      prompt: 'Prompt of $id',
+      stylePreset: AiStylePreset.nature,
+      qualityTier: AiQualityTier.fast,
+      targetSize: '1080x1920',
+      createdAtMs: createdAtMs,
+      remixOf: 'wall-$id',
+      challengeId: 'challenge-$id',
+      challengeTheme: 'Theme of $id',
+    );
+
+    /// Answers a spend the way the server does: the charge is named after the request id.
+    Map<String, Object> charged(dynamic parameters) => <String, Object>{
+      'success': true,
+      'changed': true,
+      'currentBalance': 90,
+      'delta': -10,
+      'transactionId': 'spend_user-1_${(parameters as Map)['requestId']}',
+    };
+
+    AiGenerationRepositoryImpl echoRepo(DurableJsonStore store, List<String> posts) =>
+        AiGenerationRepositoryImpl.forTest(
+          client: MockClient((http.Request request) async {
+            if (request.method != 'POST') return http.Response('{}', 404);
+            final String txId = (jsonDecode(request.body) as Map<String, dynamic>)['chargeTxId'] as String;
+            posts.add(txId);
+            return http.Response(
+              jsonEncode(<String, Object?>{..._workerSuccessPayload, 'generationId': 'gen-of-$txId'}),
+              200,
+            );
+          }),
+          auth: _FakeAuth(),
+          localStore: store,
+        );
+
+    testWidgets('one reconnect submits every queued request with its own remix and challenge', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final List<String> posts = <String>[];
+      final AiGenerationRepositoryImpl repo = echoRepo(_MemoryDurableStore(), posts);
+      await repo.enqueueGeneration(queuedItem('queued-aaa'));
+      await repo.enqueueGeneration(queuedItem('queued-bbb', createdAtMs: 2));
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async => charged(parameters),
+      );
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect(posts, <String>['spend_user-1_queued-aaa', 'spend_user-1_queued-bbb']);
+      expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
+      final Map<String, AiGenerationRecord> made = <String, AiGenerationRecord>{
+        for (final AiGenerationRecord r in await repo.fetchLocalHistory(userId: 'user-1')) r.id: r,
+      };
+      for (final String id in <String>['queued-aaa', 'queued-bbb']) {
+        final AiGenerationRecord? record = made['gen-of-spend_user-1_$id'];
+        expect(record?.challengeId, 'challenge-$id');
+        expect(record?.challengeTheme, 'Theme of $id');
+        expect(record?.remixOf, 'wall-$id');
+      }
+    });
+
+    testWidgets('a queued request stays queued when the balance is too low', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final List<String> posts = <String>[];
+      final AiGenerationRepositoryImpl repo = echoRepo(_MemoryDurableStore(), posts);
+      await repo.enqueueGeneration(queuedItem('queued-aaa'));
+      int spends = 0;
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async {
+          if (name == 'spendCoins') spends++;
+          return <String, Object>{
+            'success': false,
+            'changed': false,
+            'insufficientBalance': true,
+            'currentBalance': 1,
+            'delta': 0,
+          };
+        },
+      );
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect(posts, isEmpty);
+      expect(spends, 1, reason: 'the same balance cannot pay the second time either');
+      expect((await repo.loadQueuedGenerations(userId: 'user-1')).single.id, 'queued-aaa');
+      // Lets the coin and toast timers run out.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a queued request that cannot be deleted is never charged under a second id', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final List<String> posts = <String>[];
+      final AiGenerationRepositoryImpl repo = echoRepo(_UndeletableQueueStore(), posts);
+      await repo.enqueueGeneration(queuedItem('queued-aaa'));
+      final Set<Object?> requestIds = <Object?>{};
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async {
+          if (name == 'spendCoins') requestIds.add((parameters as Map)['requestId']);
+          return charged(parameters);
+        },
+      );
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect(requestIds, <Object?>{'queued-aaa'});
+      expect(posts.toSet(), <String>{'spend_user-1_queued-aaa'});
+    });
+
+    testWidgets('a queued request without a saved recovery record stays queued while the server works', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient(
+          (_) async => http.Response(jsonEncode(<String, Object?>{'error': 'charge_in_progress'}), 409),
+        ),
+        auth: _FakeAuth(),
+        localStore: _UnwritablePendingStore(),
+        chargePollDelays: const <Duration>[],
+      );
+      await repo.enqueueGeneration(queuedItem('queued-aaa'));
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async => charged(parameters),
+      );
+
+      connectivity.setOnline(true);
+      await tester.pumpAndSettle();
+
+      expect((await repo.loadQueuedGenerations(userId: 'user-1')).single.id, 'queued-aaa');
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a reconnect leaves a request that is still being sent alone', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: true);
+      addTearDown(connectivity.dispose);
+      final Completer<http.Response> reply = Completer<http.Response>();
+      int statusChecks = 0;
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient((http.Request request) {
+          if (request.method == 'POST') return reply.future;
+          statusChecks++;
+          return Future<http.Response>.value(
+            http.Response(jsonEncode(<String, Object?>{'status': 'not_started'}), 200),
+          );
+        }),
+        auth: _FakeAuth(),
+        localStore: _MemoryDurableStore(),
+        chargePollDelays: const <Duration>[],
+      );
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async => charged(parameters),
+      );
+      await tester.ensureVisible(find.text('Generate'));
+      await tester.tap(find.text('Generate'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(await repo.loadPendingJobs(userId: 'user-1'), hasLength(1));
+
+      connectivity.setOnline(true);
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(statusChecks, 0);
+
+      reply.complete(http.Response(jsonEncode(_workerSuccessPayload), 200));
+      await tester.pumpAndSettle();
+      expect(find.byType(AiResultView), findsOneWidget);
+      expect(await repo.loadPendingJobs(userId: 'user-1'), isEmpty);
+    });
+
+    testWidgets('a quality change right after typing still saves the prompt', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: true);
+      addTearDown(connectivity.dispose);
+      final AiGenerationRepositoryImpl repo = echoRepo(_MemoryDurableStore(), <String>[]);
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async => charged(parameters),
+      );
+
+      await tester.enterText(find.byType(TextField).first, 'Paper boats at dusk');
+      await tester.pump(const Duration(milliseconds: 100));
+      final Finder tier = find.text('Quality').last;
+      await tester.ensureVisible(tier);
+      await tester.tap(tier);
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(await repo.loadPrompt(userId: 'user-1'), 'Paper boats at dusk');
+      final AiComposeDraft? draft = await repo.loadComposeDraft(userId: 'user-1');
+      expect(draft?.prompt, 'Paper boats at dusk');
+      expect(draft?.qualityTier, AiQualityTier.quality);
     });
 
     test('AiComposeDraft round-trips prompt, style, tier, duo fields and remix seed', () async {

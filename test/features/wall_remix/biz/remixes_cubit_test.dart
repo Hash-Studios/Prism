@@ -195,7 +195,7 @@ void main() {
     expect(remixCalls, 0);
   });
 
-  test('reuses already-approved original without calling fetchApprovedWall', () async {
+  test('hides the remixes of an original that lost its approval after it was shown', () async {
     int approvedCalls = 0;
     final _ScriptedRepository repository = _ScriptedRepository(
       onFetchRemixes: (String docId, String? cursor) async => <PrismWallpaper>[
@@ -203,7 +203,7 @@ void main() {
       ],
       onFetchApproved: (String docId) async {
         approvedCalls++;
-        return original;
+        return null;
       },
     );
     final RemixesCubit cubit = RemixesCubit(repository);
@@ -214,8 +214,7 @@ void main() {
       viewer: _viewer(),
     );
 
-    expect(approvedCalls, 0);
-    expect(cubit.state, isA<RemixesLoaded>());
-    expect((cubit.state as RemixesLoaded).remixes.map((w) => w.id), <String>['r1']);
+    expect(approvedCalls, 1);
+    expect(cubit.state, isA<RemixesEmpty>());
   });
 }

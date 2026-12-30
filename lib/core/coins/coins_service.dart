@@ -1574,8 +1574,10 @@ class CoinsService with WidgetsBindingObserver {
     return CoinMutationResult.noChange(balance: app_state.prismUser.coins, success: false, reason: 'refund_queued');
   }
 
+  /// Reserves the coins of one generation. A repeat with the same [requestId] returns the first charge again.
   Future<_AiGenerationReservationResult> reserveForAiGeneration({
     required AiQualityTier qualityTier,
+    String? requestId,
     String? operationId,
     String sourceTag = 'coins.reserve.ai_generation',
   }) async {
@@ -1597,6 +1599,7 @@ class CoinsService with WidgetsBindingObserver {
       action: CoinSpendAction.aiGeneration.name,
       sourceTag: sourceTag,
       reason: 'ai_generation_reserved',
+      requestId: requestId,
       extra: <String, Object?>{'qualityTier': qualityTier.apiValue},
     );
     _applyLocalBalance(mutation.currentBalance, delta: mutation.delta);

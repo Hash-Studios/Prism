@@ -64,6 +64,7 @@ Future<AiSubmissionMetadata?> showAiSubmitSheet(
                       borderRadius: BorderRadius.circular(PrismRadius.xs),
                       child: AiDecodedImage(
                         url: record.thumbnailDisplayUrl(isPremium: isPremium),
+                        fallbackUrl: record.displayUrl(isPremium: isPremium),
                         logicalWidth: 64,
                         logicalHeight: 112,
                         filterQuality: FilterQuality.low,

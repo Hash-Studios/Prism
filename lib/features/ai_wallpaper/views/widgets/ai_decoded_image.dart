@@ -14,9 +14,13 @@ class AiDecodedImage extends StatefulWidget {
     required this.logicalHeight,
     this.filterQuality = FilterQuality.medium,
     this.useThumbnailCache = false,
+    this.fallbackUrl,
   });
 
   final String url;
+
+  /// The full image, shown when the thumbnail at [url] cannot load. A saved full image also works offline.
+  final String? fallbackUrl;
   final double logicalWidth;
   final double logicalHeight;
   final FilterQuality filterQuality;
@@ -81,7 +85,16 @@ class _AiDecodedImageState extends State<AiDecodedImage> {
     filterQuality: widget.filterQuality,
     fadeInDuration: Duration.zero,
     fadeOutDuration: Duration.zero,
-    errorWidget: (_, _, _) => _error(scheme),
+    errorWidget: (_, _, _) {
+      final String? fallback = widget.fallbackUrl;
+      if (fallback == null || fallback.isEmpty || fallback == widget.url) return _error(scheme);
+      return AiDecodedImage(
+        url: fallback,
+        logicalWidth: widget.logicalWidth,
+        logicalHeight: widget.logicalHeight,
+        filterQuality: widget.filterQuality,
+      );
+    },
   );
 
   Widget _error(ColorScheme scheme) => ColoredBox(

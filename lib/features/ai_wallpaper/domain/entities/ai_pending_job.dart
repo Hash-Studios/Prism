@@ -96,6 +96,8 @@ class PendingAiJob {
 }
 
 /// Offline-queued AI generation request persisted locally until connectivity returns.
+///
+/// [id] is also the request id of its coin charge, so submitting the same item twice charges once.
 class QueuedAiGeneration {
   const QueuedAiGeneration({
     required this.id,
@@ -128,6 +130,23 @@ class QueuedAiGeneration {
   final String? challengeTheme;
 
   bool get isDuoReveal => format == 'duo-reveal';
+
+  /// The same request under a new charge, for when the charge of [id] was refunded.
+  QueuedAiGeneration withId(String id) => QueuedAiGeneration(
+    id: id,
+    userId: userId,
+    prompt: prompt,
+    stylePreset: stylePreset,
+    qualityTier: qualityTier,
+    targetSize: targetSize,
+    createdAtMs: createdAtMs,
+    format: format,
+    foldedPrompt: foldedPrompt,
+    revealedPrompt: revealedPrompt,
+    remixOf: remixOf,
+    challengeId: challengeId,
+    challengeTheme: challengeTheme,
+  );
 
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,

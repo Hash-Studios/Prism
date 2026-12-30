@@ -90,6 +90,9 @@ class AiGenerationRepositoryImpl {
   final Map<String, Future<void>> _ownerWriteTails = <String, Future<void>>{};
   final Map<String, AiGenerationRecord> _knownRecordsById = <String, AiGenerationRecord>{};
 
+  /// Counts the saves of each history record, so a slower write of an older copy never replaces a newer one.
+  final Map<String, int> _historyRevisions = <String, int>{};
+
   Duration get _effectiveHistoryTimeout =>
       _requestTimeout < _remoteHistoryTimeout ? _requestTimeout : _remoteHistoryTimeout;
 
@@ -532,9 +535,13 @@ class AiGenerationRepositoryImpl {
     return _saveHistoryRecord(record, _generationFor(record.userId));
   }
 
+  int _historyRevision(String key) => _historyRevisions[key] ?? 0;
+
   Future<void> _saveHistoryRecord(AiGenerationRecord record, int generation) async {
+    final String key = _historyKey(record.userId, record.id);
+    final int revision = _historyRevisions[key] = _historyRevision(key) + 1;
     await _serializeOwnerWrite(record.userId, generation, () async {
-      await _localStore.write(_historyKey(record.userId, record.id), _recordJson(record, pending: true));
+      await _localStore.write(key, _recordJson(record, pending: true));
       if (!_isCurrentGeneration(record.userId, generation)) return;
       await _trimLocalHistory(record.userId);
     });
@@ -548,7 +555,7 @@ class AiGenerationRepositoryImpl {
           sourceTag: 'ai.history.save',
         )
         .timeout(_requestTimeout);
-    await _writeLocalRecord(record, generation, pending: false);
+    await _markHistorySynced(record, generation, revision);
   }
 
   /// Retries local history writes still marked `_syncState: 'pending'` (for example after an offline generation
@@ -559,9 +566,16 @@ class AiGenerationRepositoryImpl {
     final List<AiGenerationRecord> pending = await _fetchPendingHistory(userId: userId, limit: limit);
     if (pending.isEmpty || !_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
     final List<AiGenerationRecord> synced = <AiGenerationRecord>[];
-    for (final AiGenerationRecord record in pending) {
+    for (final AiGenerationRecord captured in pending) {
       if (!_isCurrentGeneration(userId, generation)) break;
       try {
+        // An earlier write in this loop can take seconds. Send what is stored now, not the copy read before it.
+        final String key = _historyKey(userId, captured.id);
+        final int revision = _historyRevision(key);
+        final Map<String, Object?>? stored = await _localStore.read(key);
+        if (!_isCurrentGeneration(userId, generation)) break;
+        if (stored == null || stored['_syncState'] != 'pending' || revision != _historyRevision(key)) continue;
+        final AiGenerationRecord record = AiGenerationRecord.fromJson(stored);
         await firestoreClient
             .setDoc(
               FirebaseCollections.aiGenerations,
@@ -572,8 +586,8 @@ class AiGenerationRepositoryImpl {
             )
             .timeout(_effectiveHistoryTimeout);
         if (!_isCurrentGeneration(userId, generation)) break;
-        await _writeLocalRecord(record, generation, pending: false);
-        synced.add(record);
+        await _markHistorySynced(record, generation, revision);
+        if (revision == _historyRevision(key)) synced.add(record);
       } on Object {
         // Leave `_syncState: 'pending'` intact so the next reconnect/fetch retries it.
       }
@@ -594,20 +608,21 @@ class AiGenerationRepositoryImpl {
     required bool incremental,
   }) async {
     final int generation = _generationFor(userId);
+    final Map<String, int> revisionsBefore = Map<String, int>.of(_historyRevisions);
+    bool changedSinceStart(String key) => (revisionsBefore[key] ?? 0) != _historyRevision(key);
     final ({List<AiGenerationRecord> synced, List<AiGenerationRecord> pending}) localSplit =
         await _readLocalHistorySplit(userId: userId, limit: limit);
+    if (!_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
+
+    final DateTime? cursor = incremental && localSplit.synced.isNotEmpty ? await _readHistoryCursor(userId) : null;
     if (!_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
 
     final List<AiGenerationRecord> justSynced = await retryPendingHistorySync(userId: userId, limit: limit);
     if (!_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
 
-    final DateTime? newestLocalSynced = incremental && localSplit.synced.isNotEmpty
-        ? localSplit.synced.first.createdAt
-        : null;
-
     late final List<AiGenerationRecord> remote;
     try {
-      remote = await _fetchRemoteHistory(userId: userId, limit: limit, createdAfter: newestLocalSynced);
+      remote = await _fetchRemoteHistory(userId: userId, limit: limit, createdAfter: cursor);
     } catch (_) {
       if (!_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
       final List<AiGenerationRecord> local = await fetchLocalHistory(userId: userId, limit: limit);
@@ -619,26 +634,51 @@ class AiGenerationRepositoryImpl {
     for (final AiGenerationRecord record in remote) {
       _rememberRecord(record);
     }
-    if (remote.isNotEmpty) {
+    final Set<String> remoteIds = <String>{for (final AiGenerationRecord record in remote) record.id};
+    // A full page can leave older records out, so only a record inside the page's time range counts as deleted.
+    final DateTime? windowStart = remote.length >= limit ? remote.last.createdAt : null;
+    final List<AiGenerationRecord> deleted = cursor != null
+        ? const <AiGenerationRecord>[]
+        : <AiGenerationRecord>[
+            for (final AiGenerationRecord record in localSplit.synced)
+              if (!remoteIds.contains(record.id) &&
+                  (windowStart == null || record.createdAt.isAfter(windowStart)) &&
+                  !changedSinceStart(_historyKey(userId, record.id)))
+                record,
+          ];
+    if (remote.isNotEmpty || deleted.isNotEmpty) {
       try {
         await _serializeOwnerWrite(userId, generation, () async {
           for (final AiGenerationRecord record in remote) {
             if (!_isCurrentGeneration(userId, generation)) return;
-            await _localStore.write(_historyKey(userId, record.id), _recordJson(record, pending: false));
+            final String key = _historyKey(userId, record.id);
+            if (changedSinceStart(key) || (await _localStore.read(key))?['_syncState'] == 'pending') continue;
+            await _localStore.write(key, _recordJson(record, pending: false));
           }
-          if (_isCurrentGeneration(userId, generation)) await _trimLocalHistory(userId);
+          for (final AiGenerationRecord record in deleted) {
+            if (!_isCurrentGeneration(userId, generation)) return;
+            final String key = _historyKey(userId, record.id);
+            if (changedSinceStart(key)) continue;
+            await _localStore.delete(key);
+            _knownRecordsById.remove(record.id);
+          }
+          if (!_isCurrentGeneration(userId, generation)) return;
+          await _writeHistoryCursor(userId, remote, previous: cursor);
+          await _trimLocalHistory(userId);
         });
-      } on Object {}
+      } on Object {
+        // The fetched records still show. The next fetch stores them.
+      }
     }
     if (!_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
     final List<AiGenerationRecord> remainingPending = await _fetchPendingHistory(userId: userId, limit: limit);
     if (!_isCurrentGeneration(userId, generation)) return const <AiGenerationRecord>[];
     final Map<String, AiGenerationRecord> combined = <String, AiGenerationRecord>{
-      if (newestLocalSynced != null)
+      if (cursor != null)
         for (final AiGenerationRecord record in localSplit.synced) record.id: record,
       for (final AiGenerationRecord record in justSynced) record.id: record,
-      for (final AiGenerationRecord record in remainingPending) record.id: record,
       for (final AiGenerationRecord record in remote) record.id: record,
+      for (final AiGenerationRecord record in remainingPending) record.id: record,
     };
     final List<AiGenerationRecord> result = combined.values.toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
@@ -715,11 +755,38 @@ class AiGenerationRepositoryImpl {
     return result.take(limit).toList(growable: false);
   }
 
-  Future<void> _writeLocalRecord(AiGenerationRecord record, int generation, {required bool pending}) =>
+  /// Marks [record] synced unless it was saved again after [revision]. The newer save marks itself.
+  Future<void> _markHistorySynced(AiGenerationRecord record, int generation, int revision) =>
       _serializeOwnerWrite(record.userId, generation, () async {
-        if (!_isCurrentGeneration(record.userId, generation)) return;
-        await _localStore.write(_historyKey(record.userId, record.id), _recordJson(record, pending: pending));
+        final String key = _historyKey(record.userId, record.id);
+        if (revision != _historyRevision(key)) return;
+        await _localStore.write(key, _recordJson(record, pending: false));
       });
+
+  /// The newest server record that a finished fetch stored. Null until one full fetch succeeds: a generation saved on
+  /// this device says nothing about the older records on the server.
+  Future<DateTime?> _readHistoryCursor(String userId) async {
+    try {
+      return parseDateTime((await _localStore.read(_historyCursorKey(userId)))?['newestCreatedAt'])?.toUtc();
+    } on Object {
+      return null;
+    }
+  }
+
+  Future<void> _writeHistoryCursor(
+    String userId,
+    List<AiGenerationRecord> remote, {
+    required DateTime? previous,
+  }) async {
+    DateTime? newest = previous;
+    for (final AiGenerationRecord record in remote) {
+      if (newest == null || record.createdAt.isAfter(newest)) newest = record.createdAt;
+    }
+    if (newest == null || newest == previous) return;
+    await _localStore.write(_historyCursorKey(userId), <String, Object?>{
+      'newestCreatedAt': newest.toUtc().toIso8601String(),
+    });
+  }
 
   Future<String?> loadPrompt({required String userId}) async {
     if (userId.trim().isEmpty) return null;
@@ -754,6 +821,7 @@ class AiGenerationRepositoryImpl {
       }
       await _localStore.delete(_promptKey(userId));
       await _localStore.delete(_draftKey(userId));
+      await _localStore.delete(_historyCursorKey(userId));
     });
   }
 
@@ -778,6 +846,8 @@ class AiGenerationRepositoryImpl {
 
   static String _historyKey(String userId, String generationId) =>
       'history/${Uri.encodeComponent(userId)}/${Uri.encodeComponent(generationId)}';
+
+  static String _historyCursorKey(String userId) => 'history_cursor/${Uri.encodeComponent(userId)}';
 
   static String _promptKey(String userId) => 'prompt/${Uri.encodeComponent(userId)}';
 
@@ -809,7 +879,9 @@ class AiGenerationRepositoryImpl {
               filters: filters,
               orderBy: <FirestoreOrderBy>[const FirestoreOrderBy(field: 'createdAt', descending: true)],
               limit: limit,
-              dedupeWindowMs: 2000,
+              // A full fetch decides which local records were deleted, so the SDK's disk cache must not answer it.
+              cachePolicy: createdAfter == null ? FirestoreCachePolicy.serverOnly : FirestoreCachePolicy.networkOnly,
+              dedupeWindowMs: createdAfter == null ? 0 : 2000,
             ),
             (data, docId) => AiGenerationRecord.fromJson(data, fallbackId: docId),
           )
@@ -827,7 +899,8 @@ class AiGenerationRepositoryImpl {
               filters: <FirestoreFilter>[
                 FirestoreFilter(field: 'userId', op: FirestoreFilterOp.isEqualTo, value: userId),
               ],
-              dedupeWindowMs: 2000,
+              cachePolicy: createdAfter == null ? FirestoreCachePolicy.serverOnly : FirestoreCachePolicy.networkOnly,
+              dedupeWindowMs: createdAfter == null ? 0 : 2000,
             ),
             (data, docId) => AiGenerationRecord.fromJson(data, fallbackId: docId),
           )

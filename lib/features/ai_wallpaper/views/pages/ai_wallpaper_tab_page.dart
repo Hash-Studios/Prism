@@ -165,7 +165,16 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   StreamSubscription<PrismUsersV2>? _sessionSubscription;
   StreamSubscription<bool>? _connectivitySubscription;
   bool _ownerSyncScheduled = false;
+  Timer? _draftSaveTimer;
   bool _reconcilingOfflineWork = false;
+  String? _submittingQueuedId;
+
+  /// The balance that was too low for the next queued generation. The queue waits until the balance changes.
+  int? _queueBlockedAtBalance;
+
+  /// Charges with a running submission, across every open studio. Recovery leaves them alone: the server may not have
+  /// seen a slow request yet, and a recovery would cancel its charge.
+  static final Set<String> _activeChargeIds = <String>{};
   List<QueuedAiGeneration> _queuedGenerations = <QueuedAiGeneration>[];
 
   /// The last prompt the app wrote itself. While the field still holds it, a new style may replace it.
@@ -311,6 +320,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       ),
     );
     _promptSaveTimer?.cancel();
+    _draftSaveTimer?.cancel();
     unawaited(_sessionSubscription?.cancel());
     unawaited(_connectivitySubscription?.cancel());
     _promptController.dispose();
@@ -345,6 +355,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     final String promptBeforeSwitch = _promptController.text;
     final bool fromGuest = _promptOwner.isEmpty || _promptOwner == 'guest';
     _promptSaveTimer?.cancel();
+    _draftSaveTimer?.cancel();
     _promptOwner = owner;
     _promptLoadingOwner = owner;
     _promptHydrated = false;
@@ -429,8 +440,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   }
 
   void _scheduleDraftSave(String owner) {
-    _promptSaveTimer?.cancel();
-    _promptSaveTimer = Timer(const Duration(milliseconds: 300), () => _saveDraftNow(owner));
+    _draftSaveTimer?.cancel();
+    _draftSaveTimer = Timer(const Duration(milliseconds: 300), () => _saveDraftNow(owner));
   }
 
   void _savePromptNow(String owner) {
@@ -478,12 +489,15 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     }
   }
 
-  Future<void> _safeSavePendingJob(PendingAiJob job) async {
+  /// False when the job is not on disk.
+  Future<bool> _safeSavePendingJob(PendingAiJob job) async {
     try {
       await _repository.savePendingJob(job);
+      return true;
     } catch (error, stackTrace) {
-      if (error is UnimplementedError) return;
+      if (error is UnimplementedError) return false;
       logger.w('Could not persist pending AI job', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
+      return false;
     }
   }
 
@@ -518,12 +532,15 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     }
   }
 
-  Future<void> _safeEnqueueGeneration(QueuedAiGeneration queued) async {
+  /// False when the request is not on disk.
+  Future<bool> _safeEnqueueGeneration(QueuedAiGeneration queued) async {
     try {
       await _repository.enqueueGeneration(queued);
+      return true;
     } catch (error, stackTrace) {
-      if (error is UnimplementedError) return;
+      if (error is UnimplementedError) return false;
       logger.w('Could not queue offline AI generation', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
+      return false;
     }
   }
 
@@ -537,13 +554,31 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     }
   }
 
-  Future<void> _safeRemoveQueuedGeneration(String userId, String id) async {
+  /// Takes [queued] off the disk and the page. False when it is still on disk.
+  Future<bool> _removeQueued(QueuedAiGeneration queued) async {
     try {
-      await _repository.removeQueuedGeneration(userId: userId, id: id);
+      await _repository.removeQueuedGeneration(userId: queued.userId, id: queued.id);
     } catch (error, stackTrace) {
-      if (error is UnimplementedError) return;
-      logger.w('Could not remove queued AI generation', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
+      if (error is! UnimplementedError) {
+        logger.w('Could not remove queued AI generation', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
+        return false;
+      }
     }
+    if (mounted) {
+      setState(() => _queuedGenerations = _queuedGenerations.where((item) => item.id != queued.id).toList());
+    }
+    return true;
+  }
+
+  /// Keeps [queued] for a later try after its charge was given back. A refunded charge cannot pay for a new try, so
+  /// the request gets a new charge id.
+  Future<void> _requeueWithNewCharge(QueuedAiGeneration queued) async {
+    final QueuedAiGeneration next = queued.withId(AnalyticsCorrelation.newId());
+    if (!await _safeEnqueueGeneration(next)) return;
+    if (mounted && app_state.prismUser.id == queued.userId) {
+      setState(() => _queuedGenerations = <QueuedAiGeneration>[..._queuedGenerations, next]);
+    }
+    await _removeQueued(queued);
   }
 
   Future<void> _safeRetryPendingHistorySync(String userId) async {
@@ -598,7 +633,18 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
 
       final List<PendingAiJob> pendingJobs = await _safeLoadPendingJobs(ownerId);
       for (final PendingAiJob job in pendingJobs) {
+        // The app can close after a queued request became a pending job and before it left the queue.
+        for (final QueuedAiGeneration item in queued.where((item) => item.id == job.operationId)) {
+          await _removeQueued(item);
+        }
+        if (_activeChargeIds.contains(job.chargeTxId)) continue;
+        // Recovering an earlier job takes a while, and this one can finish on its own in that time.
+        final List<PendingAiJob> stillPending = await _safeLoadPendingJobs(ownerId);
         if (!mounted || !ownsSession()) return;
+        if (_activeChargeIds.contains(job.chargeTxId) ||
+            !stillPending.any((PendingAiJob item) => item.chargeTxId == job.chargeTxId)) {
+          continue;
+        }
         final AiChargeRecoveryResult? recovery = await _safeRecoverPendingJob(
           job,
           shouldContinue: () => mounted && ownsSession(),
@@ -656,25 +702,36 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         }
       }
 
-      if (!mounted || !ownsSession() || _loadingGeneration) return;
-      final List<QueuedAiGeneration> refreshedQueue = await _safeLoadQueuedGenerations(ownerId);
-      if (!mounted || !ownsSession()) return;
-      setState(() => _queuedGenerations = refreshedQueue);
-      if (refreshedQueue.isNotEmpty) {
-        final QueuedAiGeneration next = refreshedQueue.first;
-        await _safeRemoveQueuedGeneration(ownerId, next.id);
-        if (!mounted || !ownsSession()) return;
-        setState(() => _queuedGenerations = _queuedGenerations.where((item) => item.id != next.id).toList());
-        await _submitQueuedGeneration(next);
+      final Set<String> submitted = <String>{};
+      while (mounted && ownsSession() && !_loadingGeneration) {
+        final List<QueuedAiGeneration> waiting = await _safeLoadQueuedGenerations(ownerId);
+        if (!mounted || !ownsSession() || _loadingGeneration) return;
+        setState(() => _queuedGenerations = waiting);
+        final QueuedAiGeneration? next = waiting.where((item) => !submitted.contains(item.id)).firstOrNull;
+        if (next == null || !await _submitQueuedGeneration(next)) return;
+        submitted.add(next.id);
       }
     } finally {
       _reconcilingOfflineWork = false;
     }
   }
 
-  Future<void> _submitQueuedGeneration(QueuedAiGeneration queued) async {
-    if (!mounted || !_canStartGeneration()) return;
-    await _runGeneration(
+  /// Submits [queued]. False when it could not start and stays in the queue.
+  Future<bool> _submitQueuedGeneration(QueuedAiGeneration queued) async {
+    if (!mounted || _loadingGeneration || _confirmingFollowUp || !_isLoggedIn || !_isRolloutEligible) return false;
+    if (_queueBlockedAtBalance == app_state.prismUser.coins) return false;
+    _queueBlockedAtBalance = null;
+    _submittingQueuedId = queued.id;
+    try {
+      return await _runQueuedGeneration(queued);
+    } finally {
+      _submittingQueuedId = null;
+    }
+  }
+
+  Future<bool> _runQueuedGeneration(QueuedAiGeneration queued) {
+    return _runGeneration(
+      queued: queued,
       prompt: queued.prompt,
       style: queued.stylePreset,
       qualityTier: queued.qualityTier,
@@ -693,7 +750,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         chargeMode: mode,
         coinsSpent: coinsSpent,
         chargeTxId: chargeTxId,
-        remixOf: queued.remixOf ?? remixOf,
+        remixOf: remixOf,
       ),
       successEvent: (AiGenerationRecord generated, AiChargeMode mode, int coinsSpent) =>
           AiGenerateSuccessEvent(provider: generated.provider, mode: mode, coinsSpent: coinsSpent),
@@ -706,9 +763,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   }
 
   Future<void> _cancelQueuedGeneration(QueuedAiGeneration queued) async {
-    await _safeRemoveQueuedGeneration(queued.userId, queued.id);
-    if (!mounted) return;
-    setState(() => _queuedGenerations = _queuedGenerations.where((item) => item.id != queued.id).toList());
+    if (queued.id == _submittingQueuedId) return;
+    await _removeQueued(queued);
   }
 
   bool get _isRolloutEligible => aiRolloutEligible(
@@ -829,6 +885,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       _hero = null;
       _session = <AiGenerationRecord>[];
       _queuedGenerations = <QueuedAiGeneration>[];
+      _queueBlockedAtBalance = null;
       _confirmedSubmissionRecords.clear();
       _uploadAwards.clear();
       _unconfirmedSubmissionIds.clear();
@@ -1031,7 +1088,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
             coinsSpent: coinsSpent,
             variationPrompt: prompt,
             chargeTxId: chargeTxId,
-            remixOf: remixOf != null && latest.remixOf == remixOf ? remixOf : null,
+            remixOf: remixOf,
           ),
       successEvent: (AiGenerationRecord generated, AiChargeMode mode, int coinsSpent) =>
           AiVariationUsedEvent(provider: generated.provider, mode: mode, coinsSpent: coinsSpent),
@@ -1101,7 +1158,9 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     await _generateVariation(prompt: followUp.prompt, fromSheet: false);
   }
 
-  Future<void> _runGeneration({
+  /// Runs one generation from the coin charge to the result. [queued] is the offline request it comes from: its remix
+  /// and challenge count, not the ones on the page now. False when [queued] could not start and stays in the queue.
+  Future<bool> _runGeneration({
     required String prompt,
     required AiStylePreset style,
     required AiQualityTier qualityTier,
@@ -1114,30 +1173,41 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     String? targetSize,
     String? foldedPrompt,
     String? revealedPrompt,
+    QueuedAiGeneration? queued,
   }) async {
     if (_promptOwner != _localOwnerId) {
       unawaited(_loadHistory());
-      return;
+      return false;
     }
-    if (!_canStartGeneration()) return;
+    if (!_canStartGeneration()) return false;
     final bool variation = variationOf != null;
-    final AiRemixSeed? remixLink = _remixLink;
+    final AiRemixSeed? remixLink = queued == null || queued.remixOf == _remixLink?.wallDocId ? _remixLink : null;
     // A variation keeps its parent's style and remix link, whatever the form shows.
     final String reportedStyle = (variationOf?.stylePreset ?? style).apiValue;
-    final bool isRemix = remixLink != null && (variationOf == null || variationOf.remixOf == remixLink.wallDocId);
-    final ChallengeSeed? challengeLink = variation && _hero?.challengeId != _challengeLink?.id ? null : _challengeLink;
+    final String? remixOf = queued != null
+        ? queued.remixOf
+        : variationOf == null || variationOf.remixOf == remixLink?.wallDocId
+        ? remixLink?.wallDocId
+        : null;
+    final bool isRemix = remixOf != null;
+    final String? queuedChallengeId = queued?.challengeId;
+    final ChallengeSeed? challengeLink = queued != null
+        ? (queuedChallengeId == null ? null : ChallengeSeed(id: queuedChallengeId, theme: queued.challengeTheme ?? ''))
+        : variation && _hero?.challengeId != _challengeLink?.id
+        ? null
+        : _challengeLink;
     final String ownerId = app_state.prismUser.id;
     final int ownerSession = CoinsService.instance.economySession;
     bool ownsSession() =>
         _isLoggedIn && app_state.prismUser.id == ownerId && ownerSession == CoinsService.instance.economySession;
-    final String operationId = AnalyticsCorrelation.newId();
+    final String operationId = queued?.id ?? AnalyticsCorrelation.newId();
     final Stopwatch elapsed = Stopwatch()..start();
     setState(() => _loadingGeneration = true);
     _scrollToTop();
     final bool online = await _isOnlineForGeneration(ownsSession: ownsSession, allowOfflineQueue: !variation);
     if (!online || !mounted || !ownsSession()) {
-      if (!online && !variation && mounted && ownsSession()) {
-        final QueuedAiGeneration queued = QueuedAiGeneration(
+      if (!online && !variation && queued == null && mounted && ownsSession()) {
+        final QueuedAiGeneration waiting = QueuedAiGeneration(
           id: operationId,
           userId: ownerId,
           prompt: prompt,
@@ -1148,14 +1218,18 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           format: isDuo ? AiDuoComposition.format : null,
           foldedPrompt: foldedPrompt,
           revealedPrompt: revealedPrompt,
-          remixOf: remixLink?.wallDocId,
+          remixOf: remixOf,
           challengeId: challengeLink?.id,
           challengeTheme: challengeLink?.theme,
         );
-        await _safeEnqueueGeneration(queued);
+        final bool saved = await _safeEnqueueGeneration(waiting);
         if (mounted && ownsSession()) {
-          setState(() => _queuedGenerations = <QueuedAiGeneration>[..._queuedGenerations, queued]);
-          toasts.info(context.l10n.accountWaitingToSync);
+          if (saved) {
+            setState(() => _queuedGenerations = <QueuedAiGeneration>[..._queuedGenerations, waiting]);
+            toasts.info(context.l10n.accountWaitingToSync);
+          } else {
+            toasts.error(context.l10n.economyAiConnectToGenerate);
+          }
         }
       }
       // An aborted attempt is not reported under the account that replaced its owner.
@@ -1178,11 +1252,12 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         );
       }
       if (mounted) setState(() => _loadingGeneration = false);
-      return;
+      return false;
     }
 
     final reservation = await CoinsService.instance.reserveForAiGeneration(
       qualityTier: qualityTier,
+      requestId: queued?.id,
       operationId: operationId,
       sourceTag: 'coins.reserve.ai_screen',
     );
@@ -1199,6 +1274,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         );
         refundOutcome = CoinsService.aiRefundOutcome(rollback, charged: reservation.coinsSpent > 0);
       }
+      if (queued != null && refundOutcome != 'not_required' && ownsSession()) await _requeueWithNewCharge(queued);
       if (ownsSession()) {
         analytics.track(
           AiGenerateFailedEvent(
@@ -1219,7 +1295,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         );
       }
       if (mounted) setState(() => _loadingGeneration = false);
-      return;
+      return false;
     }
     if (reservation.refundPending) {
       analytics.track(
@@ -1241,7 +1317,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       );
       toasts.error(context.l10n.economyAiChargeUnconfirmed);
       setState(() => _loadingGeneration = false);
-      return;
+      if (queued != null) await _requeueWithNewCharge(queued);
+      return false;
     }
     if (!reservation.success || reservation.mode == AiChargeMode.insufficient) {
       final bool short = reservation.mutation.insufficientBalance;
@@ -1262,6 +1339,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           stage: 'reserve',
         ),
       );
+      if (queued != null && short) _queueBlockedAtBalance = app_state.prismUser.coins;
       if (short) {
         final int cost = qualityTier.costFor(isPro: app_state.prismUser.premium);
         CoinsService.instance.logLowBalanceNudge(sourceTag: 'coins.ai_generation.low_balance', requiredCoins: cost);
@@ -1275,37 +1353,68 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         toasts.error(context.l10n.economyAiGenerateFailed);
       }
       setState(() => _loadingGeneration = false);
-      return;
+      if (queued != null && reservation.mutation.reason == 'spend_refunded') await _requeueWithNewCharge(queued);
+      return false;
     }
 
     bool generationSucceeded = false;
     AiGenerationActivity? liveActivity;
     PendingAiJob? pendingJob;
+    Future<void>? pendingJobCleared;
     try {
       final ColorScheme colors = Theme.of(context).colorScheme;
+      final AppLocalizations activityText = context.l10n;
+      // The charge exists from here on, so it is saved before anything else can take time or fail.
+      final String? chargeTxId = reservation.transactionId;
+      if (chargeTxId != null && chargeTxId.isNotEmpty) {
+        _activeChargeIds.add(chargeTxId);
+        pendingJob = PendingAiJob(
+          userId: ownerId,
+          chargeTxId: chargeTxId,
+          prompt: prompt,
+          stylePreset: variationOf?.stylePreset ?? style,
+          qualityTier: qualityTier,
+          targetSize: targetSize ?? '1080x1920',
+          chargeMode: reservation.mode,
+          coinsSpent: reservation.coinsSpent,
+          createdAtMs: DateTime.now().millisecondsSinceEpoch,
+          operationId: operationId,
+          format: isDuo ? AiDuoComposition.format : null,
+          foldedPrompt: foldedPrompt,
+          revealedPrompt: revealedPrompt,
+          remixOf: remixOf,
+          parentGenerationId: variationOf?.id,
+          challengeId: challengeLink?.id,
+          challengeTheme: challengeLink?.theme,
+        );
+        final bool saved = await _safeSavePendingJob(pendingJob);
+        if (queued != null && saved) await _removeQueued(queued);
+      }
       liveActivity = await LiveActivityChannel.startAiGeneration(
         AiActivityRequest(
           prompt: prompt,
           style: style.label,
           accentArgb: colors.primary.toARGB32(),
           swatchArgb: style.swatchColors.map((Color c) => c.toARGB32()).toList(),
-          generatingTitle: context.l10n.aiLiveActivityGenerating,
-          readyTitle: context.l10n.aiLiveActivityReady,
-          failedTitle: context.l10n.aiLiveActivityFailed,
-          staleTitle: context.l10n.aiLiveActivityStale,
-          openLabel: context.l10n.aiLiveActivityOpen,
+          generatingTitle: activityText.aiLiveActivityGenerating,
+          readyTitle: activityText.aiLiveActivityReady,
+          failedTitle: activityText.aiLiveActivityFailed,
+          staleTitle: activityText.aiLiveActivityStale,
+          openLabel: activityText.aiLiveActivityOpen,
         ),
       );
       if (!mounted || !ownsSession()) {
         await liveActivity?.cancel();
         if (ownsSession()) {
+          if (pendingJob != null) await _safeClearPendingJob(ownerId, pendingJob.chargeTxId);
           final CoinMutationResult rollback = await CoinsService.instance.rollbackAiGenerationReservation(
             reservation.mode,
             sourceTag: 'coins.rollback.ai_screen',
             reservationTransactionId: reservation.transactionId,
             operationId: operationId,
           );
-          if (!ownsSession()) return;
+          if (!ownsSession()) return true;
+          if (queued != null) await _requeueWithNewCharge(queued);
           analytics.track(
             AiGenerateFailedEvent(
               error: 'aborted',
@@ -1324,31 +1433,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
             ),
           );
         }
-        return;
-      }
-
-      final String? chargeTxId = reservation.transactionId;
-      if (chargeTxId != null && chargeTxId.isNotEmpty) {
-        pendingJob = PendingAiJob(
-          userId: ownerId,
-          chargeTxId: chargeTxId,
-          prompt: prompt,
-          stylePreset: variationOf?.stylePreset ?? style,
-          qualityTier: qualityTier,
-          targetSize: targetSize ?? '1080x1920',
-          chargeMode: reservation.mode,
-          coinsSpent: reservation.coinsSpent,
-          createdAtMs: DateTime.now().millisecondsSinceEpoch,
-          operationId: operationId,
-          format: isDuo ? AiDuoComposition.format : null,
-          foldedPrompt: foldedPrompt,
-          revealedPrompt: revealedPrompt,
-          remixOf: remixLink?.wallDocId,
-          parentGenerationId: variationOf?.id,
-          challengeId: challengeLink?.id,
-          challengeTheme: challengeLink?.theme,
-        );
-        await _safeSavePendingJob(pendingJob);
+        return true;
       }
 
       _generationsStarted++;
@@ -1368,14 +1453,9 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       );
       AiGenerationRecord generated;
       try {
-        generated = await request(
-          reservation.mode,
-          reservation.coinsSpent,
-          reservation.transactionId,
-          remixLink?.wallDocId,
-        );
+        generated = await request(reservation.mode, reservation.coinsSpent, reservation.transactionId, remixOf);
         if (pendingJob != null) {
-          unawaited(_safeClearPendingJob(ownerId, pendingJob.chargeTxId));
+          pendingJobCleared = _safeClearPendingJob(ownerId, pendingJob.chargeTxId);
         }
       } catch (error) {
         if (pendingJob == null || !_isRecoverableChargeError(error)) {
@@ -1399,7 +1479,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           case AiChargeTransientError():
           case AiChargeLegacyUnsupported():
             // Keep PendingAiJob persisted and do NOT prematurely refund while the server may still finish.
-            if (!ownsSession()) return;
+            if (!ownsSession()) return true;
             analytics.track(
               AiGenerateFailedEvent(
                 error: 'network',
@@ -1420,7 +1500,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
             if (mounted) {
               toasts.info(context.l10n.economyAiStillWorking);
             }
-            return;
+            return true;
         }
       }
       if (challengeLink != null) {
@@ -1437,7 +1517,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       // it, report a commit against a replacement balance, or refund it in another sign-in session.
       if (!ownsSession()) {
         unawaited(analytics.track(const AiStudioActionEvent(action: 'session_changed', detail: 'post_generate')));
-        return;
+        return true;
       }
       _retainGeneratedHero(generated);
       unawaited(liveActivity?.finish(generated.thumbnailDisplayUrl(isPremium: app_state.prismUser.premium)));
@@ -1528,11 +1608,11 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
           error: error,
           stackTrace: stackTrace,
         );
-        return;
+        return true;
       }
-      if (!ownsSession()) return;
+      if (!ownsSession()) return true;
       if (pendingJob != null) {
-        unawaited(_safeClearPendingJob(ownerId, pendingJob.chargeTxId));
+        pendingJobCleared = _safeClearPendingJob(ownerId, pendingJob.chargeTxId);
       }
       logger.w('AI generation failed', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
       final CoinMutationResult refund = await CoinsService.instance.rollbackAiGenerationReservation(
@@ -1575,10 +1655,22 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       }
     } finally {
       unawaited(liveActivity?.cancel());
+      final String? settledChargeId = pendingJob?.chargeTxId;
+      if (settledChargeId != null) {
+        // Until the saved job is gone, recovery would find it and handle the finished charge again.
+        final Future<void> cleared = pendingJobCleared ?? Future<void>.value();
+        unawaited(cleared.whenComplete(() => _activeChargeIds.remove(settledChargeId)));
+      }
+      // A request that could not become a pending job is still queued. It leaves the queue once its answer is known.
+      final bool settled = generationSucceeded || pendingJobCleared != null;
+      if (queued != null && settled && _queuedGenerations.any((item) => item.id == queued.id))
+        await _removeQueued(queued);
       if (mounted) {
         setState(() => _loadingGeneration = false);
+        if (queued == null && _queuedGenerations.isNotEmpty) unawaited(_reconcileOfflineWork());
       }
     }
+    return true;
   }
 
   Future<void> _openDuo(AiGenerationRecord record) async {
@@ -2170,7 +2262,9 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
                                       label: context.l10n.economyCancel,
                                       variant: PrismButtonVariant.ghost,
                                       size: PrismButtonSize.compact,
-                                      onPressed: () => unawaited(_cancelQueuedGeneration(queued)),
+                                      onPressed: queued.id == _submittingQueuedId
+                                          ? null
+                                          : () => unawaited(_cancelQueuedGeneration(queued)),
                                     ),
                                   ],
                                 ),

@@ -58,7 +58,8 @@ class RemixesCubit extends Cubit<RemixesState> {
     try {
       final WallViewer resolvedViewer = viewer ?? await _currentViewer();
       if (isClosed || loadVersion != _loadVersion) return;
-      final PrismWallpaper? verified = original.review == true ? original : await _repository.fetchApprovedWall(docId);
+      // The wall on screen can still say approved after a reviewer took it down.
+      final PrismWallpaper? verified = await _repository.fetchApprovedWall(docId);
       if (isClosed || loadVersion != _loadVersion) return;
       if (verified == null || !resolvedViewer.canFullyView(verified)) {
         emit(const RemixesEmpty());

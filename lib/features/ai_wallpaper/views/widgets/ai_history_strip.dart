@@ -161,6 +161,7 @@ class AiGenerationThumb extends StatelessWidget {
               borderRadius: radius,
               child: AiDecodedImage(
                 url: record.thumbnailDisplayUrl(isPremium: isPremium),
+                fallbackUrl: record.displayUrl(isPremium: isPremium),
                 logicalWidth: width,
                 logicalHeight: height,
                 filterQuality: FilterQuality.low,

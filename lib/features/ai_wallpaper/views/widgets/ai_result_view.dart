@@ -286,8 +286,11 @@ class _AiResultHeroState extends State<AiResultHero> {
     final ImageProvider provider = await _providerFor(url, decodeWidth, resolvedFile: localHero);
     if (!mounted || swap != _swap) return;
     if (precache || showProgressiveThumb) {
-      await precacheImage(provider, context, onError: (_, _) {});
+      bool failed = false;
+      await precacheImage(provider, context, onError: (_, _) => failed = true);
       if (!mounted || swap != _swap) return;
+      // The thumbnail on screen is better than a broken image.
+      if (failed && showProgressiveThumb) return;
     }
     setState(() {
       _shownUrl = url;
