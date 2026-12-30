@@ -250,14 +250,16 @@ export function rangeNotSatisfiableResponse(totalSize: number | null, sourceHead
 }
 
 /**
- * The answer for a range that cannot be served: 304 when `If-None-Match` matches, null when `If-Range` does not match
- * (the caller then sends the full 200), otherwise 416.
+ * The answer for a range that R2 or the parser refused: 304 when `If-None-Match` matches, null when `If-Range` does not
+ * match or the object has the range (R2 failed for another reason), otherwise 416. After null the caller sends the full
+ * image.
  */
 export function rejectedRangeResponse(request: Request, totalSize: number | null, headers: Headers): Response | null {
   const etag = headers.get('etag');
   if (etagMatches(request.headers.get('if-none-match'), etag)) return notModifiedResponse(headers);
   const ifRange = request.headers.get('if-range');
   if (ifRange && !ifRangeMatches(ifRange, etag)) return null;
+  if (totalSize != null && resolveByteRange(request.headers.get('range'), totalSize).kind !== 'unsatisfiable') return null;
   return rangeNotSatisfiableResponse(totalSize, headers);
 }
 

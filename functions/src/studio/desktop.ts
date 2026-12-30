@@ -374,15 +374,14 @@ export async function makeDesktopCompanion(wallPath: string, deps: DesktopDeps):
     if (error instanceof TransientError) logger.warn("desktop: companion will retry.", {shareId, attempts, message});
     throw error;
   } finally {
-    if (workerKey) {
-      const latest = (await ref.get()).data();
-      if (latest && ["ready", "rejected", "failed"].includes(str(latest.status))) {
-        await cleanupTerminalArtifacts(ref, deps, latest);
-      } else if (!latest || latest.status === "deleting") {
-        // Deletion can retire an expired owner. Clean its late artifacts, but never a newer owner's objects.
-        await deleteAsset(deps, workerKey);
-        await deleteObjects(pendingObjects);
-      }
+    // Without a workerKey this attempt made nothing, but a terminal result still leaves an earlier attempt's files.
+    const latest = (await ref.get()).data();
+    if (latest && ["ready", "rejected", "failed"].includes(str(latest.status))) {
+      await cleanupTerminalArtifacts(ref, deps, latest);
+    } else if (workerKey && (!latest || latest.status === "deleting")) {
+      // Deletion can retire an expired owner. Clean its late artifacts, but never a newer owner's objects.
+      await deleteAsset(deps, workerKey);
+      await deleteObjects(pendingObjects);
     }
   }
 }

@@ -573,6 +573,7 @@ async function readDoc<T>(
   } catch (error) {
     throw new FirestoreUnavailable(`${error}`);
   }
+  if (!response.ok) await response.body?.cancel().catch(() => undefined);
   if (response.status === 404) return null;
   if (!response.ok) throw new FirestoreUnavailable(`status ${response.status}`);
   try {
@@ -1394,6 +1395,7 @@ async function fetchRendition(
     });
     const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() ?? '';
     if (response.ok && (contentType === 'image/jpeg' || (acceptWebp && contentType === 'image/webp'))) return response;
+    await response.body?.cancel().catch(() => undefined);
     if (throwRefusal && (response.status === 403 || response.status === 404)) throw new RenditionRefused(`status ${response.status}`);
   } catch (error) {
     if (error instanceof RenditionRefused) throw error;

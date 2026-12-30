@@ -827,3 +827,27 @@ test('desktop rendition negotiates WebP, ignores w=, supports Range 206/416, and
     ['state', 'thumb', 'updatedAt', 'title', 'desktop'],
   );
 });
+
+test('a refused rendition and a failed wall read close the response body', async (t) => {
+  const h = setup(t);
+  const answer = globalThis.fetch;
+  const closed = [];
+  globalThis.fetch = async (input, init) => {
+    const response = await answer(input, init);
+    if (response.ok) return response;
+    const url = String(input);
+    const body = new ReadableStream({ cancel() { closed.push(url.startsWith(PREVIEW_PREFIX) ? 'rendition' : 'wall'); } });
+    return new Response(body, { status: response.status, headers: response.headers });
+  };
+
+  for (const status of [404, 500]) {
+    h.state.previewStatus = status;
+    assert.equal((await h.get(`/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`)).status, 503);
+  }
+  assert.deepEqual(closed, ['rendition', 'rendition']);
+
+  assert.equal((await h.get(`/api/catalog/desktop/NONE1.jpg?v=${DESKTOP_V}`)).status, 404);
+  h.state.firestoreStatus = 500;
+  assert.equal((await h.get(`/api/catalog/desktop/LIVE1.jpg?v=${DESKTOP_V}`)).status, 503);
+  assert.deepEqual(closed.slice(2), ['wall', 'wall']);
+});

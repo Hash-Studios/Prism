@@ -621,3 +621,24 @@ test("a retry that switches to WebP deletes the JPEG thumbnail of an earlier att
   assert.deepEqual(deleted, [oldThumb.object]);
   assert.equal(h.store.get("desktopCompanions/WALL1")?.pendingObjects, undefined);
 });
+
+test("a retry that the Worker refuses for good deletes the files of an earlier attempt", async (t) => {
+  let refuse = false;
+  const {store, remove, deps} = await setupCompanion(t, {
+    generate: () => refuse ? Response.json({error: {code: "content_policy", message: "refused"}}, {status: 422}) :
+      Response.json(GENERATED),
+    put: async (kind) => {
+      if (kind === "preview") throw new Error("R2 unavailable");
+      return true;
+    },
+  });
+  await assert.rejects(makeDesktopCompanion("walls/WALL1", deps), /R2 unavailable/);
+  const pending = store.get("desktopCompanions/WALL1")?.pendingObjects as Array<{object: string}>;
+  assert.equal(pending.length, 3);
+  refuse = true;
+
+  assert.equal(await makeDesktopCompanion("walls/WALL1", deps), "failed");
+  assert.deepEqual(remove.mock.calls.map((call) => call.arguments[1]), pending.map((item) => item.object));
+  assert.equal(store.get("desktopCompanions/WALL1")?.pendingObjects, undefined);
+  assert.equal(store.get("desktopCompanions/WALL1")?.workerKey, undefined);
+});

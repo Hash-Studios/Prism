@@ -5190,6 +5190,35 @@ test('conditional headers are checked before a range is refused, and If-Range ne
   }
 });
 
+test('an R2 error that is not about the range gives the image, not 416', async () => {
+  const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+  const code = 'TrAbCdEf';
+  const meta = { size: 4, httpEtag: '"img"', httpMetadata: { contentType: 'image/jpeg' } };
+  const bucket = {
+    async head() { return meta; },
+    async get(_key, options) {
+      if (options?.range != null) throw new Error('get: We encountered an internal error. Please try again. (10001)');
+      return { ...meta, body: payload };
+    },
+  };
+  const env = workerEnv({
+    AI_IMAGES: bucket,
+    OG_IMAGES: bucket,
+    LINKS_KV: new MemoryKv([storedLink(code, 'share', '/share?id=W1&source=prism&provider=Prism', {
+      title: 'Sunset', description: 'Nice', image_source_url: '', provider: 'Prism', wall_id: 'W1',
+    }, { version: 2, og_storage: 'r2', og_image_path: `/og/${code}.jpg` })]),
+  });
+  const get = (path, range) => worker.fetch(new Request(`https://prismwalls.com/${path}`, { headers: { range } }), env,
+    { waitUntil() {} });
+  const asset = await get('api/ai/assets/ai/thumb/gen_transient.jpg', 'bytes=1-2');
+  assert.equal(asset.status, 200);
+  assert.deepEqual(new Uint8Array(await asset.arrayBuffer()), payload);
+  const card = await get(`og/${code}.jpg`, 'bytes=1-2');
+  assert.equal(card.status, 206);
+  assert.deepEqual(new Uint8Array(await card.arrayBuffer()), payload.subarray(1, 3));
+  assert.equal((await get('api/ai/assets/ai/thumb/gen_transient.jpg', 'bytes=9-')).status, 416);
+});
+
 test('RFC 9110 Range 206 and 416 work on /api/ai/assets/* (R2 native range, edge cache, KV), /api/legacy-thumbs/*, and /og/*', async () => {
   const cache = new MemoryCache();
   const hadCaches = 'caches' in globalThis;
