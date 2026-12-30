@@ -709,4 +709,390 @@ void main() {
     expect(await bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id)), isFalse);
     expect(bloc.state.status, LoadStatus.failure);
   });
+
+  group('the saved copy', () {
+    late DurableJsonStore store;
+    late _Client client;
+    late FoldersRepositoryImpl repository;
+
+    setUp(() {
+      final Directory dir = Directory.systemTemp.createTempSync('prism-folders-snapshot-test');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      store = DurableJsonStore('folders', directory: dir);
+      client = _Client()
+        ..onQuery = (spec) => switch (spec.sourceTag) {
+          'folders.fetch_folders' => <FakeDocRow>[
+            (id: 'a', data: <String, dynamic>{'ownerId': 'u1', 'name': 'A', 'itemCount': 3}),
+            (id: 'b', data: <String, dynamic>{'ownerId': 'u1', 'name': 'B', 'itemCount': 0}),
+          ],
+          'folders.fetch_shared_folders' => const <FakeDocRow>[],
+          _ => _queryItems(spec, _itemRows()),
+        };
+      repository = FoldersRepositoryImpl(client, store: store);
+    });
+
+    void goOffline() => client.onQuery = (_) => throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+
+    Future<List<String>?> savedKeys(String folderId) async =>
+        (await repository.readCachedItems(folderId, userId: 'u1'))?.map((item) => folderItemKey(item.wall)).toList();
+
+    test('gives back every kind of wall as the server sent it', () async {
+      final DateTime created = DateTime.utc(2024, 2, 3, 4, 5, 6);
+      final DateTime favourited = DateTime.utc(2025, 3, 4, 5, 6, 7);
+      Map<String, dynamic> doc(String id, String provider, [Map<String, dynamic> more = const {}]) => <String, dynamic>{
+        'ownerId': 'u1',
+        'id': id,
+        'provider': provider,
+        'url': 'https://x.test/$id.jpg',
+        'thumb': 'https://x.test/$id-t.jpg',
+        'category': 'Space',
+        'resolution': '100x200',
+        'size': '1234',
+        'photographer': provider == 'WallHaven' ? '' : 'Ana',
+        'collections': <String>['one', 'two'],
+        'views': '7',
+        'fav': '9',
+        ...more,
+      };
+      final Map<String, dynamic> dates = <String, dynamic>{'createdAt': created, 'favouritedAt': favourited};
+      client.onQuery = (_) => <FakeDocRow>[
+        (
+          id: 'prism_full',
+          data: doc('full', 'Prism', <String, dynamic>{
+            ...dates,
+            'wallpaperDocumentId': 'doc-full',
+            'sectionId': 'lock',
+            'depth': <String, Object?>{'tier': 'menu'},
+            'spatial': <String, Object?>{'tier': 'great', 'map': 'https://x.test/map.png'},
+            'kind': 'live',
+            'live': <String, Object?>{
+              'video': 'https://x.test/v.mp4',
+              'durationMs': 4000,
+              'width': 100,
+              'height': 200,
+              'loop': false,
+              'verified': true,
+            },
+          }),
+        ),
+        (id: 'prism_undated', data: doc('undated', 'Prism')),
+        (id: 'wallhaven_wh', data: doc('wh', 'WallHaven', dates)),
+        (id: 'pexels_12', data: doc('12', 'Pexels', dates)),
+        (id: 'downloads_dl', data: doc('dl', 'Downloads', dates)),
+        (id: 'unknown_old', data: doc('old', 'Unknown')),
+      ];
+      List<Object?> facts(FolderItem item) {
+        final FavouriteWallEntity wall = item.wall;
+        return <Object?>[
+          wall.runtimeType,
+          folderItemKey(wall),
+          item.sectionId,
+          wall.fullUrl,
+          wall.thumbnailUrl,
+          wall.authorName,
+          wall.category,
+          wall.createdAt,
+          wall.favouritedAt,
+          ...switch (wall) {
+            PrismFavouriteWall(:final wallpaper) => <Object?>[
+              wallpaper.firestoreDocumentId,
+              wallpaper.core.resolution,
+              wallpaper.core.sizeBytes,
+              wallpaper.collections,
+              wallpaper.depthTier,
+              wallpaper.spatial,
+              wallpaper.live,
+            ],
+            WallhavenFavouriteWall(:final wallpaper) => <Object?>[
+              wallpaper.core.resolution,
+              wallpaper.core.sizeBytes,
+              wallpaper.views,
+              wallpaper.favorites,
+              wallpaper.tags,
+            ],
+            PexelsFavouriteWall(:final wallpaper) => <Object?>[
+              wallpaper.core.resolution,
+              wallpaper.core.sizeBytes,
+              wallpaper.photographer,
+            ],
+            LegacyFavouriteWall(:final legacyPayload) => <Object?>[
+              <String, Object?>{...legacyPayload}..remove('createdAt'),
+            ],
+          },
+        ];
+      }
+
+      final List<FolderItem> server = (await repository.fetchItems('a', userId: 'u1')).data!;
+      final List<FolderItem> saved = (await repository.readCachedItems('a', userId: 'u1'))!;
+      expect(saved.map(facts).toList(), server.map(facts).toList());
+    });
+
+    test('keeps both folders when a wall is added to two at once', () async {
+      final List<FolderEntity> folders = (await repository.fetchFolders('u1')).data!;
+      await repository.readCachedFolders('u1');
+      final wall = (await repository.fetchItems('a', userId: 'u1')).data!.first.wall;
+      await Future.wait(<Future<Result<void>>>[
+        for (final FolderEntity folder in folders)
+          repository.addItem(folder.copyWith(itemCount: folder.itemCount + 1), wall, userId: 'u1'),
+      ]);
+
+      final Map<String, int> counts = <String, int>{
+        for (final FolderEntity folder in (await repository.readCachedFolders('u1'))!) folder.id: folder.itemCount,
+      };
+      expect(counts, <String, int>{'a': 4, 'b': 1});
+    });
+
+    test('answers with an edit that was just made', () async {
+      final wall = (await repository.fetchItems('a', userId: 'u1')).data!.first.wall;
+      expect(await savedKeys('a'), <String>['prism_new', 'prism_middle', 'prism_old']);
+      await repository.removeItem(_folder(), wall, userId: 'u1');
+      goOffline();
+
+      final List<FolderItem> items = (await repository.fetchItems('a', userId: 'u1')).data!;
+      expect(items.map((item) => folderItemKey(item.wall)), <String>['prism_middle', 'prism_old']);
+    });
+
+    test('has the sections and moves of an organize', () async {
+      await repository.fetchFolders('u1');
+      await repository.fetchItems('a', userId: 'u1');
+      expect(await savedKeys('a'), hasLength(3));
+      const List<FolderSection> sections = <FolderSection>[FolderSection(id: 's1', name: 'Dark')];
+      await repository.organize(
+        _folder(),
+        userId: 'u1',
+        sections: sections,
+        moves: <String, String?>{'prism_old': 's1'},
+      );
+
+      final List<FolderEntity> folders = (await repository.readCachedFolders('u1'))!;
+      expect(folders.map((folder) => (folder.id, folder.sections.map((s) => s.name).join())), <(String, String)>[
+        ('a', 'Dark'),
+        ('b', ''),
+      ]);
+      Future<Map<String, String?>> sectionOf() async => <String, String?>{
+        for (final FolderItem item in (await repository.readCachedItems('a', userId: 'u1'))!)
+          folderItemKey(item.wall): item.sectionId,
+      };
+      expect(await sectionOf(), <String, String?>{'prism_new': null, 'prism_middle': null, 'prism_old': 's1'});
+
+      await repository.organize(_folder(), userId: 'u1', moves: <String, String?>{'prism_old': null});
+      expect((await sectionOf()).values, everyElement(isNull));
+    });
+
+    test('opens a folder offline that was made empty and then filled', () async {
+      final wall = (await repository.fetchItems('a', userId: 'u1')).data!.first.wall;
+      final FolderEntity folder = FolderEntity(
+        id: 'n',
+        ownerId: 'u1',
+        name: 'New',
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+        itemCount: 0,
+        covers: const <String>[],
+      );
+      client.docs[FirebaseCollections.folders]!['n'] = <String, dynamic>{'ownerId': 'u1'};
+      await repository.createFolder(folder);
+      await repository.addItem(folder, wall, userId: 'u1');
+      goOffline();
+
+      final Result<List<FolderItem>?> opened = await repository.fetchItems('n', userId: 'u1');
+      expect(opened.data?.map((item) => folderItemKey(item.wall)), <String>['prism_new']);
+    });
+
+    test('drops the walls of a folder when the server refuses a queued edit', () async {
+      final FoldersRepositoryImpl offline = FoldersRepositoryImpl(client, store: store, isOnline: () async => false);
+      final wall = (await offline.fetchItems('a', userId: 'u1')).data!.first.wall;
+      final Map<String, Future<Result<void>> Function()> edits = <String, Future<Result<void>> Function()>{
+        'add': () => offline.addItem(_folder(), wall, userId: 'u1'),
+        'remove': () => offline.removeItem(_folder(), wall, userId: 'u1'),
+        'create': () => offline.createFolder(_folder(), firstWall: wall),
+        'organize': () => offline.organize(_folder(), userId: 'u1', moves: <String, String?>{'prism_old': 's1'}),
+      };
+      for (final MapEntry<String, Future<Result<void>> Function()> edit in edits.entries) {
+        await offline.fetchItems('a', userId: 'u1');
+        final Completer<void> commit = Completer<void>();
+        client.onCommit = (_) => commit.future;
+        expect((await edit.value()).isSuccess, isTrue, reason: edit.key);
+        expect(await offline.readCachedItems('a', userId: 'u1'), isNotNull, reason: edit.key);
+
+        final Future<FolderWriteFailure> refused = offline.writeFailures.first;
+        commit.completeError(FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'));
+        await refused;
+        expect(await offline.readCachedItems('a', userId: 'u1'), isNull, reason: edit.key);
+      }
+    });
+  });
+
+  test('a refused add or remove does not change what foldersContaining says', () async {
+    final _Client client = _Client()
+      ..onQuery = ((spec) => _queryItems(spec, _itemRows()))
+      ..docs[FirebaseCollections.folderItems('a')] = <String, Map<String, dynamic>>{'prism_new': <String, dynamic>{}};
+    final FoldersRepositoryImpl repository = FoldersRepositoryImpl(client);
+    final wall = (await repository.fetchItems('a', userId: 'u1')).data!.first.wall;
+    client.onCommit = (_) async => throw FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied');
+
+    expect((await repository.removeItem(_folder(), wall, userId: 'u1')).isFailure, isTrue);
+    expect((await repository.foldersContaining(<String>['a'], 'prism_new')).data, <String>{'a'});
+
+    client.docs[FirebaseCollections.folderItems('a')]!.clear();
+    expect((await repository.addItem(_folder(), wall, userId: 'u1')).isFailure, isTrue);
+    expect((await repository.foldersContaining(<String>['a'], 'prism_new')).data, isEmpty);
+  });
+
+  test('a write refused while the connection check runs is a failure, online and offline', () async {
+    for (final bool online in <bool>[true, false]) {
+      final _Client client = _Client()
+        ..onCommit = (_) async => throw FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied');
+      final FoldersRepositoryImpl repository = FoldersRepositoryImpl(
+        client,
+        isOnline: () => Future<bool>.delayed(const Duration(milliseconds: 20), () => online),
+      );
+      expect((await repository.renameFolder(_folder())).isFailure, isTrue, reason: 'online: $online');
+    }
+  });
+
+  group('after saved folders paint', () {
+    late _Client client;
+    late FoldersBloc bloc;
+    late List<_ItemRow> rows;
+
+    setUp(() async {
+      final Directory dir = Directory.systemTemp.createTempSync('prism-folders-reload-test');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      rows = _itemRows();
+      client = _Client()
+        ..onQuery = (spec) => switch (spec.sourceTag) {
+          'folders.fetch_folders' => <FakeDocRow>[
+            (id: 'a', data: <String, dynamic>{'ownerId': 'u1', 'name': 'Saved', 'itemCount': 3}),
+          ],
+          'folders.fetch_shared_folders' => const <FakeDocRow>[],
+          _ => _queryItems(spec, rows),
+        };
+      final FoldersRepositoryImpl repository = FoldersRepositoryImpl(
+        client,
+        store: DurableJsonStore('folders', directory: dir),
+        now: () => DateTime.now().add(Duration(minutes: 2 * client.querySpecs.length)),
+      );
+      await repository.fetchFolders('u1');
+      await repository.fetchItems('a', userId: 'u1');
+      await repository.readCachedFolders('u1');
+      await repository.readCachedItems('a', userId: 'u1');
+      bloc = FoldersBloc(repository, _NoPublicFolders());
+      addTearDown(bloc.close);
+      client.queryGate = Completer<void>();
+    });
+
+    test('an edit made before the server answers stays on screen', () async {
+      final Future<bool> started = bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id));
+      await bloc.stream.firstWhere((state) => state.folders.isNotEmpty).timeout(const Duration(seconds: 5));
+      final Future<bool> renamed = bloc.run(
+        (id) => FoldersEvent.renameRequested(folderId: 'a', name: 'Renamed', operationId: id),
+      );
+      final Future<bool> shared = bloc.run(
+        (id) => FoldersEvent.visibilityRequested(folderId: 'a', isPublic: true, operationId: id),
+      );
+      client.queryGate!.complete();
+      expect(await Future.wait(<Future<bool>>[started, renamed, shared]), everyElement(isTrue));
+      expect(bloc.state.folder('a')!.name, 'Renamed');
+      expect(bloc.state.folder('a')!.isPublic, isTrue);
+    });
+
+    test('an edit made while an opened folder refreshes the list stays on screen', () async {
+      client.queryGate!.complete();
+      expect(await bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id)), isTrue);
+      client.queryGate = Completer<void>();
+      final Future<bool> opened = bloc.run(
+        (id) => FoldersEvent.folderOpened(folderId: 'a', refreshFolders: true, operationId: id),
+      );
+      final Future<bool> renamed = bloc.run(
+        (id) => FoldersEvent.renameRequested(folderId: 'a', name: 'Renamed', operationId: id),
+      );
+      client.queryGate!.complete();
+      expect(await Future.wait(<Future<bool>>[opened, renamed]), everyElement(isTrue));
+      expect(bloc.state.folder('a')!.name, 'Renamed');
+    });
+
+    test('a folder deleted before the server answers stays deleted', () async {
+      final Future<bool> started = bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id));
+      await bloc.stream.firstWhere((state) => state.folders.isNotEmpty).timeout(const Duration(seconds: 5));
+      final Future<bool> deleted = bloc.run((id) => FoldersEvent.deleteRequested(folderId: 'a', operationId: id));
+      client.queryGate!.complete();
+      expect(await Future.wait(<Future<bool>>[started, deleted]), everyElement(isTrue));
+      expect(bloc.state.folder('a'), isNull);
+    });
+
+    test('removing a wall after a failed open checks the server, not the saved walls', () async {
+      client.queryGate!.complete();
+      expect(await bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id)), isTrue);
+      final onQuery = client.onQuery!;
+      client.onQuery = (_) => throw StateError('refused');
+      expect(await bloc.run((id) => FoldersEvent.folderOpened(folderId: 'a', operationId: id)), isFalse);
+      final FavouriteWallEntity wall = bloc.state.items['a']!.first;
+      expect(folderItemKey(wall), 'prism_new');
+
+      // Another device removed the wall, so a second count change would be wrong.
+      client.onQuery = onQuery;
+      rows = _itemRows().where((row) => row.id != 'prism_new').toList();
+      expect(await bloc.run((id) => FoldersEvent.itemRemoved(folderId: 'a', wall: wall, operationId: id)), isTrue);
+      expect(client.batches, isEmpty);
+    });
+
+    test('unticking a folder after a failed open takes the covers from the server', () async {
+      client.queryGate!.complete();
+      expect(await bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id)), isTrue);
+      final onQuery = client.onQuery!;
+      client.onQuery = (_) => throw StateError('refused');
+      expect(await bloc.run((id) => FoldersEvent.folderOpened(folderId: 'a', operationId: id)), isFalse);
+      final FavouriteWallEntity wall = bloc.state.items['a']!.first;
+
+      // Another device replaced the older walls.
+      client.onQuery = onQuery;
+      client.docs[FirebaseCollections.folderItems('a')] = <String, Map<String, dynamic>>{
+        'prism_new': <String, dynamic>{},
+      };
+      rows = <_ItemRow>[
+        ..._itemRows().where((row) => row.id == 'prism_new'),
+        (
+          collection: FirebaseCollections.folderItems('a'),
+          id: 'prism_newest',
+          data: <String, dynamic>{
+            'id': 'newest',
+            'provider': 'Prism',
+            'ownerId': 'u1',
+            'thumb': 'https://x.test/newest.jpg',
+            'addedAt': DateTime.utc(2026, 5),
+          },
+        ),
+      ];
+      expect(
+        await bloc.run((id) => FoldersEvent.saveRequested(wall: wall, folderIds: const <String>{}, operationId: id)),
+        isTrue,
+      );
+      final folderWrite = client.batches.single.batch.writes.singleWhere((write) => write.op == 'update');
+      expect(folderWrite.data!['covers'], <String>['https://x.test/newest.jpg']);
+    });
+
+    test('a folder opens offline from the saved copy', () async {
+      client.queryGate!.complete();
+      client.onQuery = (_) => throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+      expect(await bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id)), isTrue);
+      expect(await bloc.run((id) => FoldersEvent.folderOpened(folderId: 'a', operationId: id)), isTrue);
+      expect(bloc.state.status, LoadStatus.success);
+      expect(bloc.state.itemsStatus['a'], LoadStatus.success);
+      expect(bloc.state.items['a'], hasLength(3));
+    });
+
+    test('an account switch during the disk read shows nothing of the first account', () async {
+      final List<FoldersState> seen = <FoldersState>[];
+      final StreamSubscription<FoldersState> states = bloc.stream.listen(seen.add);
+      addTearDown(states.cancel);
+      final Future<bool> first = bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id));
+      await Future<void>.delayed(Duration.zero);
+      bloc.add(const FoldersEvent.started(userId: 'u2'));
+      expect(await first, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(bloc.state.userId, 'u2');
+      expect(seen.expand((state) => state.folders), isEmpty);
+    });
+  });
 }

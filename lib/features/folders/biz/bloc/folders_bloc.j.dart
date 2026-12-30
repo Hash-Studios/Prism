@@ -47,6 +47,9 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
   final Queue<_FolderSession> _eventSessions = Queue<_FolderSession>();
   final Map<int, Completer<bool>> _operations = <int, Completer<bool>>{};
 
+  /// Goes up each time server folders replace the ones in the state.
+  int _foldersRevision = 0;
+
   @override
   void add(FoldersEvent event) {
     if (isClosed) return super.add(event);
@@ -83,12 +86,17 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
   /// Every event runs in order, so two writes never compute counts and covers from the same old folder.
   Future<void> _serial(FoldersEvent event, Emitter<FoldersState> emit) async {
     final _FolderSession session = _eventSessions.removeFirst();
-    final _PreQueueOptimistic? preQueue = _applyOptimisticBeforeQueue(event, emit, session);
+    _PreQueueOptimistic? preQueue = _applyOptimisticBeforeQueue(event, emit, session);
+    final int foldersRevision = _foldersRevision;
     final Future<void> previous = session.queueTail;
     final Completer<void> done = Completer<void>();
     session.queueTail = done.future;
     try {
       await session.wait(previous);
+      // A reload or a rollback that ended while this event waited can put the old folder back, so apply the edit again.
+      if (_foldersRevision != foldersRevision || event is _DeleteRequested || event is _FolderLeft) {
+        preQueue = _applyOptimisticBeforeQueue(event, emit, session) ?? preQueue;
+      }
       switch (event) {
         case _Started():
           await _onStarted(event, emit, session);
@@ -295,6 +303,7 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
       if (cached != null) emit(state.copyWith(status: LoadStatus.success, folders: _sorted(cached)));
     }
     final Result<List<FolderEntity>> result = await session.wait(_repository.fetchFolders(event.userId));
+    if (result.isSuccess) _foldersRevision++;
     result.fold(
       onSuccess: (folders) => emit(
         state.copyWith(
@@ -347,6 +356,7 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
         return;
       }
       if (folders.data case final List<FolderEntity> list) {
+        _foldersRevision++;
         emit(state.copyWith(status: LoadStatus.success, folders: _sorted(list)));
       }
       // Still not in the list: the folder is someone else's or gone. The page shows its public projection, if any.
@@ -592,6 +602,7 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
     String folderId,
     FolderEntity priorFolder,
     FolderEntity? optimisticFolder,
+    // Only walls the server sent. Saved walls from before a failed open can be old.
     List<FavouriteWallEntity>? priorLoaded,
     FavouriteWallEntity wall,
     DateTime now,
@@ -694,7 +705,7 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
       folderId,
       folder,
       optimisticNext,
-      loaded,
+      state.itemsStatus[folderId] == LoadStatus.success ? loaded : null,
       wall,
       now,
       state.userId,
@@ -866,7 +877,7 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
           id,
           priorFoldersById[id]!,
           optimisticRemoved[id],
-          priorItemsById[id],
+          state.itemsStatus[id] == LoadStatus.success ? priorItemsById[id] : null,
           event.wall,
           now,
           userId,

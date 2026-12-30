@@ -90,6 +90,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
   final Map<(String, String), ({bool present, DateTime cachedAt})> _membershipCache =
       <(String, String), ({bool present, DateTime cachedAt})>{};
   int _writeRevision = 0;
+  Future<void> _snapshotTail = Future<void>.value();
 
   static Future<bool> _defaultIsOnline() async {
     if (!getIt.isRegistered<ConnectivityService>()) return true;
@@ -107,6 +108,21 @@ class FoldersRepositoryImpl implements FoldersRepository {
   Stream<FolderWriteFailure> get writeFailures => _writeFailures.stream;
 
   Future<List<FolderEntity>?> readCachedFolders(String userId) async {
+    await _snapshotTail;
+    return _readFoldersSnapshot(userId);
+  }
+
+  Future<List<FolderItem>?> readCachedItems(String folderId, {required String userId, int? limit}) async {
+    await _snapshotTail;
+    final List<FolderItem>? items = await _readItemsSnapshot(userId, folderId);
+    return limit == null ? items : items?.take(limit).toList(growable: false);
+  }
+
+  /// Runs snapshot updates one at a time, so two updates never start from the same old copy.
+  Future<void> _updateSnapshot(Future<void> Function() update) =>
+      _snapshotTail = _snapshotTail.then((_) => update()).catchError((Object _) {});
+
+  Future<List<FolderEntity>?> _readFoldersSnapshot(String userId) async {
     if (userId.isEmpty) return null;
     try {
       final Object? raw = (await _store.read('folders:$userId'))?['folders'];
@@ -120,34 +136,42 @@ class FoldersRepositoryImpl implements FoldersRepository {
     }
   }
 
-  Future<List<FolderItem>?> readCachedItems(String folderId, {required String userId, int? limit}) async {
+  Future<List<FolderItem>?> _readItemsSnapshot(String userId, String folderId) async {
     if (userId.isEmpty || folderId.isEmpty) return null;
     try {
       final Object? raw = (await _store.read('items:$userId:$folderId'))?['items'];
       if (raw is! List) return null;
-      final List<FolderItem> parsed = <FolderItem>[
+      return <FolderItem>[
         for (final Object? entry in raw)
           if (entry is Map) _folderItemFromSnapshot(Map<String, dynamic>.from(entry)),
       ];
-      return limit == null ? parsed : parsed.take(limit).toList(growable: false);
     } on Object {
       return null;
     }
   }
 
+  /// [itemsFolderId] is the folder whose items the write changes.
   Future<void> _write(
     Future<void> Function(FirestoreBatch batch) action,
     String sourceTag, {
     required String ownerId,
+    String? itemsFolderId,
     Future<void> Function()? localUpdate,
   }) async {
     final int revision = ++_writeRevision;
     bool queued = false;
+    bool rejected = false;
     final Future<void> pending = _firestoreClient.runBatch(action, sourceTag: sourceTag).onError((
       Object error,
       StackTrace stackTrace,
     ) {
+      rejected = true;
+      if (itemsFolderId != null) _forgetMembership(itemsFolderId);
       if (!queued) Error.throwWithStackTrace(error, stackTrace);
+      // The saved walls already have the refused change. The next open saves them again.
+      if (itemsFolderId != null) {
+        unawaited(_updateSnapshot(() => _store.delete('items:$ownerId:$itemsFolderId')));
+      }
       logger.e('Queued folder write rejected: $sourceTag', tag: 'Folders', error: error, stackTrace: stackTrace);
       _writeFailures.add((
         ownerId: ownerId,
@@ -155,22 +179,21 @@ class FoldersRepositoryImpl implements FoldersRepository {
         failure: ServerFailure('Unable to save folders: $error'),
       ));
     });
+    // The write can fail during the connection check, before anything awaits it.
+    pending.ignore();
     if (!await _isOnline()) {
+      if (rejected) return pending;
       queued = true;
-      if (localUpdate != null) {
-        try {
-          await localUpdate();
-        } on Object {}
-      }
+      if (localUpdate != null) await _updateSnapshot(localUpdate);
       logger.w('Folder write queued offline immediately: $sourceTag', tag: 'Folders');
       return;
     }
     try {
       await pending.timeout(_writeTimeout);
-      if (localUpdate != null) unawaited(localUpdate().catchError((Object _) {}));
+      if (localUpdate != null) unawaited(_updateSnapshot(localUpdate));
     } on TimeoutException {
       queued = true;
-      if (localUpdate != null) unawaited(localUpdate().catchError((Object _) {}));
+      if (localUpdate != null) unawaited(_updateSnapshot(localUpdate));
       logger.w('Folder write queued offline: $sourceTag', tag: 'Folders');
     }
   }
@@ -211,7 +234,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
         for (final FolderEntity folder in lists.expand((list) => list))
           if (seen.add(folder.id)) folder,
       ];
-      unawaited(_saveFoldersSnapshot(userId, merged));
+      unawaited(_updateSnapshot(() => _saveFoldersSnapshot(userId, merged)));
       return merged;
     } catch (error) {
       if (_isTransientError(error)) {
@@ -258,7 +281,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
               keys: <String>{for (final FolderItem item in items) folderItemKey(item.wall)},
               cachedAt: _now(),
             );
-            unawaited(_saveItemsSnapshot(userId, folderId, items));
+            unawaited(_updateSnapshot(() => _saveItemsSnapshot(userId, folderId, items)));
           }
           return items;
         } catch (error) {
@@ -360,11 +383,13 @@ class FoldersRepositoryImpl implements FoldersRepository {
           },
           'folders.create',
           ownerId: folder.ownerId,
+          itemsFolderId: folder.id,
           localUpdate: () async {
             await _upsertFolderSnapshot(folder.ownerId, folder);
-            if (firstWall != null) {
-              await _saveItemsSnapshot(folder.ownerId, folder.id, <FolderItem>[FolderItem(firstWall)]);
-            }
+            // Also when empty, so addItem has a list to add to.
+            await _saveItemsSnapshot(folder.ownerId, folder.id, <FolderItem>[
+              if (firstWall != null) FolderItem(firstWall),
+            ]);
           },
         );
       });
@@ -432,8 +457,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
         }
         // The folder goes last, so a failed run leaves it in place and deleteAccount still finds its items.
         ensureActive();
-        _folderItemKeys.remove(folderId);
-        _membershipCache.removeWhere(((String, String) key, _) => key.$1 == folderId);
+        _forgetMembership(folderId);
         await _write(
           (batch) async {
             ensureActive();
@@ -465,9 +489,10 @@ class FoldersRepositoryImpl implements FoldersRepository {
           },
           'folders.add_item',
           ownerId: userId,
+          itemsFolderId: folder.id,
           localUpdate: () async {
             await _upsertFolderSnapshot(userId, folder);
-            final List<FolderItem>? existing = await readCachedItems(folder.id, userId: userId);
+            final List<FolderItem>? existing = await _readItemsSnapshot(userId, folder.id);
             if (existing != null) {
               final List<FolderItem> updated = <FolderItem>[
                 FolderItem(wall),
@@ -493,9 +518,10 @@ class FoldersRepositoryImpl implements FoldersRepository {
           },
           'folders.remove_item',
           ownerId: userId,
+          itemsFolderId: folder.id,
           localUpdate: () async {
             await _upsertFolderSnapshot(userId, folder);
-            final List<FolderItem>? existing = await readCachedItems(folder.id, userId: userId);
+            final List<FolderItem>? existing = await _readItemsSnapshot(userId, folder.id);
             if (existing != null) {
               final List<FolderItem> updated = existing
                   .where((FolderItem item) => folderItemKey(item.wall) != itemKey)
@@ -521,6 +547,12 @@ class FoldersRepositoryImpl implements FoldersRepository {
     }
   }
 
+  /// Drops what is known about the folder's walls, so the next check reads the server.
+  void _forgetMembership(String folderId) {
+    _folderItemKeys.remove(folderId);
+    _membershipCache.removeWhere(((String, String) key, _) => key.$1 == folderId);
+  }
+
   Future<void> _saveFoldersSnapshot(String userId, List<FolderEntity> folders) async {
     try {
       await _store.write('folders:$userId', <String, Object?>{
@@ -530,7 +562,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
   }
 
   Future<void> _upsertFolderSnapshot(String userId, FolderEntity folder) async {
-    final List<FolderEntity>? existing = await readCachedFolders(userId);
+    final List<FolderEntity>? existing = await _readFoldersSnapshot(userId);
     if (existing == null) return;
     final List<FolderEntity> updated = <FolderEntity>[
       folder,
@@ -540,7 +572,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
   }
 
   Future<void> _removeFolderSnapshot(String userId, String folderId) async {
-    final List<FolderEntity>? existing = await readCachedFolders(userId);
+    final List<FolderEntity>? existing = await _readFoldersSnapshot(userId);
     if (existing != null) {
       await _saveFoldersSnapshot(
         userId,
@@ -589,6 +621,9 @@ class FoldersRepositoryImpl implements FoldersRepository {
           final DateTime date => date.toUtc().toIso8601String(),
           final Object? value => value,
         },
+      // The doc puts today in place of a date the wall does not have.
+      'createdAt': wall.createdAt?.toUtc().toIso8601String(),
+      'favouritedAt': wall.favouritedAt?.toUtc().toIso8601String(),
       'docId': folderItemKey(wall),
       if (wall case PrismFavouriteWall(:final wallpaper))
         'wallpaperDocumentId': wallpaper.firestoreDocumentId ?? wall.id,
@@ -644,6 +679,29 @@ class FoldersRepositoryImpl implements FoldersRepository {
         },
         'folders.organize',
         ownerId: userId,
+        itemsFolderId: folder.id,
+        localUpdate: () async {
+          if (withSections) {
+            final List<FolderEntity>? folders = await _readFoldersSnapshot(userId);
+            if (folders != null) {
+              await _saveFoldersSnapshot(userId, <FolderEntity>[
+                for (final FolderEntity saved in folders)
+                  if (saved.id == folder.id) saved.copyWith(sections: sections) else saved,
+              ]);
+            }
+          }
+          final Map<String, String?> moved = Map<String, String?>.fromEntries(chunk);
+          final List<FolderItem>? items = moved.isEmpty ? null : await _readItemsSnapshot(userId, folder.id);
+          if (items != null) {
+            await _saveItemsSnapshot(userId, folder.id, <FolderItem>[
+              for (final FolderItem item in items)
+                if (folderItemKey(item.wall) case final String key when moved.containsKey(key))
+                  FolderItem(item.wall, sectionId: moved[key])
+                else
+                  item,
+            ]);
+          }
+        },
       );
       start = end;
     } while (start < entries.length);

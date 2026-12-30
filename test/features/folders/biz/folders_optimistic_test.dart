@@ -256,6 +256,24 @@ void main() {
     expect(bloc.state.failure?.message, 'write rejected');
   });
 
+  test('a folder deleted while a create fails stays deleted', () async {
+    final repo = _GatedFoldersRepository()..folders = <FolderEntity>[_folder('a')];
+    final bloc = FoldersBloc(repo, _GatedPublicFoldersRepository());
+    addTearDown(bloc.close);
+    await bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id));
+
+    final gate = Completer<Result<void>>();
+    repo.createGate = gate;
+    final Future<bool> created = bloc.run((id) => FoldersEvent.createRequested(name: 'Night', operationId: id));
+    await pumpEventQueue();
+    final Future<bool> deleted = bloc.run((id) => FoldersEvent.deleteRequested(folderId: 'a', operationId: id));
+    gate.complete(Result.error<void>(const ServerFailure('write rejected')));
+
+    expect(await created, isFalse);
+    expect(await deleted, isTrue);
+    expect(bloc.state.folder('a'), isNull);
+  });
+
   test('renameRequested emits optimistically at 0ms and rolls back prior name on failure', () async {
     final repo = _GatedFoldersRepository()..folders = <FolderEntity>[_folder('a', name: 'Original')];
     final bloc = FoldersBloc(repo, _GatedPublicFoldersRepository());
