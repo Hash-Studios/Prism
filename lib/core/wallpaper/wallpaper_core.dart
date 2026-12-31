@@ -57,6 +57,8 @@ bool isSafePrismThumbnailUrl(String value) {
   return uri.pathSegments.last.startsWith('thumb_');
 }
 
+const int _pexelsGridThumbnailWidth = 540;
+
 String normalizeWallpaperThumbnailUrl(String thumbnailUrl) {
   final Uri? uri = Uri.tryParse(thumbnailUrl);
   if (uri == null) return thumbnailUrl;
@@ -72,7 +74,20 @@ String normalizeWallpaperThumbnailUrl(String thumbnailUrl) {
     try {
       final Map<String, String> query = uri.queryParameters;
       if (query['fit'] != 'crop' || !query.containsKey('w') || !query.containsKey('h')) return thumbnailUrl;
-      return uri.replace(queryParameters: <String, String>{...query, 'fit': 'max'}).toString();
+      final Map<String, String> updated = Map<String, String>.from(query)
+        ..['fit'] = 'max'
+        ..['fm'] = 'webp'
+        ..remove('h');
+      final int? existingWidth = int.tryParse(query['w'] ?? '');
+      final int parsedDpr = int.tryParse(query['dpr'] ?? '') ?? 1;
+      final int dpr = parsedDpr > 0 ? parsedDpr : 1;
+      if (existingWidth != null && existingWidth > 0) {
+        final int effectiveWidth = existingWidth * dpr;
+        final int width = effectiveWidth > _pexelsGridThumbnailWidth ? _pexelsGridThumbnailWidth : effectiveWidth;
+        updated['w'] = '$width';
+        updated.remove('dpr');
+      }
+      return uri.replace(queryParameters: updated).toString();
     } on FormatException {
       return thumbnailUrl;
     }

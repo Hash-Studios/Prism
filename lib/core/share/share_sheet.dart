@@ -27,6 +27,7 @@ import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// Everything the sheet reaches outside Flutter. Tests swap these out.
@@ -58,6 +59,8 @@ class ShareSheetServices {
 ImageProvider? _thumbnail(String imageUrl) {
   if (imageUrl.isEmpty) return null;
   if (imageUrl.startsWith('http')) {
+    final File? syncCached = PrismFullImageCache.getCachedFileSync(imageUrl);
+    if (syncCached != null && syncCached.existsSync()) return FileImage(syncCached);
     return CachedNetworkImageProvider(
       imageUrl,
       cacheManager: isPrismWallpaperPreviewUrl(imageUrl) ? PrismFullImageCache.instance : PrismImageCache.instance,
@@ -217,6 +220,9 @@ class _ShareSheetState extends State<ShareSheet> {
 
   /// Held when the sheet closes during an action, and sent only if that action fails.
   ShareSheetDismissedEvent? _pendingDismissal;
+  File? _cachedThumbnailFile;
+  bool _resolvingCachedThumbnail = false;
+  int _thumbnailLookupGeneration = 0;
 
   bool get _ownerSessionValid =>
       !_ownerInvalidated &&
@@ -245,6 +251,39 @@ class _ShareSheetState extends State<ShareSheet> {
     unawaited(_checkInstagram());
     unawaited(_whenReady);
     _watchComputerLink(_content.computerLinkReady);
+    _resolveCachedThumbnail(_content.imageUrl);
+  }
+
+  void _resolveCachedThumbnail(String imageUrl) {
+    final int generation = ++_thumbnailLookupGeneration;
+    _cachedThumbnailFile = null;
+    _resolvingCachedThumbnail = false;
+    if (!identical(widget.services.thumbnail, _thumbnail) || !imageUrl.startsWith('http')) return;
+    final File? syncCached = PrismFullImageCache.getCachedFileSync(imageUrl);
+    if (syncCached != null && syncCached.existsSync()) {
+      _cachedThumbnailFile = syncCached;
+      return;
+    }
+    final BaseCacheManager cache = isPrismWallpaperPreviewUrl(imageUrl)
+        ? PrismFullImageCache.instance
+        : PrismImageCache.instance;
+    final Future<FileInfo?> lookup;
+    try {
+      lookup = cache.getFileFromCache(imageUrl);
+    } catch (_) {
+      return;
+    }
+    _resolvingCachedThumbnail = true;
+    unawaited(
+      lookup.then<File?>((FileInfo? info) => info?.file).catchError((Object _) => null).then((File? file) {
+        if (!mounted || generation != _thumbnailLookupGeneration) return;
+        final File? existing = file != null && file.existsSync() ? file : null;
+        setState(() {
+          _cachedThumbnailFile = existing;
+          _resolvingCachedThumbnail = false;
+        });
+      }),
+    );
   }
 
   void _watchComputerLink(Future<Uri?>? future) {
@@ -270,6 +309,7 @@ class _ShareSheetState extends State<ShareSheet> {
       _content = content;
       _ready = true;
     });
+    _resolveCachedThumbnail(content.imageUrl);
     _watchComputerLink(content.computerLinkReady);
     return true;
   }
@@ -552,7 +592,11 @@ class _ShareSheetState extends State<ShareSheet> {
     final AppLocalizations l10n = context.l10n;
     final Uri? computerLink = _content.computerLink ?? _resolvedComputerLink;
     final double height = (MediaQuery.sizeOf(context).height * 0.46).clamp(240.0, 440.0);
-    final ImageProvider? thumbnail = widget.services.thumbnail(_content.imageUrl);
+    final ImageProvider? thumbnail = _cachedThumbnailFile != null
+        ? FileImage(_cachedThumbnailFile!)
+        : _resolvingCachedThumbnail
+        ? null
+        : widget.services.thumbnail(_content.imageUrl);
     return PrismSheetBody(
       title: l10n.coreShare,
       child: Column(

@@ -10,10 +10,12 @@ import 'package:flutter_test/flutter_test.dart';
 const String _tiny =
     'https://images.pexels.com/photos/1563016/pexels-photo-1563016.jpeg?auto=compress&cs=tinysrgb&fit=crop&h=200&w=280';
 const String _uncropped =
-    'https://images.pexels.com/photos/1563016/pexels-photo-1563016.jpeg?auto=compress&cs=tinysrgb&fit=max&h=200&w=280';
+    'https://images.pexels.com/photos/1563016/pexels-photo-1563016.jpeg?auto=compress&cs=tinysrgb&fit=max&w=280&fm=webp';
+const String _portrait =
+    'https://images.pexels.com/photos/1563016/pexels-photo-1563016.jpeg?auto=compress&cs=tinysrgb&fit=crop&h=1200&w=800';
 
 void main() {
-  test('normalizes a cached Pexels tiny crop URL', () {
+  test('normalizes a cached Pexels tiny crop URL without upscaling width', () {
     const WallpaperCore core = WallpaperCore(
       id: '1563016',
       source: WallpaperSource.pexels,
@@ -22,6 +24,24 @@ void main() {
     );
 
     expect(core.thumbnailUrl, _uncropped);
+  });
+
+  test('rewrites Pexels portrait grid thumbnail to w=540 WebP with fit=max and drops h=1200', () {
+    final Uri normalized = Uri.parse(
+      const WallpaperCore(
+        id: '1563016',
+        source: WallpaperSource.pexels,
+        fullUrl: 'https://images.pexels.com/photos/1563016/pexels-photo-1563016.jpeg',
+        thumbnailUrl: _portrait,
+      ).thumbnailUrl,
+    );
+
+    expect(normalized.queryParameters['fit'], 'max');
+    expect(normalized.queryParameters['w'], '540');
+    expect(normalized.queryParameters['fm'], 'webp');
+    expect(normalized.queryParameters.containsKey('h'), isFalse);
+    expect(normalized.queryParameters['auto'], 'compress');
+    expect(normalized.queryParameters['cs'], 'tinysrgb');
   });
 
   test('does not rewrite Pexels resize URLs without both crop dimensions', () {

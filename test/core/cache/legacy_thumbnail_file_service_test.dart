@@ -92,7 +92,7 @@ void main() {
     await service.get(raw);
   });
 
-  test('rewritten requests drop source credentials and validators', () async {
+  test('rewritten requests drop source credentials while preserving If-None-Match', () async {
     final requests = <http.Request>[];
     final service = LegacyThumbnailFileService(
       owner: 'owner',
@@ -102,14 +102,23 @@ void main() {
         return http.Response('', 200);
       }),
     );
-    const headers = <String, String>{'authorization': 'Bearer source-token', 'if-none-match': 'old-github-etag'};
+    const headers = <String, String>{
+      'authorization': 'Bearer source-token',
+      'cookie': 'session=abc',
+      'if-none-match': '"worker-etag-1"',
+    };
     await service.get(raw, headers: headers);
     expect(requests.last.headers, isNot(contains('authorization')));
-    expect(requests.last.headers, isNot(contains('if-none-match')));
+    expect(requests.last.headers, isNot(contains('cookie')));
+    expect(requests.last.headers['If-None-Match'], '"worker-etag-1"');
     expect(requests.last.headers['Accept'], PrismImageFileService.defaultAcceptHeader);
+
+    await service.get(raw, headers: const <String, String>{'If-None-Match': 'W/"worker-etag-2"'});
+    expect(requests.last.headers['If-None-Match'], 'W/"worker-etag-2"');
+
     await service.get('https://images.pexels.com/photos/1/preview.jpg', headers: headers);
     expect(requests.last.headers['authorization'], 'Bearer source-token');
-    expect(requests.last.headers['if-none-match'], 'old-github-etag');
+    expect(requests.last.headers['if-none-match'], '"worker-etag-1"');
     expect(requests.last.headers['Accept'], PrismImageFileService.defaultAcceptHeader);
   });
 

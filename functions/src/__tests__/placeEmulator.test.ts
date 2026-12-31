@@ -41,6 +41,10 @@ test("renderCanvas is 1440 x 3120 with sharp squares of the palette colours", as
   const {default: sharp} = await import("sharp");
   const pixels = Array.from({length: PLACE_WIDTH * PLACE_HEIGHT}, (_, i) => String.fromCharCode(97 + (i % 24))).join("");
   const png = await renderCanvas(pixels, 16);
+  const metadata = await sharp(png).metadata();
+  assert.equal(metadata.format, "png");
+  assert.equal(metadata.isPalette, true);
+  assert.ok(png.length < 150_000, `expected palette PNG (${png.length} B) to stay compact`);
   const {data, info} = await sharp(png).raw().toBuffer({resolveWithObject: true});
   assert.equal(info.width, 1440);
   assert.equal(info.height, 3120);

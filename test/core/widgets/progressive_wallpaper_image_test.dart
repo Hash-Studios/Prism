@@ -14,6 +14,7 @@ import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:file/local.dart' as local;
 import 'package:flutter/material.dart';
@@ -202,6 +203,7 @@ void main() {
   });
 
   tearDown(() async {
+    LowDataMode.enabled.value = false;
     ProgressiveWallpaperImage.offlineCopyOverride = null;
     PrismImageCache.testOverride = null;
     PrismFullImageCache.testOverride = null;
@@ -871,5 +873,230 @@ void main() {
     retry!();
     await _pumpUntil(tester, () => errorCallbacks == 2);
     expect(errorCallbacks, 2);
+  });
+
+  testWidgets('LowDataMode keeps thumbnail for unresizable originals instead of downloading full', (tester) async {
+    LowDataMode.enabled.value = true;
+    int thumbnailOnly = 0;
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: _display(
+            thumbnail: 'https://th.wallhaven.cc/orig/ab/ab1234.jpg',
+            full: 'https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg',
+          ),
+          onThumbnailOnly: () => thumbnailOnly++,
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => _painted(tester).contains('https://th.wallhaven.cc/orig/ab/ab1234.jpg'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    expect(wallCache.requests.containsKey('https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg'), isFalse);
+    expect(thumbnailOnly, 1);
+  });
+
+  testWidgets('LowDataMode caps Prism preview and Pexels originals to 600px WebP', (tester) async {
+    LowDataMode.enabled.value = true;
+    const String widePrismPreview =
+        'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&thumb=https%3A%2F%2Fimg%2Ft.jpg&fmt=webp&w=2560';
+    const String cappedPrismPreview =
+        'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&thumb=https%3A%2F%2Fimg%2Ft.jpg&fmt=webp&w=600';
+
+    await tester.pumpWidget(
+      _app(
+        const ProgressiveWallpaperImage(
+          display: WallpaperDisplaySource(
+            thumbnail: _thumb,
+            full: widePrismPreview,
+            id: 'p1',
+            source: WallpaperSource.prism,
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => _painted(tester).contains(cappedPrismPreview));
+
+    expect(wallCache.requests.containsKey(widePrismPreview), isFalse);
+    expect(wallCache.requests[cappedPrismPreview], 1);
+  });
+
+  testWidgets('precacheWallpaperDisplay reuses cached file without calling getSingleFile', (tester) async {
+    final File cached = File('${directory.path}/cached-full.png')..writeAsBytesSync(_png);
+    when(() => wallCache.manager.getFileFromCache(_full)).thenAnswer(
+      (_) async => FileInfo(
+        const local.LocalFileSystem().file(cached.path),
+        FileSource.Cache,
+        DateTime.now().add(const Duration(days: 7)),
+        _full,
+      ),
+    );
+    late BuildContext context;
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (BuildContext c) {
+            context = c;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+
+    await tester.runAsync(() => precacheWallpaperDisplay(context, _display(), includeFull: true));
+
+    verify(() => wallCache.manager.getFileFromCache(_full)).called(1);
+    verifyNever(() => wallCache.manager.getSingleFile(any()));
+  });
+
+  testWidgets('LowDataMode reports a failed thumbnail as an error, not as a thumbnail-only success', (tester) async {
+    LowDataMode.enabled.value = true;
+    const String wallhavenThumb = 'https://th.wallhaven.cc/orig/ab/ab1234.jpg';
+    const String wallhavenFull = 'https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg';
+    final Completer<void> gate = wallCache.gates[wallhavenThumb] = Completer<void>();
+    wallCache.failing.add(wallhavenThumb);
+    int thumbnailOnly = 0;
+    int errors = 0;
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: _display(thumbnail: wallhavenThumb, full: wallhavenFull),
+          onThumbnailOnly: () => thumbnailOnly++,
+          onError: () => errors++,
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => wallCache.requests.containsKey(wallhavenThumb));
+    for (int i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(thumbnailOnly, 0);
+
+    gate.complete();
+    await _pumpUntil(tester, () => errors > 0);
+    expect(errors, 1);
+    expect(thumbnailOnly, 0);
+  });
+
+  testWidgets('LowDataMode keeps the thumbnail when the copy on the device does not decode', (tester) async {
+    LowDataMode.enabled.value = true;
+    const String wallhavenThumb = 'https://th.wallhaven.cc/orig/ab/ab1234.jpg';
+    const String wallhavenFull = 'https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg';
+    final File corrupt = File('${directory.path}/corrupt.png')..writeAsStringSync('not an image');
+    ProgressiveWallpaperImage.offlineCopyOverride = (_) async => corrupt;
+    int thumbnailOnly = 0;
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: _display(thumbnail: wallhavenThumb, full: wallhavenFull),
+          onThumbnailOnly: () => thumbnailOnly++,
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => thumbnailOnly > 0 || wallCache.requests.containsKey(wallhavenFull));
+
+    expect(wallCache.requests.containsKey(wallhavenFull), isFalse);
+    expect(_painted(tester), contains(wallhavenThumb));
+  });
+
+  testWidgets('LowDataMode retries a broken device copy with the 600px preview', (tester) async {
+    LowDataMode.enabled.value = true;
+    const String preview = 'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&fmt=webp&w=2560';
+    const String capped = 'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&fmt=webp&w=600';
+    final File corrupt = File('${directory.path}/corrupt.png')..writeAsStringSync('not an image');
+    ProgressiveWallpaperImage.offlineCopyOverride = (_) async => corrupt;
+
+    await tester.pumpWidget(_app(ProgressiveWallpaperImage(display: _display(full: preview))));
+    await _pumpUntil(tester, () => wallCache.requests.containsKey(preview) || wallCache.requests.containsKey(capped));
+
+    expect(wallCache.requests.containsKey(preview), isFalse);
+    expect(wallCache.requests[capped], 1);
+  });
+
+  testWidgets('a Data saver change mid-load still reports a failed thumbnail of a wall with no full link', (
+    tester,
+  ) async {
+    final Completer<void> gate = wallCache.gates[_thumb] = Completer<void>();
+    wallCache.failing.add(_thumb);
+    int errors = 0;
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: _display(full: ''),
+          onError: () => errors++,
+        ),
+      ),
+    );
+    await _pumpUntil(tester, () => wallCache.requests.containsKey(_thumb));
+    LowDataMode.enabled.value = true;
+    await tester.pump();
+    gate.complete();
+
+    await _pumpUntil(tester, () => errors > 0);
+    expect(errors, 1);
+  });
+
+  testWidgets('a Data saver change does not report the same thumbnail-only wall twice', (tester) async {
+    int thumbnailOnly = 0;
+    Widget build() => _app(
+      ProgressiveWallpaperImage(
+        display: _display(full: ''),
+        onThumbnailOnly: () => thumbnailOnly++,
+      ),
+    );
+
+    await tester.pumpWidget(build());
+    await _pumpUntil(tester, () => thumbnailOnly > 0);
+    LowDataMode.enabled.value = true;
+    await tester.pumpWidget(build());
+    await tester.pump();
+
+    expect(thumbnailOnly, 1);
+  });
+
+  testWidgets('a Data saver change mid-load still reports a local file that does not decode', (tester) async {
+    final File corrupt = File('${directory.path}/corrupt.png')..writeAsStringSync('not an image');
+    int errors = 0;
+
+    await tester.pumpWidget(
+      _app(
+        ProgressiveWallpaperImage(
+          display: WallpaperDisplaySource(thumbnail: '', full: corrupt.path),
+          onError: () => errors++,
+          errorBuilder: (_, _) => const Text('error'),
+        ),
+      ),
+    );
+    LowDataMode.enabled.value = true;
+
+    await _pumpUntil(tester, () => errors > 0);
+    await tester.pump();
+    expect(errors, 1);
+    expect(find.text('error'), findsOneWidget);
+  });
+
+  testWidgets('turning Data saver on keeps a shown full picture whose file has left the cache', (tester) async {
+    const String preview = 'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&fmt=webp&w=1170';
+    const String capped = 'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&fmt=webp&w=600';
+    await tester.pumpWidget(_app(ProgressiveWallpaperImage(display: _display(full: preview))));
+    await _pumpUntil(tester, () => _painted(tester).contains(preview));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(_painted(tester), isNot(contains(_thumb)));
+
+    LowDataMode.enabled.value = true;
+    for (int i = 0; i < 10; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+
+    expect(wallCache.requests.containsKey(capped), isFalse);
+    expect(_painted(tester), contains(preview));
   });
 }

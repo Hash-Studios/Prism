@@ -234,9 +234,9 @@ export const wallpaperPreview = onRequest({region: CALLABLE_REGIONS, secrets: r2
   try {
     const result = await resolveWallpaperPreview(id, thumb, variant as PreviewVariant, v, {format, width},
       req.headers?.["if-none-match"]);
-    // A wall can become priced or be withdrawn after it was free. Always require origin revalidation before reuse so
-    // an access policy change takes effect immediately, while allowing 304 Not Modified to skip body bytes.
-    res.set("Cache-Control", "private, no-cache, must-revalidate")
+    // Allow short private reuse so repeat opens render instantly without burning a us-central1 RTT, while keeping
+    // ETag/304 conditional revalidation intact and still refusing withdrawn/priced walls with 404 no-store.
+    res.set("Cache-Control", "private, max-age=300, stale-while-revalidate=86400")
       .set("ETag", result.etag)
       .set("Vary", "Accept");
     if (result.notModified) {

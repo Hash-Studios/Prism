@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
@@ -10,6 +11,7 @@ import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/wallpaper_detail/biz/wallpaper_detail_rules.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -22,9 +24,46 @@ const int maxWallpaperDecodeSide = 4096;
 /// Target pixel width for Pexels banner/carousel previews: crisp at 3x Retina on a phone-width card (~390 dp).
 const int pexelsBannerWidth = 1170;
 
-/// Rewrites an `images.pexels.com` URL to a crisp [pexelsBannerWidth]-wide WebP Imgix derivative for banner cards.
-/// Never upscales URLs whose effective pixel width is already narrower, and leaves non-Pexels or malformed URLs as-is.
-String pexelsBannerUrl(String url) {
+const List<int> _prismPreviewWidthPresets = <int>[600, 1170, 1440, 2560];
+const int _prismCompactPreviewWidth = 600;
+const int _prismBannerPreviewWidth = 1170;
+
+/// Snaps [requestedWidth] up to the smallest server preview width preset (`[600, 1170, 1440, 2560]`).
+int snapPrismPreviewWidth(int requestedWidth) {
+  if (requestedWidth <= 0) return _prismBannerPreviewWidth;
+  for (final int preset in _prismPreviewWidthPresets) {
+    if (requestedWidth <= preset) return preset;
+  }
+  return _prismPreviewWidthPresets.last;
+}
+
+int _defaultPrismPreviewWidth() {
+  if (LowDataMode.enabled.value) return _prismCompactPreviewWidth;
+  final Iterable<ui.FlutterView> views = ui.PlatformDispatcher.instance.views;
+  if (views.isEmpty) return _prismBannerPreviewWidth;
+  final Size physicalSize = views.first.physicalSize;
+  if (physicalSize.isEmpty || !physicalSize.shortestSide.isFinite) {
+    return _prismBannerPreviewWidth;
+  }
+  return snapPrismPreviewWidth(physicalSize.shortestSide.ceil());
+}
+
+String _capPrismPreviewUrl(String url, {required int maxWidth}) {
+  final Uri? uri = Uri.tryParse(url.trim());
+  if (uri == null || uri.path != '/wallpaperPreview' || !uri.queryParameters.containsKey('id')) {
+    return url;
+  }
+  final Map<String, String> query = Map<String, String>.from(uri.queryParameters);
+  final int? existingWidth = int.tryParse(query['w'] ?? '');
+  final int targetWidth = existingWidth != null && existingWidth > 0 && existingWidth < maxWidth
+      ? snapPrismPreviewWidth(existingWidth)
+      : snapPrismPreviewWidth(maxWidth);
+  query['fmt'] = 'webp';
+  query['w'] = '$targetWidth';
+  return uri.replace(queryParameters: query).toString();
+}
+
+String _pexelsResizedUrl(String url, {required int maxWidth}) {
   final Uri? uri = Uri.tryParse(url.trim());
   if (uri == null || uri.scheme != 'https' || uri.host != 'images.pexels.com' || uri.path.isEmpty) {
     return url;
@@ -35,7 +74,7 @@ String pexelsBannerUrl(String url) {
     final int parsedDpr = int.tryParse(query['dpr'] ?? '') ?? 1;
     final int dpr = parsedDpr > 0 ? parsedDpr : 1;
     final int? effectiveWidth = existingWidth != null && existingWidth > 0 ? existingWidth * dpr : null;
-    final int width = effectiveWidth != null && effectiveWidth < pexelsBannerWidth ? effectiveWidth : pexelsBannerWidth;
+    final int width = effectiveWidth != null && effectiveWidth < maxWidth ? effectiveWidth : maxWidth;
     final int? existingHeight = int.tryParse(query['h'] ?? '');
     if (query['fit'] == 'crop' && existingHeight != null && existingHeight > 0) {
       // A crop keeps its aspect only when `h` scales with `w`. Without a width the aspect is unknown, so keep the URL.
@@ -56,6 +95,25 @@ String pexelsBannerUrl(String url) {
   }
 }
 
+/// Rewrites an `images.pexels.com` URL to a crisp [pexelsBannerWidth]-wide WebP Imgix derivative for banner cards.
+/// Never upscales URLs whose effective pixel width is already narrower, and leaves non-Pexels or malformed URLs as-is.
+String pexelsBannerUrl(String url) => _pexelsResizedUrl(url, maxWidth: pexelsBannerWidth);
+
+/// Returns a capped 600 px WebP preview URL for [url] in Data saver mode, or empty when [url] cannot be resized
+/// server-side (such as an unresized Wallhaven original), telling the caller to stay on the thumbnail.
+String lowDataWallpaperPreviewUrl(String url) {
+  final String trimmed = url.trim();
+  if (trimmed.isEmpty) return '';
+  if (isPrismWallpaperPreviewUrl(trimmed)) {
+    return _capPrismPreviewUrl(trimmed, maxWidth: _prismCompactPreviewWidth);
+  }
+  final Uri? uri = Uri.tryParse(trimmed);
+  if (uri != null && uri.scheme == 'https' && uri.host == 'images.pexels.com' && uri.path.isNotEmpty) {
+    return _pexelsResizedUrl(trimmed, maxWidth: _prismCompactPreviewWidth);
+  }
+  return '';
+}
+
 /// What a large wallpaper surface may draw: the [thumbnail] first, then [full].
 ///
 /// [full] is a network URL, an `assets/` path, a file path, or empty when only the thumbnail may show. For a Prism
@@ -73,15 +131,17 @@ class WallpaperDisplaySource {
   });
 
   /// The best picture the user may see of [entity].
-  factory WallpaperDisplaySource.of(FeedItemEntity entity, {String? projectId}) => WallpaperDisplaySource.forWall(
-    id: entity.id,
-    source: entity.source,
-    thumbnail: entity.thumbnailUrl,
-    fullUrl: entity.fullUrl,
-    withheld: entity.maybeWhen(prism: (_, wall) => wall.isStreakExclusive, orElse: () => false),
-    pixelSize: wallpaperPixelSize(entity.wallpaperCore),
-    projectId: projectId,
-  );
+  factory WallpaperDisplaySource.of(FeedItemEntity entity, {String? projectId, int? previewWidth}) =>
+      WallpaperDisplaySource.forWall(
+        id: entity.id,
+        source: entity.source,
+        thumbnail: entity.thumbnailUrl,
+        fullUrl: entity.fullUrl,
+        withheld: entity.maybeWhen(prism: (_, wall) => wall.isStreakExclusive, orElse: () => false),
+        pixelSize: wallpaperPixelSize(entity.wallpaperCore),
+        projectId: projectId,
+        previewWidth: previewWidth,
+      );
 
   /// The same rules as [WallpaperDisplaySource.of], from the fields a route carries.
   ///
@@ -97,6 +157,7 @@ class WallpaperDisplaySource {
     bool withheld = false,
     Size? pixelSize,
     String? projectId,
+    int? previewWidth,
   }) {
     final String thumb = thumbnail.trim();
     final String original = fullUrl.trim();
@@ -111,7 +172,12 @@ class WallpaperDisplaySource {
     } else if (source == WallpaperSource.prism) {
       full = withheld
           ? ''
-          : prismWallpaperPreviewUrl(id: id, thumbnail: displayThumb, projectId: projectId ?? _projectId());
+          : prismWallpaperPreviewUrl(
+              id: id,
+              thumbnail: displayThumb,
+              projectId: projectId ?? _projectId(),
+              width: previewWidth,
+            );
     } else {
       full = isValidNetworkUrl(original) ? original : '';
     }
@@ -144,20 +210,36 @@ class WallpaperDisplaySource {
   String get placeholder => thumbnail.isNotEmpty || source == WallpaperSource.prism ? thumbnail : full;
 
   /// Returns a copy right-sized for a Home carousel or WOTD banner card.
-  /// Pexels originals are capped to a crisp [pexelsBannerWidth]-wide WebP Imgix derivative while Detail/Download/Set
-  /// keep the untouched original in [full].
+  /// Pexels originals are capped to a crisp [pexelsBannerWidth]-wide WebP Imgix derivative and Prism server previews
+  /// are capped to 1170 px WebP (600 px in Data saver mode), while Detail/Download/Set keep the untouched [full].
   WallpaperDisplaySource forBanner() {
-    if (source != WallpaperSource.pexels || full.isEmpty) return this;
-    final String sized = pexelsBannerUrl(full);
-    if (sized == full) return this;
-    return WallpaperDisplaySource(
-      thumbnail: thumbnail,
-      full: sized,
-      id: id,
-      source: source,
-      pixelSize: pixelSize,
-      withheld: withheld,
-    );
+    if (full.isEmpty) return this;
+    if (source == WallpaperSource.pexels) {
+      final String sized = pexelsBannerUrl(full);
+      if (sized == full) return this;
+      return WallpaperDisplaySource(
+        thumbnail: thumbnail,
+        full: sized,
+        id: id,
+        source: source,
+        pixelSize: pixelSize,
+        withheld: withheld,
+      );
+    }
+    if (source == WallpaperSource.prism && isPrismWallpaperPreviewUrl(full)) {
+      final int cap = LowDataMode.enabled.value ? _prismCompactPreviewWidth : _prismBannerPreviewWidth;
+      final String sized = _capPrismPreviewUrl(full, maxWidth: cap);
+      if (sized == full) return this;
+      return WallpaperDisplaySource(
+        thumbnail: thumbnail,
+        full: sized,
+        id: id,
+        source: source,
+        pixelSize: pixelSize,
+        withheld: withheld,
+      );
+    }
+    return this;
   }
 
   @override
@@ -176,14 +258,27 @@ class WallpaperDisplaySource {
 
 String? _projectId() => Firebase.apps.isEmpty ? null : Firebase.app().options.projectId;
 
-/// The server's display derivative of a Prism wall: at most 2560 px, never the original bytes. Empty when it cannot be
-/// addressed, so the caller keeps the thumbnail.
-String prismWallpaperPreviewUrl({required String id, required String thumbnail, required String? projectId}) {
+/// The server's display derivative of a Prism wall: WebP snapped to the smallest width preset covering the display
+/// (`[600, 1170, 1440, 2560]`), never the original bytes. Empty when it cannot be addressed, so the caller keeps the
+/// thumbnail.
+String prismWallpaperPreviewUrl({
+  required String id,
+  required String thumbnail,
+  required String? projectId,
+  int? width,
+}) {
   final String thumb = thumbnail.trim();
   if (id.isEmpty || thumb.isEmpty || projectId == null || projectId.isEmpty) return '';
-  return Uri.https('us-central1-$projectId.cloudfunctions.net', '/wallpaperPreview', {
+  final int resolvedWidth = LowDataMode.enabled.value
+      ? _prismCompactPreviewWidth
+      : width != null
+      ? snapPrismPreviewWidth(width)
+      : _defaultPrismPreviewWidth();
+  return Uri.https('us-central1-$projectId.cloudfunctions.net', '/wallpaperPreview', <String, String>{
     'id': id,
     'thumb': thumb,
+    'fmt': 'webp',
+    'w': '$resolvedWidth',
   }).toString();
 }
 
