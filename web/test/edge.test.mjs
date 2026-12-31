@@ -58,12 +58,12 @@ test('browser homepage response preserves and appends Link header', async () => 
   assert.match(link, /<\/\.well-known\/api-catalog>; rel="api-catalog"/);
 });
 
-test('agent mode returns the advertised JSON and is not cached', async () => {
+test('agent mode returns the advertised JSON with edge-cacheable Cache-Control', async () => {
   const { binding } = assets({});
   const response = await worker.fetch(request('/?mode=agent'), { ASSETS: binding });
   const body = await response.json();
 
-  assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  assert.equal(response.headers.get('Cache-Control'), 'public, max-age=300, stale-while-revalidate=86400');
   assert.equal(response.headers.get('Content-Type'), 'application/json');
   assert.equal(body.name, 'Prism Wallpapers');
   assert.equal(body.api.baseUrl, 'https://prismwalls.com/api/v1');
@@ -161,10 +161,32 @@ test('auth documentation does not promise unsupported identity endpoints', async
   assert.match(source, /## Exchange/);
 });
 
-test('organization schema does not invent a physical address', async () => {
-  const { readFile } = await import('node:fs/promises');
+test('organization schema does not invent a physical address and points logo at ios-288.png', async () => {
+  const { readFile, access } = await import('node:fs/promises');
   const source = await readFile(new URL('../lib/seo.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(source, /address:\s*\{/);
+  assert.match(source, /\/assets\/ios-288\.png/);
+  assert.doesNotMatch(source, /\/assets\/ios\.png/);
+  await access(new URL('../public/assets/ios-288.png', import.meta.url));
+  await assert.rejects(access(new URL('../public/assets/ios.png', import.meta.url)));
+  await assert.rejects(access(new URL('../public/assets/ic_foreground.png', import.meta.url)));
+});
+
+test('static _headers caches HTML pages and detaches before overriding immutable/asset paths', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const headers = await readFile(new URL('../public/_headers', import.meta.url), 'utf8');
+  assert.match(headers, /^\/\*\n  Cache-Control: public, max-age=300, stale-while-revalidate=86400/m);
+  assert.match(headers, /\/_next\/static\/\*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable/);
+  assert.match(headers, /\/assets\/\*\n  ! Cache-Control\n  Cache-Control: public, max-age=604800, stale-while-revalidate=86400/);
+});
+
+test('AMOLED landing page requests 600w WebP card previews with sizes', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const walls = await readFile(new URL('../lib/amoled-walls.ts', import.meta.url), 'utf8');
+  const page = await readFile(new URL('../app/amoled-wallpapers/page.tsx', import.meta.url), 'utf8');
+  assert.match(walls, /PREVIEW_SIZE = \{ width: 600, height: 1333 \}/);
+  assert.match(walls, /\?w=\$\{PREVIEW_SIZE\.width\}&fmt=webp/);
+  assert.match(page, /sizes=\{PREVIEW_SIZES\}/);
 });
 
 test('published plugin skills resolve to the maintained skill text', async () => {
@@ -312,9 +334,9 @@ test('homepage caches html and md in 2-state caches.default and serves 304 on If
   assert.equal(mdMiss.status, 200);
   assert.equal(await mdMiss.text(), '# Prism home');
 
-  // Only 2 cache keys exist (html and md); agent mode is never cached
+  // Only 2 cache keys exist (html and md); agent mode serves public cacheable JSON directly
   assert.equal(store.size, 2);
   const agent = await worker.fetch(request('/?mode=agent'), { ASSETS: binding });
-  assert.equal(agent.headers.get('Cache-Control'), 'no-store');
+  assert.equal(agent.headers.get('Cache-Control'), 'public, max-age=300, stale-while-revalidate=86400');
   assert.equal(store.size, 2);
 });
