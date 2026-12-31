@@ -1,5 +1,4 @@
 import 'package:Prism/core/haptics/prism_haptics.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/features/wallpaper_upload/biz/submission_metadata.dart';
 import 'package:Prism/features/wallpaper_upload/biz/wall_release.dart';
 import 'package:Prism/features/wallpaper_upload/views/widgets/release_time_row.dart';
@@ -7,6 +6,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Optional title, category and tags for a wallpaper that goes to review. Every field can stay empty.
 class SubmissionMetadataForm extends StatefulWidget {
@@ -151,7 +151,7 @@ class SubmissionMetadataFormState extends State<SubmissionMetadataForm> {
           minLines: 2,
           maxLines: 4,
           textCapitalization: TextCapitalization.sentences,
-          decoration: InputDecoration(labelText: context.l10n.wallMetadataDescription),
+          decoration: _multilineDecoration(context, labelText: context.l10n.wallMetadataDescription),
           onChanged: (_) => _emit(),
         ),
         if (widget.showCategory) ...<Widget>[
@@ -189,7 +189,8 @@ class SubmissionMetadataFormState extends State<SubmissionMetadataForm> {
                 : context.l10n.wallpaperUploadAddTagHint,
             helperText: context.l10n.wallpaperUploadTagsHelp(maxSubmissionTags),
             suffixIcon: PrismIconButton(
-              icon: Icons.add,
+              filled: false,
+              icon: PrismIcons.add,
               tooltip: context.l10n.wallpaperUploadAddTag,
               onPressed: tagsFull || !widget.enabled || !widget.textEnabled
                   ? null
@@ -234,4 +235,21 @@ class SubmissionMetadataFormState extends State<SubmissionMetadataForm> {
       ],
     );
   }
+}
+
+InputBorder? _multilineCorner(InputBorder? border) => border is OutlineInputBorder
+    ? border.copyWith(borderRadius: const BorderRadius.all(Radius.circular(PrismRadius.card)))
+    : border;
+
+InputDecoration _multilineDecoration(BuildContext context, {required String labelText}) {
+  final InputDecorationThemeData theme = Theme.of(context).inputDecorationTheme;
+  return InputDecoration(
+    labelText: labelText,
+    border: _multilineCorner(theme.border),
+    enabledBorder: _multilineCorner(theme.enabledBorder),
+    focusedBorder: _multilineCorner(theme.focusedBorder),
+    errorBorder: _multilineCorner(theme.errorBorder),
+    focusedErrorBorder: _multilineCorner(theme.focusedErrorBorder),
+    disabledBorder: _multilineCorner(theme.disabledBorder),
+  );
 }

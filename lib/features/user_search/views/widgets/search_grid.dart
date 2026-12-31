@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/scroll_milestone_tracker.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -462,7 +461,7 @@ class _SearchGridState extends State<SearchGrid> {
                   bottom: widget.footer == null ? PrismSpace.bottomBarClearance : PrismSpace.md,
                 ),
                 sliver: SliverGrid(
-                  gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight),
+                  gridDelegate: PrismWallGrid.delegate(context),
                   delegate: SliverChildBuilderDelegate((context, index) {
                     if (showFooter && index == results.length) {
                       return SeeMoreButton(

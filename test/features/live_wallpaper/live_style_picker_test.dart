@@ -5,6 +5,7 @@ import 'package:Prism/theme/contrast.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   final PrismThemeOption frost = prismLightThemes.first;
@@ -30,7 +31,7 @@ void main() {
     );
   }
 
-  testWidgets('the chosen style is the accent pill and the others are tonal', (tester) async {
+  testWidgets('the chosen style has the soft accent fill and the others have none', (tester) async {
     await pump(tester, onSelected: (_) {});
 
     Color fillOf(String label) {
@@ -40,21 +41,21 @@ void main() {
       return (ink.decoration! as ShapeDecoration).color!;
     }
 
-    expect(fillOf('Ripple'), theme.colorScheme.primary);
-    expect(fillOf('Aurora'), isNot(theme.colorScheme.primary));
+    expect(fillOf('Ripple'), theme.colorScheme.primaryContainer);
+    expect(fillOf('Aurora').a, 0);
   });
 
   testWidgets('a locked style keeps its lock readable, chosen or not', (tester) async {
     await pump(tester, onSelected: (_) {});
 
     final Icon chosenLock = tester.widget<Icon>(
-      find.descendant(of: find.widgetWithText(ChoiceChip, 'Ripple'), matching: find.byIcon(Icons.lock_outline_rounded)),
+      find.descendant(of: find.widgetWithText(ChoiceChip, 'Ripple'), matching: find.byIcon(PrismIcons.lock)),
     );
     final BuildContext otherLock = tester.element(
-      find.descendant(of: find.widgetWithText(ChoiceChip, 'Aurora'), matching: find.byIcon(Icons.lock_outline_rounded)),
+      find.descendant(of: find.widgetWithText(ChoiceChip, 'Aurora'), matching: find.byIcon(PrismIcons.lock)),
     );
 
-    expect(chosenLock.color, onColor(theme.colorScheme.primary));
+    expect(chosenLock.color, theme.colorScheme.onPrimaryContainer);
     expect(IconTheme.of(otherLock).color, theme.colorScheme.secondary);
     expect(find.descendant(of: find.widgetWithText(ChoiceChip, 'Plain'), matching: find.byType(Icon)), findsNothing);
   });

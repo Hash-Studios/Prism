@@ -43,13 +43,14 @@ class DebugSearchField extends StatelessWidget {
       builder: (context, _) => PrismTextField(
         controller: controller,
         hint: hintText,
-        prefixIcon: Icons.search_rounded,
+        prefixIcon: PrismIcons.search,
         autocorrect: false,
         textInputAction: TextInputAction.search,
         suffix: controller.text.isEmpty
             ? null
             : PrismIconButton(
-                icon: Icons.close_rounded,
+                filled: false,
+                icon: PrismIcons.close,
                 tooltip: context.l10n.debugClearSearch,
                 onPressed: controller.clear,
               ),

@@ -5,10 +5,12 @@ import 'package:Prism/features/library/views/widgets/offline_chip.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
+import 'package:Prism/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../support/fake_connectivity_service.dart';
 
@@ -47,7 +49,7 @@ void main() {
     expect(find.text('Offline'), findsNothing);
   });
 
-  testWidgets('is a 36 px pill with the app chip fill and label colour', (tester) async {
+  testWidgets('is a 36 px outlined chip with the app chip theme colours', (tester) async {
     final PrismThemeOption frost = prismLightThemes.first;
     final ThemeData theme = withPrismAccent(frost.theme, frost.defaultAccentValue);
     final FakeConnectivityService service = FakeConnectivityService(online: false);
@@ -73,10 +75,12 @@ void main() {
         .style!
         .color!;
 
-    expect(decoration.shape, isA<StadiumBorder>());
-    expect(decoration.color, theme.colorScheme.secondary.withValues(alpha: 0.08));
-    expect(label, theme.colorScheme.secondary);
-    expect(tester.getSize(find.descendant(of: find.byType(Chip), matching: find.byType(Ink))).height, 36);
+    final RoundedRectangleBorder shape = decoration.shape as RoundedRectangleBorder;
+    expect(shape.borderRadius, BorderRadius.circular(PrismRadius.chip));
+    expect(shape.side.color, theme.colorScheme.outline);
+    expect(decoration.color, Colors.transparent);
+    expect(label, prismReadableInk(theme));
+    expect(tester.getSize(find.descendant(of: find.byType(Chip), matching: find.byType(Ink))).height, PrismSize.chip);
   });
 
   testWidgets('shows Offline at once when the first check finds no connection', (tester) async {

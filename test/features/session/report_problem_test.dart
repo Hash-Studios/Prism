@@ -6,7 +6,6 @@ import 'dart:typed_data';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/monitoring/sentry_config.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism/prism_skeleton.dart';
 import 'package:Prism/features/session/data/report_problem_service.dart';
 import 'package:Prism/features/session/views/widgets/report_problem_sheet.dart';
@@ -16,6 +15,7 @@ import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 import '../../support/fake_app_analytics.dart';

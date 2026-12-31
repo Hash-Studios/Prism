@@ -25,7 +25,7 @@ class FolderCover extends StatelessWidget {
     final Widget body = switch (shown.length) {
       0 => ColoredBox(
         color: cs.onSurface.withValues(alpha: 0.08),
-        child: Icon(Icons.folder_rounded, size: size * 0.36, color: cs.onSurfaceVariant),
+        child: Icon(PrismIcons.folder, size: size * 0.36, color: cs.onSurfaceVariant),
       ),
       1 => cell(0, size, size),
       2 => Row(

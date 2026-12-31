@@ -44,6 +44,7 @@ import '../../support/in_memory_local_store.dart';
 import 'support/canonical_fixture.dart';
 import 'support/fav_fixtures.dart';
 import 'support/guest_store_fixture.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _CountingDurableStore extends DurableJsonStore {
   _CountingDurableStore(super.name);
@@ -764,7 +765,7 @@ class _CountingTileFooter extends StatelessWidget {
       },
       builder: (context, saved) {
         onBuild();
-        return Icon(saved ? Icons.favorite_rounded : Icons.favorite_border_rounded);
+        return Icon(saved ? PrismIcons.favoriteFilled : PrismIcons.favorite);
       },
     );
   }

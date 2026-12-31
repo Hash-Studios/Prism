@@ -1,10 +1,10 @@
 import 'package:Prism/core/coins/economy_config.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_quality_tier.dart';
 import 'package:Prism/features/ai_wallpaper/views/widgets/ai_generate_bar.dart';
 import 'package:Prism/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 Widget _host({
   required int cost,

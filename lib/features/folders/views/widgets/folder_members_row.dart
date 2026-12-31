@@ -118,7 +118,7 @@ class FolderMembersRow extends StatelessWidget {
             label: l10n.foldersInvite,
             variant: PrismButtonVariant.tonal,
             size: PrismButtonSize.compact,
-            icon: Icons.person_add_alt_1_rounded,
+            icon: PrismIcons.personAdd,
             onPressed: () => unawaited(inviteToFolder(context, folder, source: 'folder_header')),
           ),
       ],

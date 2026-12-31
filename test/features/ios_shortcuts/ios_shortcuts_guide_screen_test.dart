@@ -195,7 +195,7 @@ void main() {
     await _pump(tester, folders: _foldersState());
     final AppLocalizations l10n = _l10n(tester);
 
-    final Finder icon = find.byIcon(Icons.info_outline_rounded);
+    final Finder icon = find.byIcon(PrismIcons.info);
     expect(icon, findsOneWidget);
     final Finder card = find.ancestor(of: icon, matching: find.byType(PrismCard));
     final double stepTitleLeft = tester.getTopLeft(find.text(l10n.shortcutsStepAutomationTitle)).dx;

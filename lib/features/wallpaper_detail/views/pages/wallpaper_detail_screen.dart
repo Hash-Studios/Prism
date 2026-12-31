@@ -13,7 +13,6 @@ import 'package:Prism/core/color/prism_palette.dart';
 import 'package:Prism/core/constants/admin_users.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/monitoring/field_diagnostics.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -113,7 +112,6 @@ import 'package:Prism/features/wallpaper_detail/domain/entities/wall_credit.dart
 import 'package:Prism/features/wallpaper_detail/domain/repositories/palette_repository.dart';
 import 'package:Prism/features/wallpaper_detail/domain/usecases/wallpaper_stats_usecases.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_feed.dart';
-import 'package:Prism/features/wallpaper_detail/views/widgets/accent_contrast.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/ai_generated_tag.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/boost_wall_row.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
@@ -137,7 +135,6 @@ import 'package:Prism/features/wallpaper_upload/views/pages/wall_metadata_editor
 import 'package:Prism/features/watch_set/views/watch_set_row.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -1930,7 +1927,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                             maxWidth: kMinInteractiveDimension,
                             maxHeight: kMinInteractiveDimension,
                             child: PrismIconButton(
-                              icon: Icons.chevron_left_rounded,
+                              icon: PrismIcons.chevronLeft,
                               iconSize: 28,
                               tooltip: backTooltip,
                               onPressed: back,
@@ -1940,7 +1937,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                       : KeyedSubtree(
                           key: const ValueKey<String>('detail-card-back'),
                           child: _chromeButton(
-                            icon: Icons.chevron_left_rounded,
+                            icon: PrismIcons.chevronLeft,
                             iconSize: 28,
                             tooltip: backTooltip,
                             onPressed: back,
@@ -1990,7 +1987,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                   duration: context.motion(PrismDurations.fast),
                   curve: PrismCurves.enter,
                   child: _chromeButton(
-                    icon: Icons.smartphone_rounded,
+                    icon: PrismIcons.smartphone,
                     iconSize: 18,
                     label: context.l10n.accountPreview,
                     tooltip: context.l10n.wallpaperPreviewOnScreen,
@@ -2555,7 +2552,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                           duration: context.motion(PrismDurations.fast),
                           curve: PrismCurves.enter,
                           child: PrismIconButton(
-                            icon: Icons.keyboard_arrow_up_rounded,
+                            icon: PrismIcons.keyboardArrowUp,
                             tooltip: context.l10n.navigationScrollToTop,
                             glass: true,
                             onPressed: _backToWall,
@@ -2802,14 +2799,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                SizedBox.square(dimension: 53, child: Icon(Icons.favorite_border_rounded, size: 28, color: muted)),
+                SizedBox.square(dimension: 53, child: Icon(PrismIcons.favorite, size: 28, color: muted)),
                 ..._favouriteCount(context, entity),
               ],
             ),
           ),
-          if (_commentsWall(entity) != null) icon(Icons.chat_bubble_outline_rounded),
-          icon(JamIcons.share_alt),
-          if (_remixSeedOf(state) != null) icon(Icons.auto_awesome_rounded),
+          if (_commentsWall(entity) != null) icon(PrismIcons.chatBubble),
+          icon(PrismIcons.iosShare),
+          if (_remixSeedOf(state) != null) icon(PrismIcons.autoAwesome),
         ],
         primary: WallpaperBarAction(
           label: '',
@@ -2966,7 +2963,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                 turns: state.panelCollapsed ? 0 : 0.5,
                 duration: context.motion(PrismDurations.fast),
                 curve: PrismCurves.move,
-                child: const Icon(Icons.expand_more_rounded, size: 22),
+                child: const Icon(PrismIcons.expandMore, size: 22),
               ),
               color: cs.onSurface,
               style: IconButton.styleFrom(
@@ -3067,7 +3064,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             padding: const EdgeInsetsDirectional.only(start: _sheetHPad, top: PrismSpace.sm),
             child: PrismButton(
               label: context.l10n.wallpaperUseAsAppAccent,
-              icon: Icons.palette_outlined,
+              icon: PrismIcons.palette,
               variant: PrismButtonVariant.tonal,
               size: PrismButtonSize.compact,
               onPressed: () => _useAsAppAccent(context, accent),
@@ -3696,7 +3693,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(Icons.lock_rounded, size: 18, color: ink),
+          Icon(PrismIcons.lock, size: 18, color: ink),
           const SizedBox(width: PrismSpace.xs),
           Flexible(child: Text(context.l10n.wallpaperStreakExclusive, style: PrismTextStyles.body(context))),
         ],
@@ -3968,7 +3965,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             alignment: AlignmentDirectional.centerStart,
             child: PrismButton(
               label: context.l10n.wallMetadataEditDetails,
-              icon: Icons.edit_note_rounded,
+              icon: PrismIcons.editNote,
               variant: PrismButtonVariant.tonal,
               onPressed: () => _editMetadata(context, wallpaper),
             ),
@@ -3982,7 +3979,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             alignment: AlignmentDirectional.centerStart,
             child: PrismButton(
               label: context.l10n.wallVariantAdd,
-              icon: Icons.add_photo_alternate_outlined,
+              icon: PrismIcons.addPhotoAlternate,
               variant: PrismButtonVariant.tonal,
               onPressed: () => _addVariant(context, state, wallpaper),
             ),
@@ -4009,7 +4006,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             alignment: AlignmentDirectional.centerStart,
             child: PrismButton(
               label: context.l10n.wallMetadataHistory,
-              icon: Icons.history_rounded,
+              icon: PrismIcons.history,
               variant: PrismButtonVariant.ghost,
               onPressed: () => _metadataHistory(context, wallpaper),
             ),
@@ -4023,7 +4020,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             alignment: AlignmentDirectional.centerStart,
             child: PrismButton(
               label: _isPick(wallpaper) ? context.l10n.editorsChoiceUnpick : context.l10n.editorsChoicePick,
-              icon: Icons.auto_awesome_rounded,
+              icon: PrismIcons.autoAwesome,
               variant: PrismButtonVariant.ghost,
               onPressed: () => unawaited(_togglePick(context, wallpaper)),
             ),
@@ -4033,7 +4030,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         padded(
           Row(
             children: [
-              Icon(Icons.error_outline_rounded, size: 18, color: theme.colorScheme.error),
+              Icon(PrismIcons.error, size: 18, color: theme.colorScheme.error),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(note, style: PrismTextStyles.body(context).copyWith(color: theme.colorScheme.secondary)),
@@ -4122,7 +4119,10 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                       );
                     },
                     icon: const PrismCoinIcon(),
-                    label: Text(context.l10n.tipAction, style: TextStyle(color: theme.colorScheme.secondary)),
+                    label: Text(
+                      context.l10n.tipAction,
+                      style: PrismTextStyles.button.copyWith(color: theme.colorScheme.onSurface),
+                    ),
                   ),
                 TextButton.icon(
                   // showContentReportSheet plays the tap haptic.
@@ -4137,19 +4137,22 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                           : null,
                     );
                   },
-                  icon: Icon(Icons.outlined_flag_rounded, size: 20, color: theme.colorScheme.secondary),
-                  label: Text(context.l10n.wallpaperReport, style: TextStyle(color: theme.colorScheme.secondary)),
+                  icon: Icon(PrismIcons.outlinedFlag, size: 20, color: theme.colorScheme.secondary),
+                  label: Text(
+                    context.l10n.wallpaperReport,
+                    style: PrismTextStyles.button.copyWith(color: theme.colorScheme.onSurface),
+                  ),
                 ),
                 if (canBlock)
                   TextButton.icon(
                     onPressed: () {
                       PrismHaptics.tap();
-                      unawaited(blockWallCreator(context, entity, source: 'wallpaper_detail'));
+                      unawaited(blockWallCreator(context, entity));
                     },
-                    icon: Icon(Icons.person_remove_rounded, size: 20, color: theme.colorScheme.secondary),
+                    icon: Icon(PrismIcons.personRemove, size: 20, color: theme.colorScheme.secondary),
                     label: Text(
                       context.l10n.wallpaperBlockCreator,
-                      style: TextStyle(color: theme.colorScheme.secondary),
+                      style: PrismTextStyles.button.copyWith(color: theme.colorScheme.onSurface),
                     ),
                   ),
               ],
@@ -4228,7 +4231,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                 child: GestureHintOverlay(
                   hint: GestureHint.swipeForSimilar,
                   label: context.l10n.gestureHintSwipeForSimilar,
-                  icon: Icons.swipe_up_rounded,
+                  icon: PrismIcons.swipeUp,
                   scrim: false,
                 ),
               ),
@@ -4306,7 +4309,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             onPictureSize: (Size size) => _onPictureSize(size, entity),
             onError: () => _reportImageLoadResult(result: BinaryResultValue.failure, entityOverride: entity),
             errorBuilder: (_, _) =>
-                Center(child: Icon(Icons.cancel_rounded, color: _chromeColor(context, paletteLoading, state))),
+                Center(child: Icon(PrismIcons.cancelFilled, color: _chromeColor(context, paletteLoading, state))),
           );
     // A live wall plays its video over the still, which is the poster frame.
     final WallLive? live = localFile == null ? _liveOf(entity) : null;

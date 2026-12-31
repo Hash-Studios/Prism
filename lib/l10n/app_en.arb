@@ -13860,10 +13860,10 @@
   "promoAdminTypePro": "Pro days",
   "promoAdminAmount": "Amount",
   "@promoAdminAmount": {
-    "description": "Field: coins (1 to 1000) or Pro days (1 to 90)."
+    "description": "Field: coins (1 to 1000) or Pro days (1 to 366)."
   },
   "promoAdminAmountHelpCoins": "1 to 1,000 coins",
-  "promoAdminAmountHelpPro": "1 to 90 days. Android only.",
+  "promoAdminAmountHelpPro": "1 to 366 days. Android only.",
   "promoAdminMaxRedemptions": "Max redemptions",
   "promoAdminExpiresInDays": "Expires in (days)",
   "promoAdminMinAccountAge": "Minimum account age (days)",

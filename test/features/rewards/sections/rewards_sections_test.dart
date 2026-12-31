@@ -13,7 +13,6 @@ import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
-import 'package:Prism/core/widgets/prism/prism_row.dart';
 import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
 import 'package:Prism/features/daily_flow/daily_moment_config.dart';
 import 'package:Prism/features/rewards/views/widgets/rewards_activity_section.dart';
@@ -29,6 +28,7 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../../support/coins_test_backend.dart';
 import '../../../support/favourite_test_scope.dart';
@@ -518,7 +518,7 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.pumpWidget(_host(const RewardsEarnSection(), brightness));
         expect(find.text('Done'), findsNothing);
-        expect(find.byIcon(Icons.check_rounded), findsNothing);
+        expect(find.byIcon(PrismIcons.check), findsNothing);
 
         CoinsService.instance.earnFlagsNotifier.value = const CoinEarnFlags(
           firstUploadRewarded: true,
@@ -534,7 +534,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Done'), findsNWidgets(2));
-        expect(find.byIcon(Icons.check_rounded), findsNWidgets(2));
+        expect(find.byIcon(PrismIcons.check), findsNWidgets(2));
         expect(find.text('Add a photo and a bio'), findsNothing);
       });
 
@@ -571,7 +571,7 @@ void main() {
         expect(find.text('Streak collection'), findsOneWidget);
         expect(find.text(AppLocalizationsEn().economyCollectionUnlockedAtDays(7)), findsOneWidget);
         expect(find.text(AppLocalizationsEn().economyCollectionUnlocksAtDays(30)), findsOneWidget);
-        final heart = find.ancestor(of: find.byIcon(Icons.favorite_border_rounded), matching: find.byType(InkWell));
+        final heart = find.ancestor(of: find.byIcon(PrismIcons.favorite), matching: find.byType(InkWell));
         expect(find.bySemanticsLabel('Favourite'), findsOneWidget);
         final image = find.byType(PrismWallTile).first;
         expect(tester.getBottomLeft(heart), tester.getBottomLeft(image));

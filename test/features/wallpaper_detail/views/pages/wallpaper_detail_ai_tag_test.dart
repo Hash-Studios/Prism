@@ -26,6 +26,7 @@ import '../../../../support/favourite_test_scope.dart';
 import '../../../../support/in_memory_local_store.dart';
 import '../../../../support/offline_asset_fixture.dart';
 import '../../../../support/profile_user_fixture.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _MockWallpaperDetailBloc extends MockBloc<WallpaperDetailEvent, WallpaperDetailState>
     implements WallpaperDetailBloc {}
@@ -100,7 +101,7 @@ void main() {
       await pumpScreen(tester, _wall(isAiGenerated: true, aiModel: 'Seedream 5 Lite'));
 
       expect(find.text('AI-generated'), findsOneWidget);
-      expect(find.byIcon(Icons.auto_awesome_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.autoAwesome), findsOneWidget);
     });
 
     for (final source in [WallpaperSource.wallhaven, WallpaperSource.pexels]) {

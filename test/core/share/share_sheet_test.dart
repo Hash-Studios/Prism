@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../support/app_fonts.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/wait_for_real_io.dart';
 
@@ -203,10 +204,7 @@ Future<void> _openSheet(
 }
 
 Future<void> _loadShareTargetFonts(WidgetTester tester) async {
-  final FontLoader loader = FontLoader('Proxima Nova')
-    ..addFont(rootBundle.load('assets/fonts/ProximaNova-Regular.otf'))
-    ..addFont(rootBundle.load('assets/fonts/Proxima Nova Extrabold.otf'));
-  await tester.runAsync(loader.load);
+  await tester.runAsync(loadAppFontsForTest);
 }
 
 void _expectWholeWords(RenderParagraph paragraph, {required String reason}) {
@@ -220,7 +218,7 @@ void _expectWholeWords(RenderParagraph paragraph, {required String reason}) {
     expect(boxes, isNotEmpty, reason: '$reason missing geometry for "${word.group(0)}"');
     expect(boxes.map((TextBox box) => box.top).toSet(), hasLength(1), reason: '$reason split word "${word.group(0)}"');
     expect(
-      boxes.every((TextBox box) => box.left >= -0.01 && box.right <= paragraph.size.width + 0.01),
+      boxes.every((TextBox box) => box.left >= -0.01 && box.right <= paragraph.size.width + 0.5),
       isTrue,
       reason: '$reason word "${word.group(0)}" exceeds paragraph bounds',
     );

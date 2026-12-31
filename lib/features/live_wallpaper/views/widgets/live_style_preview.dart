@@ -1,6 +1,7 @@
 import 'package:Prism/features/live_wallpaper/domain/entities/live_palette.dart';
 import 'package:Prism/features/live_wallpaper/domain/entities/live_style.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// A phone-shaped frame. The art fills it and the chrome stays quiet.
 class LiveStylePreview extends StatelessWidget {
@@ -20,7 +21,7 @@ class LiveStylePreview extends StatelessWidget {
           height: height,
           child: AspectRatio(
             aspectRatio: 9 / 16,
-            child: ClipRRect(borderRadius: BorderRadius.circular(24), child: child),
+            child: ClipRRect(borderRadius: BorderRadius.circular(PrismRadius.card), child: child),
           ),
         ),
       ),

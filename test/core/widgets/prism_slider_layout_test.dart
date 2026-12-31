@@ -1,10 +1,10 @@
 import 'dart:ui' as ui;
 
-import 'package:Prism/core/widgets/prism/prism_slider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   testWidgets('matches Material Slider size under tight and loose constraints', (tester) async {

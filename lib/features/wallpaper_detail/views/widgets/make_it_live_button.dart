@@ -46,7 +46,7 @@ class _MakeItLiveButtonState extends State<MakeItLiveButton> {
     if (!_supported) return const SizedBox.shrink();
     return PrismButton(
       label: context.l10n.wallpaperMakeItLive,
-      icon: Icons.motion_photos_on_outlined,
+      icon: PrismIcons.motionPhotosOn,
       variant: PrismButtonVariant.tonal,
       size: PrismButtonSize.compact,
       onPressed: widget.onPressed,
@@ -155,7 +155,7 @@ class _MakeItLiveChipState extends State<MakeItLiveChip> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        const Icon(Icons.motion_photos_on_outlined, size: 16, color: Colors.white),
+                        const Icon(PrismIcons.motionPhotosOn, size: 16, color: Colors.white),
                         const SizedBox(width: 6),
                         Text(
                           context.l10n.wallpaperLive,

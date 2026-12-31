@@ -24,7 +24,7 @@ class PreviewHeader extends StatelessWidget {
         children: <Widget>[
           PrismIconButton(
             tooltip: l10n.economyClosePreview,
-            icon: Icons.close_rounded,
+            icon: PrismIcons.close,
             onPressed: () => Navigator.of(context).maybePop(),
           ),
           Expanded(
@@ -56,7 +56,7 @@ class PreviewHeader extends StatelessWidget {
                       ),
                       if (owned) ...<Widget>[
                         const SizedBox(width: PrismSpace.xs),
-                        PrismTag(label: l10n.economyOwned, tone: PrismTone.success, icon: Icons.check_rounded),
+                        PrismTag(label: l10n.economyOwned, tone: PrismTone.success, icon: PrismIcons.check),
                       ],
                     ],
                   ),

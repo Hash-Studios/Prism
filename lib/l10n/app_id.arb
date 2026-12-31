@@ -13338,10 +13338,10 @@
   "promoAdminTypePro": "Hari Pro",
   "promoAdminAmount": "Jumlah",
   "@promoAdminAmount": {
-    "description": "Field: coins (1 to 1000) or Pro days (1 to 90)."
+    "description": "Field: coins (1 to 1000) or Pro days (1 to 366)."
   },
   "promoAdminAmountHelpCoins": "1 sampai 1.000 koin",
-  "promoAdminAmountHelpPro": "1 sampai 90 hari. Khusus Android.",
+  "promoAdminAmountHelpPro": "1 sampai 366 hari. Khusus Android.",
   "promoAdminMaxRedemptions": "Maks. penukaran",
   "promoAdminExpiresInDays": "Kedaluwarsa dalam (hari)",
   "promoAdminMinAccountAge": "Usia akun minimum (hari)",

@@ -187,20 +187,20 @@ class _PremiumPageState extends State<PremiumPage> {
       label: l10n.accountManageSubscription,
       variant: PrismButtonVariant.tonal,
       expand: true,
-      trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+      trailing: const Icon(PrismIcons.openInNew, size: 18),
       onPressed: () => _manage(l10n, isTrialActive: trial != null),
     );
     final List<(IconData, String, String?)> benefits = <(IconData, String, String?)>[
       (
-        Icons.collections_rounded,
+        PrismIcons.collections,
         l10n.premiumBenefitWalls,
         CreatorWallsFlag.enabled ? l10n.premiumBenefitWallsNote : null,
       ),
-      (Icons.download_rounded, l10n.premiumBenefitFree, null),
-      (Icons.casino_rounded, l10n.premiumBenefitSpin, null),
-      (Icons.autorenew_rounded, l10n.premiumBenefitAutomation, null),
-      (Icons.animation_rounded, l10n.premiumBenefitLiveStyles, null),
-      (Icons.auto_awesome_rounded, l10n.premiumBenefitAiClean, null),
+      (PrismIcons.download, l10n.premiumBenefitFree, null),
+      (PrismIcons.casino, l10n.premiumBenefitSpin, null),
+      (PrismIcons.autorenew, l10n.premiumBenefitAutomation, null),
+      (PrismIcons.animation, l10n.premiumBenefitLiveStyles, null),
+      (PrismIcons.autoAwesome, l10n.premiumBenefitAiClean, null),
     ];
     return PrismPage(
       title: l10n.premiumPageTitle,
@@ -223,7 +223,7 @@ class _PremiumPageState extends State<PremiumPage> {
               child: PrismTag(
                 label: l10n.premiumTrialEnds(DateFormat.yMMMd(l10n.localeName).format(trial.endsAt.toLocal())),
                 tone: PrismTone.accent,
-                icon: Icons.schedule_rounded,
+                icon: PrismIcons.schedule,
               ),
             ),
             if (!trial.willRenew) ...<Widget>[
@@ -235,7 +235,7 @@ class _PremiumPageState extends State<PremiumPage> {
             const SizedBox(height: PrismSpace.sm),
             Align(
               alignment: AlignmentDirectional.centerStart,
-              child: PrismTag(label: planName, tone: PrismTone.accent, icon: Icons.workspace_premium_rounded),
+              child: PrismTag(label: planName, tone: PrismTone.accent, icon: PrismIcons.workspacePremium),
             ),
           ],
           if (plan != null && planEndsAt != null && planEndsAt.isAfter(DateTime.now())) ...<Widget>[

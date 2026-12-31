@@ -15,7 +15,7 @@ class StatsEntryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => visible
       ? PrismIconButton(
-          icon: Icons.bar_chart_rounded,
+          icon: PrismIcons.barChart,
           tooltip: context.l10n.statsEntry,
           onImage: onImage,
           onPressed: () => context.router.push(CreatorStatsRoute(source: source)),

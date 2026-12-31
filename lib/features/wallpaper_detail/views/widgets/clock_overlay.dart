@@ -782,7 +782,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
             }
           },
           errorBuilder: (_, _) =>
-              Center(child: Icon(Icons.broken_image_outlined, color: Theme.of(context).colorScheme.secondary)),
+              Center(child: Icon(PrismIcons.brokenImage, color: Theme.of(context).colorScheme.secondary)),
         ),
       ),
     );
@@ -914,7 +914,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
     return PrismButton(
       key: const ValueKey<String>('set-screen-set'),
       label: _setLabel(l10n),
-      maxLines: 2,
+      maxLines: 3,
       loading: _busy && widget.request == null,
       onPressed: _busy || _completed || ((widget.request != null || widget.file) && !_supported(_target))
           ? null
@@ -1174,7 +1174,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
                                                           PrismChip(
                                                             key: const ValueKey<String>('home-fit-my-icons'),
                                                             label: l10n.homeFitMyIcons,
-                                                            icon: Icons.add_to_home_screen_rounded,
+                                                            icon: PrismIcons.addToHomeScreen,
                                                             compact: true,
                                                             selected: hasMyIcons,
                                                             onTap: _toggleMyIcons,
@@ -1233,11 +1233,10 @@ class _ClockOverlayState extends State<ClockOverlay> {
                                       Row(
                                         children: <Widget>[
                                           PrismIconButton(
-                                            icon: Icons.close_rounded,
+                                            icon: PrismIcons.close,
                                             tooltip: widget.request == null
                                                 ? l10n.wallpaperClosePreview
                                                 : l10n.setScreenClose,
-                                            filled: true,
                                             size: 48,
                                             onPressed: _close,
                                           ),
@@ -1265,7 +1264,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
                                               message: l10n.livePhotoActionTooltip,
                                               child: _QuietButton(
                                                 key: const ValueKey<String>('set-screen-live-photo'),
-                                                icon: Icons.motion_photos_on_rounded,
+                                                icon: PrismIcons.motionPhotosOn,
                                                 label: l10n.livePhotoAction,
                                                 onPressed: () => widget.livePhotoAction!(context, _provider),
                                               ),
@@ -1378,7 +1377,7 @@ class _SpatialToggle extends StatelessWidget {
               textStyle: PrismTextStyles.button,
               shape: const StadiumBorder(),
             ),
-            icon: const Icon(Icons.view_in_ar_rounded, size: 20),
+            icon: const Icon(PrismIcons.viewInAr, size: 20),
             label: Text(context.l10n.wallpaperSpatialPreviewLabel),
           ),
         ),
@@ -1497,7 +1496,7 @@ class _QuietActions extends StatelessWidget {
       children: <Widget>[
         _QuietButton(
           key: const ValueKey<String>('set-screen-adjust'),
-          icon: Icons.tune_rounded,
+          icon: PrismIcons.tune,
           label: l10n.setScreenAdjust,
           loading: busy,
           onPressed: busy ? null : onAdjust,
@@ -1515,7 +1514,7 @@ class _QuietActions extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    const Icon(Icons.wallpaper_rounded, size: 20),
+                    const Icon(PrismIcons.wallpaper, size: 20),
                     const SizedBox(width: PrismSpace.sm),
                     Flexible(child: Text(l10n.setScreenPairLock)),
                   ],
@@ -1524,7 +1523,7 @@ class _QuietActions extends StatelessWidget {
             ],
             child: IgnorePointer(
               child: _QuietButton(
-                icon: Icons.more_horiz_rounded,
+                icon: PrismIcons.moreHoriz,
                 label: l10n.setScreenMore,
                 onPressed: busy ? null : () {},
               ),
@@ -1598,7 +1597,7 @@ class _NoteChips extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  const Icon(Icons.warning_amber_rounded, size: 16, color: PrismColors.warning),
+                  const Icon(PrismIcons.warningAmber, size: 16, color: PrismColors.warning),
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(note, style: PrismTextStyles.caption(context).copyWith(color: scheme.onSurface)),

@@ -141,7 +141,7 @@ class WallRequestRow extends StatelessWidget {
           if (menu.isNotEmpty)
             PopupMenuButton<VoidCallback>(
               tooltip: l10n.wallRequestMoreActions,
-              icon: Icon(Icons.more_vert_rounded, color: soft),
+              icon: Icon(PrismIcons.moreVert, color: soft),
               padding: const EdgeInsets.all(PrismSpace.sm),
               onSelected: (VoidCallback action) => action(),
               itemBuilder: (_) => menu,
@@ -196,7 +196,7 @@ class _VoteButton extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
-                  Icon(Icons.arrow_upward_rounded, size: 18, color: fg),
+                  Icon(PrismIcons.arrowUpward, size: 18, color: fg),
                   const SizedBox(width: PrismSpace.xxs),
                   Text('$count', style: PrismTextStyles.rowTitle(context).copyWith(fontSize: 14, color: fg)),
                 ],
@@ -220,7 +220,7 @@ class _Thumb extends StatelessWidget {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final Widget placeholder = ColoredBox(
       color: cs.onSurface.withValues(alpha: 0.08),
-      child: Icon(Icons.image_outlined, color: cs.onSurface.withValues(alpha: 0.38)),
+      child: Icon(PrismIcons.image, color: cs.onSurface.withValues(alpha: 0.38)),
     );
     final Widget image = url.isEmpty
         ? placeholder

@@ -409,7 +409,7 @@ void main() {
     final AppLocalizationsEn l10n = AppLocalizationsEn();
     expect(find.text(l10n.economyChestOpenedTomorrow), findsOneWidget);
     expect(find.textContaining('XP.'), findsNothing);
-    expect(find.descendant(of: find.byType(ChestBanner), matching: find.byIcon(Icons.check_rounded)), findsOneWidget);
+    expect(find.descendant(of: find.byType(ChestBanner), matching: find.byIcon(PrismIcons.check)), findsOneWidget);
     expect(
       find.bySemanticsLabel(
         l10n.economyDailyChestSemantics(l10n.economyChestOpened, l10n.economyChestOpenedTomorrow, 'false', ''),

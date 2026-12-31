@@ -2,11 +2,11 @@ import 'package:Prism/features/theme_mode/domain/entities/theme_preferences.dart
 import 'package:Prism/features/theme_mode/theme_mode.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/contrast.dart';
-import 'package:Prism/theme/prism_color_scheme.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Applies the user accent to [baseTheme]. An accent that nearly matches the theme background (black on AMOLED)
 /// is replaced by the theme's own accent. The colour scheme and the chip theme follow the accent.

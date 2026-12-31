@@ -1,6 +1,5 @@
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/utils/status.dart';
-import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/theme/onboarding_theme.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/interest_category_tile.dart';
@@ -13,6 +12,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// F1 unique content: interest category tiles grid.
 /// Background, headline, progress, button, and helper text are owned by the shell overlay.

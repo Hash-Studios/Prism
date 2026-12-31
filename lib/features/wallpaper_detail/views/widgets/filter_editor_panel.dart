@@ -17,8 +17,6 @@ import 'package:intl/intl.dart' hide TextDirection;
 /// sliders and a Crop tab with frame shapes. It holds no state: the editor owns the tabs, the filters, the adjustments
 /// and the crop.
 /// Above this text scale the three tab labels no longer fit side by side, so the tab bar scrolls.
-const double _largeTextScale = 1.3;
-
 class FilterEditorPanel extends StatelessWidget {
   const FilterEditorPanel({
     super.key,
@@ -74,16 +72,13 @@ class FilterEditorPanel extends StatelessWidget {
         padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         child: Column(
           children: [
-            TabBar(
+            PrismTabBar(
               controller: controller,
-              isScrollable: MediaQuery.textScalerOf(context).scale(1) > _largeTextScale,
-              tabAlignment: MediaQuery.textScalerOf(context).scale(1) > _largeTextScale ? TabAlignment.start : null,
               onTap: (_) => PrismHaptics.selection(),
-              indicatorSize: TabBarIndicatorSize.label,
-              tabs: [
-                Tab(text: context.l10n.wallpaperFilterTabFilters),
-                Tab(text: context.l10n.wallpaperFilterTabAdjustments),
-                Tab(text: context.l10n.wallpaperFilterTabCrop),
+              tabs: <Widget>[
+                Text(context.l10n.wallpaperFilterTabFilters),
+                Text(context.l10n.wallpaperFilterTabAdjustments),
+                Text(context.l10n.wallpaperFilterTabCrop),
               ],
             ),
             Expanded(
@@ -124,8 +119,8 @@ class FilterEditorPanel extends StatelessWidget {
                   child: PrismChip(
                     label: label(preset),
                     icon: switch (preset) {
-                      CropPreset.phone => Icons.smartphone_rounded,
-                      CropPreset.landscape => Icons.desktop_windows_rounded,
+                      CropPreset.phone => PrismIcons.smartphone,
+                      CropPreset.landscape => PrismIcons.desktopWindows,
                       _ => null,
                     },
                     selected: spec?.preset == preset,
@@ -139,15 +134,16 @@ class FilterEditorPanel extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: PrismSpace.xs),
           child: Wrap(
+            spacing: PrismSpace.xs,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               PrismIconButton(
-                icon: Icons.rotate_90_degrees_cw_rounded,
+                icon: PrismIcons.rotate90DegreesCw,
                 tooltip: l10n.wallpaperCropRotate,
                 onPressed: spec == null ? null : onRotate,
               ),
               PrismIconButton(
-                icon: Icons.restart_alt_rounded,
+                icon: PrismIcons.restartAlt,
                 tooltip: l10n.wallpaperCropReset,
                 onPressed: spec == null || spec.isIdentity ? null : onCropReset,
               ),
@@ -279,7 +275,7 @@ class FilterEditorPanel extends StatelessWidget {
                                     context,
                                   ).copyWith(color: cs.onPrimary, fontSize: 10, fontWeight: FontWeight.w700),
                                 )
-                              : Icon(Icons.check_rounded, size: 12, color: cs.onPrimary),
+                              : Icon(PrismIcons.check, size: 12, color: cs.onPrimary),
                         ),
                       ),
                   ],
@@ -320,7 +316,7 @@ class FilterEditorPanel extends StatelessWidget {
           _adjustRow(
             context,
             cs,
-            icon: Icons.blur_on_rounded,
+            icon: PrismIcons.blurOn,
             label: context.l10n.wallpaperFilterBlur,
             valueOf: (a) => a.blur * 100,
             min: 0,
@@ -344,7 +340,7 @@ class FilterEditorPanel extends StatelessWidget {
           _adjustRow(
             context,
             cs,
-            icon: Icons.palette_outlined,
+            icon: PrismIcons.palette,
             label: context.l10n.wallpaperFilterHue,
             valueOf: (a) => a.hue,
             min: -180,
@@ -356,7 +352,7 @@ class FilterEditorPanel extends StatelessWidget {
           _adjustRow(
             context,
             cs,
-            icon: Icons.water_drop_outlined,
+            icon: PrismIcons.waterDrop,
             label: context.l10n.wallpaperFilterSaturation,
             valueOf: (a) => a.saturation * 100,
             min: -100,
@@ -368,7 +364,7 @@ class FilterEditorPanel extends StatelessWidget {
           _adjustRow(
             context,
             cs,
-            icon: Icons.light_mode_outlined,
+            icon: PrismIcons.lightMode,
             label: context.l10n.wallpaperFilterLightness,
             valueOf: (a) => a.lightness * 100,
             min: -100,
@@ -381,7 +377,7 @@ class FilterEditorPanel extends StatelessWidget {
           _adjustRow(
             context,
             cs,
-            icon: Icons.brightness_6_outlined,
+            icon: PrismIcons.brightness6,
             label: context.l10n.wallpaperFilterBrightness,
             valueOf: (a) => a.brightness * 100,
             min: -100,

@@ -204,7 +204,7 @@ void main() {
   testWidgets('a free user sees Pro styles locked and the button asks to unlock', (tester) async {
     await pump(tester);
     expect(find.text('Set live wallpaper'), findsOneWidget);
-    expect(find.byIcon(Icons.lock_outline_rounded), findsNWidgets(3));
+    expect(find.byIcon(PrismIcons.lock), findsNWidgets(3));
     await tester.tap(find.text('Starfield'));
     await tester.pump();
     expect(find.text('Unlock · 20 coins'), findsOneWidget);
@@ -212,7 +212,7 @@ void main() {
 
   testWidgets('a Pro user sees no locks', (tester) async {
     await pump(tester, isPro: true);
-    expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.lock), findsNothing);
     await tester.tap(find.text('Starfield'));
     await tester.pump();
     expect(find.text('Set live wallpaper'), findsOneWidget);

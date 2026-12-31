@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -562,7 +561,7 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
         _ActionButton(
-          icon: Icons.undo_rounded,
+          icon: PrismIcons.undo,
           label: context.l10n.adminUndo,
           enabled: state.canUndo && !state.isBusy,
           onTap: () {
@@ -571,7 +570,7 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
           },
         ),
         _ActionButton(
-          icon: Icons.open_in_full_rounded,
+          icon: PrismIcons.openInFull,
           label: context.l10n.adminView,
           enabled: state.hasMoreWalls,
           onTap: () {
@@ -583,14 +582,14 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
         ),
         if (state.currentWall case final FirestoreDocument wall when canReserveForDrop(wall))
           _ActionButton(
-            icon: Icons.auto_awesome_motion_outlined,
+            icon: PrismIcons.autoAwesomeMotion,
             label: context.l10n.adminReserve,
             semanticLabel: context.l10n.adminReserveForDrop,
             enabled: !state.isBusy,
             onTap: _reserveForDrop,
           ),
         _ActionButton(
-          icon: Icons.skip_next_rounded,
+          icon: PrismIcons.skipNext,
           label: context.l10n.adminSkip,
           enabled: state.hasMoreWalls && !state.isBusy,
           onTap: () {
@@ -602,7 +601,7 @@ class _SwipeReviewScreenState extends State<SwipeReviewScreen> with TickerProvid
           },
         ),
         _ActionButton(
-          icon: Icons.view_list_rounded,
+          icon: PrismIcons.viewList,
           label: context.l10n.adminList,
           semanticLabel: context.l10n.adminBackToReviewList,
           onTap: () {

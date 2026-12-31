@@ -8,7 +8,6 @@ import 'package:Prism/features/shop/domain/shop_catalog.dart';
 import 'package:Prism/features/shop/views/widgets/shop_item_preview.dart';
 import 'package:Prism/features/spin_wheel/spin_wheel.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/prism_color_scheme.dart';
 import 'package:flutter/material.dart';
 
 /// What the chest held: its rarity, the prize, a line that says how it was paid and the XP the open granted.

@@ -20,6 +20,7 @@ import 'package:flutter/material.dart' hide Badge;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _Repo implements BadgeRepository {
   final ValueNotifier<List<EarnedBadge>> queue = ValueNotifier<List<EarnedBadge>>(const <EarnedBadge>[]);
@@ -103,10 +104,10 @@ void main() {
     await tester.pumpWidget(_app(const ProfileBadgeRow(badgeIds: <String>['creator', 'creator', 'from_the_future'])));
     expect(find.text('1 badge'), findsOneWidget);
     expect(tester.widget<Text>(find.text('1 badge')).style!.fontSize, 13);
-    expect(find.byIcon(Icons.military_tech_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.militaryTech), findsOneWidget);
 
     await tester.pumpWidget(_app(const ProfileBadgeRow(badgeIds: <String>[])));
-    expect(find.byIcon(Icons.military_tech_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.militaryTech), findsNothing);
     expect(find.byType(Wrap), findsNothing);
   });
 
@@ -115,7 +116,7 @@ void main() {
     await tester.pumpWidget(_app(Center(child: ProfileBadgeRow(badgeIds: ids))));
 
     expect(find.text('7 badges'), findsOneWidget);
-    expect(find.byIcon(Icons.military_tech_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.militaryTech), findsOneWidget);
     final Size target = tester.getSize(find.bySemanticsLabel('7 badges'));
     expect(target.height, greaterThanOrEqualTo(44));
     expect(target.width, greaterThanOrEqualTo(44));
@@ -160,7 +161,7 @@ void main() {
       ),
     );
     expect(find.byKey(leading), findsOneWidget);
-    expect(find.byIcon(Icons.military_tech_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.militaryTech), findsNothing);
   });
 
   testWidgets('celebrate sheet shows the badge and its coins, and hides coins at zero', (tester) async {

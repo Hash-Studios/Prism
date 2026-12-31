@@ -1,9 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:Prism/core/widgets/prism/prism_chip.dart';
-import 'package:Prism/core/widgets/prism/prism_field.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
-import 'package:Prism/core/widgets/prism_sheet/device_corner_radius.dart';
 import 'package:Prism/features/moods/views/widgets/mood_chip_row.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/theme.dart';
@@ -11,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../support/a11y_guidelines.dart';
 
@@ -23,8 +21,6 @@ Widget _iosApp(Widget home) => a11yApp(
 );
 
 void main() {
-  setUp(() => PrismDeviceCornerRadius.setValueForTesting(48));
-
   testWidgets('PrismChip meets the Android and iOS tap target guidelines in every theme, text size and direction', (
     tester,
   ) async {
@@ -43,7 +39,7 @@ void main() {
     );
   });
 
-  testWidgets('PrismChip is 48 dp tall on Android and keeps a 44 pt pill', (tester) async {
+  testWidgets('PrismChip is 48 dp tall on Android and keeps a 36 pt pill', (tester) async {
     await tester.pumpWidget(
       a11yApp(
         Scaffold(
@@ -56,7 +52,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byType(PrismChip)).height, 48.0);
     final Finder pill = find.descendant(of: find.byType(PrismChip), matching: find.byType(AnimatedContainer));
-    expect(tester.getSize(pill).height, 44.0);
+    expect(tester.getSize(pill).height, PrismSize.chip);
   });
 
   testWidgets('PrismChip stays 44 pt tall on iOS', (tester) async {

@@ -8,7 +8,6 @@ import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/utils/url_utils.dart';
@@ -491,7 +490,7 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
           ),
           PrismButton(
             label: l10n.watchSetAdjustCrop,
-            icon: Icons.crop_rounded,
+            icon: PrismIcons.crop,
             variant: PrismButtonVariant.tonal,
             expand: true,
             maxLines: 3,
@@ -521,7 +520,7 @@ class _WatchSetSheetState extends State<WatchSetSheet> {
                     children: <Widget>[
                       PrismRow(
                         key: const ValueKey<String>('watch-set-change'),
-                        icon: Icons.watch_rounded,
+                        icon: PrismIcons.watch,
                         title: watchFormatLabel(l10n, format),
                         subtitle: l10n.watchSetChangeWatch,
                         onTap: _saving
@@ -662,8 +661,8 @@ class _WatchPicker extends StatelessWidget {
                       key: ValueKey<String>('watch-format-${format.id}'),
                       title: watchFormatLabel(l10n, format),
                       subtitle: l10n.wallpaperCropSize(format.width, format.height),
-                      icon: format.shape == WatchShape.round ? Icons.circle_outlined : Icons.watch_rounded,
-                      trailing: format == selected ? Icon(Icons.check_rounded, color: scheme.primary) : null,
+                      icon: format.shape == WatchShape.round ? PrismIcons.circle : PrismIcons.watch,
+                      trailing: format == selected ? Icon(PrismIcons.check, color: scheme.primary) : null,
                       showChevron: false,
                       onTap: () => onPicked(format),
                     ),

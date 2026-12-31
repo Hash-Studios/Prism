@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -126,7 +125,7 @@ class _RemixCreditRowState extends State<RemixCreditRow> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  Icon(Icons.chevron_right_rounded, size: 20, color: cs.onSurfaceVariant),
+                  Icon(PrismIcons.chevronRight, size: 20, color: cs.onSurfaceVariant),
                 ],
               ),
             ),

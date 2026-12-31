@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/utils/localized_relative_time.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -241,7 +240,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
                   title: context.l10n.adminTitle,
                   actions: <Widget>[
                     PrismIconButton(
-                      icon: Icons.swipe_rounded,
+                      icon: PrismIcons.swipe,
                       tooltip: context.l10n.adminSwipeReview,
                       onPressed: () {
                         PrismHaptics.tap();
@@ -249,7 +248,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
                       },
                     ),
                     PrismIconButton(
-                      icon: Icons.redeem_rounded,
+                      icon: PrismIcons.redeem,
                       tooltip: context.l10n.promoAdminEntry,
                       onPressed: () {
                         PrismHaptics.tap();
@@ -258,7 +257,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
                     ),
                     if (PlaceConfig.enabled)
                       PrismIconButton(
-                        icon: Icons.grid_view_rounded,
+                        icon: PrismIcons.gridView,
                         tooltip: context.l10n.placeTitle,
                         onPressed: () {
                           PrismHaptics.tap();

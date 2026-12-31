@@ -3,6 +3,7 @@ import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _Host {
   Color? result;
@@ -102,7 +103,7 @@ void main() {
     await tester.pump();
 
     expect(find.text(en.coreCustomAccentLowContrast), findsOneWidget);
-    expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.error), findsOneWidget);
     expect(applyEnabled(tester), isFalse);
   });
 

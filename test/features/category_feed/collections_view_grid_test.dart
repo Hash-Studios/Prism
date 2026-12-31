@@ -33,6 +33,7 @@ import '../../support/fake_firestore_client.dart';
 import '../../support/fake_user_block_repository.dart';
 import '../../support/favourite_test_scope.dart';
 import '../../support/in_memory_local_store.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _FailingHttpOverrides extends HttpOverrides {
   @override
@@ -648,7 +649,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 16));
 
     final tile = tester.widget<DecoratedBox>(
-      find.ancestor(of: find.byIcon(Icons.broken_image_outlined), matching: find.byType(DecoratedBox)).first,
+      find.ancestor(of: find.byIcon(PrismIcons.brokenImage), matching: find.byType(DecoratedBox)).first,
     );
     expect(tile.decoration, isA<BoxDecoration>());
     expect((tile.decoration as BoxDecoration).borderRadius, PrismWallGrid.tileRadius);
@@ -731,7 +732,7 @@ void main() {
     final gesture = await tester.startGesture(tester.getCenter(tileFinder));
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.bySemanticsLabel('Share link'), findsOneWidget);
-    expect(find.byIcon(Icons.ios_share_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.iosShare), findsOneWidget);
     expect(find.text('Set as wallpaper'), findsNothing);
     await gesture.up();
     await tester.pump();

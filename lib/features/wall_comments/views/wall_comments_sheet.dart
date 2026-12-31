@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/localized_relative_time.dart';
@@ -292,21 +291,21 @@ Future<void> showCommentMenu(BuildContext context, WallComment comment, Comments
         children: <Widget>[
           if (!mine)
             PrismRow(
-              icon: Icons.flag_outlined,
+              icon: PrismIcons.flag,
               title: l10n.commentReport,
               showChevron: false,
               onTap: () => Navigator.of(sheet).pop('report'),
             ),
           if (!mine && me.isNotEmpty && comment.authorUid.isNotEmpty)
             PrismRow(
-              icon: Icons.person_off_outlined,
+              icon: PrismIcons.personOff,
               title: l10n.commentBlockUser(name),
               showChevron: false,
               onTap: () => Navigator.of(sheet).pop('block'),
             ),
           if (role != null)
             PrismRow(
-              icon: Icons.delete_outline_rounded,
+              icon: PrismIcons.delete,
               title: l10n.commentDelete,
               destructive: true,
               showChevron: false,
@@ -464,6 +463,10 @@ class _CommentComposerState extends State<CommentComposer> {
     }
     final ColorScheme cs = Theme.of(context).colorScheme;
     final bool sending = context.select((WallCommentsCubit c) => c.state.sending);
+    const OutlineInputBorder composerBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(PrismRadius.lg)),
+      borderSide: BorderSide.none,
+    );
     return ValueListenableBuilder<TextEditingValue>(
       valueListenable: _text,
       builder: (BuildContext context, TextEditingValue value, _) {
@@ -499,18 +502,17 @@ class _CommentComposerState extends State<CommentComposer> {
                       fillColor: cs.onSurface.withValues(alpha: 0.06),
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(horizontal: PrismSpace.md, vertical: PrismSpace.sm),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(PrismRadius.lg),
-                        borderSide: BorderSide.none,
-                      ),
+                      border: composerBorder,
+                      enabledBorder: composerBorder,
+                      focusedBorder: composerBorder.copyWith(borderSide: BorderSide(color: cs.primary, width: 1.5)),
+                      disabledBorder: composerBorder,
                     ),
                   ),
                 ),
                 const SizedBox(width: PrismSpace.xs),
                 PrismIconButton(
-                  icon: Icons.arrow_upward_rounded,
+                  icon: PrismIcons.arrowUpward,
                   tooltip: l10n.commentSend,
-                  filled: true,
                   color: canSend ? cs.primary : null,
                   onPressed: canSend ? _send : null,
                 ),

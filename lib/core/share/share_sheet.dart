@@ -8,7 +8,6 @@ import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/share_service.dart';
@@ -666,7 +665,7 @@ class _ShareSheetState extends State<ShareSheet> {
                   ),
                 _ShareTarget(
                   key: const ValueKey<ShareTargetValue>(ShareTargetValue.copyLink),
-                  icon: Icons.link_rounded,
+                  icon: PrismIcons.link,
                   label: l10n.coreShareTargetCopyLink,
                   busy: _busy == ShareTargetValue.copyLink,
                   onTap: () => _run(ShareTargetValue.copyLink, _copyLink),
@@ -674,7 +673,7 @@ class _ShareSheetState extends State<ShareSheet> {
                 if (computerLink != null)
                   _ShareTarget(
                     key: const ValueKey<ShareTargetValue>(ShareTargetValue.openOnComputer),
-                    icon: Icons.computer_rounded,
+                    icon: PrismIcons.computer,
                     label: l10n.coreShareOpenOnComputer,
                     busy: false,
                     onTap: () {
@@ -689,14 +688,14 @@ class _ShareSheetState extends State<ShareSheet> {
                   ),
                 _ShareTarget(
                   key: const ValueKey<ShareTargetValue>(ShareTargetValue.saveImage),
-                  icon: Icons.download_rounded,
+                  icon: PrismIcons.download,
                   label: l10n.coreShareTargetSaveImage,
                   busy: _busy == ShareTargetValue.saveImage,
                   onTap: () => _run(ShareTargetValue.saveImage, _saveImage),
                 ),
                 _ShareTarget(
                   key: const ValueKey<ShareTargetValue>(ShareTargetValue.more),
-                  icon: Icons.more_horiz_rounded,
+                  icon: PrismIcons.moreHoriz,
                   label: l10n.coreShareTargetMore,
                   busy: _busy == ShareTargetValue.more,
                   onTap: () => _run(ShareTargetValue.more, _more),

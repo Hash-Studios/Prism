@@ -1,13 +1,13 @@
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/analytics_event.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/main.dart' as main;
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_design/prism_design.dart';
 
 class ReviewDownloadButton extends StatelessWidget {
   const ReviewDownloadButton({
@@ -57,7 +57,7 @@ class ReviewDownloadButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PrismIconButton(
-      icon: Icons.download_rounded,
+      icon: PrismIcons.download,
       tooltip: context.l10n.wallpaperDownloadWallpaper,
       // Starting a download is quiet; its outcome plays the haptic.
       onPressed: () => _download(context),

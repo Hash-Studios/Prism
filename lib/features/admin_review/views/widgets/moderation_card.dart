@@ -205,7 +205,7 @@ class _ModerationCardState extends State<ModerationCard> {
             const SizedBox(height: PrismSpace.sm),
             Row(
               children: <Widget>[
-                Icon(Icons.error_outline_rounded, color: cs.error, size: 20),
+                Icon(PrismIcons.error, color: cs.error, size: 20),
                 const SizedBox(width: PrismSpace.xs),
                 Expanded(
                   child: Text(_approvalError!, style: PrismTextStyles.body(context).copyWith(color: cs.error)),
@@ -223,9 +223,8 @@ class _ModerationCardState extends State<ModerationCard> {
           Row(
             children: <Widget>[
               PrismIconButton(
-                icon: Icons.open_in_full_rounded,
+                icon: PrismIcons.openInFull,
                 tooltip: context.l10n.adminViewFullWallpaper,
-                filled: true,
                 onPressed: openFull == null
                     ? null
                     : () {
@@ -254,7 +253,7 @@ class _ModerationCardState extends State<ModerationCard> {
                         label: context.l10n.adminApproveAndPick,
                         size: PrismButtonSize.compact,
                         variant: PrismButtonVariant.tonal,
-                        icon: Icons.auto_awesome_rounded,
+                        icon: PrismIcons.autoAwesome,
                         loading: _isApproving,
                         onPressed: locked || _liveApprovalBlocked ? null : _approveAndPick,
                       ),

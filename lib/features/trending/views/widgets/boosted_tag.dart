@@ -21,7 +21,7 @@ class BoostedTag extends StatelessWidget {
         color: cs.surface.withValues(alpha: 0.85),
         borderRadius: BorderRadius.circular(PrismRadius.pill),
       ),
-      child: PrismTag(label: context.l10n.wallpaperBoostedTag, tone: PrismTone.accent, icon: Icons.bolt_rounded),
+      child: PrismTag(label: context.l10n.wallpaperBoostedTag, tone: PrismTone.accent, icon: PrismIcons.boltFilled),
     );
   }
 }

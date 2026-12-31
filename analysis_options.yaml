@@ -1,4 +1,10 @@
 include: package:lint/analysis_options.yaml
+
+# The design system rules in the editor. `make design-lint` is the same check for CI.
+plugins:
+  prism_lint:
+    path: packages/prism_lint
+
 analyzer:
   language:
     strict-casts: true
@@ -26,6 +32,7 @@ analyzer:
     - '**/*.config.dart'
     - build/**
     - packages/expressive_shapes/**
+    - packages/prism_lint/**
     - packages/material_wavy_progress_indicator/**
     - packages/expressive_loading_indicator/**
     - android/**

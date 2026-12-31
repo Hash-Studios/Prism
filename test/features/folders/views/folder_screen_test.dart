@@ -527,7 +527,7 @@ void main() {
     expect(find.text('2 people'), findsOneWidget);
     expect(find.descendant(of: find.byType(FolderMembersRow), matching: find.text('Invite')), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await tester.tap(find.byIcon(PrismIcons.moreVert));
     await settle(tester);
 
     for (final String label in <String>['Rotate this folder', 'Invite', 'People', 'Make public', 'Rename', 'Delete']) {
@@ -545,7 +545,7 @@ void main() {
     expect(find.text('2 people'), findsOneWidget);
     expect(find.descendant(of: find.byType(FolderMembersRow), matching: find.text('Invite')), findsNothing);
 
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await tester.tap(find.byIcon(PrismIcons.moreVert));
     await settle(tester);
 
     expect(_menuItem('People'), findsOneWidget);
@@ -631,7 +631,7 @@ void main() {
       folder: _teamFolder(ownerId: 'me', editors: <FolderMember>[_editor('friend', 'me')]),
     );
 
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await tester.tap(find.byIcon(PrismIcons.moreVert));
     await settle(tester);
     await tester.tap(_menuItem('Delete'));
     await settle(tester);
@@ -721,7 +721,7 @@ void main() {
     );
 
     final Finder hint = find.ancestor(
-      of: find.byIcon(Icons.more_vert_rounded),
+      of: find.byIcon(PrismIcons.moreVert),
       matching: find.byWidgetPredicate((Widget w) => w is FeatureHint && w.id == HintId.folderSections),
     );
     expect(hint, findsOneWidget);
@@ -737,7 +737,7 @@ void main() {
     );
     final Finder hint = find.byWidgetPredicate((Widget w) => w is FeatureHint && w.id == HintId.folderSections);
     expect(tester.widget<FeatureHint>(hint).enabled, isFalse);
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await tester.tap(find.byIcon(PrismIcons.moreVert));
     await settle(tester);
     expect(find.text('Suggest sections'), findsNothing);
   });
@@ -764,7 +764,7 @@ void main() {
     );
 
     final Finder hint = find.ancestor(
-      of: find.byIcon(Icons.more_vert_rounded),
+      of: find.byIcon(PrismIcons.moreVert),
       matching: find.byWidgetPredicate((Widget w) => w is FeatureHint && w.id == HintId.folderSections),
     );
     expect(hint, findsOneWidget);
@@ -774,7 +774,7 @@ void main() {
   testWidgets('the Android overflow menu offers Rotate this folder', (tester) async {
     await pumpFolderPage(tester, folderId: 'work', rotation: AutoRotateState.initial());
 
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await tester.tap(find.byIcon(PrismIcons.moreVert));
     await settle(tester);
 
     expect(find.text('Rotate this folder'), findsOneWidget);
@@ -783,7 +783,7 @@ void main() {
   testWidgets('the iOS overflow menu does not offer Rotate this folder', (tester) async {
     await pumpFolderPage(tester, folderId: 'work', rotation: AutoRotateState.initial());
 
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await tester.tap(find.byIcon(PrismIcons.moreVert));
     await settle(tester);
 
     expect(find.text('Rename'), findsOneWidget);
@@ -814,7 +814,7 @@ void main() {
     iosMajorVersion = () async => 17;
     await pumpFolderPage(tester, folderId: 'work', rotation: AutoRotateState.initial());
 
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await tester.tap(find.byIcon(PrismIcons.moreVert));
     await settle(tester);
 
     expect(find.text('Rotate this folder daily'), findsOneWidget);
@@ -824,7 +824,7 @@ void main() {
     iosMajorVersion = () async => 17;
     await pumpFolderPage(tester, folderId: 'work', rotation: AutoRotateState.initial());
 
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await tester.tap(find.byIcon(PrismIcons.moreVert));
     await settle(tester);
 
     expect(find.text('Rotate this folder daily'), findsNothing);
@@ -834,7 +834,7 @@ void main() {
     iosMajorVersion = () async => 15;
     await pumpFolderPage(tester, folderId: 'work', rotation: AutoRotateState.initial());
 
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await tester.tap(find.byIcon(PrismIcons.moreVert));
     await settle(tester);
 
     expect(find.text('Rename'), findsOneWidget);
