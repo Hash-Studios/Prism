@@ -165,7 +165,6 @@ Future<SetWallpaperChoice?> showSetScreen(BuildContext context, SetScreenRequest
         thumbnailUrl: display.thumbnail,
         tint: request.tint,
         request: safeRequest,
-        spatialMapUrl: request.spatial?.mapUrl,
         depthTier: request.depthTier,
         spatial: request.spatial,
         duoReveal: request.duoReveal,
@@ -297,7 +296,9 @@ class _ClockOverlayState extends State<ClockOverlay> {
   DepthMapGrid? _composerDepth;
   ui.Image? _composerDepthMask;
 
-  String? get _effectiveSpatialMapUrl => widget.spatialMapUrl ?? widget.spatial?.mapUrl;
+  /// The depth map is of the uncropped wall, so a placed wall has none. Only the composer reads it from [spatial].
+  String? get _effectiveSpatialMapUrl =>
+      _placed != null ? null : widget.spatialMapUrl ?? (_composerBloc == null ? null : widget.spatial?.mapUrl);
   bool get _composerEnabled => _composerBloc != null && !_duo;
 
   /// True when the composer edits go into the wall that Set or Save makes, so every mock of that wall shows them.
@@ -467,6 +468,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
     _scheme = null;
     _schemeRead = false;
     _readability = null;
+    if (_placed != null) _spatial = false;
     _clearComposerSource();
     _clearFixedPreview();
     unawaited(_sampleText());
@@ -675,15 +677,15 @@ class _ClockOverlayState extends State<ClockOverlay> {
 
   /// Checks the picture on screen for the composer, without blocking Set or Save.
   ///
-  /// The depth map and the server's depth data belong to the whole original wall. A placed or fixed wall is already
-  /// cropped, so it is checked on its pixels alone.
+  /// The depth map and the server's depth data belong to the whole original wall. A placed or fixed wall, or a saved
+  /// copy of one, is already cropped, so it is checked on its pixels alone.
   Future<void> _hydrateComposer(Color clockText) async {
     final LockScreenComposerBloc? bloc = _composerBloc;
     final ImageProvider? provider = _provider;
     if (!_composerEnabled || bloc == null || !mounted) return;
     final ui.Image? fixed = _fixedPreview?.clone();
     if (fixed == null && provider == null) return;
-    final bool original = fixed == null && _placed == null;
+    final bool original = fixed == null && _placed == null && !(_file && isCroppedCopy(_link));
     final int run = ++_composerRun;
     bool stale() => !mounted || run != _composerRun || bloc.isClosed;
     final Size viewport = MediaQuery.sizeOf(context);
@@ -746,24 +748,35 @@ class _ClockOverlayState extends State<ClockOverlay> {
     if (!transform.depthAwareScrim || transform.scrimStrength == ScrimStrength.off || app_state.prismUser.premium) {
       return true;
     }
-    final ProDepthScrimChoice? choice = await showProDepthScrimChoiceSheet(context);
-    if (!mounted) return false;
-    switch (choice) {
-      case ProDepthScrimChoice.useStandardFree:
-        unawaited(analytics.track(LscProScrimChoiceEvent(wallId: _analyticsWallId, action: 'used_standard_free')));
-        final Future<LockScreenComposerState> standard = composer.stream.firstWhere(
-          (state) => !state.transform.depthAwareScrim,
-          orElse: () => composer.state,
-        );
-        composer.add(LockScreenComposerEvent.scrimChanged(strength: transform.scrimStrength, depthAware: false));
-        await standard;
-        return mounted;
-      case ProDepthScrimChoice.unlockPro:
-        unawaited(analytics.track(LscProScrimChoiceEvent(wallId: _analyticsWallId, action: 'opened_pro')));
-        unawaited(context.router.push(const PremiumRoute()));
-        return false;
-      case null:
-        return false;
+    // Busy until the shade is settled, so a second tap cannot ask again or open a page over this screen.
+    if (_busy) return false;
+    setState(() => _busy = true);
+    try {
+      final ProDepthScrimChoice? choice = await showProDepthScrimChoiceSheet(context);
+      if (!mounted) return false;
+      switch (choice) {
+        case ProDepthScrimChoice.useStandardFree:
+          unawaited(analytics.track(LscProScrimChoiceEvent(wallId: _analyticsWallId, action: 'used_standard_free')));
+          final ComposerTransform current = composer.state.transform;
+          // An earlier change can turn it off while the sheet is open. The bloc then has no new state to wait for.
+          if (current.depthAwareScrim) {
+            final Future<LockScreenComposerState> standard = composer.stream.firstWhere(
+              (state) => !state.transform.depthAwareScrim,
+              orElse: () => composer.state,
+            );
+            composer.add(LockScreenComposerEvent.scrimChanged(strength: current.scrimStrength, depthAware: false));
+            await standard;
+          }
+          return mounted;
+        case ProDepthScrimChoice.unlockPro:
+          unawaited(analytics.track(LscProScrimChoiceEvent(wallId: _analyticsWallId, action: 'opened_pro')));
+          unawaited(context.router.push(const PremiumRoute()));
+          return false;
+        case null:
+          return false;
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -796,7 +809,11 @@ class _ClockOverlayState extends State<ClockOverlay> {
       unawaited(rendered.discard());
       return null;
     }
-    return PlacedWallpaper(path: rendered.path, placement: base?.placement ?? rendered.placement);
+    return PlacedWallpaper(
+      path: rendered.path,
+      placement: base?.placement ?? rendered.placement,
+      fromStudio: base?.fromStudio ?? false,
+    );
   }
 
   /// What Save must add to the wall, or null when the composer changed nothing.
@@ -1070,6 +1087,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
 
   Future<void> _set() async {
     final LockScreenComposerBloc? composer = _composerBloc;
+    // The target of this tap. The user can pick another one while the picture renders.
+    final WallpaperTarget target = _target;
     if (composer != null && _composes) {
       if (!await _settleDepthShade(composer) || !mounted || _completed) return;
       final ComposerTransform transform = composer.state.transform;
@@ -1081,13 +1100,13 @@ class _ClockOverlayState extends State<ClockOverlay> {
         _placed = rendered;
         if (previous != null) unawaited(previous.discard());
       }
-      _recordComposedSet(composer);
+      _recordComposedSet(composer, target);
     }
-    _choose(SetWallpaperChoice(_target, placed: _placed, targetChanged: _targetChanged));
+    _choose(SetWallpaperChoice(target, placed: _placed, targetChanged: target != _initialTarget));
   }
 
-  void _recordComposedSet(LockScreenComposerBloc composer) => composer.add(
-    LockScreenComposerEvent.commitRecorded(commitType: _target == WallpaperTarget.both ? 'set_both' : 'set_lock'),
+  void _recordComposedSet(LockScreenComposerBloc composer, WallpaperTarget target) => composer.add(
+    LockScreenComposerEvent.commitRecorded(commitType: target == WallpaperTarget.both ? 'set_both' : 'set_lock'),
   );
 
   Future<void> _adjust() async {
@@ -1134,6 +1153,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
   Future<void> _setHere() async {
     if (_busy) return;
     final LockScreenComposerBloc? composer = _composerBloc;
+    final WallpaperTarget target = _target;
     PlacedWallpaper? composed;
     if (composer != null && _composes) {
       if (!await _settleDepthShade(composer) || !mounted) return;
@@ -1142,7 +1162,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
         composed = await _renderComposed(transform);
         if (composed == null || !mounted) return;
       }
-      _recordComposedSet(composer);
+      _recordComposedSet(composer, target);
     }
     setState(() => _busy = true);
     try {
@@ -1152,7 +1172,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
         wallpaperId: widget.wallpaperId,
         wallpaperSource: WallpaperSource.downloaded,
         thumbnailUrl: widget.thumbnailUrl,
-        target: _target,
+        target: target,
         placed: composed,
         entryPoint: 'wallpaper_preview',
         duoReveal: _duo,
@@ -1377,16 +1397,22 @@ class _ClockOverlayState extends State<ClockOverlay> {
         Semantics(
           button: true,
           label: _controls ? l10n.wallpaperHidePreviewControls : l10n.wallpaperShowPreviewControls,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() => _controls = !_controls),
-            onLongPressStart: composerActive && !composerState.transform.isIdentity
-                ? (_) => composerBloc.add(const LockScreenComposerEvent.compareOriginalChanged(true))
-                : null,
-            onLongPressEnd: composerActive && !composerState.transform.isIdentity
+          // A long press that the system cancels gives no end, so the pointer ends the comparison.
+          child: Listener(
+            onPointerCancel: composerActive
                 ? (_) => composerBloc.add(const LockScreenComposerEvent.compareOriginalChanged(false))
                 : null,
-            child: SizedBox(height: size.height, width: size.width),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => setState(() => _controls = !_controls),
+              onLongPressStart: composerActive && !composerState.transform.isIdentity
+                  ? (_) => composerBloc.add(const LockScreenComposerEvent.compareOriginalChanged(true))
+                  : null,
+              onLongPressEnd: composerActive && !composerState.transform.isIdentity
+                  ? (_) => composerBloc.add(const LockScreenComposerEvent.compareOriginalChanged(false))
+                  : null,
+              child: SizedBox(height: size.height, width: size.width),
+            ),
           ),
         ),
       ],

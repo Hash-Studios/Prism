@@ -28,6 +28,7 @@ import 'package:Prism/core/widgets/menu_button/prepare_source.dart';
 import 'package:Prism/core/widgets/menu_button/primary_action_pill.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_choice.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/lock_screen_composer/data/lock_screen_composer_flag.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -288,8 +289,9 @@ class SetWallpaperFlow {
     Future<String?> authorize(BuildContext context) async {
       if (!stillActive()) return null;
       final String? source = await (authorization ??= authorizeOnce(context));
-      // An access failure is not kept, so the next Adjust or Set tries again.
-      if (authorizationFailure != null) authorization = null;
+      // An access failure is not kept, so the next Adjust or Set tries again. The composer keeps the Set screen open
+      // after a cancel too, so there the next Set asks again.
+      if (authorizationFailure != null || (source == null && LockScreenComposerFlag.enabled)) authorization = null;
       return source;
     }
 

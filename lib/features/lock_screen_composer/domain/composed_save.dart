@@ -5,6 +5,12 @@ import 'package:flutter/widgets.dart' show Widget;
 /// Builds the Save button of the phone preview. It saves the wall with [fixes] and then with [composed] on top.
 typedef PreviewSaveAction = Widget Function(String label, List<ReadabilityFix> fixes, ComposedSave? composed);
 
+/// The name keys of a saved readability fix and of a [ComposedSave].
+final RegExp _croppedCopyKey = RegExp(r'[_-](read-(clock|icons)-|lsc_-?\d)');
+
+/// True when [path] is a copy that Save cropped to the screen, so the depth data of the wall does not fit it.
+bool isCroppedCopy(String path) => _croppedCopyKey.hasMatch(path.split('/').last);
+
 /// The Lock Screen Composer edits that a Save must put in the file.
 class ComposedSave {
   const ComposedSave({required this.placement, required this.confirm});

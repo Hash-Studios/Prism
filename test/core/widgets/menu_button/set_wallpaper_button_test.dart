@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
@@ -24,12 +25,15 @@ import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/pair_picker_sheet.dart';
 import 'package:Prism/core/widgets/menu_button/primary_action_pill.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
+import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
+import 'package:Prism/features/lock_screen_composer/data/lock_screen_composer_flag.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
 import 'package:Prism/features/wallpaper_history/wallpaper_history.dart';
 import 'package:Prism/features/wallpaper_position/domain/entities/wallpaper_placement.dart';
+import 'package:Prism/features/wallpaper_position/domain/repositories/wallpaper_position_repository.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:async_wallpaper/async_wallpaper.dart' as aw;
@@ -41,7 +45,6 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
-import 'package:prism_design/prism_design.dart';
 
 import '../../../support/coins_test_backend.dart';
 import '../../../support/fake_app_analytics.dart';
@@ -135,6 +138,26 @@ class _GatedClient extends _Client {
     await gate;
     return aw.WallpaperOperationResult(status: aw.WallpaperOperationStatus.applied, requestedTarget: request.target);
   }
+}
+
+/// Records what a render starts from. The file it gives comes from [file].
+class _PlacementRepository extends Fake implements WallpaperPositionRepository {
+  _PlacementRepository(this.loaded, this.file);
+
+  final List<String> loaded;
+  final String Function() file;
+
+  @override
+  Future<PlacementSource> load(String url) async {
+    loaded.add(url);
+    final ui.PictureRecorder recorder = ui.PictureRecorder();
+    ui.Canvas(recorder);
+    return PlacementSource(image: recorder.endRecording().toImageSync(1, 1), dominantColor: const Color(0xFF000000));
+  }
+
+  @override
+  Future<File> render(PlacementSource source, WallpaperPlacement placement, Size size, {bool lossless = false}) async =>
+      File(file());
 }
 
 class _Connectivity extends Fake implements ConnectivityService {
@@ -810,6 +833,63 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 2));
       expect(client.requests.map((request) => request.source.filePath), <String>[placedPath, previousWallPath]);
       expect(store.items().map((item) => item.id), <String>['previous-wallpaper']);
+    });
+
+    testWidgets('with the composer a declined price is asked again on the next Set', (tester) async {
+      LockScreenComposerFlag.debugOverride = true;
+      addTearDown(() => LockScreenComposerFlag.debugOverride = null);
+      final user = app_state.prismUser;
+      final backend = await asGuest(tester, signsIn: true);
+      app_state.prismUser = user;
+      final grant = backend.onCall;
+      backend.onCall = (name, input) async {
+        if (input['mode'] == 'quote') {
+          return <String, dynamic>{'status': 'quoted', 'requiredCoins': 10, 'currentBalance': 100};
+        }
+        if (input['maxCoins'] == 0) {
+          return <String, dynamic>{'status': 'insufficient_balance', 'requiredCoins': 10, 'currentBalance': 100};
+        }
+        return grant(name, input);
+      };
+      assets.mapSource('https://signed.test/protected-wall', File(wallFilePath));
+      final List<String> rendered = <String>[];
+      getIt.registerSingleton<WallpaperPositionRepository>(_PlacementRepository(rendered, placedWallFile));
+      await pumpButton(
+        tester,
+        source: WallpaperSource.prism,
+        wallpaperId: 'protected-wall',
+        url: '',
+        thumbnailUrl: thumbnailFilePath,
+      );
+      await openSetScreen(tester);
+      final Finder screen = find.byType(ClockOverlay);
+      final Finder sheet = find.byType(PrismSheetBody);
+      Future<PlacedWallpaper?> compose() => tester.widget<ClockOverlay>(screen).request!.onApplyFixes!(
+        tester.element(screen),
+        const WallpaperPlacement(topScrimStrength: 0.28),
+      );
+
+      // Glint never stops moving, so the sheet cannot settle.
+      Future<void> settle() async {
+        for (int i = 0; i < 10; i++) {
+          await tester.pump(const Duration(milliseconds: 200));
+        }
+      }
+
+      final Future<PlacedWallpaper?> declined = compose();
+      await settle();
+      expect(sheet, findsOneWidget);
+      Navigator.of(tester.element(sheet)).pop();
+      await settle();
+      expect(await declined, isNull);
+      expect(calls, isEmpty);
+
+      unawaited(compose());
+      await settle();
+      expect(sheet, findsOneWidget);
+      Navigator.of(tester.element(sheet)).pop();
+      await settle();
+      expect(rendered, isEmpty);
     });
 
     PairPick protectedPick() => PairPick(

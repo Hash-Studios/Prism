@@ -10,8 +10,9 @@
 - The preview, the clock check and the export share one crop (`PlacementGeometry.filledRect`) and one shade (`paintComposerTopScrim` and `composerScrimFalloff`), so the file matches the preview. The shade is not in `shaders/spatial_tilt.frag`, because the tilt shader cannot draw the crop or the export.
 - Android omits the iOS Depth status pill completely. Depth-aware top shade (`Behind subject`) is previewable by all users and uses Prism Pro on save or set, with a one-tap free standard top shade fallback.
 - Composed framing and top shade export through `WallpaperPlacement` in `lib/features/wallpaper_position/domain/entities/wallpaper_placement.dart` and `lib/features/wallpaper_position/data/placement_renderer.dart` without modifying the original cached wallpaper. Set, the plain local file preview and Save to Photos all use it. `scrimSubject` carries the depth map, so Behind subject reaches the file.
-- After Adjust or a readability fix, the composer works on that rendered picture. Behind subject and the server depth data are off there, because the depth map belongs to the uncropped wall.
-- If the composed picture cannot be rendered, Set stops and the screen stays open. It never sets the plain wall instead.
+- After Adjust or a readability fix, the composer works on that rendered picture. Behind subject, the server depth data and the 3D view of a placed wall are off there, because the depth map belongs to the uncropped wall. A reopened copy that Save cropped is treated the same way, by its file name (`isCroppedCopy`).
+- If the composed picture cannot be rendered, Set stops and the screen stays open. It never sets the plain wall instead. After a declined price, the next Set asks again.
+- Set uses the target of the tap, also when the user picks another one while the picture renders.
 
 ## Deploy order
 
@@ -24,7 +25,7 @@
 - A flat depth map has no subject, so Behind subject and 3D tilt stay hidden.
 - Local depth map evaluation runs on a downsampled grid (up to `216` px on the long side). Very thin subject edges can differ from Apple's on-device segmenter.
 - iOS prevents apps from writing the Lock Screen directly. On iOS, the user saves the composed copy to Photos and keeps default framing for Depth Effect.
-- When `lock_screen_composer_enabled` is `false`, `ClockOverlay` keeps the standalone Readability chip and does not start `LockScreenComposerBloc`.
+- When `lock_screen_composer_enabled` is `false`, `ClockOverlay` keeps the standalone Readability chip and does not start `LockScreenComposerBloc`. The Set screen then has no 3D toggle.
 
 ## Manual test
 

@@ -484,6 +484,11 @@ class _DownloadButtonState extends State<DownloadButton> {
       return;
     }
     if (_signInPending) return;
+    final String? tappedContentId = widget.contentId;
+    final WallpaperSource? tappedSource = widget.wallpaperSource;
+    final String tappedLink = widget.link?.trim() ?? '';
+    final WallDesktopVariant? tappedDesktop = widget.desktop;
+    final String? tappedSetKey = widget.set?.key;
     final Future<bool> Function()? confirm = widget.confirm;
     if (confirm != null) {
       _signInPending = true;
@@ -494,11 +499,6 @@ class _DownloadButtonState extends State<DownloadButton> {
       }
       if (!mounted) return;
     }
-    final String? tappedContentId = widget.contentId;
-    final WallpaperSource? tappedSource = widget.wallpaperSource;
-    final String tappedLink = widget.link?.trim() ?? '';
-    final WallDesktopVariant? tappedDesktop = widget.desktop;
-    final String? tappedSetKey = widget.set?.key;
     _signInPending = true;
     late final bool signedIn;
     try {

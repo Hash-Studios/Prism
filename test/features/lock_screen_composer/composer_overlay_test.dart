@@ -1,11 +1,12 @@
+import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_choice.dart';
 import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
 import 'package:Prism/features/lock_screen_composer/biz/bloc/lock_screen_composer_bloc.j.dart';
@@ -15,20 +16,32 @@ import 'package:Prism/features/lock_screen_composer/domain/lock_screen_composer_
 import 'package:Prism/features/readability/data/readability_tips.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/preview_layers.dart';
+import 'package:Prism/features/wallpaper_position/data/placement_renderer.dart';
 import 'package:Prism/features/wallpaper_position/domain/entities/wallpaper_placement.dart';
 import 'package:Prism/features/wallpaper_position/domain/repositories/wallpaper_position_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:async_wallpaper/async_wallpaper.dart' as aw;
 import 'package:async_wallpaper/src/wallpaper_client.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/in_memory_local_store.dart';
+import '../../support/profile_user_fixture.dart';
 
 final String _wall = File('assets/images/prism.webp').absolute.path;
 const ValueKey<String> _setKey = ValueKey<String>('set-screen-set');
 
 class _Client implements WallpaperClient {
+  final List<aw.StaticWallpaperRequest> requests = <aw.StaticWallpaperRequest>[];
+
+  @override
+  Future<aw.WallpaperOperationResult> applyWallpaper(aw.StaticWallpaperRequest request) async {
+    requests.add(request);
+    return aw.WallpaperOperationResult(status: aw.WallpaperOperationStatus.applied, requestedTarget: request.target);
+  }
+
   @override
   Future<aw.WallpaperCapabilities> getCapabilities() async => const aw.WallpaperCapabilities(
     supportsStaticWallpaper: true,
@@ -45,6 +58,7 @@ class _Client implements WallpaperClient {
 class _Repository implements WallpaperPositionRepository {
   final List<String> inputs = <String>[];
   final List<WallpaperPlacement> placements = <WallpaperPlacement>[];
+  Future<void>? gate;
 
   @override
   Future<PlacementSource> load(String url) async {
@@ -57,7 +71,19 @@ class _Repository implements WallpaperPositionRepository {
   @override
   Future<File> render(PlacementSource source, WallpaperPlacement placement, Size size, {bool lossless = false}) async {
     placements.add(placement);
+    await gate;
     return File(_copy());
+  }
+}
+
+/// Keeps the events the screen adds.
+class _RecordingBloc extends LockScreenComposerBloc {
+  final List<LockScreenComposerEvent> events = <LockScreenComposerEvent>[];
+
+  @override
+  void add(LockScreenComposerEvent event) {
+    events.add(event);
+    super.add(event);
   }
 }
 
@@ -72,6 +98,7 @@ String _copy() {
 void main() {
   late LockScreenComposerBloc bloc;
   late _Repository repository;
+  late _Client client;
 
   setUp(() {
     LockScreenComposerFlag.debugOverride = true;
@@ -84,7 +111,7 @@ void main() {
       ..registerSingleton<LockScreenComposerBloc>(bloc)
       ..registerSingleton<WallpaperPositionRepository>(repository)
       ..registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
-    aw.AsyncWallpaper.debugSetClient(_Client());
+    aw.AsyncWallpaper.debugSetClient(client = _Client());
   });
 
   tearDown(() async {
@@ -296,5 +323,309 @@ void main() {
     expect(confirmed?.scrimSubject, isNull);
     expect(confirmed?.topScrimStrength, 0.28);
     expect(bloc.state.transform.depthAwareScrim, isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  final DepthMapGrid depthMap = DepthMapGrid(
+    pixels: Uint8List(100)..fillRange(50, 100, 240),
+    width: 10,
+    height: 10,
+    fgThreshold: 0.5,
+  );
+
+  const WallSpatial crowded = WallSpatial(
+    tier: WallSpatialTier.great,
+    mapUrl: 'https://img.test/depth.png',
+    clockProfile: SpatialClockProfile(
+      clockNearRatio: 0.9,
+      clockEdgeOverlap: 0.9,
+      fgThreshold: 0.5,
+      clockSafeTier: SpatialClockSafeTier.crowded,
+      suggestedOffsetY: 0,
+    ),
+  );
+
+  /// The depth map is not in the cache and the network gives nothing.
+  void mockCacheFolder(WidgetTester tester) {
+    const MethodChannel paths = MethodChannel('plugins.flutter.io/path_provider');
+    final String folder = File(_copy()).parent.path;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, (_) async => folder);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, null));
+  }
+
+  Future<void> shadeBehindSubject(WidgetTester tester) async {
+    bloc
+      ..add(LockScreenComposerEvent.depthMapHydrated(depthMap))
+      ..add(const LockScreenComposerEvent.scrimChanged(strength: ScrimStrength.soft, depthAware: true));
+    await until(tester, () => bloc.state.transform.depthAwareScrim, 'the depth-aware shade is on');
+    await tester.pumpAndSettle();
+  }
+
+  Future<List<SetWallpaperChoice?>> openLockSet(WidgetTester tester, SetScreenRequest request) async {
+    final results = await openSet(tester, request);
+    await tester.tap(find.text('Lock screen'));
+    await tester.pumpAndSettle();
+    await until(tester, ready, 'the wall is checked');
+    return results;
+  }
+
+  Future<PlacedWallpaper?> place(BuildContext _, WallpaperPlacement placement) async =>
+      PlacedWallpaper(path: _copy(), placement: placement, fromStudio: false);
+
+  testWidgets('with the flag off the Set screen has no 3D toggle', (tester) async {
+    LockScreenComposerFlag.debugOverride = false;
+    await openSet(tester, SetScreenRequest(url: _wall, spatial: crowded, onApplyFixes: place));
+    expect(find.text('3D'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    LockScreenComposerFlag.debugOverride = true;
+    await openSet(tester, SetScreenRequest(url: _wall, spatial: crowded, onApplyFixes: place));
+    expect(find.text('3D'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('composer edits do not count as a studio placement, and keep one that is there', (tester) async {
+    for (final bool adjust in <bool>[false, true]) {
+      final results = await openLockSet(
+        tester,
+        SetScreenRequest(
+          url: _wall,
+          onAdjust: (_) async => PlacedWallpaper(path: _copy(), placement: const WallpaperPlacement(zoom: 2)),
+          onApplyFixes: place,
+        ),
+      );
+      if (adjust) {
+        await compose(tester);
+        await tester.tap(find.text('Adjust'));
+        await tester.pumpAndSettle();
+        await until(tester, () => ready() && bloc.state.transform.isIdentity, 'the placed wall is checked afresh');
+      }
+      await compose(tester);
+      await tester.tap(find.byKey(_setKey));
+      await until(tester, () => results.isNotEmpty, 'Set finishes');
+      expect(results.single?.placed?.fromStudio, adjust);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await getIt.unregister<LockScreenComposerBloc>();
+      getIt.registerSingleton<LockScreenComposerBloc>(bloc = LockScreenComposerBloc());
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a target picked while the picture renders does not move the set', (tester) async {
+    final Completer<void> gate = Completer<void>();
+    final results = await openLockSet(
+      tester,
+      SetScreenRequest(
+        url: _wall,
+        onApplyFixes: (context, placement) async {
+          await gate.future;
+          return PlacedWallpaper(path: _copy(), placement: placement);
+        },
+      ),
+    );
+    await compose(tester);
+    await tester.tap(find.byKey(_setKey));
+    await tester.pump();
+    await tester.tap(find.text('Home screen'));
+    await tester.pump();
+    gate.complete();
+    await until(tester, () => results.isNotEmpty, 'Set finishes');
+    expect(results.single?.target, WallpaperTarget.lock);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a local file sets on the target of the tap, and its rendered copy is deleted after', (tester) async {
+    app_state.prismUser = profileUser(premium: true);
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+    mockCacheFolder(tester);
+    final Completer<void> gate = Completer<void>();
+    repository.gate = gate.future;
+    await pump(tester, Scaffold(body: ClockOverlay(link: _wall, file: true)));
+    await tester.tap(find.text('Lock screen'));
+    await tester.pumpAndSettle();
+    await until(tester, ready, 'the wall is checked');
+    await compose(tester);
+    await tester.tap(find.byKey(_setKey));
+    await until(tester, () => repository.placements.isNotEmpty, 'the picture renders');
+    await tester.tap(find.text('Home screen'));
+    await tester.pump();
+    gate.complete();
+    await until(tester, () => client.requests.isNotEmpty, 'the wall is set');
+    expect(client.requests.single.target, aw.WallpaperTarget.lock);
+    final String rendered = client.requests.single.source.filePath!;
+    expect(rendered, isNot(_wall));
+    await until(tester, () => !File(rendered).existsSync(), 'the rendered copy is deleted');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 30));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a second tap on Set while the shade changes asks nothing and does not block the first', (tester) async {
+    final results = await openLockSet(tester, SetScreenRequest(url: _wall, onApplyFixes: place));
+    await shadeBehindSubject(tester);
+    final Finder standard = find.byKey(const ValueKey<String>('lsc-pro-scrim-standard'));
+    await tester.tap(find.byKey(_setKey));
+    await tester.tap(find.byKey(_setKey), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(standard, findsOneWidget);
+
+    // A real isolate gives no answer before [until] lets real time pass.
+    LockScreenComposerBloc.useIsolate = true;
+    await tester.tap(standard);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_setKey));
+    await tester.pumpAndSettle();
+    expect(standard, findsNothing);
+
+    await until(tester, () => results.isNotEmpty, 'Set finishes');
+    await tester.pumpAndSettle();
+    expect(find.byType(ClockOverlay), findsNothing);
+    expect(results.single?.placed?.placement.scrimSubject, isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('the standard shade goes on when the shade behind the subject is already off', (tester) async {
+    final _RecordingBloc recording = _RecordingBloc();
+    await getIt.unregister<LockScreenComposerBloc>();
+    getIt.registerSingleton<LockScreenComposerBloc>(bloc = recording);
+    final results = await openLockSet(tester, SetScreenRequest(url: _wall, onApplyFixes: place));
+    await shadeBehindSubject(tester);
+    await tester.tap(find.byKey(_setKey));
+    await tester.pumpAndSettle();
+    // A tap on Behind subject just before Set: its check ends only now.
+    bloc.add(const LockScreenComposerEvent.scrimChanged(strength: ScrimStrength.soft, depthAware: false));
+    await until(tester, () => !bloc.state.transform.depthAwareScrim, 'the late change is in the state');
+
+    recording.events.clear();
+    await tester.tap(find.byKey(const ValueKey<String>('lsc-pro-scrim-standard')));
+    await until(tester, () => results.isNotEmpty, 'Set finishes');
+    // The same shade again gives an equal state, which the bloc does not emit, so Set would wait for ever.
+    expect(recording.events, const <LockScreenComposerEvent>[
+      LockScreenComposerEvent.commitRecorded(commitType: 'set_lock'),
+    ]);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a cancelled touch ends the comparison with the original', (tester) async {
+    await openLockSet(tester, SetScreenRequest(url: _wall, onApplyFixes: place));
+    await compose(tester);
+    final Finder shade = find.byKey(const ValueKey<String>('lsc-scrim'));
+    final TestGesture hold = await tester.startGesture(const Offset(400, 60));
+    await tester.pump(const Duration(seconds: 1));
+    await until(tester, () => shade.evaluate().isEmpty, 'the original shows');
+
+    await hold.cancel();
+    await until(tester, () => shade.evaluate().isNotEmpty, 'the edits show again');
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a placed wall has no 3D view, because the depth map is of the uncropped wall', (tester) async {
+    mockCacheFolder(tester);
+    await openLockSet(
+      tester,
+      SetScreenRequest(
+        url: _wall,
+        spatial: crowded,
+        onAdjust: (_) async => PlacedWallpaper(path: _copy(), placement: const WallpaperPlacement(zoom: 2)),
+        onApplyFixes: place,
+      ),
+    );
+    expect(find.text('3D'), findsOneWidget);
+    await tester.tap(find.text('Adjust'));
+    await tester.pumpAndSettle();
+    expect(find.text('3D'), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a reopened cropped copy is checked without the depth data of the whole wall', (tester) async {
+    mockCacheFolder(tester);
+    for (final (String name, bool cropped) in <(String, bool)>[
+      ('wall', false),
+      ('wall_lsc_30_20_110_28', true),
+      ('wall_tint-ff8800-lsc_0_-20_100_0 (1)', true),
+      ('wall_read-clock-dim', true),
+    ]) {
+      final String path = File(
+        _copy(),
+      ).renameSync('${Directory.systemTemp.createTempSync('named_').path}/$name.webp').path;
+      addTearDown(() => File(path).parent.deleteSync(recursive: true));
+      tester.view
+        ..physicalSize = const Size(393, 852)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pump(tester, ClockOverlay(link: path, file: true, spatial: crowded, spatialMapUrl: crowded.mapUrl));
+      await until(tester, ready, '$name is checked');
+      expect(bloc.state.assessment?.spatialTier, cropped ? isNull : SpatialClockSafeTier.crowded, reason: name);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await getIt.unregister<LockScreenComposerBloc>();
+      getIt.registerSingleton<LockScreenComposerBloc>(bloc = LockScreenComposerBloc());
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('the preview shows the same place of a wide, square and tall wall as the exported file', (tester) async {
+    tester.view
+      ..physicalSize = const Size(393, 852)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const ComposerTransform crop = ComposerTransform(dx: 0.6, dy: -0.4, zoom: 1.15);
+    for (final (int width, int height) in <(int, int)>[(900, 500), (700, 700), (400, 1200)]) {
+      late String path;
+      late Uint8List exported;
+      await tester.runAsync(() async {
+        // Red grows from left to right and green from top to bottom, so a colour names a place on the wall.
+        final ui.PictureRecorder recorder = ui.PictureRecorder();
+        final Rect all = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
+        ui.Canvas(recorder)
+          ..drawRect(
+            all,
+            Paint()
+              ..shader = ui.Gradient.linear(Offset.zero, all.topRight, <Color>[
+                const Color(0xFF000000),
+                const Color(0xFFFF0000),
+              ]),
+          )
+          ..drawRect(
+            all,
+            Paint()
+              ..blendMode = BlendMode.plus
+              ..shader = ui.Gradient.linear(Offset.zero, all.bottomLeft, <Color>[
+                const Color(0xFF000000),
+                const Color(0xFF00FF00),
+              ]),
+          );
+        final ui.Image wall = await recorder.endRecording().toImage(width, height);
+        final ByteData png = (await wall.toByteData(format: ui.ImageByteFormat.png))!;
+        path = '${File(_copy()).parent.path}/wall_$width.png';
+        await File(path).writeAsBytes(png.buffer.asUint8List());
+        final file = await renderPlacement(
+          wall,
+          WallpaperPlacement(dx: crop.dx, dy: crop.dy, zoom: crop.zoom),
+          width: 393,
+          height: 852,
+          fillColor: const Color(0xFF000000),
+          lossless: true,
+        );
+        final ui.Image image = (await (await ui.instantiateImageCodec(file.bytes)).getNextFrame()).image;
+        exported = (await image.toByteData())!.buffer.asUint8List();
+      });
+      final GlobalKey screen = GlobalKey();
+      await pump(
+        tester,
+        RepaintBoundary(
+          key: screen,
+          child: ClockOverlay(link: path, file: true),
+        ),
+      );
+      await until(tester, ready, 'the wall is checked');
+      bloc.add(LockScreenComposerEvent.cropChanged(dx: crop.dx, dy: crop.dy, zoom: crop.zoom));
+      await until(tester, () => bloc.state.transform == crop, 'the crop is in the state');
+      await tester.tapAt(const Offset(196, 480));
+      await tester.pumpAndSettle();
+      late Uint8List shown;
+      await tester.runAsync(() async {
+        final RenderRepaintBoundary boundary = screen.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        shown = (await (await boundary.toImage()).toByteData())!.buffer.asUint8List();
+      });
+      for (final (int x, int y) in <(int, int)>[(20, 500), (196, 560), (372, 620)]) {
+        final int i = (y * 393 + x) * 4;
+        expect(shown[i], closeTo(exported[i], 4), reason: 'red of $width x $height at $x, $y');
+        expect(shown[i + 1], closeTo(exported[i + 1], 4), reason: 'green of $width x $height at $x, $y');
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await getIt.unregister<LockScreenComposerBloc>();
+      getIt.registerSingleton<LockScreenComposerBloc>(bloc = LockScreenComposerBloc());
+    }
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

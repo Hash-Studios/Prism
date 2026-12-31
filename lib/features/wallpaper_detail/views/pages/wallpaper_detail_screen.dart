@@ -3463,7 +3463,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         contentId: entity.id,
         wallpaperSource: localFile == null ? entity.source : WallpaperSource.downloaded,
         indexSource: indexSource,
-        savedIdentity: localFile != null && tint == null && getIt.isRegistered<DownloadedWallIndex>()
+        // A composition is a new file, so it never takes the name of the reopened one.
+        savedIdentity:
+            composed == null && localFile != null && tint == null && getIt.isRegistered<DownloadedWallIndex>()
             ? getIt<DownloadedWallIndex>().acquiredIdentityForLocalFile(
                 filePath: localFile.path,
                 id: entity.id,

@@ -12,6 +12,7 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/ads/views/widgets/download_button.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/lock_screen_composer/domain/composed_save.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_bloc.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_event.dart';
@@ -258,6 +259,29 @@ void main() {
         expect(await File(rendered).parent.exists(), isFalse);
         expect(await source.exists(), isTrue);
       });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('each composition of a reopened wall is saved under its own name', (tester) async {
+      final File source = offlineAssets.createImageSync('wallhaven-ab.jpg');
+      await getIt<DownloadedWallIndex>().remember(
+        link: 'https://w.wallhaven.cc/full/ab/wallhaven-ab.jpg',
+        id: 'wallhaven-ab',
+        source: WallpaperSource.wallhaven,
+      );
+      final overlay = await openPreview(tester, _wallhaven(), localFile: source);
+      DownloadButton save(WallpaperPlacement? placement) =>
+          overlay.saveAction!(
+                'Save',
+                const <ReadabilityFix>[],
+                placement == null ? null : ComposedSave(placement: placement, confirm: () async => placement),
+              )
+              as DownloadButton;
+
+      expect(save(null).savedIdentity, 'https://w.wallhaven.cc/full/ab/wallhaven-ab.jpg');
+      final DownloadButton first = save(const WallpaperPlacement(zoom: 1.09));
+      final DownloadButton second = save(const WallpaperPlacement(zoom: 1.18));
+      expect(<String?>[first.savedIdentity, second.savedIdentity], <String?>[null, null]);
+      expect(first.variant!.key, isNot(second.variant!.key));
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('the iOS phone preview of a Prism wall shows its display derivative, not the thumbnail', (

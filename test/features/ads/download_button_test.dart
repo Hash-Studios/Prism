@@ -15,6 +15,7 @@ import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
+import 'package:Prism/core/widgets/menu_button/prepare_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/ads/ads.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
@@ -882,5 +883,109 @@ void main() {
       expect(find.text('Open settings'), findsOneWidget);
       expect(find.text('Open Photos'), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  });
+
+  group('confirm', () {
+    late List<DownloadRequest> requests;
+    late StateSetter rebuild;
+    late DownloadButton button;
+
+    Future<void> mount(WidgetTester tester, DownloadButton first) async {
+      getIt.registerSingleton<SettingsLocalDataSource>(_ThrowingSettings());
+      app_state.prismUser = profileUser(premium: true);
+      requests = <DownloadRequest>[];
+      const BasicMessageChannel<Object?> channel = BasicMessageChannel<Object?>(
+        'dev.flutter.pigeon.Prism.PrismMediaHostApi.enqueueDownload',
+        PrismMediaHostApi.pigeonChannelCodec,
+      );
+      tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(channel, (message) async {
+        requests.add((message! as List<Object?>).single! as DownloadRequest);
+        return <Object?>[OperationResult(success: true)];
+      });
+      addTearDown(() async {
+        tester.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<Object?>(channel, null);
+        app_state.prismUser = app_constants.createGuestPrismUser();
+        await getIt.reset();
+      });
+      const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (_) async => true);
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, null));
+      button = first;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (_, setState) {
+                rebuild = setState;
+                return button;
+              },
+            ),
+          ),
+        ),
+      );
+    }
+
+    Future<void> settle(WidgetTester tester) async {
+      for (int i = 0; i < 5; i++) {
+        await flushIo(tester);
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    DownloadButton save(String wall, String key, String file, Future<bool> Function() confirm) => DownloadButton(
+      wallpaperSource: WallpaperSource.downloaded,
+      contentId: wall,
+      link: '/tmp/$wall.png',
+      variant: DownloadVariant(key: key, prepare: () async => file),
+      confirm: confirm,
+    );
+
+    testWidgets('a stop saves nothing, a double tap asks once, and the rebuilt variant is the one saved', (
+      tester,
+    ) async {
+      final String subject = offlineFixture.createImageSync('subject.png').path;
+      final String standard = offlineFixture.createImageSync('standard.png').path;
+      final List<Completer<bool>> asked = <Completer<bool>>[];
+      Future<bool> confirm() {
+        asked.add(Completer<bool>());
+        return asked.last.future;
+      }
+
+      await mount(tester, save('wall', 'lsc_subject', subject, confirm));
+      await tester.tap(find.byType(CircularMenuButton));
+      await tester.tap(find.byType(CircularMenuButton));
+      await tester.pump();
+      expect(asked, hasLength(1));
+      asked.last.complete(false);
+      await settle(tester);
+      expect(requests, isEmpty);
+
+      await tester.tap(find.byType(CircularMenuButton));
+      await tester.pump();
+      expect(asked, hasLength(2));
+      rebuild(() => button = save('wall', 'lsc', standard, confirm));
+      await tester.pump();
+      asked.last.complete(true);
+      await settle(tester);
+      expect(requests.single.link, standard);
+      expect(requests.single.filenameWithoutExtension, 'wall_lsc');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 30));
+    });
+
+    testWidgets('a button that moved to another wall during confirm saves nothing', (tester) async {
+      final String file = offlineFixture.createImageSync('file.png').path;
+      final Completer<bool> asked = Completer<bool>();
+      await mount(tester, save('first', 'lsc', file, () => asked.future));
+      await tester.tap(find.byType(CircularMenuButton));
+      await tester.pump();
+      rebuild(() => button = save('second', 'lsc', file, () => asked.future));
+      await tester.pump();
+      asked.complete(true);
+      await settle(tester);
+      expect(requests, isEmpty);
+    });
   });
 }
