@@ -230,6 +230,32 @@ void main() {
     expect(syncedHistory.items(), hasLength(1));
   });
 
+  test('account deletion clears only its saved folders, wall requests and challenges', () async {
+    List<(String, String)> keysOf(String owner) => <(String, String)>[
+      ('folders_snapshots', 'folders:$owner'),
+      ('folders_snapshots', 'items:$owner:folder-1'),
+      ('public_folders_snapshots', 'followed:$owner'),
+      ('public_folders_snapshots', 'owner:$owner'),
+      ('wall_requests_snapshots', 'tab:$owner|top'),
+      ('weekly_challenges_snapshots', 'list:$owner|open'),
+      ('weekly_challenges_snapshots', 'detail:$owner|week-1|top'),
+    ];
+    for (final (String store, String key) in <(String, String)>[...keysOf('user-1'), ...keysOf('user-2')]) {
+      await DurableJsonStore(store).write(key, <String, Object?>{'saved': true});
+    }
+    await DurableJsonStore('public_folders_snapshots').write('discover', <String, Object?>{'saved': true});
+
+    await LocalAccountDataCleaner().clearForUser('user-1');
+
+    for (final (String store, String key) in keysOf('user-1')) {
+      expect(await DurableJsonStore(store).read(key), isNull, reason: key);
+    }
+    for (final (String store, String key) in keysOf('user-2')) {
+      expect(await DurableJsonStore(store).read(key), isNotNull, reason: key);
+    }
+    expect(await DurableJsonStore('public_folders_snapshots').read('discover'), isNotNull);
+  });
+
   test('account deletion clears only its auto-rotate pass record', () async {
     final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
     getIt.registerSingleton<SettingsLocalDataSource>(settings);

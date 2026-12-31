@@ -145,6 +145,8 @@ class LocalAccountDataCleaner {
         if (directory is CreatorDirectoryRepositoryImpl) await directory.clearForUser(userId);
       },
     ),
+    for (final String store in _savedScreenStores)
+      (name: store, run: (String userId) => _clearSavedScreens(store, userId)),
     (name: 'notification inbox', run: (String userId) => getIt<NotificationsLocalDataSource>().clearForUser(userId)),
     (name: 'notification tombstones', run: (String userId) => getIt<NotificationTombstones>().clearForUser(userId)),
     (name: 'upload drafts', run: (String userId) => UploadDraftStore().clearForUser(userId)),
@@ -190,6 +192,27 @@ class LocalAccountDataCleaner {
     if (currentPairOwner() == owner) await settings!.delete('dayNight.pair');
     if (!belongsToDeletedOwner()) return;
     await NativeAssetPathsStore.replaceGroup('daynight', const <String, String>{});
+  }
+
+  static const List<String> _savedScreenStores = <String>[
+    'folders_snapshots',
+    'public_folders_snapshots',
+    'wall_requests_snapshots',
+    'weekly_challenges_snapshots',
+  ];
+
+  /// Their keys name the owner second, such as `items:<userId>:<folderId>` or `tab:<userId>|<tab>`.
+  static Future<void> _clearSavedScreens(String storeName, String userId) async {
+    final String owner = userId.trim();
+    if (owner.isEmpty) return;
+    final DurableJsonStore store = DurableJsonStore(storeName);
+    final records = await store.readAll();
+    await store.deleteBatch(
+      records.keys.where((String key) {
+        final List<String> parts = key.split(RegExp('[:|]'));
+        return parts.length > 1 && parts[1] == owner;
+      }),
+    );
   }
 
   static Future<void> _clearOwnerRecords(String storeName, String userId) async {
