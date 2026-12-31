@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { AiQuotaCoordinator, classifyCategory, gptImageSize, seedreamImageSize } from '../src/ai.ts';
+import { AiQuotaCoordinator, classifyCategory, gptImageSize, seedreamImageSize, thumbnailDimensions } from '../src/ai.ts';
 import {composeDuoPrompt, parseDuoPrompt, imageDimensions} from '../src/ai_duo_prompt.ts';
 import {hasBannedDuoPhrase} from '../src/duo_reveal_spec.ts';
 import { verifyFirebaseIdTokenFromRequest } from '../src/firebase_auth.ts';
@@ -4131,6 +4131,7 @@ const LEGACY_THUMB_UPSTREAM = 'https://raw.githubusercontent.com/codenameakshay2
 const LEGACY_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
 const LEGACY_JPEG_ETAG = await computeWeakEtag(LEGACY_JPEG);
 const LEGACY_IMAGE_HEADERS = {
+  'accept-ranges': 'bytes',
   'cache-control': 'public, max-age=86400, stale-while-revalidate=604800',
   'content-length': String(LEGACY_JPEG.length),
   'content-type': 'image/jpeg',
@@ -4945,5 +4946,443 @@ test('Firestore fetch guard blocks both the global and US REST hosts', async () 
   for (const origin of ['https://firestore.googleapis.com', FIRESTORE_ORIGIN]) {
     const response = await fetch(`${origin}/v1/projects/${projectId}/databases/(default)/documents/webWalls/W1`);
     assert.equal(response.status, 503);
+  }
+});
+
+test('GPT Image 2.5 and Seedream v5 lite request JPEG output and keep existing R2 asset key paths', async () => {
+  for (const [tier, expectedModel] of [
+    ['quality', 'openai/gpt-image-2.5/sunburst/text-to-image'],
+    ['balanced', 'fal-ai/bytedance/seedream/v5/lite/text-to-image'],
+  ]) {
+    const stats = {};
+    const env = aiEnv(aiKv(5), new AiQuotaCoordinator({ storage: new MemoryStorage() }), {
+      AI_IMAGES: new MemoryR2(),
+    });
+    const restore = mockFal({ stats, contentType: 'image/jpeg' });
+    try {
+      const response = await postGeneration(env, { qualityTier: tier, targetSize: '1080x1920' });
+      assert.equal(response.status, 200, tier);
+      const body = await response.json();
+      assert.equal(stats.falRequest.url, `https://fal.run/${expectedModel}`);
+      assert.equal(stats.falRequest.body.output_format, 'jpeg', `${expectedModel} must request jpeg`);
+      assert.equal(body.imageUrls.imageUrl, `https://prismwalls.com/api/ai/assets/ai/original/${body.generationId}.png`);
+      assert.equal(body.imageUrls.watermarkedImageUrl, `https://prismwalls.com/api/ai/assets/ai/public/${body.generationId}.png`);
+      assert.equal(body.imageUrls.thumbnailUrl, `https://prismwalls.com/api/ai/assets/ai/thumb/${body.generationId}.jpg`);
+      const storedOriginal = env.AI_IMAGES.objects.get(`ai/original/${body.generationId}.png`);
+      assert.equal(storedOriginal?.httpMetadata?.contentType, 'image/jpeg');
+    } finally {
+      restore();
+    }
+  }
+});
+
+test('Browser Rendering watermark uses JPEG Q90, thumbnail uses JPEG Q82 and serves immutable ai/thumb/*', async () => {
+  assert.deepEqual(thumbnailDimensions(1080, 1920), { width: 288, height: 512 });
+  assert.deepEqual(thumbnailDimensions(1440, 3200), { width: 230, height: 512 });
+  assert.deepEqual(thumbnailDimensions(2670, 1878), { width: 409, height: 288 });
+
+  const jpegHeader = new Uint8Array(2048);
+  jpegHeader.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+  const thumbJpeg = new Uint8Array(600);
+  thumbJpeg.set([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+
+  const kv = aiKv(5);
+  const r2 = new MemoryR2();
+  const env = aiEnv(kv, new AiQuotaCoordinator({ storage: new MemoryStorage() }), {
+    AI_IMAGES: r2,
+    BROWSER_RENDERING_ACCOUNT_ID: 'acc-1',
+    BROWSER_RENDERING_API_TOKEN: 'tok-1',
+  });
+  const screenshotBodies = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith('https://fal.run/')) {
+      return Response.json({ images: [{ url: 'https://fal.media/out.jpg', width: 1080, height: 1920 }] });
+    }
+    if (url === 'https://fal.media/out.jpg') {
+      return new Response(jpegHeader, { headers: { 'content-type': 'image/jpeg' } });
+    }
+    if (url.includes('/browser-rendering/screenshot')) {
+      const parsed = JSON.parse(init.body);
+      screenshotBodies.push(parsed);
+      const isThumb = parsed.viewport.width === 288 && parsed.viewport.height === 512;
+      return new Response(isThumb ? thumbJpeg : jpegHeader, { headers: { 'content-type': 'image/jpeg' } });
+    }
+    throw new Error(`unexpected fetch ${url}`);
+  };
+  try {
+    const response = await postGeneration(env, { qualityTier: 'fast', targetSize: '1080x1920' });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(screenshotBodies.length, 2, 'watermark + thumbnail screenshots');
+    assert.deepEqual(screenshotBodies[0].screenshotOptions, { type: 'jpeg', quality: 90 });
+    assert.deepEqual(screenshotBodies[0].viewport, { width: 1080, height: 1920, deviceScaleFactor: 1 });
+    assert.deepEqual(screenshotBodies[1].screenshotOptions, { type: 'jpeg', quality: 82 });
+    assert.deepEqual(screenshotBodies[1].viewport, { width: 288, height: 512, deviceScaleFactor: 1 });
+    assert.match(screenshotBodies[1].html, /display: none/, 'thumbnail has no watermark overlay');
+
+    const thumbResponse = await worker.fetch(new Request(body.imageUrls.thumbnailUrl), env, { waitUntil() {} });
+    assert.equal(thumbResponse.status, 200);
+    assert.equal(thumbResponse.headers.get('content-type'), 'image/jpeg');
+    assert.equal(thumbResponse.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal(thumbResponse.headers.get('accept-ranges'), 'bytes');
+    assert.deepEqual(new Uint8Array(await thumbResponse.arrayBuffer()), thumbJpeg);
+
+    const watermarkResponse = await worker.fetch(new Request(body.imageUrls.watermarkedImageUrl), env, { waitUntil() {} });
+    assert.equal(watermarkResponse.status, 200);
+    assert.equal(watermarkResponse.headers.get('content-type'), 'image/jpeg');
+
+    // Variation also returns additive thumbnailUrl.
+    const variation = await worker.fetch(new Request(`https://prismwalls.com/api/ai/generations/${body.generationId}/variations`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${await makeToken({ sub: 'alice' })}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ variationPrompt: 'warmer sunset' }),
+    }), env, { waitUntil() {} });
+    assert.equal(variation.status, 200);
+    const varBody = await variation.json();
+    assert.equal(varBody.imageUrls.thumbnailUrl, `https://prismwalls.com/api/ai/assets/ai/thumb/${varBody.generationId}.jpg`);
+
+    // Deferred thumbnail generation on GET /api/ai/assets/ai/thumb/{id}.jpg when missing inline.
+    await r2.delete(`ai/thumb/${body.generationId}.jpg`);
+    const deferredThumb = await worker.fetch(new Request(body.imageUrls.thumbnailUrl), env, { waitUntil() {} });
+    assert.equal(deferredThumb.status, 200);
+    assert.equal(deferredThumb.headers.get('content-type'), 'image/jpeg');
+    assert.deepEqual(new Uint8Array(await deferredThumb.arrayBuffer()), thumbJpeg);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('handleStudioAssetRead and handleAssetRead emit real httpMetadata content-type or sniff magic bytes', async () => {
+  const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  const webpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+  const origKey = 'ai/original/gen_ct01_aaaaaaaaaaaaaaa1.png';
+  const pubKey = 'ai/public/gen_ct01_aaaaaaaaaaaaaaa1.png';
+  const r2 = new MemoryR2();
+  await r2.put(origKey, jpegBytes, { httpMetadata: { contentType: 'image/jpeg' } });
+  await r2.put(pubKey, webpBytes, {}); // Missing httpMetadata.contentType -> must sniff WebP!
+
+  const env = aiEnv(aiKv(), new AiQuotaCoordinator({ storage: new MemoryStorage() }), {
+    AI_IMAGES: r2,
+    STUDIO_SECRET,
+  });
+
+  const studioOrig = await studioFetch(env, 'GET', `/api/ai/studio/assets/${origKey}`);
+  assert.equal(studioOrig.status, 200);
+  assert.equal(studioOrig.headers.get('content-type'), 'image/jpeg');
+
+  const publicSniffed = await worker.fetch(new Request(`https://prismwalls.com/api/ai/assets/${pubKey}`), env, { waitUntil() {} });
+  assert.equal(publicSniffed.status, 200);
+  assert.equal(publicSniffed.headers.get('content-type'), 'image/webp');
+
+  // R2 original with missing httpMetadata sniffs JPEG via handleStudioAssetRead.
+  await r2.put(origKey, jpegBytes, {});
+  const studioSniffed = await studioFetch(env, 'GET', `/api/ai/studio/assets/${origKey}`);
+  assert.equal(studioSniffed.status, 200);
+  assert.equal(studioSniffed.headers.get('content-type'), 'image/jpeg');
+
+  // KV fallback also sniffs magic bytes instead of hardcoding image/png.
+  const kv = new MemoryKv([[`ai:asset:${origKey}`, Buffer.from(jpegBytes).toString('base64')]]);
+  const kvEnv = aiEnv(kv, new AiQuotaCoordinator({ storage: new MemoryStorage() }), { STUDIO_SECRET });
+  const kvAsset = await worker.fetch(new Request(`https://prismwalls.com/api/ai/assets/${origKey}`), kvEnv, { waitUntil() {} });
+  assert.equal(kvAsset.status, 200);
+  assert.equal(kvAsset.headers.get('content-type'), 'image/jpeg');
+  const kvStudio = await studioFetch(kvEnv, 'GET', `/api/ai/studio/assets/${origKey}`);
+  assert.equal(kvStudio.status, 200);
+  assert.equal(kvStudio.headers.get('content-type'), 'image/jpeg');
+});
+
+test('GET /api/ai/charges/{txId} recovers a succeeded generation for its owner by publishing staged assets', async () => {
+  const coordinator = new AiQuotaCoordinator({ storage: new MemoryStorage() });
+  let stagedResponse;
+  let dropAck = true;
+  const env = chargedEnv(aiKv(5), { fetch: async (request) => {
+    const body = await request.clone().json();
+    const response = await coordinator.fetch(request);
+    if (body.op === 'charge_finish' && dropAck) {
+      dropAck = false;
+      stagedResponse = JSON.parse(body.response);
+      return new Response('simulated 3G disconnect before publish', { status: 503 });
+    }
+    return response;
+  } });
+  const aliceToken = await makeToken({ sub: 'alice' });
+  const bobToken = await makeToken({ sub: 'bob' });
+  const restore = mockFal({ firestore: () => chargeDoc() });
+  try {
+    // Generation committed in DO, then client dropped before publishChargedGeneration ran.
+    assert.equal((await postGeneration(env, { chargeTxId: TX_ID }, aliceToken)).status, 502);
+    await assertUnpublished(env, stagedResponse);
+
+    // Unauthenticated & foreign callers are strictly refused.
+    assert.equal((await getChargeEvidence(env, TX_ID, null)).status, 401);
+    assert.equal((await getChargeEvidence(env, TX_ID, bobToken)).status, 404);
+    await assertUnpublished(env, stagedResponse);
+
+    // Owner calls GET /api/ai/charges/{txId} -> publishes staged assets & returns { status: 'succeeded', result }!
+    const recovered = await getChargeEvidence(env, TX_ID, aliceToken);
+    assert.equal(recovered.status, 200);
+    assert.equal(recovered.cache, 'private, no-store');
+    assert.equal(recovered.body.status, 'succeeded');
+    assert.deepEqual(recovered.body.result, stagedResponse);
+    assert.ok(await env.AI_STATE_KV.get(`ai:gen:${stagedResponse.generationId}`), 'generation record is now published');
+    const origAsset = await worker.fetch(new Request(stagedResponse.imageUrls.imageUrl), env, { waitUntil() {} });
+    assert.equal(origAsset.status, 200, 'original asset is now live');
+
+    // In-progress charge returns { status: 'in_progress' } without result.
+    const pendingTx = 'spend_alice_inprog01';
+    await coordinator.fetch(quotaRequest({ op: 'charge_claim', txId: pendingTx, userId: 'alice', createdAtMs: Date.now() }));
+    const inProgress = await getChargeEvidence(env, pendingTx, aliceToken);
+    assert.equal(inProgress.status, 200);
+    assert.deepEqual(inProgress.body, { status: 'in_progress' });
+  } finally {
+    restore();
+  }
+});
+
+test('conditional headers are checked before a range is refused, and If-Range needs a strong ETag', async () => {
+  const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+  const etag = '"new"';
+  const code = 'CnAbCdEf';
+  const meta = { size: 4, httpEtag: etag, httpMetadata: { contentType: 'image/jpeg' } };
+  for (const refuses of [true, false]) {
+    const bucket = {
+      async head() { return meta; },
+      async get(_key, options) {
+        const range = options?.range;
+        if (range == null) return { ...meta, body: payload };
+        if (range.offset >= 4) {
+          if (refuses) throw new Error('get: The requested range is not satisfiable (10039)');
+          return { ...meta, range, body: new Uint8Array(0) };
+        }
+        return { ...meta, range, body: payload.subarray(range.offset, range.offset + (range.length ?? 4)) };
+      },
+    };
+    const env = workerEnv({
+      AI_IMAGES: bucket,
+      OG_IMAGES: bucket,
+      LINKS_KV: new MemoryKv([storedLink(code, 'share', '/share?id=W1&source=prism&provider=Prism', {
+        title: 'Sunset', description: 'Nice', image_source_url: '', provider: 'Prism', wall_id: 'W1',
+      }, { version: 2, og_storage: 'r2', og_image_path: `/og/${code}.jpg` })]),
+    });
+    for (const path of ['api/ai/assets/ai/thumb/gen_cond.jpg', `og/${code}.jpg`]) {
+      const get = (headers) => worker.fetch(new Request(`https://prismwalls.com/${path}`, { headers }), env,
+        { waitUntil() {} });
+      for (const range of ['bytes=9-', 'bytes=3-1']) {
+        const label = `${path} ${range} refuses=${refuses}`;
+        assert.equal((await get({ range })).status, 416, label);
+        assert.equal((await get({ range, 'if-range': etag })).status, 416, label);
+        const matched = await get({ range, 'if-none-match': etag });
+        assert.equal(matched.status, 304, label);
+        assert.equal(matched.headers.get('etag'), etag, label);
+        const replaced = await get({ range, 'if-range': '"old"' });
+        assert.equal(replaced.status, 200, label);
+        assert.deepEqual(new Uint8Array(await replaced.arrayBuffer()), payload, label);
+      }
+      assert.equal((await get({ range: 'bytes=1-2', 'if-range': etag })).status, 206, path);
+      for (const ifRange of ['W/"new"', 'Wed, 21 Oct 2015 07:28:00 GMT', '"old"']) {
+        const full = await get({ range: 'bytes=1-2', 'if-range': ifRange });
+        assert.equal(full.status, 200, `${path} ${ifRange}`);
+        assert.equal((await full.arrayBuffer()).byteLength, 4, `${path} ${ifRange}`);
+      }
+    }
+  }
+});
+
+test('an R2 error that is not about the range gives the image, not 416', async () => {
+  const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+  const code = 'TrAbCdEf';
+  const meta = { size: 4, httpEtag: '"img"', httpMetadata: { contentType: 'image/jpeg' } };
+  const bucket = {
+    async head() { return meta; },
+    async get(_key, options) {
+      if (options?.range != null) throw new Error('get: We encountered an internal error. Please try again. (10001)');
+      return { ...meta, body: payload };
+    },
+  };
+  const env = workerEnv({
+    AI_IMAGES: bucket,
+    OG_IMAGES: bucket,
+    LINKS_KV: new MemoryKv([storedLink(code, 'share', '/share?id=W1&source=prism&provider=Prism', {
+      title: 'Sunset', description: 'Nice', image_source_url: '', provider: 'Prism', wall_id: 'W1',
+    }, { version: 2, og_storage: 'r2', og_image_path: `/og/${code}.jpg` })]),
+  });
+  const get = (path, range) => worker.fetch(new Request(`https://prismwalls.com/${path}`, { headers: { range } }), env,
+    { waitUntil() {} });
+  const asset = await get('api/ai/assets/ai/thumb/gen_transient.jpg', 'bytes=1-2');
+  assert.equal(asset.status, 200);
+  assert.deepEqual(new Uint8Array(await asset.arrayBuffer()), payload);
+  const card = await get(`og/${code}.jpg`, 'bytes=1-2');
+  assert.equal(card.status, 206);
+  assert.deepEqual(new Uint8Array(await card.arrayBuffer()), payload.subarray(1, 3));
+  assert.equal((await get('api/ai/assets/ai/thumb/gen_transient.jpg', 'bytes=9-')).status, 416);
+});
+
+test('RFC 9110 Range 206 and 416 work on /api/ai/assets/* (R2 native range, edge cache, KV), /api/legacy-thumbs/*, and /og/*', async () => {
+  const cache = new MemoryCache();
+  const hadCaches = 'caches' in globalThis;
+  const originalCaches = globalThis.caches;
+  globalThis.caches = { default: cache };
+  const waits = [];
+  const ctx = { waitUntil(promise) { waits.push(promise); } };
+  try {
+    const payload = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
+    const r2RangeCalls = [];
+    const makeRangeR2 = (expectedKey, etag) => ({
+      async head(key) {
+        if (key !== expectedKey) return null;
+        return { size: payload.byteLength, httpEtag: etag, httpMetadata: { contentType: 'image/jpeg', cacheControl: 'public, max-age=31536000, immutable' } };
+      },
+      async get(key, options) {
+        if (key !== expectedKey) return null;
+        if (options?.range) {
+          r2RangeCalls.push({ key, range: options.range });
+          const r = options.range;
+          let start = 0;
+          let end = payload.byteLength - 1;
+          if ('suffix' in r) {
+            start = Math.max(0, payload.byteLength - r.suffix);
+          } else {
+            start = r.offset ?? 0;
+            if (r.length != null) end = Math.min(payload.byteLength - 1, start + r.length - 1);
+          }
+          const slice = start >= payload.byteLength ? new Uint8Array(0) : payload.subarray(start, end + 1);
+          return {
+            body: slice,
+            size: payload.byteLength,
+            range: r,
+            httpEtag: etag,
+            httpMetadata: { contentType: 'image/jpeg', cacheControl: 'public, max-age=31536000, immutable' },
+          };
+        }
+        return {
+          body: payload,
+          size: payload.byteLength,
+          httpEtag: etag,
+          httpMetadata: { contentType: 'image/jpeg', cacheControl: 'public, max-age=31536000, immutable' },
+        };
+      },
+    });
+
+    // 1. /api/ai/assets/* with R2 native range support
+    const aiKey = 'ai/thumb/gen_range1.jpg';
+    const aiUrl = `https://prismwalls.com/api/ai/assets/${aiKey}`;
+    const aiRangeEnv = workerEnv({ AI_IMAGES: makeRangeR2(aiKey, '"ai-range-etag"') });
+
+    const partial = await worker.fetch(new Request(aiUrl, { headers: { range: 'bytes=0-3' } }), aiRangeEnv, ctx);
+    assert.equal(partial.status, 206);
+    assert.equal(partial.headers.get('accept-ranges'), 'bytes');
+    assert.equal(partial.headers.get('content-range'), `bytes 0-3/${payload.byteLength}`);
+    assert.equal(partial.headers.get('content-length'), '4');
+    assert.deepEqual(new Uint8Array(await partial.arrayBuffer()), payload.subarray(0, 4));
+    assert.deepEqual(r2RangeCalls.at(-1), { key: aiKey, range: { offset: 0, length: 4 } });
+    assert.equal(cache.entries.size, 0, '206 partial response must not overwrite full-object edge cache');
+
+    const suffix = await worker.fetch(new Request(aiUrl, { headers: { range: 'bytes=-4' } }), aiRangeEnv, ctx);
+    assert.equal(suffix.status, 206);
+    assert.equal(suffix.headers.get('content-range'), `bytes 12-15/${payload.byteLength}`);
+    assert.deepEqual(new Uint8Array(await suffix.arrayBuffer()), payload.subarray(12, 16));
+    assert.deepEqual(r2RangeCalls.at(-1), { key: aiKey, range: { suffix: 4 } });
+
+    const oob = await worker.fetch(new Request(aiUrl, { headers: { range: 'bytes=999-1000' } }), aiRangeEnv, ctx);
+    assert.equal(oob.status, 416);
+    assert.equal(oob.headers.get('content-range'), `bytes */${payload.byteLength}`);
+
+    const malformed = await worker.fetch(new Request(aiUrl, { headers: { range: 'bytes=10-5' } }), aiRangeEnv, ctx);
+    assert.equal(malformed.status, 416);
+    assert.equal(malformed.headers.get('content-range'), `bytes */${payload.byteLength}`);
+
+    // Full GET populates edge cache, then Range hits edge cache without calling R2 again.
+    const full = await worker.fetch(new Request(aiUrl), aiRangeEnv, ctx);
+    assert.equal(full.status, 200);
+    assert.equal(full.headers.get('accept-ranges'), 'bytes');
+    await full.arrayBuffer();
+    await Promise.all(waits.splice(0));
+    const r2CallsBefore = r2RangeCalls.length;
+    const cachedPartial = await worker.fetch(new Request(aiUrl, { headers: { range: 'bytes=4-7' } }), aiRangeEnv, ctx);
+    assert.equal(cachedPartial.status, 206);
+    assert.equal(cachedPartial.headers.get('content-range'), `bytes 4-7/${payload.byteLength}`);
+    assert.deepEqual(new Uint8Array(await cachedPartial.arrayBuffer()), payload.subarray(4, 8));
+    assert.equal(r2RangeCalls.length, r2CallsBefore, 'cached Range hit skips R2');
+
+    // KV fallback Range 206 & 416
+    const kvKey = 'ai/thumb/gen_kvrange.jpg';
+    const kvEnv = workerEnv({ AI_IMAGES: undefined, AI_STATE_KV: new MemoryKv([[`ai:asset:${kvKey}`, Buffer.from(payload).toString('base64')]]) });
+    const kv206 = await worker.fetch(new Request(`https://prismwalls.com/api/ai/assets/${kvKey}`, { headers: { range: 'bytes=2-5' } }), kvEnv, ctx);
+    assert.equal(kv206.status, 206);
+    assert.equal(kv206.headers.get('content-range'), `bytes 2-5/${payload.byteLength}`);
+    assert.deepEqual(new Uint8Array(await kv206.arrayBuffer()), payload.subarray(2, 6));
+    const kv416 = await worker.fetch(new Request(`https://prismwalls.com/api/ai/assets/${kvKey}`, { headers: { range: 'bytes=500-' } }), kvEnv, ctx);
+    assert.equal(kv416.status, 416);
+
+    // 2. /api/legacy-thumbs/* Range 206 & 416
+    await withLegacyUpstream(() => new Response(LEGACY_JPEG, { headers: { 'content-type': 'image/jpeg' } }), async () => {
+      const thumb206 = await legacyThumb('main/thumb_range.jpg', { headers: { range: 'bytes=0-3' } }, workerEnv(LEGACY_THUMB_ENV), ctx);
+      assert.equal(thumb206.status, 206);
+      assert.equal(thumb206.headers.get('content-range'), `bytes 0-3/${LEGACY_JPEG.length}`);
+      assert.deepEqual(new Uint8Array(await thumb206.arrayBuffer()), LEGACY_JPEG.subarray(0, 4));
+      await Promise.all(waits.splice(0));
+
+      const thumbCached206 = await legacyThumb('main/thumb_range.jpg', { headers: { range: 'bytes=4-7' } }, workerEnv(LEGACY_THUMB_ENV), ctx);
+      assert.equal(thumbCached206.status, 206);
+      assert.deepEqual(new Uint8Array(await thumbCached206.arrayBuffer()), LEGACY_JPEG.subarray(4, 8));
+
+      const thumb416 = await legacyThumb('main/thumb_range.jpg', { headers: { range: 'bytes=999-' } }, workerEnv(LEGACY_THUMB_ENV), ctx);
+      assert.equal(thumb416.status, 416);
+      assert.equal(thumb416.headers.get('content-range'), `bytes */${LEGACY_JPEG.length}`);
+    });
+
+    // 3. /og/:code.jpg R2 native range 206 & 416 + /api/links/:code edgeCache()
+    const code = 'RgAbCdEf';
+    let kvGets = 0;
+    const baseLinks = new MemoryKv([storedLink(code, 'share', '/share?id=W1&source=prism&provider=Prism', {
+      title: 'Sunset - Prism', description: 'Nice wall', image_source_url: '', provider: 'Prism', wall_id: 'W1',
+    }, { version: 2, og_storage: 'r2', og_image_path: `/og/${code}.jpg` })]);
+    const countedLinks = {
+      async get(k) { kvGets += 1; return baseLinks.get(k); },
+      async put(k, v) { return baseLinks.put(k, v); },
+    };
+    const ogEnv = workerEnv({
+      LINKS_KV: countedLinks,
+      OG_IMAGES: makeRangeR2(`${code}-v2.jpg`, '"og-range-etag"'),
+      PLAY_STORE_URL: 'https://play.google.com/store/apps/details?id=com.hash.prism',
+      APP_STORE_URL: 'https://apps.apple.com/app/id6670200846',
+    });
+
+    const og206 = await worker.fetch(new Request(`https://prismwalls.com/og/${code}.jpg`, { headers: { range: 'bytes=0-5' } }), ogEnv, ctx);
+    assert.equal(og206.status, 206);
+    assert.equal(og206.headers.get('content-range'), `bytes 0-5/${payload.byteLength}`);
+    assert.deepEqual(new Uint8Array(await og206.arrayBuffer()), payload.subarray(0, 6));
+    assert.deepEqual(r2RangeCalls.at(-1), { key: `${code}-v2.jpg`, range: { offset: 0, length: 6 } });
+
+    const og416 = await worker.fetch(new Request(`https://prismwalls.com/og/${code}.jpg`, { headers: { range: 'bytes=200-' } }), ogEnv, ctx);
+    assert.equal(og416.status, 416);
+    assert.equal(og416.headers.get('content-range'), `bytes */${payload.byteLength}`);
+
+    // /api/links/:code edgeCache skips KV on warm hit and serves 304 on ETag match
+    kvGets = 0;
+    const linkFirst = await worker.fetch(new Request(`https://prismwalls.com/api/links/${code}`), ogEnv, ctx);
+    assert.equal(linkFirst.status, 200);
+    const linkEtag = linkFirst.headers.get('etag');
+    await linkFirst.text();
+    await Promise.all(waits.splice(0));
+    assert.equal(kvGets, 1);
+
+    const linkWarm = await worker.fetch(new Request(`https://prismwalls.com/api/links/${code}`), ogEnv, ctx);
+    assert.equal(linkWarm.status, 200);
+    await linkWarm.text();
+    assert.equal(kvGets, 1, 'second /api/links/:code read should hit caches.default without reading LINKS_KV');
+
+    const link304 = await worker.fetch(
+      new Request(`https://prismwalls.com/api/links/${code}`, { headers: { 'if-none-match': linkEtag } }),
+      ogEnv,
+      ctx,
+    );
+    assert.equal(link304.status, 304);
+    assert.equal(kvGets, 1);
+  } finally {
+    if (hadCaches) globalThis.caches = originalCaches;
+    else delete globalThis.caches;
   }
 });

@@ -93,6 +93,7 @@ class _GatedTrendingFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     if (!pointerStarted.isCompleted) pointerStarted.complete();
     await releasePointer.future;

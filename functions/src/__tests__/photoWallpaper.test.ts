@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import type {TestContext} from "node:test";
 import test from "node:test";
 import * as admin from "firebase-admin";
@@ -11,13 +12,16 @@ import {
   failPhotoJob,
   finishImage,
   isPhotoSafe,
+  MAX_PHOTO_INPUT_BYTES,
   normalizePhoto,
   PHOTO_JOBS,
   STALE_RUNNING_MS,
   photoDeps,
   PhotoJob,
   PhotoJobResult,
+  photoStagingKey,
   planPhotoJob,
+  requestPhotoUploadUrl,
   sweepStalePhotoJobsOnce,
   PHOTO_FAL_CLEANUP,
   PHOTO_JOB_CLOSURES,
@@ -595,6 +599,218 @@ test("a stale running job is refunded when its requestId is replayed", async (t)
   assert.equal(result.refunded, true);
   assert.equal(store.get("usersv2/u1")?.coins, 200);
   assert.equal(deps.fal().length, 0);
+});
+
+const sha256Hex = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const requestUpload = (data: Record<string, unknown>, auth: unknown = USER) =>
+  requestPhotoUploadUrl.run({auth, data} as unknown as Parameters<typeof requestPhotoUploadUrl.run>[0]);
+
+function mockStaging(t: TestContext) {
+  const bucket = new Map<string, Buffer>();
+  const presignedKeys: string[] = [];
+  const deletedKeys: string[] = [];
+  t.mock.method(photoDeps, "presignStagingPut", ({key}: {key: string}) => {
+    presignedKeys.push(key);
+    return `https://r2.test/private/${key}?X-Amz-Signature=deadbeef`;
+  });
+  t.mock.method(photoDeps, "getStaging", async (key: string) => bucket.get(key) ?? null);
+  t.mock.method(photoDeps, "deleteStaging", async (key: string) => {
+    deletedKeys.push(key);
+    bucket.delete(key);
+  });
+  return {bucket, presignedKeys, deletedKeys};
+}
+
+test("requestPhotoUploadUrl requires auth, validates inputs, and scopes staging keys to the caller uid", async (t) => {
+  const store = installFakeDb(t, {"usersv2/u1": {coins: 200}});
+  const staging = mockStaging(t);
+  const digest = sha256Hex(Buffer.from("sample"));
+
+  await assert.rejects(() => requestUpload({contentType: "image/jpeg", contentLength: 1024, sha256: digest}, null),
+    {code: "unauthenticated"});
+  for (const [name, badData] of [
+    ["unsupported contentType", {contentType: "image/gif", contentLength: 1024, sha256: digest}],
+    ["zero length", {contentType: "image/jpeg", contentLength: 0, sha256: digest}],
+    ["oversized", {contentType: "image/jpeg", contentLength: MAX_PHOTO_INPUT_BYTES + 1, sha256: digest}],
+    ["bad sha256", {contentType: "image/jpeg", contentLength: 1024, sha256: "not-hex"}],
+  ] as const) {
+    await assert.rejects(() => requestUpload(badData), {code: "invalid-argument"}, name);
+  }
+  assert.equal(staging.presignedKeys.length, 0);
+
+  const grant = await requestUpload({contentType: "image/jpeg", contentLength: 2048, sha256: digest});
+  assert.equal(grant.method, "PUT");
+  assert.equal(grant.maxBytes, MAX_PHOTO_INPUT_BYTES);
+  assert.deepEqual(grant.requiredHeaders, {
+    "content-length": "2048",
+    "content-type": "image/jpeg",
+    "x-amz-content-sha256": digest,
+  });
+  assert.match(grant.uploadId, /^[a-f0-9]{32}$/);
+  assert.equal(staging.presignedKeys[0], photoStagingKey("u1", grant.uploadId, "jpg"));
+  assert.ok(grant.uploadUrl.includes(`photo-staging/u1/${grant.uploadId}.jpg`));
+
+  store.set("creatorDeletionState/u1", {closed: true});
+  await assert.rejects(() => requestUpload({contentType: "image/jpeg", contentLength: 1024, sha256: digest}),
+    {code: "failed-precondition"});
+});
+
+test("requestPhotoUploadUrl signs a real R2 SigV4 PUT URL for photo-staging/{uid}/{uploadId}.{ext}", async (t) => {
+  installFakeDb(t, {"usersv2/u1": {coins: 200}});
+  const prevEnv = {
+    R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID,
+    R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
+    R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY,
+    R2_PRIVATE_BUCKET: process.env.R2_PRIVATE_BUCKET,
+    R2_PREVIEW_BUCKET: process.env.R2_PREVIEW_BUCKET,
+    R2_PREVIEW_BASE_URL: process.env.R2_PREVIEW_BASE_URL,
+  };
+  process.env.R2_ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
+  process.env.R2_ACCESS_KEY_ID = "access-key";
+  process.env.R2_SECRET_ACCESS_KEY = "secret-key";
+  process.env.R2_PRIVATE_BUCKET = "prism-private";
+  process.env.R2_PREVIEW_BUCKET = "prism-preview";
+  process.env.R2_PREVIEW_BASE_URL = "https://cdn.example.com";
+  t.after(() => {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+  const digest = sha256Hex(Buffer.from("jpeg-bytes"));
+  const grant = await requestUpload({contentType: "image/webp", contentLength: 4096, sha256: digest});
+  const parsed = new URL(grant.uploadUrl);
+  assert.equal(parsed.hostname, "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com");
+  assert.equal(parsed.pathname, `/prism-private/photo-staging/u1/${grant.uploadId}.webp`);
+  assert.equal(parsed.searchParams.get("X-Amz-Algorithm"), "AWS4-HMAC-SHA256");
+  assert.equal(parsed.searchParams.get("X-Amz-SignedHeaders"), "content-length;content-type;host;x-amz-content-sha256");
+});
+
+test("requestPhotoUploadUrl enforces daily user and global caps and reports unconfigured storage", async (t) => {
+  const store = installFakeDb(t, {"usersv2/u1": {coins: 200}, "photoJobDaily/u1": {day: today(), count: 10}});
+  mockStaging(t);
+  const digest = sha256Hex(Buffer.from("sample"));
+  await assert.rejects(() => requestUpload({contentType: "image/jpeg", contentLength: 1024, sha256: digest}),
+    {code: "resource-exhausted", message: "daily_limit"});
+
+  store.delete("photoJobDaily/u1");
+  store.set(`photoJobBudget/${today()}`, {day: today(), count: 400});
+  await assert.rejects(() => requestUpload({contentType: "image/jpeg", contentLength: 1024, sha256: digest}),
+    {code: "resource-exhausted", message: "busy"});
+
+  store.delete(`photoJobBudget/${today()}`);
+  t.mock.method(photoDeps, "presignStagingPut", () => {
+    throw new Error("R2 storage is not configured");
+  });
+  await assert.rejects(() => requestUpload({contentType: "image/jpeg", contentLength: 1024, sha256: digest}),
+    {code: "failed-precondition", message: "storage_unconfigured"});
+});
+
+test("createPhotoWallpaper reads staged uploadId from owner-scoped R2 key, strips EXIF, deletes staging, and replays cleanly",
+  async (t) => {
+    const store = installFakeDb(t, {"usersv2/u1": {coins: 200}, "usersv2/u2": {coins: 200}});
+    const deps = mockDeps(t);
+    const staging = mockStaging(t);
+    const withExif = await sharp({create: {width: 1080, height: 810, channels: 3, background: BLUE}})
+      .withExif({IFD0: {Copyright: "private-exif"}}).jpeg().toBuffer();
+    const grant = await requestUpload({
+      contentType: "image/jpeg", contentLength: withExif.length, sha256: sha256Hex(withExif),
+    });
+    const key = photoStagingKey("u1", grant.uploadId, "jpg");
+    staging.bucket.set(key, withExif);
+
+    // Another account cannot read or delete u1's staged upload.
+    await assert.rejects(() => run({
+      requestId: "req-00000099", mode: "extend", target: "phone", targetWidth: 1080, targetHeight: 2340,
+      uploadId: grant.uploadId,
+    }, {uid: "u2", token: {firebase: {sign_in_provider: "google.com"}}}),
+    {code: "failed-precondition", message: "staged_photo_missing"});
+    assert.equal(staging.bucket.has(key), true);
+
+    const result = await run({
+      requestId: "req-00000001", mode: "extend", target: "phone", targetWidth: 1080, targetHeight: 2340,
+      placement: {left: 0, top: 765, width: 1080, height: 810}, uploadId: grant.uploadId,
+    }) as Succeeded;
+    assert.equal(result.state, "succeeded");
+    assert.equal(result.imageUrl, OUT_URL);
+    assert.equal(store.get("usersv2/u1")?.coins, 125);
+    assert.equal(staging.bucket.has(key), false);
+    assert.deepEqual(staging.deletedKeys, [key]);
+    assert.equal(deps.fal().length, 1);
+    const sentB64 = String(deps.fal()[0].body.image_url).split(",")[1];
+    assert.equal(Buffer.from(sentB64, "base64").includes("private-exif"), false);
+
+    // Replay after staging object was deleted returns the exact stored outcome without charging again.
+    const replay = await run({
+      requestId: "req-00000001", mode: "extend", target: "phone", targetWidth: 1080, targetHeight: 2340,
+      placement: {left: 0, top: 765, width: 1080, height: 810}, uploadId: grant.uploadId,
+    }) as Succeeded;
+    assert.deepEqual(replay, {...result, balance: 125});
+    assert.equal(deps.fal().length, 1);
+    assert.equal(store.get("usersv2/u1")?.coins, 125);
+  });
+
+test("createPhotoWallpaper supports staged PNG, rejects ambiguous/invalid uploadId, and cleans up staging on rejection",
+  async (t) => {
+    const store = installFakeDb(t, {"usersv2/u1": {coins: 200}});
+    mockDeps(t);
+    const staging = mockStaging(t);
+
+    await assert.rejects(() => run({
+      requestId: "req-00000011", mode: "extend", target: "phone", targetWidth: 1080, targetHeight: 2340,
+    }), {code: "invalid-argument"});
+    await assert.rejects(async () => run({
+      ...await extendData({requestId: "req-00000012"}), uploadId: "0123456789abcdef0123456789abcdef",
+    }), {code: "invalid-argument"});
+    await assert.rejects(() => run({
+      requestId: "req-00000013", mode: "extend", target: "phone", targetWidth: 1080, targetHeight: 2340,
+      uploadId: "../escape/path/123456",
+    }), {code: "invalid-argument"});
+
+    // Corrupt staged bytes are deleted on failure.
+    const badId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const badKey = photoStagingKey("u1", badId, "jpg");
+    staging.bucket.set(badKey, Buffer.from("not-an-image"));
+    await assert.rejects(() => run({
+      requestId: "req-00000014", mode: "extend", target: "phone", targetWidth: 1080, targetHeight: 2340,
+      uploadId: badId,
+    }), {code: "invalid-argument"});
+    assert.equal(staging.bucket.has(badKey), false);
+
+    // Valid staged PNG is found under .png and cleaned up after restyle succeeds.
+    const png = await sharp({create: {width: 540, height: 1170, channels: 3, background: BLUE}}).png().toBuffer();
+    const grant = await requestUpload({contentType: "image/png", contentLength: png.length, sha256: sha256Hex(png)});
+    const pngKey = photoStagingKey("u1", grant.uploadId, "png");
+    staging.bucket.set(pngKey, png);
+    const result = await run({
+      requestId: "req-00000015", mode: "restyle", target: "phone", targetWidth: 1080, targetHeight: 2340,
+      styleId: "anime", uploadId: grant.uploadId,
+    }) as Succeeded;
+    assert.equal(result.state, "succeeded");
+    assert.equal(staging.bucket.has(pngKey), false);
+    assert.equal(store.get("usersv2/u1")?.coins, 125);
+  });
+
+test("finishImage uses mozjpeg Q88 to significantly reduce output size while preserving exact dimensions", async () => {
+  // Synthetic noisy gradient approximating real photographic frequency content.
+  const width = 1080;
+  const height = 2340;
+  const pixels = Buffer.alloc(width * height * 3);
+  let seed = 1337;
+  for (let i = 0; i < pixels.length; i += 3) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const y = Math.floor(i / (width * 3));
+    pixels[i] = (Math.floor((y / height) * 180) + (seed & 31)) & 255;
+    pixels[i + 1] = (Math.floor((y / height) * 120) + ((seed >>> 8) & 31)) & 255;
+    pixels[i + 2] = (80 + ((seed >>> 16) & 31)) & 255;
+  }
+  const source = await sharp(pixels, {raw: {width, height, channels: 3}}).png().toBuffer();
+  const baselineQ92 = await sharp(source).jpeg({quality: 92}).toBuffer();
+  const finished = await finishImage(source, {width, height}, false);
+  assert.deepEqual(await sizeOf(finished), {width, height});
+  assert.equal((await sharp(finished).metadata()).exif, undefined);
+  assert.ok(finished.length < baselineQ92.length * 0.75,
+    `expected mozjpeg Q88 (${finished.length}) to be at least 25% smaller than Q92 (${baselineQ92.length})`);
 });
 
 test("the sweeper refunds only the stale running job, and a second sweep does nothing", async (t) => {

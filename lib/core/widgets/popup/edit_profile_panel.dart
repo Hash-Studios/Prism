@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
@@ -32,10 +31,11 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as path;
 
-/// `<uid>_<epochMs>_<basename>`: unique per user and per upload, so one upload never overwrites another.
+/// `profile_<uid>_<epochMs>_<basename>`: unique per user and per upload, and matches `isProfileAssetPath` for direct
+/// presigned R2 uploads (`requestOwnedUploadUrl` with `purpose: 'profile'`).
 @visibleForTesting
 String uploadFileName(String uid, String basename, {int? epochMs}) =>
-    '${uid}_${epochMs ?? DateTime.now().millisecondsSinceEpoch}_$basename';
+    'profile_${uid}_${epochMs ?? DateTime.now().millisecondsSinceEpoch}_$basename';
 
 /// Encodes and uploads a profile avatar or cover as EXIF-stripped WebP under a unique path with `purpose: 'profile'`.
 @visibleForTesting
@@ -53,14 +53,18 @@ Future<String> uploadProfileImage({
   final String rawBasename = path.basename(file.path);
   final String basename = encoded.format == CompressFormat.webp ? webpUploadBasename(rawBasename) : rawBasename;
   final String fileName = uploadFileName(ownerId, basename, epochMs: epochMs);
-  final GitHubContent value = await (githubApi ?? GitHubContentApi()).putFile(
+  final GitHubContent value = await (githubApi ?? GitHubContentApi()).putBinaryFile(
     repo: Env.normalize(Env.ghRepoWalls),
     message: fileName,
-    contentBase64: base64Encode(encoded.bytes),
+    bytes: encoded.bytes,
     path: fileName,
     purpose: 'profile',
   );
-  return value.downloadUrl!;
+  final String? downloadUrl = value.downloadUrl;
+  if (downloadUrl == null || downloadUrl.isEmpty) {
+    throw StateError('The profile upload returned no download URL.');
+  }
+  return downloadUrl;
 }
 
 /// The photo on the signed-in Firebase user. Google sign-in keeps it equal to the Google account photo.

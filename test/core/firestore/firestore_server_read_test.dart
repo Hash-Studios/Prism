@@ -266,6 +266,39 @@ void main() {
       },
     );
 
+    test('a server document read that overlaps a write cannot restore stale memory data', () async {
+      final oldSnap = _MockDocSnapshot();
+      when(() => oldSnap.exists).thenReturn(true);
+      when(() => oldSnap.id).thenReturn('item-1');
+      when(() => oldSnap.data()).thenReturn(<String, Object?>{'v': 'old'});
+      final newSnap = _MockDocSnapshot();
+      when(() => newSnap.exists).thenReturn(true);
+      when(() => newSnap.id).thenReturn('item-1');
+      when(() => newSnap.data()).thenReturn(<String, Object?>{'v': 'new'});
+      final server = Completer<DocumentSnapshot<Map<String, Object?>>>();
+      when(() => doc.get(const GetOptions(source: Source.server))).thenAnswer((_) => server.future);
+      when(() => doc.get()).thenAnswer((_) async => newSnap);
+      const update = <String, Object?>{'v': 'new'};
+      when(() => doc.update(update)).thenAnswer((_) async {});
+
+      final pending = client.getFromServer<String>('items', 'item-1', (d, _) => d['v'] as String, sourceTag: 'server');
+      await pumpEventQueue();
+      await client.updateDoc('items', 'item-1', update, sourceTag: 'write');
+      server.complete(oldSnap);
+      expect(await pending, 'old');
+
+      expect(
+        await client.getById<String>(
+          'items',
+          'item-1',
+          (d, _) => d['v'] as String,
+          sourceTag: 'after.write',
+          cacheWindow: const Duration(minutes: 1),
+        ),
+        'new',
+      );
+    });
+
     test('unary reads time out cleanly and do not leak late server errors', () async {
       final Completer<DocumentSnapshot<Map<String, dynamic>>> pending =
           Completer<DocumentSnapshot<Map<String, dynamic>>>();

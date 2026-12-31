@@ -111,6 +111,7 @@ class _FakeRepo implements PublicProfileRepository {
     required String profileUid,
     required UserRelationKind kind,
     RelationCursor? cursor,
+    bool refresh = false,
   }) async => Result.success(RelationPage(users: _summaries, next: null));
 
   @override

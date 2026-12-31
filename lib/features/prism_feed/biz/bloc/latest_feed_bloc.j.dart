@@ -16,8 +16,14 @@ class LatestFeedBloc extends PagedFeedBloc {
   final PrismWallpaperRepository _repository;
 
   @override
-  Future<Result<PersonalizedFeedPage>> loadPage(int page) async {
-    final result = await _repository.fetchFeed(refresh: page == 1);
+  Future<Result<PersonalizedFeedPage>> loadPage(int page) => _loadPage(refresh: page == 1);
+
+  @override
+  Future<Result<PersonalizedFeedPage>> loadFirstPage({required bool forceRefresh, required bool allowSavedFallback}) =>
+      _loadPage(refresh: true, allowSavedFallback: allowSavedFallback);
+
+  Future<Result<PersonalizedFeedPage>> _loadPage({required bool refresh, bool allowSavedFallback = true}) async {
+    final result = await _repository.fetchFeed(refresh: refresh, allowSavedFallback: allowSavedFallback);
     if (result.isFailure) {
       return Result.error(result.failure!);
     }

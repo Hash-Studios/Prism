@@ -506,9 +506,9 @@ void main() {
     expect(getIt<SettingsLocalDataSource>().get<String>('pendingAiRefunds', defaultValue: ''), isEmpty);
   });
 
-  test('a stored refund older than the 10 minute server window is dropped without a call', () async {
+  test('a stored AI refund older than the 24 hour server window is dropped without a call', () async {
     final settings = getIt<SettingsLocalDataSource>();
-    final old = DateTime.now().subtract(const Duration(minutes: 11)).millisecondsSinceEpoch;
+    final old = DateTime.now().subtract(const Duration(hours: 24, minutes: 1)).millisecondsSinceEpoch;
     await settings.set(
       'pendingAiRefunds',
       '[{"userId":"${app_state.prismUser.id}","transactionId":"old-tx","atMs":$old}]',

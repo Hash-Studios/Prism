@@ -14,8 +14,22 @@ import {falKey} from "./wallDepth";
 export type PhotoJobMode = "extend" | "upscale" | "restyle";
 export type PhotoJobTarget = "phone" | "desktop";
 export type PhotoJobFailure = "unsafe_input" | "unsafe_output" | "provider_error" | "storage_error" | "timeout";
+export type PhotoStagingExt = "jpg" | "png" | "webp";
 type Size = {width: number; height: number};
 type Placement = {left: number; top: number; width: number; height: number};
+
+export type RequestPhotoUploadUrlResponse = {
+  uploadId: string;
+  uploadUrl: string;
+  method: "PUT";
+  requiredHeaders: {
+    "content-length": string;
+    "content-type": string;
+    "x-amz-content-sha256": string;
+  };
+  expiresAt: number;
+  maxBytes: number;
+};
 
 /** One photo job, as stored in `photoJobs/{jobId}`. The input photo is never stored. */
 export interface PhotoJob {
@@ -60,6 +74,22 @@ export const PHOTO_FAL_CLEANUP = "photoFalCleanup";
 export const MAX_PHOTO_JOBS_PER_USER_PER_DAY = 10;
 export const MAX_PHOTO_JOBS_PER_DAY = 400;
 export const MAX_PHOTO_INPUT_BYTES = 6 * 1024 * 1024;
+/**
+ * Presigned PUT TTL for owner-scoped photo staging (`photo-staging/{uid}/{uploadId}.{ext}`) in the private R2 bucket.
+ * `createPhotoWallpaper` deletes each staged object as soon as it reads it; configure a 1-day R2 lifecycle rule on
+ * `photo-staging/` to clean up client-abandoned PUTs.
+ */
+export const PHOTO_STAGING_TTL_MS = 5 * 60_000;
+export const PHOTO_STAGING_PREFIX = "photo-staging";
+const PHOTO_STAGING_EXTS: readonly PhotoStagingExt[] = ["jpg", "png", "webp"];
+const PHOTO_UPLOAD_CONTENT_TYPES: ReadonlyMap<string, PhotoStagingExt> = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+]);
+const SAFE_UID = /^[A-Za-z0-9_-]{1,128}$/;
+const UPLOAD_ID = /^[A-Za-z0-9_-]{16,64}$/;
+const SHA256_HEX = /^[a-f0-9]{64}$/;
 export const PHOTO_MODELS: Record<PhotoJobMode, string> = {
   extend: "fal-ai/bria/expand",
   upscale: "fal-ai/seedvr/upscale/image",
@@ -106,6 +136,13 @@ export interface PhotoDeps {
   /** Stores a public, immutable JPEG under an unguessable key and returns its URL. */
   store(jpeg: Buffer, key: string): Promise<{url: string; key: string}>;
   remove(key: string): Promise<void>;
+  /** Creates a presigned PUT URL for an owner-scoped staging object in the private R2 bucket. */
+  presignStagingPut(input: {key: string; expiresAt: Date; contentLength: number; contentType: string;
+    sha256: string}): string;
+  /** Reads a staged photo from the private R2 bucket, or null when missing. */
+  getStaging(key: string): Promise<Buffer | null>;
+  /** Deletes a staged photo from the private R2 bucket (a missing object is a no-op). */
+  deleteStaging(key: string): Promise<void>;
 }
 
 export const photoDeps: PhotoDeps = {
@@ -129,7 +166,28 @@ export const photoDeps: PhotoDeps = {
   async remove(key) {
     await new R2Storage().delete("preview", key);
   },
+  presignStagingPut({key, expiresAt, contentLength, contentType, sha256}) {
+    return new R2Storage().presignPut({
+      kind: "private",
+      object: key,
+      expiresAt,
+      contentLength,
+      contentType,
+      sha256,
+    });
+  },
+  async getStaging(key) {
+    const result = await new R2Storage().getWithMeta("private", key);
+    return result ? result.bytes : null;
+  },
+  async deleteStaging(key) {
+    await new R2Storage().delete("private", key);
+  },
 };
+
+export function photoStagingKey(uid: string, uploadId: string, ext: PhotoStagingExt): string {
+  return `${PHOTO_STAGING_PREFIX}/${uid}/${uploadId}.${ext}`;
+}
 
 /** The shape and size checks the app makes before it offers a job. The app planner must give the same answer. */
 export function planPhotoJob(photo: Size, target: Size): PhotoJobMode | "fits" {
@@ -195,13 +253,10 @@ export function parseStyleId(mode: PhotoJobMode, raw: unknown): string | undefin
   return raw;
 }
 
-/** Decodes the photo, turns it upright and writes a new JPEG. The new JPEG has no EXIF, GPS or other metadata. */
-export async function normalizePhoto(raw: unknown): Promise<{jpeg: Buffer; size: Size}> {
-  if (typeof raw !== "string" || raw.length === 0 || raw.length % 4 !== 0 || !BASE64.test(raw)) {
-    throw bad("image must be a base64 JPEG or PNG.");
-  }
-  if (raw.length > Math.ceil(MAX_PHOTO_INPUT_BYTES / 3) * 4) throw bad("image is too large.");
-  const bytes = Buffer.from(raw, "base64");
+/** Decodes raw photo bytes, turns them upright and writes a new JPEG with no EXIF, GPS or other metadata. */
+export async function normalizePhotoBuffer(bytes: Buffer): Promise<{jpeg: Buffer; size: Size}> {
+  if (bytes.length === 0) throw bad("image must not be empty.");
+  if (bytes.length > MAX_PHOTO_INPUT_BYTES) throw bad("image is too large.");
   const sharp = (await import("sharp")).default;
   let jpeg: Buffer;
   let info: OutputInfo;
@@ -217,6 +272,15 @@ export async function normalizePhoto(raw: unknown): Promise<{jpeg: Buffer; size:
     throw bad(`image sides must be ${INPUT_MIN_EDGE} to ${INPUT_MAX_EDGE} px.`);
   }
   return {jpeg, size: {width: info.width, height: info.height}};
+}
+
+/** Decodes a base64 photo, turns it upright and writes a new JPEG. The new JPEG has no EXIF, GPS or other metadata. */
+export async function normalizePhoto(raw: unknown): Promise<{jpeg: Buffer; size: Size}> {
+  if (typeof raw !== "string" || raw.length === 0 || raw.length % 4 !== 0 || !BASE64.test(raw)) {
+    throw bad("image must be a base64 JPEG or PNG.");
+  }
+  if (raw.length > Math.ceil(MAX_PHOTO_INPUT_BYTES / 3) * 4) throw bad("image is too large.");
+  return normalizePhotoBuffer(Buffer.from(raw, "base64"));
 }
 
 export function restylePrompt(styleId: string): string {
@@ -378,7 +442,7 @@ export async function finishImage(bytes: Buffer, size: Size, watermark: boolean)
     .resize(size.width, size.height, {fit: "cover", position: "centre"}).toBuffer();
   const image = sharp(exact);
   if (watermark) image.composite(await watermarkLayers(size.width, size.height));
-  return image.jpeg({quality: 92}).toBuffer();
+  return image.jpeg({quality: 88, mozjpeg: true}).toBuffer();
 }
 
 function jobResult(jobId: string, job: PhotoJob): PhotoJobResult {
@@ -590,11 +654,115 @@ async function withBalance<T extends object>(uid: string, result: T): Promise<T 
   }
 }
 
+async function readStagedPhoto(uid: string, uploadId: string, deps: PhotoDeps = photoDeps):
+  Promise<{bytes: Buffer; key: string} | null> {
+  for (const ext of PHOTO_STAGING_EXTS) {
+    const key = photoStagingKey(uid, uploadId, ext);
+    const bytes = await deps.getStaging(key);
+    if (bytes !== null) return {bytes, key};
+  }
+  return null;
+}
+
+async function checkExistingJob(uid: string, requestId: string): Promise<PhotoJob | null> {
+  const jobRef = db.collection(PHOTO_JOBS).doc(`pj_${uid}_${requestId}`);
+  const userRef = db.collection("usersv2").doc(uid);
+  const deletionRef = db.collection("creatorDeletionState").doc(uid);
+  const [jobSnap, user, deletion] = await db.getAll(jobRef, userRef, deletionRef);
+  if (deletion.data()?.closed === true || user.data()?.deleted === true) {
+    throw new HttpsError("failed-precondition", "Account deletion is in progress.");
+  }
+  if (!jobSnap.exists) return null;
+  const job = jobSnap.data() as PhotoJob;
+  if (job.userId !== uid) throw new HttpsError("permission-denied", "This job belongs to another account.");
+  if (job.state === "closed") throw new HttpsError("failed-precondition", "request_closed");
+  if (job.state === "running" && Date.now() - job.startedAt.toMillis() < STALE_RUNNING_MS) {
+    throw new HttpsError("aborted", "in_progress");
+  }
+  return job;
+}
+
 /**
- * Photo to wallpaper. Charges the coins, runs Extend or Upscale on the photo, checks the photo and the result with
- * SafeSearch, and stores the result. Most failures after the charge return the coins. The same requestId replays the
- * stored outcome while the account is active and never charges twice. The photo is held only in memory and sent to
- * fal inline. Account deletion closes the UID barrier; jobs that fail after that point do not refund.
+ * Issues a short-lived presigned R2 PUT URL scoped to `photo-staging/{uid}/{uploadId}.{ext}` so the client can upload
+ * raw binary photo bytes directly instead of base64-encoding them through the callable JSON body.
+ */
+export const requestPhotoUploadUrl = onCall({
+  region: CALLABLE_REGIONS,
+  cors: true,
+  timeoutSeconds: 30,
+  secrets: r2Secrets,
+}, async (request): Promise<RequestPhotoUploadUrlResponse> => {
+  const uid = request.auth?.uid;
+  if (!uid) {
+    throw new HttpsError("unauthenticated", "Sign in to make a wallpaper from a photo.");
+  }
+  if (!SAFE_UID.test(uid)) throw bad("Account id is invalid.");
+  const data = (request.data ?? {}) as Record<string, unknown>;
+  const contentType = typeof data.contentType === "string" ? data.contentType.trim().toLowerCase() : "";
+  const ext = PHOTO_UPLOAD_CONTENT_TYPES.get(contentType);
+  if (!ext) throw bad("contentType must be image/jpeg, image/png or image/webp.");
+  const contentLength = data.contentLength;
+  if (typeof contentLength !== "number" || !Number.isSafeInteger(contentLength) ||
+    contentLength < 1 || contentLength > MAX_PHOTO_INPUT_BYTES) {
+    throw bad(`contentLength must be between 1 and ${MAX_PHOTO_INPUT_BYTES} bytes.`);
+  }
+  const sha256 = data.sha256;
+  if (typeof sha256 !== "string" || !SHA256_HEX.test(sha256)) {
+    throw bad("sha256 must be a 64-character lowercase hex digest.");
+  }
+  const day = utcDateString();
+  const [user, daily, budget, deletion] = await db.getAll(
+    db.collection("usersv2").doc(uid),
+    db.collection(PHOTO_JOB_DAILY).doc(uid),
+    db.collection(PHOTO_JOB_BUDGET).doc(day),
+    db.collection("creatorDeletionState").doc(uid),
+  );
+  if (deletion.data()?.closed === true || user.data()?.deleted === true) {
+    throw new HttpsError("failed-precondition", "Account deletion is in progress.");
+  }
+  if (!user.exists) throw new HttpsError("not-found", "User profile was not found.");
+  if (readDailyCount(daily, day) >= MAX_PHOTO_JOBS_PER_USER_PER_DAY) {
+    throw new HttpsError("resource-exhausted", "daily_limit", {limit: MAX_PHOTO_JOBS_PER_USER_PER_DAY});
+  }
+  if (readDailyCount(budget, day) >= MAX_PHOTO_JOBS_PER_DAY) {
+    throw new HttpsError("resource-exhausted", "busy");
+  }
+  const nowMs = Date.now();
+  const expiresAt = nowMs + PHOTO_STAGING_TTL_MS;
+  const uploadId = randomBytes(16).toString("hex");
+  const key = photoStagingKey(uid, uploadId, ext);
+  let uploadUrl: string;
+  try {
+    uploadUrl = photoDeps.presignStagingPut({
+      key,
+      expiresAt: new Date(expiresAt),
+      contentLength,
+      contentType,
+      sha256,
+    });
+  } catch {
+    throw new HttpsError("failed-precondition", "storage_unconfigured");
+  }
+  return {
+    uploadId,
+    uploadUrl,
+    method: "PUT",
+    requiredHeaders: {
+      "content-length": String(contentLength),
+      "content-type": contentType,
+      "x-amz-content-sha256": sha256,
+    },
+    expiresAt,
+    maxBytes: MAX_PHOTO_INPUT_BYTES,
+  };
+});
+
+/**
+ * Photo to wallpaper. Charges the coins, runs Extend, Upscale or Restyle on the photo, checks the photo and the result
+ * with SafeSearch, and stores the result. Accepts either a staged `uploadId` from `requestPhotoUploadUrl` (deleted
+ * immediately after reading) or legacy inline base64 `image`. Most failures after the charge return the coins. The same
+ * requestId replays the stored outcome while the account is active and never charges twice. Account deletion closes the
+ * UID barrier; jobs that fail after that point do not refund.
  */
 export const createPhotoWallpaper = onCall({
   region: CALLABLE_REGIONS,
@@ -615,22 +783,70 @@ export const createPhotoWallpaper = onCall({
   const {target, size} = parseTarget(data);
   if (mode !== "extend" && data.placement !== undefined) throw bad(`${mode} takes no placement.`);
   const styleId = parseStyleId(mode, data.styleId);
-  const {jpeg, size: photo} = await normalizePhoto(data.image);
-  // Restyle redraws any photo at the target size, so it has no plan to match.
-  if (mode !== "restyle") {
-    const plan = planPhotoJob(photo, size);
-    if (plan !== mode) throw new HttpsError("failed-precondition", "plan_mismatch", {plan});
-  }
-  const placement = mode === "extend" ? parsePlacement(data.placement, photo, size) : null;
+  const hasUploadId = data.uploadId !== undefined;
+  const hasImage = data.image !== undefined;
+  if (hasUploadId && hasImage) throw bad("provide either image or uploadId, not both.");
+  if (!hasUploadId && !hasImage) throw bad("image or uploadId is required.");
 
   const jobId = `pj_${uid}_${data.requestId}`;
-  const claim = await claimJob(uid, data.requestId, mode, target, size, styleId);
-  if ("replay" in claim) {
-    const job = claim.replay;
-    if (job.state !== "running") return withBalance(uid, jobResult(jobId, job));
-    return withBalance(uid, jobResult(jobId, (await failPhotoJob(jobId, job.startedAt.toMillis(), "timeout")) ?? job));
+  let stagingKeyToDelete: string | null = null;
+  const cleanupStaging = async (): Promise<void> => {
+    if (!stagingKeyToDelete) return;
+    const key = stagingKeyToDelete;
+    stagingKeyToDelete = null;
+    await photoDeps.deleteStaging(key).catch(() => {
+      logger.warn("photoWallpaper: staging delete failed.", {jobId});
+    });
+  };
+
+  try {
+    let jpeg: Buffer;
+    let photo: Size;
+    if (hasUploadId) {
+      if (!SAFE_UID.test(uid)) throw bad("Account id is invalid.");
+      if (typeof data.uploadId !== "string" || !UPLOAD_ID.test(data.uploadId)) {
+        throw bad("uploadId is invalid.");
+      }
+      let staged: {bytes: Buffer; key: string} | null;
+      try {
+        staged = await readStagedPhoto(uid, data.uploadId);
+      } catch {
+        logger.warn("photoWallpaper: staging read failed.", {jobId});
+        throw new HttpsError("unavailable", "Could not read staged photo upload.");
+      }
+      if (!staged) {
+        // On a retry/replay after the first call already consumed and deleted the staging object, return the job outcome.
+        const replay = await checkExistingJob(uid, data.requestId);
+        if (replay) {
+          if (replay.state !== "running") return withBalance(uid, jobResult(jobId, replay));
+          return withBalance(uid, jobResult(jobId, (await failPhotoJob(jobId, replay.startedAt.toMillis(), "timeout")) ?? replay));
+        }
+        throw new HttpsError("failed-precondition", "staged_photo_missing");
+      }
+      stagingKeyToDelete = staged.key;
+      ({jpeg, size: photo} = await normalizePhotoBuffer(staged.bytes));
+    } else {
+      ({jpeg, size: photo} = await normalizePhoto(data.image));
+    }
+
+    // Restyle redraws any photo at the target size, so it has no plan to match.
+    if (mode !== "restyle") {
+      const plan = planPhotoJob(photo, size);
+      if (plan !== mode) throw new HttpsError("failed-precondition", "plan_mismatch", {plan});
+    }
+    const placement = mode === "extend" ? parsePlacement(data.placement, photo, size) : null;
+
+    const claim = await claimJob(uid, data.requestId, mode, target, size, styleId);
+    await cleanupStaging();
+    if ("replay" in claim) {
+      const job = claim.replay;
+      if (job.state !== "running") return withBalance(uid, jobResult(jobId, job));
+      return withBalance(uid, jobResult(jobId, (await failPhotoJob(jobId, job.startedAt.toMillis(), "timeout")) ?? job));
+    }
+    return withBalance(uid, await runPhotoJob(jobId, claim.job, jpeg, photo, placement, claim.isPro));
+  } finally {
+    await cleanupStaging();
   }
-  return withBalance(uid, await runPhotoJob(jobId, claim.job, jpeg, photo, placement, claim.isPro));
 });
 
 async function sweepCleanupQueue(field: "cleanupPending" | "falCleanupPending", nowMs: number): Promise<void> {

@@ -104,6 +104,7 @@ class _SequencedFirestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => null;
 }
 
@@ -337,7 +338,18 @@ void main() {
           ..firstFreshStarted = Completer<void>();
         final env = _buildRepository(
           firestore: firestore,
-          cached: _snapshot(<FeedItemEntity>[_item('saved-1'), _item('saved-2'), _item('saved-3')]),
+          cached: FeedSnapshot(
+            cachedAtUtc: DateTime.now().toUtc().subtract(const Duration(hours: 3)),
+            ttlHours: 2,
+            payload: <String, Object?>{
+              'filters': '100.100',
+              'items': <FeedItemEntity>[
+                _item('saved-1'),
+                _item('saved-2'),
+                _item('saved-3'),
+              ].map(encodeFeedItem).toList(),
+            },
+          ),
         );
         final bloc =
             PersonalizedFeedBloc(

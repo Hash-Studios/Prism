@@ -42,7 +42,7 @@ class WotdArchiveBloc extends Bloc<WotdArchiveEvent, WotdArchiveState> {
       emit(state.copyWith(status: LoadStatus.loading, failure: null));
     }
     final Stopwatch stopwatch = Stopwatch()..start();
-    final result = await _fetchWotdArchiveUseCase(const NoParams());
+    final result = await _fetchWotdArchiveUseCase(const NoParams(), forceRefresh: !allowCache);
     final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     if (requestId != _latestRequestId) return;
     final String sourceContext = allowCache ? 'wotd_archive_initial' : 'wotd_archive_refresh';

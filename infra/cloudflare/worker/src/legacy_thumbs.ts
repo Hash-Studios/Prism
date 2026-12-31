@@ -2,7 +2,10 @@
 // raw.githubusercontent.com, so the app can load the same thumbnail through prismwalls.com instead. Only `thumb_` files
 // of the configured repo pass: never originals, never another URL, and never the request's or GitHub's headers.
 
-import { computeWeakEtag, edgeCache, etagMatches, notModifiedResponse } from './http_cache';
+import {
+  applyByteRangeToBytes, applyByteRangeToResponse, computeWeakEtag, edgeCache, etagMatches, notModifiedResponse,
+  sniffImageContentType,
+} from './http_cache';
 
 export interface LegacyThumbEnv {
   GH_USERNAME?: string;
@@ -55,23 +58,26 @@ export async function handleLegacyThumbRequest(
       await hit.body?.cancel();
       return notModifiedResponse(responseHeaders);
     }
-    if (head) await hit.body?.cancel();
-    return new Response(head ? null : hit.body, { status: 200, headers: responseHeaders });
+    if (head) {
+      await hit.body?.cancel();
+      return new Response(null, { status: 200, headers: responseHeaders });
+    }
+    return applyByteRangeToResponse(new Response(hit.body, { status: 200, headers: responseHeaders }), request, request.method);
   }
 
   const thumb = await fetchThumb(`${UPSTREAM}/${repoPath}`);
   if (typeof thumb === 'number') return failure(request, thumb);
   const length = `${thumb.bytes.byteLength}`;
   const etag = await computeWeakEtag(thumb.bytes);
+  const fullResponse = image(thumb.bytes, thumb.type, length, etag);
   if (cache) {
-    ctx.waitUntil(cache.put(cacheKey, image(thumb.bytes, thumb.type, length, etag))
+    ctx.waitUntil(cache.put(cacheKey, fullResponse.clone())
       .catch((error) => console.warn('[legacy-thumbs] cache_put_failed', `${error}`)));
   }
-  const response = image(head ? null : thumb.bytes, thumb.type, length, etag);
   if (etagMatches(request.headers.get('if-none-match'), etag)) {
-    return notModifiedResponse(response.headers);
+    return notModifiedResponse(fullResponse.headers);
   }
-  return response;
+  return applyByteRangeToBytes(thumb.bytes, request, fullResponse.headers, request.method);
 }
 
 function thumbPath(rest: string): string | null {
@@ -106,7 +112,7 @@ async function fetchThumb(target: string): Promise<{ bytes: Uint8Array; type: st
       return 502;
     }
     const bytes = await readBounded(upstream.body, signal);
-    const type = bytes == null ? null : imageType(bytes);
+    const type = bytes == null ? null : sniffImageContentType(bytes);
     if (bytes == null || type == null) {
       console.warn('[legacy-thumbs] upstream_rejected', { status: upstream.status, type: declared, bytes: bytes?.byteLength });
       return 502;
@@ -150,19 +156,11 @@ async function readBounded(body: ReadableStream<Uint8Array> | null, signal: Abor
   return bytes;
 }
 
-function imageType(bytes: Uint8Array): string | null {
-  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
-  if (ascii(0, 8) === '\x89PNG\r\n\x1a\n') return 'image/png';
-  if (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a') return 'image/gif';
-  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
-  return null;
-}
-
 function image(body: BodyInit | null, type: string, length: string | null, etag: string | null): Response {
   const headers = new Headers({
     'content-type': type,
     'cache-control': CACHE_CONTROL,
+    'accept-ranges': 'bytes',
     'x-content-type-options': 'nosniff',
   });
   if (length) headers.set('content-length', length);

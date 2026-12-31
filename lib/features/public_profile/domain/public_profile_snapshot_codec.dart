@@ -8,8 +8,10 @@ import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/public_profile/domain/entities/public_profile_wall_entity.dart';
 import 'package:Prism/features/public_profile/domain/entities/user_summary_entity.dart';
+import 'package:Prism/features/public_profile/domain/repositories/public_profile_repository.dart';
 
 typedef PublicProfileSnapshotWall = ({WallDocDto doc, String? documentId});
+typedef CachedRelationPageSnapshot = ({RelationPage page, int cachedAtMs, Set<String> blockedUids});
 
 class PublicProfileSnapshotCodec {
   const PublicProfileSnapshotCodec._();
@@ -46,6 +48,70 @@ class PublicProfileSnapshotCodec {
             ),
           )
           .toList(growable: false);
+
+  /// [blockedUids] are the users the viewer blocked at the time. The page leaves them out.
+  static Map<String, Object?> encodeRelationPage(
+    RelationPage page, {
+    required int cachedAtMs,
+    required Set<String> blockedUids,
+  }) {
+    final RelationCursor? next = page.next;
+    final Map<String, Object?> encoded = <String, Object?>{
+      ...encodeSummaries(page.users, hasMore: next != null),
+      'cachedAtMs': cachedAtMs,
+      'blockedUids': blockedUids.toList(growable: false),
+    };
+    if (next != null) {
+      encoded['nextEdgeId'] = next.edgeId;
+      final Object? createdAt = next.createdAt;
+      if (createdAt is int) {
+        encoded['nextCreatedAtKind'] = 'int';
+        encoded['nextCreatedAtValue'] = createdAt;
+      } else if (createdAt is String) {
+        encoded['nextCreatedAtKind'] = 'string';
+        encoded['nextCreatedAtValue'] = createdAt;
+      } else if (createdAt is DateTime) {
+        encoded['nextCreatedAtKind'] = 'date';
+        encoded['nextCreatedAtValue'] = createdAt.toUtc().toIso8601String();
+      } else if (createdAt != null) {
+        final Object? safe = toJsonSafe(createdAt);
+        if (safe is String && DateTime.tryParse(safe) != null) {
+          encoded['nextCreatedAtKind'] = 'date';
+          encoded['nextCreatedAtValue'] = safe;
+        }
+      }
+    }
+    return encoded;
+  }
+
+  static CachedRelationPageSnapshot? decodeRelationPage(Map<String, Object?> record) {
+    try {
+      final List<UserSummaryEntity> users = decodeSummaries(record);
+      final Object? rawCachedAt = record['cachedAtMs'];
+      final int cachedAtMs = rawCachedAt is int ? rawCachedAt : 0;
+      RelationCursor? next;
+      final Object? rawEdgeId = record['nextEdgeId'];
+      if (rawEdgeId is String && rawEdgeId.isNotEmpty) {
+        final Object? kind = record['nextCreatedAtKind'];
+        final Object? value = record['nextCreatedAtValue'];
+        final Object? createdAt = switch (kind) {
+          'int' when value is int => value,
+          'string' when value is String => value,
+          'date' when value is String => DateTime.tryParse(value)?.toUtc(),
+          _ => null,
+        };
+        next = RelationCursor(createdAt: createdAt, edgeId: rawEdgeId);
+      }
+      final Object? rawBlocked = record['blockedUids'];
+      return (
+        page: RelationPage(users: users, next: next),
+        cachedAtMs: cachedAtMs,
+        blockedUids: rawBlocked is List ? rawBlocked.whereType<String>().toSet() : const <String>{},
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   static Map<String, Object?> encodeWalls(Iterable<PublicProfileSnapshotWall> items, {required bool hasMore}) {
     final List<PublicProfileSnapshotWall> walls = items.toList(growable: false);

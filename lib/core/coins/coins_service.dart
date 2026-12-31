@@ -39,6 +39,7 @@ import 'package:Prism/features/ads/domain/entities/rewarded_session.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_charge_mode.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_quality_tier.dart';
 import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
+import 'package:Prism/features/rewards/data/coin_history_repository.dart';
 import 'package:Prism/features/rewards/domain/creator_progress.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -368,6 +369,8 @@ class CoinsService with WidgetsBindingObserver {
   // The first ledger design held one entry under this key. Reads still merge it and the next write removes it.
   static const String _legacyPendingDownloadPrefKey = 'pendingDownloadMarker';
   static const Duration _refundWindow = Duration(minutes: 10);
+  static const Duration _aiRefundWindow = Duration(hours: 24);
+  static const Duration _economyBootstrapTtl = Duration(minutes: 15);
   static const String _spendTransactionPrefix = 'spend_';
   static const String _awardTransactionPrefix = 'award_';
   static const int _maxLabelLength = 60;
@@ -480,6 +483,7 @@ class CoinsService with WidgetsBindingObserver {
   int _xpMutationGeneration = 0;
   int _economyRev = -1;
   int _economyMutationGeneration = 0;
+  int _economySnapshotMutationGeneration = 0;
   int _balanceMutationGeneration = 0;
 
   /// Welcome free saves the signed-in user has used. A price on a button listens to it.
@@ -494,7 +498,7 @@ class CoinsService with WidgetsBindingObserver {
   final ValueNotifier<int> sessionRevisionNotifier = ValueNotifier<int>(0);
   String _observedUtcDay = economyDayKey(DateTime.now());
 
-  /// Current time for UTC day boundaries. Overridden only in tests.
+  /// Current time for day boundaries and bootstrap freshness. Overridden only in tests.
   @visibleForTesting
   DateTime Function() clock = DateTime.now;
   String? _adsTodayDay;
@@ -569,6 +573,7 @@ class CoinsService with WidgetsBindingObserver {
   /// Clears every per-user value at once. Sign-out calls it; the next sign-in loads the new user's state.
   void resetSession() {
     _economySessionGeneration++;
+    _clearBootstrapCoalescing();
     CreatorWallUnlocks.instance.resetSession();
     consumeLastClaim();
     balanceNotifier.value = app_state.prismUser.coins;
@@ -674,12 +679,92 @@ class CoinsService with WidgetsBindingObserver {
     await refreshStreakStatus();
   }
 
-  Future<void> bootstrapForCurrentUser() async {
+  Future<void>? _inFlightBootstrap;
+  String? _inFlightBootstrapUserId;
+  int _inFlightBootstrapGeneration = -1;
+  int _inFlightBootstrapMutationGeneration = -1;
+  String? _lastFreshBootstrapUserId;
+  DateTime? _lastFreshBootstrapAt;
+  int _lastFreshBootstrapMutationGen = -1;
+  int _lastFreshBootstrapBalanceGen = -1;
+  final Map<String, Future<_PrivateEconomyRead>> _inFlightPrivateEconomyReads = <String, Future<_PrivateEconomyRead>>{};
+
+  /// The user of each user doc read in flight, and how many changes came before it.
+  final List<(String, int)> _userDocReads = <(String, int)>[];
+
+  /// Orders the user doc reads by their start, so an older read that ends last does not put its balance back.
+  int _balanceReads = 0;
+  int _appliedBalanceRead = 0;
+
+  void _clearBootstrapCoalescing() {
+    _inFlightBootstrap = null;
+    _inFlightBootstrapUserId = null;
+    _inFlightBootstrapGeneration = -1;
+    _lastFreshBootstrapUserId = null;
+    _lastFreshBootstrapAt = null;
+    _lastFreshBootstrapMutationGen = -1;
+    _lastFreshBootstrapBalanceGen = -1;
+    _inFlightPrivateEconomyReads.clear();
+  }
+
+  bool _isWithinBootstrapTtl(DateTime at) {
+    final Duration age = clock().toUtc().difference(at);
+    return !age.isNegative && age < _economyBootstrapTtl;
+  }
+
+  bool _isFreshBootstrapCache(String userId) {
+    final DateTime? lastAt = _lastFreshBootstrapAt;
+    return _lastFreshBootstrapUserId == userId &&
+        lastAt != null &&
+        _isWithinBootstrapTtl(lastAt) &&
+        _lastFreshBootstrapMutationGen == _economyMutationGeneration &&
+        _lastFreshBootstrapBalanceGen == _balanceMutationGeneration &&
+        economyReadyUserId.value == userId;
+  }
+
+  // A display copy must not replace newer in-memory state while a callable's patch is still being saved.
+  bool _canHydratePrivateSnapshot(EconomySnapshot saved, int readMutationGeneration) =>
+      readMutationGeneration == _economyMutationGeneration &&
+      _economySnapshotMutationGeneration == _economyMutationGeneration &&
+      saved.revision >= _economyRev;
+
+  Future<void> bootstrapForCurrentUser({bool forceRefresh = false}) async {
     final String? userId = await waitForAuthenticatedUserId();
     if (userId == null) return;
     _ensureEconomyUser(userId);
     _watchSessionForSpinWheel();
     final int generation = _economySessionGeneration;
+    if (!forceRefresh && _isFreshBootstrapCache(userId)) {
+      startPendingRetryWatch();
+      await retryPendingRefunds();
+      return;
+    }
+    if (!forceRefresh &&
+        _inFlightBootstrap != null &&
+        _inFlightBootstrapUserId == userId &&
+        _inFlightBootstrapGeneration == generation &&
+        // A run that started before a change drops its private read, so a later caller needs its own run.
+        _inFlightBootstrapMutationGeneration == _economyMutationGeneration) {
+      return _inFlightBootstrap!;
+    }
+    late final Future<void> run;
+    run = _runBootstrapForUser(userId, generation: generation, forceRefresh: forceRefresh).whenComplete(() {
+      if (identical(_inFlightBootstrap, run)) {
+        _inFlightBootstrap = null;
+        _inFlightBootstrapUserId = null;
+        _inFlightBootstrapGeneration = -1;
+      }
+    });
+    if (!forceRefresh) {
+      _inFlightBootstrap = run;
+      _inFlightBootstrapUserId = userId;
+      _inFlightBootstrapGeneration = generation;
+      _inFlightBootstrapMutationGeneration = _economyMutationGeneration;
+    }
+    return run;
+  }
+
+  Future<void> _runBootstrapForUser(String userId, {required int generation, required bool forceRefresh}) async {
     final int mutationGeneration = _economyMutationGeneration;
     final int balanceGeneration = _balanceMutationGeneration;
     final int xpGeneration = _xpMutationGeneration;
@@ -690,34 +775,42 @@ class CoinsService with WidgetsBindingObserver {
     }
     final EconomySnapshot? saved = await _readEconomySnapshot(userId);
     if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
-    if (saved != null && _economyMutationGeneration == mutationGeneration && saved.revision >= _economyRev) {
-      _syncPrivateEconomy(userId, <String, dynamic>{...saved.data, 'rev': saved.revision}, fromCache: true);
+    final bool canHydrate = saved != null && _canHydratePrivateSnapshot(saved, mutationGeneration);
+    final DateTime? syncedAt = saved?.syncedAtUtc;
+    final bool freshPrivateSnapshot =
+        !forceRefresh && canHydrate && syncedAt != null && _isWithinBootstrapTtl(syncedAt);
+    if (canHydrate) {
+      _syncPrivateEconomy(userId, saved.data, fromCache: !freshPrivateSnapshot);
     }
     startPendingRetryWatch();
-    final Future<_PrivateEconomyRead> privateEconomy = _readPrivateEconomy(
-      userId,
-    ).timeout(const Duration(seconds: 8), onTimeout: () => const _PrivateEconomyRead(null));
+    final Future<_PrivateEconomyRead> privateEconomy = freshPrivateSnapshot
+        ? Future<_PrivateEconomyRead>.value(_PrivateEconomyRead(saved.data))
+        : _readPrivateEconomy(
+            userId,
+          ).timeout(const Duration(seconds: 8), onTimeout: () => const _PrivateEconomyRead(null));
     // The server owns coinState defaults now; the rules block writing it from the client,
     // so this only reads and defaults locally/in-memory instead of persisting anything.
-    final Map<String, dynamic>? data = await firestoreClient
-        .getById<Map<String, dynamic>>(
-          FirebaseCollections.usersV2,
-          userId,
-          (value, _) => value,
-          sourceTag: 'coins.bootstrap',
-        )
-        .timeout(const Duration(seconds: 8), onTimeout: () => null);
+    final int balanceRead = ++_balanceReads;
+    final Map<String, dynamic>? data = await _readUserDoc(
+      userId,
+      sourceTag: 'coins.bootstrap',
+    ).timeout(const Duration(seconds: 8), onTimeout: () => null);
     final _PrivateEconomyRead privateRead = await privateEconomy;
     final Map<String, dynamic>? privateData = privateRead.data;
     if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
-    if (privateData != null &&
+    if (!freshPrivateSnapshot &&
+        privateData != null &&
         _economyMutationGeneration == mutationGeneration &&
         parseIntOr(privateData['rev']) >= max(saved?.revision ?? -1, _economyRev)) {
       _syncPrivateEconomy(userId, privateData);
       if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
-      await _persistEconomy(userId, privateData, authoritative: true);
+      if (_economyMutationGeneration == mutationGeneration) {
+        await _persistEconomy(userId, privateData, authoritative: true);
+      }
       if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
-    } else if (privateRead.authoritativeMissing && _economyMutationGeneration == mutationGeneration) {
+    } else if (!freshPrivateSnapshot &&
+        privateRead.authoritativeMissing &&
+        _economyMutationGeneration == mutationGeneration) {
       _resetEconomy(userId, resetXp: false);
       if (rootSnapshot != null) {
         _syncRootProjection(userId, rootSnapshot, syncXp: _xpMutationGeneration == xpGeneration);
@@ -726,14 +819,16 @@ class CoinsService with WidgetsBindingObserver {
       if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
     }
     if (_pendingClaimUserId != userId) consumeLastClaim();
-    final bool hasAuthoritativePrivateState = privateData != null || privateRead.authoritativeMissing;
+    final bool hasAuthoritativePrivateState =
+        freshPrivateSnapshot || privateData != null || privateRead.authoritativeMissing;
     if (data == null) {
       if (_rankRewardsNeedSync || hasUnownedEligibleRankRewards()) {
         await reconcileRankRewards();
       }
       return;
     }
-    if (_balanceMutationGeneration == balanceGeneration) {
+    if (_balanceMutationGeneration == balanceGeneration && balanceRead > _appliedBalanceRead) {
+      _appliedBalanceRead = balanceRead;
       _applyLocalBalance(parseIntOr(data['coins']), delta: 0, authoritative: false);
     }
     if (_economyMutationGeneration == mutationGeneration) {
@@ -742,11 +837,43 @@ class CoinsService with WidgetsBindingObserver {
       await _persistRootEconomySnapshot(userId, data, includeXp: syncXp, merge: !syncXp);
       if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
       economyReadyUserId.value = userId;
+      if (hasAuthoritativePrivateState) {
+        _lastFreshBootstrapUserId = userId;
+        _lastFreshBootstrapAt = clock().toUtc();
+        _lastFreshBootstrapMutationGen = mutationGeneration;
+        _lastFreshBootstrapBalanceGen = balanceGeneration;
+      }
     }
     await retryPendingRefunds();
     if (!_isCurrentOwner(userId, generation) || authenticatedUserId != userId) return;
     if (_rankRewardsNeedSync || !hasAuthoritativePrivateState || hasUnownedEligibleRankRewards()) {
       await reconcileRankRewards();
+    }
+  }
+
+  /// The user doc. `getById` joins a read in flight, and one that started before a change has the old balance, so a read
+  /// after the change asks the server on its own. Callers stop waiting before the server read times out.
+  Future<Map<String, dynamic>?> _readUserDoc(String userId, {required String sourceTag}) async {
+    final (String, int) read = (userId, _economyMutationGeneration + _balanceMutationGeneration);
+    final bool olderInFlight = _userDocReads.any((other) => other.$1 == userId && other.$2 != read.$2);
+    _userDocReads.add(read);
+    try {
+      return olderInFlight
+          ? await firestoreClient.getFromServer<Map<String, dynamic>>(
+              FirebaseCollections.usersV2,
+              userId,
+              (data, _) => data,
+              sourceTag: sourceTag,
+              timeout: const Duration(seconds: 10),
+            )
+          : await firestoreClient.getById<Map<String, dynamic>>(
+              FirebaseCollections.usersV2,
+              userId,
+              (data, _) => data,
+              sourceTag: sourceTag,
+            );
+    } finally {
+      _userDocReads.remove(read);
     }
   }
 
@@ -765,8 +892,8 @@ class CoinsService with WidgetsBindingObserver {
     }
     final EconomySnapshot? saved = await _readEconomySnapshot(userId);
     if (!_isCurrentOwner(userId, generation)) return;
-    if (saved != null && _economyMutationGeneration == mutationGeneration && saved.revision >= _economyRev) {
-      _syncPrivateEconomy(userId, <String, dynamic>{...saved.data, 'rev': saved.revision}, fromCache: true);
+    if (saved != null && _canHydratePrivateSnapshot(saved, mutationGeneration)) {
+      _syncPrivateEconomy(userId, saved.data, fromCache: true);
     }
     if (_economyMutationGeneration != mutationGeneration) return;
   }
@@ -777,11 +904,16 @@ class CoinsService with WidgetsBindingObserver {
   Future<void> clearForUser(String userId) async {
     if (app_state.prismUser.id == userId || _economyUserId == userId) {
       _economySessionGeneration++;
+      _clearBootstrapCoalescing();
     }
     if (_economyUserId == userId) {
       _resetEconomy('');
     }
-    await _economySnapshots.clearForUser(userId);
+    try {
+      await _economySnapshots.clearForUser(userId);
+    } finally {
+      await CoinHistoryRepository.clearForUser(userId);
+    }
   }
 
   @visibleForTesting
@@ -794,7 +926,12 @@ class CoinsService with WidgetsBindingObserver {
     final int revision = max(0, data.containsKey('rev') ? parseIntOr(data['rev']) : _economyRev);
     try {
       if (authoritative) {
+        final int session = _economySessionGeneration;
+        final int mutation = _economyMutationGeneration;
         await _economySnapshots.replace(userId, revision, data);
+        if (_isCurrentOwner(userId, session) && _economyMutationGeneration == mutation) {
+          _economySnapshotMutationGeneration = mutation;
+        }
       } else {
         await _economySnapshots.write(userId, revision, data);
       }
@@ -838,6 +975,26 @@ class CoinsService with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _recordEconomyMutation(String userId, {DateTime? premiumPassUntil}) async {
+    _ensureEconomyUser(userId);
+    _economyMutationGeneration++;
+    await _markEconomySnapshotStale(userId, premiumPassUntil: premiumPassUntil);
+  }
+
+  /// A call of [userId] whose reply was lost, or came after its session ended, can have landed. The next bootstrap of
+  /// that account must ask the server, also when the account came back before the reply.
+  Future<void> _recordUnappliedReply(String userId) => _canMutateCoins() && userId == app_state.prismUser.id
+      ? _recordEconomyMutation(userId)
+      : _markEconomySnapshotStale(userId);
+
+  Future<void> _markEconomySnapshotStale(String userId, {DateTime? premiumPassUntil}) async {
+    try {
+      await _economySnapshots.markStale(userId, premiumPassUntil: premiumPassUntil);
+    } catch (error, stackTrace) {
+      logCoinError(sourceTag: 'coins.private_economy.mark_stale', error: error, stackTrace: stackTrace);
+    }
+  }
+
   Future<void> _invalidateEconomySnapshot(String userId) async {
     try {
       await _economySnapshots.invalidateForUser(userId);
@@ -863,20 +1020,17 @@ class CoinsService with WidgetsBindingObserver {
     }
     final EconomySnapshot? saved = await _readEconomySnapshot(userId);
     if (!_isCurrentOwner(userId, generation)) return app_state.prismUser.coins;
-    if (saved != null && _economyMutationGeneration == mutationGeneration && saved.revision >= _economyRev) {
-      _syncPrivateEconomy(userId, <String, dynamic>{...saved.data, 'rev': saved.revision}, fromCache: true);
+    if (saved != null && _canHydratePrivateSnapshot(saved, mutationGeneration)) {
+      _syncPrivateEconomy(userId, saved.data, fromCache: true);
     }
     final Future<_PrivateEconomyRead> privateEconomy = _readPrivateEconomy(
       userId,
     ).timeout(const Duration(seconds: 8), onTimeout: () => const _PrivateEconomyRead(null));
-    final Map<String, dynamic>? userData = await firestoreClient
-        .getById<Map<String, dynamic>>(
-          FirebaseCollections.usersV2,
-          userId,
-          (data, _) => data,
-          sourceTag: 'coins.refresh_balance',
-        )
-        .timeout(const Duration(seconds: 8), onTimeout: () => null);
+    final int balanceRead = ++_balanceReads;
+    final Map<String, dynamic>? userData = await _readUserDoc(
+      userId,
+      sourceTag: 'coins.refresh_balance',
+    ).timeout(const Duration(seconds: 8), onTimeout: () => null);
     if (!_isCurrentOwner(userId, generation)) return app_state.prismUser.coins;
     final _PrivateEconomyRead privateRead = await privateEconomy;
     if (!_isCurrentOwner(userId, generation)) return app_state.prismUser.coins;
@@ -892,7 +1046,9 @@ class CoinsService with WidgetsBindingObserver {
         parseIntOr(privateData['rev']) >= max(saved?.revision ?? -1, _economyRev)) {
       _syncPrivateEconomy(userId, privateData);
       if (!_isCurrentOwner(userId, generation)) return app_state.prismUser.coins;
-      await _persistEconomy(userId, privateData, authoritative: true);
+      if (_economyMutationGeneration == mutationGeneration) {
+        await _persistEconomy(userId, privateData, authoritative: true);
+      }
       if (!_isCurrentOwner(userId, generation)) return app_state.prismUser.coins;
     } else if (privateRead.authoritativeMissing && _economyMutationGeneration == mutationGeneration) {
       _resetEconomy(userId, resetXp: false);
@@ -906,7 +1062,8 @@ class CoinsService with WidgetsBindingObserver {
       if (_rankRewardsNeedSync) await reconcileRankRewards();
       return app_state.prismUser.coins;
     }
-    if (_balanceMutationGeneration == balanceGeneration) {
+    if (_balanceMutationGeneration == balanceGeneration && balanceRead > _appliedBalanceRead) {
+      _appliedBalanceRead = balanceRead;
       _applyLocalBalance(parseIntOr(userData['coins']), delta: 0, authoritative: false);
     }
     if (_economyMutationGeneration == mutationGeneration) {
@@ -926,12 +1083,7 @@ class CoinsService with WidgetsBindingObserver {
       return StreakStatus.empty;
     }
     final String userId = app_state.prismUser.id;
-    final Map<String, dynamic>? userData = await firestoreClient.getById<Map<String, dynamic>>(
-      FirebaseCollections.usersV2,
-      userId,
-      (data, _) => data,
-      sourceTag: 'coins.refresh_streak',
-    );
+    final Map<String, dynamic>? userData = await _readUserDoc(userId, sourceTag: 'coins.refresh_streak');
     if (!_canMutateCoins() || userId != app_state.prismUser.id) return StreakStatus.empty;
     if (userData == null) {
       return streakNotifier.value;
@@ -944,6 +1096,10 @@ class CoinsService with WidgetsBindingObserver {
       return const <CoinTransactionEntry>[];
     }
     final String userId = app_state.prismUser.id;
+    final FirestoreCachePolicy cachePolicy = fresh
+        ? FirestoreCachePolicy.networkOnly
+        : FirestoreCachePolicy.memoryFirst;
+    final int dedupeWindowMs = fresh ? 0 : 30000;
     try {
       final rows = await firestoreClient.query<CoinTransactionEntry>(
         FirestoreQuerySpec(
@@ -952,7 +1108,8 @@ class CoinsService with WidgetsBindingObserver {
           filters: <FirestoreFilter>[FirestoreFilter(field: 'userId', op: FirestoreFilterOp.isEqualTo, value: userId)],
           orderBy: <FirestoreOrderBy>[const FirestoreOrderBy(field: 'createdAt', descending: true)],
           limit: limit,
-          dedupeWindowMs: fresh ? 0 : 1500,
+          cachePolicy: cachePolicy,
+          dedupeWindowMs: dedupeWindowMs,
         ),
         (data, docId) => CoinTransactionEntry.fromJson(data, fallbackId: docId),
       );
@@ -972,7 +1129,9 @@ class CoinsService with WidgetsBindingObserver {
           collection: _txCollection,
           sourceTag: 'coins.transactions.fetch.missing_index_fallback',
           filters: <FirestoreFilter>[FirestoreFilter(field: 'userId', op: FirestoreFilterOp.isEqualTo, value: userId)],
-          dedupeWindowMs: fresh ? 0 : 1500,
+          // No limit: without the index the rows have no order, so a limit could drop the newest ones.
+          cachePolicy: cachePolicy,
+          dedupeWindowMs: dedupeWindowMs,
         ),
         (data, docId) => CoinTransactionEntry.fromJson(data, fallbackId: docId),
       );
@@ -1173,7 +1332,11 @@ class CoinsService with WidgetsBindingObserver {
         final int rewardCoins = parseIntOr(data['rewardCoins']);
         if (status == 'settled' && rewardCoins <= 0) continue;
         final bool firstSettlement = !rewardSessionSettled(sessionId);
-        if (status == 'settled') await _settings.set('settledRewardSession.$owner.$sessionId', rewardCoins);
+        if (status == 'settled') {
+          // Before the receipt writes: one that fails must not leave the saved economy fresh.
+          unawaited(_recordEconomyMutation(owner));
+          await _settings.set('settledRewardSession.$owner.$sessionId', rewardCoins);
+        }
         if (!_isCurrentOwner(owner, generation)) break;
         await _editRewardSessions(
           owner,
@@ -1424,13 +1587,15 @@ class CoinsService with WidgetsBindingObserver {
         return mutation;
       });
 
-      if (result.success &&
-          _isCurrentOwner(userId, generation) &&
+      Future<void>? snapshotInvalidation;
+      if (!_isCurrentOwner(userId, generation)) {
+        snapshotInvalidation = _recordUnappliedReply(userId);
+      } else if (result.success &&
           (result.changed ||
               result.graceDownloadsLeft != null ||
               result.dailyFreeSaveDay != null ||
               result.passUntil != null)) {
-        _economyMutationGeneration++;
+        snapshotInvalidation = _recordEconomyMutation(userId);
       }
       if (requestKey != null && result.unknownOutcomeTransactionId.isEmpty) {
         if (_pendingEconomyRequests[requestKey] == requestId) _pendingEconomyRequests.remove(requestKey);
@@ -1448,6 +1613,7 @@ class CoinsService with WidgetsBindingObserver {
         );
       }
       if (_isCurrentOwner(userId, generation)) await _applySpendState(userId, action, result, styleId: styleId);
+      await snapshotInvalidation;
       final bool charged = result.success && result.changed;
       if (pendingTxId != null && !charged) {
         await _updatePendingDownloads(
@@ -1597,6 +1763,7 @@ class CoinsService with WidgetsBindingObserver {
       );
     }
     final String reservingUserId = app_state.prismUser.id;
+    final int generation = _economySessionGeneration;
     // The server prices the tier (Pro pays half); the reply delta is the real charge.
     final CoinMutationResult mutation = await _callCoinMutation(
       userId: reservingUserId,
@@ -1607,7 +1774,9 @@ class CoinsService with WidgetsBindingObserver {
       requestId: requestId,
       extra: <String, Object?>{'qualityTier': qualityTier.apiValue},
     );
-    _applyLocalBalance(mutation.currentBalance, delta: mutation.delta);
+    if (_isCurrentOwner(reservingUserId, generation)) {
+      _applyLocalBalance(mutation.currentBalance, delta: mutation.delta);
+    }
     if (mutation.unknownOutcomeTransactionId.isNotEmpty && requestId == null) {
       await _rememberPendingRefund(mutation.unknownOutcomeTransactionId, userId: reservingUserId);
     }
@@ -1822,7 +1991,11 @@ class CoinsService with WidgetsBindingObserver {
           CoinSpendAction.values.asNameMap()[entry['action']?.toString()] ?? CoinSpendAction.aiGeneration;
       if (isReward && entryUser == userId) discardedReceiptFreeReward = true;
       final int atMs = parseIntOr(entry['atMs']);
-      final Duration window = isReward ? _pendingRewardWindow : _refundWindow;
+      final Duration window = isReward
+          ? _pendingRewardWindow
+          : action == CoinSpendAction.aiGeneration
+          ? _aiRefundWindow
+          : _refundWindow;
       if (key.isEmpty || nowMs - atMs > window.inMilliseconds) {
         if (key.isNotEmpty) resolvedKeys.add(key);
         continue;
@@ -2149,12 +2322,7 @@ class CoinsService with WidgetsBindingObserver {
       return false;
     }
     final String userId = app_state.prismUser.id;
-    final Map<String, dynamic>? userData = await firestoreClient.getById<Map<String, dynamic>>(
-      FirebaseCollections.usersV2,
-      userId,
-      (data, _) => data,
-      sourceTag: 'coins.preview.check',
-    );
+    final Map<String, dynamic>? userData = await _readUserDoc(userId, sourceTag: 'coins.preview.check');
     if (userData == null) {
       return false;
     }
@@ -2212,6 +2380,7 @@ class CoinsService with WidgetsBindingObserver {
       );
     } on FirebaseFunctionsException catch (error, stackTrace) {
       logCoinError(sourceTag: '$sourceTag.callable', error: error, stackTrace: stackTrace);
+      await _recordUnappliedReply(userId);
       return CoinMutationResult.noChange(balance: app_state.prismUser.coins, success: false, reason: error.code);
     }
     _applyLocalBalance(result.currentBalance, delta: result.delta);
@@ -2243,7 +2412,10 @@ class CoinsService with WidgetsBindingObserver {
         'timezoneOffsetMinutes': timezoneOffsetMinutes,
         'reminderEnabled': reminderEnabled,
       });
-      if (!_isCurrentOwner(userId, generation)) return _notLoggedIn;
+      if (!_isCurrentOwner(userId, generation)) {
+        await _recordUnappliedReply(userId);
+        return _notLoggedIn;
+      }
       final Map<String, dynamic> payload = toJsonMap(response.data);
       final StreakClaimResult result = StreakClaimResult.fromPayload(payload);
       final bool claimed = result.claimed;
@@ -2278,7 +2450,7 @@ class CoinsService with WidgetsBindingObserver {
             ? null
             : DateTime.fromMillisecondsSinceEpoch(nextReminderAtUtcMillis, isUtc: true),
       );
-      _economyMutationGeneration++;
+      final Future<void> snapshotInvalidation = _recordEconomyMutation(userId);
       applyRoutineXpReply(payload, userId: userId, session: generation);
       if (claimed && _publishedClaimDays.add((userId, todayLocalKey))) {
         for (final event in result.lifecycleEvents) {
@@ -2315,6 +2487,8 @@ class CoinsService with WidgetsBindingObserver {
         }
       }
 
+      await snapshotInvalidation;
+      if (!_isCurrentOwner(userId, generation)) return _notLoggedIn;
       return CoinMutationResult(
         success: true,
         changed: claimed,
@@ -2325,6 +2499,8 @@ class CoinsService with WidgetsBindingObserver {
       );
     } catch (error, stackTrace) {
       logCoinError(sourceTag: 'coins.claim_daily_and_streak.callable', error: error, stackTrace: stackTrace);
+      // The streak read below does not restore the coins of a claim that landed.
+      await _recordUnappliedReply(userId);
       if (_canMutateCoins() && userId == app_state.prismUser.id) await refreshStreakStatus();
       return CoinMutationResult.noChange(balance: app_state.prismUser.coins, success: false, reason: 'callable_failed');
     }
@@ -2365,6 +2541,7 @@ class CoinsService with WidgetsBindingObserver {
       }
       final int freezes = _clampFreezes(parseIntOr(data['streakFreezes']));
       _applyLocalBalance(parseIntOr(data['currentBalance']), delta: parseIntOr(data['delta']));
+      unawaited(_recordEconomyMutation(userId));
       streakNotifier.value = streakNotifier.value.copyWith(freezes: freezes);
       if (_asBool(data['atCap'])) {
         return StreakFreezePurchase(StreakFreezeOutcome.atCap, freezes: freezes);
@@ -2404,9 +2581,11 @@ class CoinsService with WidgetsBindingObserver {
         await clearPending();
         return StreakFreezePurchase(StreakFreezeOutcome.unavailable, errorCode: error.code);
       }
+      await _recordUnappliedReply(userId);
       return StreakFreezePurchase(StreakFreezeOutcome.failed, errorCode: error.code);
     } catch (error, stackTrace) {
       logCoinError(sourceTag: 'coins.buy_streak_freeze.callable', error: error, stackTrace: stackTrace);
+      await _recordUnappliedReply(userId);
       return const StreakFreezePurchase(StreakFreezeOutcome.failed);
     }
   }
@@ -2653,7 +2832,22 @@ class CoinsService with WidgetsBindingObserver {
 
   // Coin economy v2: private economy state, quests, spin, shop, drops, boosts, gifts, draw.
 
-  Future<_PrivateEconomyRead> _readPrivateEconomy(String userId) async {
+  Future<_PrivateEconomyRead> _readPrivateEconomy(String userId) {
+    // A grant can change only the balance here and still change the private economy on the server.
+    final String key = '$userId:$_economySessionGeneration:$_economyMutationGeneration:$_balanceMutationGeneration';
+    final Future<_PrivateEconomyRead>? existing = _inFlightPrivateEconomyReads[key];
+    if (existing != null) return existing;
+    late final Future<_PrivateEconomyRead> request;
+    request = _executeReadPrivateEconomy(userId).whenComplete(() {
+      if (identical(_inFlightPrivateEconomyReads[key], request)) {
+        _inFlightPrivateEconomyReads.remove(key);
+      }
+    });
+    _inFlightPrivateEconomyReads[key] = request;
+    return request;
+  }
+
+  Future<_PrivateEconomyRead> _executeReadPrivateEconomy(String userId) async {
     try {
       final Map<String, dynamic>? data = await firestoreClient.getFromServer<Map<String, dynamic>>(
         FirebaseCollections.userPrivate(userId),
@@ -2683,6 +2877,7 @@ class CoinsService with WidgetsBindingObserver {
       xpNotifier.value = XpStatus.empty();
     }
     _economyRev = -1;
+    _economySnapshotMutationGeneration = _economyMutationGeneration;
     _spinDay = SpinDay.none;
     _graceDownloadsUsed = 0;
     dailyFreeSaveDayNotifier.value = '';
@@ -2775,7 +2970,7 @@ class CoinsService with WidgetsBindingObserver {
     if (!_isCurrentOwner(userId, session)) return;
     _ensureEconomyUser(userId);
     if (_staleEconomyReply(data)) return;
-    _economyMutationGeneration++;
+    unawaited(_recordEconomyMutation(userId));
     if (data['xpPolicyVersion'] != 1 || !_usableXpSnapshot(data)) {
       unawaited(reconcileRankRewards());
       return;
@@ -2934,7 +3129,7 @@ class CoinsService with WidgetsBindingObserver {
     final bool changed = owned.length != previous.length || !owned.containsAll(previous);
     final int? revision = parseInt(data['rev']);
     if (revision != null) _economyRev = revision;
-    if (changed || data['inventoryChanged'] == true) _economyMutationGeneration++;
+    if (changed || data['inventoryChanged'] == true) unawaited(_recordEconomyMutation(userId));
     inventoryNotifier.value = inventoryNotifier.value.withOwned(owned);
     await _persistEconomy(userId, <String, dynamic>{
       'rev': max(0, _economyRev),
@@ -3020,6 +3215,25 @@ class CoinsService with WidgetsBindingObserver {
     required String sourceTag,
     Duration? timeout,
   }) async {
+    final int generation = _economySessionGeneration;
+    final _EconomyReply? reply = await _sendEconomyCall(
+      name,
+      params,
+      userId: userId,
+      sourceTag: sourceTag,
+      timeout: timeout,
+    );
+    if (!_isCurrentOwner(userId, generation) || (reply != null && !reply.definite)) await _recordUnappliedReply(userId);
+    return reply;
+  }
+
+  Future<_EconomyReply?> _sendEconomyCall(
+    String name,
+    Map<String, Object?> params, {
+    required String userId,
+    required String sourceTag,
+    required Duration? timeout,
+  }) async {
     _ensureEconomyUser(userId);
     final int generation = _economySessionGeneration;
     try {
@@ -3100,7 +3314,10 @@ class CoinsService with WidgetsBindingObserver {
     if (reply != null && _staleEconomyReply(reply.data)) reply = _EconomyReply(reply.data, stale: true);
     final int? revision = parseInt(reply?.data['rev']);
     if (revision != null && revision > _economyRev) _economyRev = revision;
-    if (reply?.success == true && reply?.changed == true && reply?.stale == false) _economyMutationGeneration++;
+    if (reply != null && !reply.stale && reply.success && reply.changed) {
+      await _recordEconomyMutation(userId);
+      if (!_isCurrentOwner(userId, generation)) return null;
+    }
     if (reply != null && reply.definite) {
       if (_pendingEconomyRequests[key] == requestId) _pendingEconomyRequests.remove(key);
       if (settings.isOpen && settings.get<String>(key, defaultValue: '') == requestId) {
@@ -3222,7 +3439,7 @@ class CoinsService with WidgetsBindingObserver {
       }
       if (!_isCurrentOwner(userId, generation)) return (quests: null, ok: false);
     }
-    if (!stale && reply.success && reply.data.containsKey('quests')) _economyMutationGeneration++;
+    if (!stale && reply.success && reply.data.containsKey('quests')) unawaited(_recordEconomyMutation(userId));
     if (!stale) _applyQuestReply(reply.data);
     if (!stale && reply.data.containsKey('quests')) {
       await _persistEconomy(userId, <String, dynamic>{'rev': _economyRev, 'quests': reply.data['quests']});
@@ -3560,7 +3777,7 @@ class CoinsService with WidgetsBindingObserver {
     if (!_isCurrentOwner(userId, generation) || reply == null || !reply.success || _staleEconomyReply(reply.data)) {
       return false;
     }
-    _economyMutationGeneration++;
+    final Future<void> snapshotInvalidation = _recordEconomyMutation(userId);
     final Map<String, dynamic> cosmetics = reply.data.containsKey('cosmetics')
         ? toJsonMap(reply.data['cosmetics'])
         : <String, dynamic>{
@@ -3571,7 +3788,8 @@ class CoinsService with WidgetsBindingObserver {
       frame: _optionalString(cosmetics['frame']),
       nameGlow: _optionalString(cosmetics['nameGlow']),
     );
-    return true;
+    await snapshotInvalidation;
+    return _isCurrentOwner(userId, generation);
   }
 
   /// Unlocks one wall of the week's Drop, or every wall left when [wallId] is null.
@@ -3893,14 +4111,18 @@ class CoinsService with WidgetsBindingObserver {
     };
     final int attempts = effectiveRequestId == null ? 1 : 2;
     bool mayHaveCommitted = false;
-    CoinMutationResult signedOut({required bool mayHaveDebited}) => mayHaveDebited && effectiveRequestId != null
-        ? CoinMutationResult.noChange(
-            balance: app_state.prismUser.coins,
-            success: false,
-            reason: 'not_logged_in',
-            unknownOutcomeTransactionId: '$transactionPrefix${userId}_$effectiveRequestId',
-          )
-        : _notLoggedIn;
+    CoinMutationResult signedOut({required bool mayHaveDebited}) {
+      unawaited(_recordUnappliedReply(userId));
+      return mayHaveDebited && effectiveRequestId != null
+          ? CoinMutationResult.noChange(
+              balance: app_state.prismUser.coins,
+              success: false,
+              reason: 'not_logged_in',
+              unknownOutcomeTransactionId: '$transactionPrefix${userId}_$effectiveRequestId',
+            )
+          : _notLoggedIn;
+    }
+
     for (int attempt = 1; attempt <= attempts; attempt++) {
       if (!_isCurrentOwner(userId, generation)) return signedOut(mayHaveDebited: mayHaveCommitted);
       try {
@@ -3941,6 +4163,7 @@ class CoinsService with WidgetsBindingObserver {
         );
         mayHaveCommitted = mayHaveCommitted || retryable || error.code == 'internal';
         if (willRetry) continue;
+        if (mayHaveCommitted || _lostReplyCodes.contains(error.code)) unawaited(_recordUnappliedReply(userId));
         return CoinMutationResult.noChange(
           balance: app_state.prismUser.coins,
           success: false,
@@ -4096,10 +4319,11 @@ class CoinsService with WidgetsBindingObserver {
   /// the pass, and it supersedes an economy refresh already in flight, which read the pass before this grant.
   void applyServerPremiumPass(DateTime until, {required String ownerId}) {
     if (!_canMutateCoins() || ownerId != app_state.prismUser.id) return;
+    _ensureEconomyUser(ownerId);
     final Passes passes = passesNotifier.value;
     final DateTime? current = passes.premiumPassUntil;
     if (current != null && !until.isAfter(current)) return;
-    _economyMutationGeneration++;
+    unawaited(_recordEconomyMutation(ownerId, premiumPassUntil: until));
     passesNotifier.value = passes.copyWith(premiumPassUntil: until);
   }
 
@@ -4200,6 +4424,9 @@ class CoinsService with WidgetsBindingObserver {
   }
 }
 
+/// The error codes of a call that can have committed, although no reply came.
+const Set<String> _lostReplyCodes = <String>{'deadline-exceeded', 'unavailable', 'internal', 'unknown'};
+
 class _EconomyReply {
   const _EconomyReply(this.data, {this.errorCode, this.stale = false});
 
@@ -4211,9 +4438,7 @@ class _EconomyReply {
   final bool stale;
 
   /// The server answered for sure, so a stored request id can go. A lost or failed call may still have committed.
-  bool get definite =>
-      errorCode == null ||
-      !const <String>{'deadline-exceeded', 'unavailable', 'internal', 'unknown'}.contains(errorCode);
+  bool get definite => !_lostReplyCodes.contains(errorCode);
 
   bool get success => data['success'] == true;
   bool get changed => data['changed'] == true;
