@@ -17,14 +17,18 @@ import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/router/route_guards.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
+import 'package:Prism/features/ai_wallpaper/views/widgets/ai_pickers.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/waiting_link.dart';
 import 'package:Prism/features/onboarding_v2/src/views/onboarding_v2_shell.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
+import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_copy.dart';
+import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_primary_button.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/welcome_background.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -35,12 +39,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 import 'package:url_launcher_platform_interface/link.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
+import '../../support/app_fonts.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
-import 'package:prism_design/prism_design.dart';
 
 class _MockOnboardingBloc extends MockBloc<OnboardingV2Event, OnboardingV2State> implements OnboardingV2Bloc {}
 
@@ -158,9 +163,13 @@ void main() {
     OnboardingV2State initial, {
     Locale locale = const Locale('en'),
     Future<WaitingLink?> Function(DeepLinkActionEntity? action)? resolveLink,
+    Size size = const Size(393, 852),
+    FakeViewPadding padding = FakeViewPadding.zero,
   }) async {
-    tester.view.physicalSize = const Size(393, 852);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
+    tester.view.padding = padding;
+    tester.view.viewPadding = padding;
     addTearDown(tester.view.reset);
     whenListen(bloc, states.stream, initialState: initial);
     await tester.pumpWidget(
@@ -700,6 +709,38 @@ void main() {
       await settleToasts(tester);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   });
+
+  for (final Locale locale in AppLocalizations.supportedLocales) {
+    testWidgets('on a 360 by 800 phone the hint stays above the navigation bar in $locale', (tester) async {
+      const Size size = Size(360, 800);
+      const FakeViewPadding padding = FakeViewPadding(top: 64, bottom: 24);
+      await tester.runAsync(loadAppFontsForTest);
+      final OnboardingV2State interests = OnboardingV2State.initial().copyWith(
+        step: OnboardingV2Step.interests,
+        loadStatus: LoadStatus.success,
+        interestsData: const OnboardingInterestsData(
+          available: <String>['Space', 'Nature', 'Anime', 'Cars'],
+          selected: <String>[],
+          categoryImages: <String, String>{},
+        ),
+      );
+      await pumpShell(tester, interests, locale: locale, size: size, padding: padding);
+      await tester.pump(const Duration(seconds: 1));
+
+      final Rect hint = tester.getRect(find.byType(OnboardingHelperText));
+      expect(hint.bottom, lessThanOrEqualTo(size.height - padding.bottom));
+      expect(hint.top, greaterThanOrEqualTo(tester.getRect(find.byType(OnboardingPrimaryButton)).bottom));
+
+      await emit(tester, OnboardingV2State.initial().copyWith(step: OnboardingV2Step.aiGenerate));
+      await tester.pump(const Duration(seconds: 1));
+      final Finder prompt = find.ancestor(
+        of: find.text(OnboardingV2State.initial().aiData.prompt),
+        matching: find.byType(Container),
+      );
+      expect(tester.getRect(prompt.first).bottom, lessThanOrEqualTo(tester.getRect(find.byType(AiStylePicker)).top));
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('a finished AI wallpaper stays on screen for a moment before the next step', (tester) async {
     final aiStep = OnboardingV2State.initial().copyWith(step: OnboardingV2Step.aiGenerate);

@@ -1069,14 +1069,18 @@ class _BottomText extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = errorText ?? _helperText(context.l10n);
     return Positioned(
-      top: OnboardingLayout.helperY * sy,
+      // Centred between the button and the end of the frame, so two lines stay above the navigation bar.
+      top: (OnboardingLayout.ctaY + OnboardingLayout.ctaHeight) * sy,
+      bottom: 0,
       left: 0,
       right: 0,
-      child: OnboardingStaggeredFade(
-        delay: PrismDurations.stagger * 5,
-        child: AnimatedSwitcher(
-          duration: context.motion(OnboardingMotion.short),
-          child: OnboardingHelperText(key: ValueKey(text), text: text),
+      child: Center(
+        child: OnboardingStaggeredFade(
+          delay: PrismDurations.stagger * 5,
+          child: AnimatedSwitcher(
+            duration: context.motion(OnboardingMotion.short),
+            child: OnboardingHelperText(key: ValueKey(text), text: text),
+          ),
         ),
       ),
     );
