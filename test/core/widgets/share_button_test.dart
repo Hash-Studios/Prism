@@ -1,11 +1,16 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
+import 'package:Prism/core/network/network_quality.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/share/share_card.dart';
 import 'package:Prism/core/share/share_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -26,9 +31,14 @@ import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_core_platform_interface/test.dart';
+// ignore: depend_on_referenced_packages
+import 'package:file/local.dart' as local_fs;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:prism_design/prism_design.dart';
 
 import '../../support/fake_app_analytics.dart';
@@ -988,7 +998,85 @@ void main() {
     await tester.pump();
     expect((await ready)?.link, 'https://prismwalls.com/l/short123');
   });
+
+  testWidgets('skips 6s createDynamicLink wait when offline and falls back to cached grid thumbnail', (tester) async {
+    final Directory tempDir = Directory.systemTemp.createTempSync('prism-share-offline-');
+    final File cachedThumb = File('${tempDir.path}/thumb.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
+    final _MockThumbCache thumbCache = _MockThumbCache();
+    when(() => thumbCache.getFileFromCache('https://img.test/thumb.jpg')).thenAnswer(
+      (_) async => FileInfo(
+        const local_fs.LocalFileSystem().file(cachedThumb.path),
+        FileSource.Cache,
+        DateTime.now().add(const Duration(days: 1)),
+        'https://img.test/thumb.jpg',
+      ),
+    );
+    PrismImageCache.testOverride = thumbCache;
+    OfflineAssetStore.testOverride = OfflineAssetStore(
+      directory: Directory('${tempDir.path}/assets'),
+      cacheManager: thumbCache,
+    );
+    when(
+      () => thumbCache.getFileFromCache(any(that: isNot('https://img.test/thumb.jpg'))),
+    ).thenAnswer((_) async => null);
+
+    final InternetConnectivityService connectivity = InternetConnectivityService.forTesting(
+      observeLifecycle: false,
+      httpClient: MockClient((_) async => throw const SocketException('offline')),
+    );
+    connectivity.reportOffline();
+    getIt.registerSingleton<ConnectivityService>(connectivity);
+    addTearDown(() async {
+      PrismImageCache.testOverride = null;
+      OfflineAssetStore.testOverride = null;
+      connectivity.dispose();
+      NetworkQualityMonitor.instance.reset();
+      await getIt.reset();
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+    });
+
+    int linkCalls = 0;
+    int catalogueCalls = 0;
+    ShareCardContent? resolvedContent;
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: ShareButton(
+            id: 'wall-offline',
+            source: WallpaperSource.prism,
+            url: 'https://img.test/full.jpg',
+            thumbUrl: 'https://img.test/thumb.jpg',
+            webCatalogueCheck: (_) async {
+              catalogueCalls++;
+              return true;
+            },
+            createLink: (_, _, _, _) {
+              linkCalls++;
+              return Completer<String?>().future;
+            },
+            openSheet: (context, draft, ready, sourceContext) async {
+              resolvedContent = await ready;
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.bySemanticsLabel('Share'));
+    await waitForRealIo(tester, () => resolvedContent != null, reason: 'offline share content resolves');
+    await tester.pump();
+
+    expect(linkCalls, 0);
+    expect(catalogueCalls, 0);
+    expect(resolvedContent, isNotNull);
+    expect(resolvedContent!.link, startsWith('https://prismwalls.com/share?'));
+    expect(resolvedContent!.imageUrl, cachedThumb.path);
+  });
 }
+
+class _MockThumbCache extends Mock implements BaseCacheManager {}
 
 /// Taps Share once and returns every ShareCardContent the fake sheet received.
 Future<List<ShareCardContent>> _pumpShare(

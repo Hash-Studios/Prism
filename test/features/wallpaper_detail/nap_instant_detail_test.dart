@@ -321,10 +321,11 @@ void main() {
       await pumpEventQueue();
       expect(bloc.state, isA<WallpaperDetailLoaded>());
 
+      // A network failure looks in the offline catalog first, which is real file IO that a fixed number of pumps can miss.
+      final Future<WallpaperDetailState> settled = bloc.stream.first.timeout(const Duration(seconds: 10));
       netGate.complete(Result.error(const NetworkFailure('offline')));
-      await pumpEventQueue();
 
-      expect(bloc.state, isA<WallpaperDetailLoaded>());
+      expect(await settled, isA<WallpaperDetailLoaded>());
       expect((bloc.state as WallpaperDetailLoaded).canonicalRefreshing, isFalse);
       expect(fakeAnalytics.events.whereType<WallOpenFailedEvent>(), hasLength(1));
 

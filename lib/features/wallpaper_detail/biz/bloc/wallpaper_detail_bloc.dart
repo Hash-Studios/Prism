@@ -564,11 +564,18 @@ class WallpaperDetailBloc extends Bloc<WallpaperDetailEvent, WallpaperDetailStat
     };
 
     if (source == WallpaperSource.prism && !BundledWallpapers.isStarterIdentity(wallId, source)) {
+      Result<FeedItemEntity> remote;
       try {
-        return await fetchRemote().timeout(_wallpaperLookupTimeout);
+        remote = await fetchRemote().timeout(_wallpaperLookupTimeout);
       } catch (error) {
-        return Result.error(NetworkFailure('$error'));
+        remote = Result.error(NetworkFailure('$error'));
       }
+      if (remote.isSuccess || remote.failure is! NetworkFailure) return remote;
+      try {
+        final FeedItemEntity? cached = await _offlineCatalog.find(source, wallId);
+        if (cached != null) return Result.success(cached);
+      } catch (_) {}
+      return remote;
     }
 
     FeedItemEntity? cached;

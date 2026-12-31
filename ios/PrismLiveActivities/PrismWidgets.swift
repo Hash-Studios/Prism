@@ -43,10 +43,10 @@ enum PrismWotdLoader {
   private static let refreshCoordinator = PrismWotdRefreshCoordinator()
 
   private static let session: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
+    let configuration = URLSessionConfiguration.default
     configuration.timeoutIntervalForRequest = 10
     configuration.timeoutIntervalForResource = 20
-    configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+    configuration.requestCachePolicy = .useProtocolCachePolicy
     return URLSession(configuration: configuration)
   }()
 
@@ -80,13 +80,20 @@ enum PrismWotdLoader {
     guard let config else { return (cached, nil) }
     do {
       let pointer = try PrismShortcutWotdIdentity.pointer(
-        try await document(config, collection: "wall_of_the_day", id: "current")
+        try await document(config, collection: "wall_of_the_day", id: "current", fieldPaths: ["wallId", "date"])
       )
       if let cached, cached.documentId == pointer.documentId, cached.pickedDay == pointer.day {
         return (cached, pointer.day)
       }
       let result = PrismWotdSelection.resolve(
-        pointer: pointer, document: try await document(config, collection: "walls", id: pointer.documentId), cached: cached
+        pointer: pointer,
+        document: try await document(
+          config,
+          collection: "walls",
+          id: pointer.documentId,
+          fieldPaths: ["id", "title", "by", "wallpaper_thumb"]
+        ),
+        cached: cached
       )
       guard let wall = result.wall, result.pickedDay != nil else { return result }
       try await PrismWotdCache.update(wall, includeImage: includeImage) { try await image(wall.imageURL) }
@@ -96,9 +103,18 @@ enum PrismWotdLoader {
     }
   }
 
-  private static func document(_ config: Config, collection: String, id: String) async throws -> Data {
+  private static func document(
+    _ config: Config,
+    collection: String,
+    id: String,
+    fieldPaths: [String] = []
+  ) async throws -> Data {
     guard let url = PrismFirestoreREST.documentURL(
-      projectID: config.projectID, apiKey: config.apiKey, collection: collection, documentID: id
+      projectID: config.projectID,
+      apiKey: config.apiKey,
+      collection: collection,
+      documentID: id,
+      fieldPaths: fieldPaths
     ) else { throw URLError(.badURL) }
     var request = URLRequest(url: url)
     request.setValue(config.bundleID, forHTTPHeaderField: "X-Ios-Bundle-Identifier")

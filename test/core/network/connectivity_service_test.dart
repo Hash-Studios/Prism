@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
+import 'package:Prism/core/network/network_quality.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 // ignore: depend_on_referenced_packages
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/widgets.dart';
@@ -214,16 +217,16 @@ void main() {
         expect(requests, 1);
         expect(events, <bool>[true]);
 
-        // Quick background + resume within onlineTtl does NOT probe.
+        // Quick background + resume within onlineTtl (5 min) does NOT probe.
         service.didChangeAppLifecycleState(AppLifecycleState.paused);
-        async.elapse(const Duration(seconds: 20));
+        async.elapse(const Duration(minutes: 4, seconds: 59));
         service.didChangeAppLifecycleState(AppLifecycleState.resumed);
         async.flushMicrotasks();
         expect(requests, 1);
 
         // Background + resume after onlineTtl expires re-checks once.
         service.didChangeAppLifecycleState(AppLifecycleState.hidden);
-        async.elapse(const Duration(seconds: 60));
+        async.elapse(InternetConnectivityService.defaultOnlineTtl);
         service.didChangeAppLifecycleState(AppLifecycleState.resumed);
         async.flushMicrotasks();
         expect(requests, 2);
@@ -308,6 +311,115 @@ void main() {
         service.dispose();
         os.close();
       });
+    });
+
+    test('reportOnline passively refreshes online TTL and skips redundant HEAD probes', () async {
+      DateTime now = DateTime(2026, 12, 11, 12);
+      int probes = 0;
+      final List<bool> events = <bool>[];
+      final InternetConnectivityService service = InternetConnectivityService.forTesting(
+        observeLifecycle: false,
+        clock: () => now,
+        httpClient: MockClient((_) async {
+          probes++;
+          return http.Response('', 200);
+        }),
+      );
+      addTearDown(service.dispose);
+      addTearDown(NetworkQualityMonitor.instance.reset);
+
+      final StreamSubscription<bool> sub = service.onConnectionChange.listen(events.add);
+      addTearDown(sub.cancel);
+
+      service.reportOnline();
+      expect(await service.hasConnection(), isTrue);
+      expect(probes, 0);
+
+      // Advance 4 minutes -> passive online proof refreshes TTL again.
+      now = now.add(const Duration(minutes: 4));
+      service.reportOnline();
+      now = now.add(const Duration(minutes: 4));
+      expect(await service.hasConnection(), isTrue);
+      expect(probes, 0);
+
+      // Expire the 5-minute TTL -> now one HEAD probe runs.
+      now = now.add(const Duration(minutes: 2));
+      expect(await service.hasConnection(), isTrue);
+      expect(probes, 1);
+    });
+
+    test('isOfflineFailure skips forced 5s HEAD probe when OS connectivity is already disconnected', () async {
+      int probes = 0;
+      final StreamController<InternetConnectionStatus> os = StreamController<InternetConnectionStatus>.broadcast();
+      final InternetConnectivityService service = InternetConnectivityService.forTesting(
+        observeLifecycle: false,
+        statusChanges: os.stream,
+        httpClient: MockClient((_) async {
+          probes++;
+          return http.Response('', 200);
+        }),
+      );
+      getIt.registerSingleton<ConnectivityService>(service);
+      addTearDown(() async {
+        await os.close();
+        service.dispose();
+        await getIt.reset();
+        NetworkQualityMonitor.instance.reset();
+      });
+
+      final StreamSubscription<bool> sub = service.onConnectionChange.listen((_) {});
+      addTearDown(sub.cancel);
+      await Future<void>.delayed(Duration.zero);
+      expect(probes, 1);
+
+      os.add(InternetConnectionStatus.disconnected);
+      await Future<void>.delayed(Duration.zero);
+      expect(service.isOsDisconnected, isTrue);
+      expect(isKnownOfflineSync(), isTrue);
+
+      // Must return true immediately with 0 HEAD probes.
+      expect(await isOfflineFailure(StateError('timeout')), isTrue);
+      expect(probes, 1);
+    });
+
+    test('routes default probe through PrismHttpClient.client', () async {
+      int sharedCalls = 0;
+      PrismHttpClient.clientForTesting = MockClient((http.Request req) async {
+        sharedCalls++;
+        expect(req.method, 'HEAD');
+        return http.Response('', 204);
+      });
+      addTearDown(PrismHttpClient.resetForTesting);
+      addTearDown(NetworkQualityMonitor.instance.reset);
+
+      final InternetConnectivityService service = InternetConnectivityService.forTesting(observeLifecycle: false);
+      addTearDown(service.dispose);
+
+      expect(await service.hasConnection(), isTrue);
+      expect(sharedCalls, 1);
+    });
+
+    test('a probe that fails after a newer real success does not report offline', () async {
+      final Completer<http.Response> head = Completer<http.Response>();
+      final List<bool> events = <bool>[];
+      final InternetConnectivityService service = InternetConnectivityService.forTesting(
+        observeLifecycle: false,
+        httpClient: MockClient((_) => head.future),
+      );
+      addTearDown(service.dispose);
+      addTearDown(NetworkQualityMonitor.instance.reset);
+      final Future<bool> probe = service.checkConnection(force: true);
+      final StreamSubscription<bool> sub = service.onConnectionChange.listen(events.add);
+      addTearDown(sub.cancel);
+      await pumpEventQueue();
+
+      service.reportOnline();
+      head.completeError(const SocketException('late failure'));
+
+      expect(await probe, isTrue);
+      await pumpEventQueue();
+      expect(service.isKnownOffline, isFalse);
+      expect(events, isNot(contains(false)));
     });
   });
 }

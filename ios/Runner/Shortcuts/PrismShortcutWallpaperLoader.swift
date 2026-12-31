@@ -14,9 +14,10 @@ enum PrismShortcutWallpaperLoader {
     return URLSession(configuration: configuration)
   }()
   static let metadataSession: URLSession = {
-    let configuration = URLSessionConfiguration.ephemeral
+    let configuration = URLSessionConfiguration.default
     configuration.timeoutIntervalForRequest = 10
     configuration.timeoutIntervalForResource = 20
+    configuration.requestCachePolicy = .useProtocolCachePolicy
     return URLSession(configuration: configuration)
   }()
 
@@ -24,7 +25,12 @@ enum PrismShortcutWallpaperLoader {
     let current: Result<PrismShortcutWotdIdentity, Error>
     do {
       let configuration = try firebaseConfiguration()
-      let pointer = try await document(configuration, collection: "wall_of_the_day", id: "current")
+      let pointer = try await document(
+        configuration,
+        collection: "wall_of_the_day",
+        id: "current",
+        fieldPaths: ["wallId", "date"]
+      )
       current = .success(try PrismShortcutWotdIdentity.pointer(pointer))
     } catch {
       current = .failure(error)
@@ -102,20 +108,22 @@ enum PrismShortcutWallpaperLoader {
   private static func document(
     _ configuration: (projectID: String, apiKey: String),
     collection: String,
-    id: String
+    id: String,
+    fieldPaths: [String] = []
   ) async throws -> Data {
     guard
       let url = PrismFirestoreREST.documentURL(
         projectID: configuration.projectID,
         apiKey: configuration.apiKey,
         collection: collection,
-        documentID: id
+        documentID: id,
+        fieldPaths: fieldPaths
       )
     else {
       throw PrismShortcutLoadError.missingConfiguration
     }
     var request = URLRequest(url: url)
-    request.cachePolicy = .reloadIgnoringLocalCacheData
+    request.cachePolicy = .useProtocolCachePolicy
     if let bundleID = Bundle.main.bundleIdentifier {
       request.setValue(bundleID, forHTTPHeaderField: "X-Ios-Bundle-Identifier")
     }
