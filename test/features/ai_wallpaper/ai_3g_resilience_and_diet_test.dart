@@ -1775,7 +1775,9 @@ void main() {
       final List<String> posts = <String>[];
       // Its charge status answers 404, as the old worker does, so a recovery would send the generation.
       final AiGenerationRepositoryImpl repo = echoRepo(_MemoryDurableStore(), posts);
-      await repo.enqueueGeneration(queuedItem('queued-aaa').withChargeStarted().asCancelled());
+      await repo.enqueueGeneration(
+        queuedItem('queued-aaa').withChargeStarted().asCancelled(atMs: DateTime.now().millisecondsSinceEpoch),
+      );
       await repo.savePendingJob(
         const PendingAiJob(
           userId: 'user-1',
@@ -1803,6 +1805,40 @@ void main() {
       expect(posts, isEmpty);
       expect(refunds, <Object?>['spend_user-1_queued-aaa']);
       expect(await repo.loadPendingJobs(userId: 'user-1'), isEmpty);
+      expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
+    });
+
+    testWidgets('a charge that lands after its cancel is still refunded', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final AiGenerationRepositoryImpl repo = echoRepo(_MemoryDurableStore(), <String>[]);
+      final int now = DateTime.now().millisecondsSinceEpoch;
+      final int longAgo = now - const Duration(minutes: 11).inMilliseconds;
+      await repo.enqueueGeneration(queuedItem('queued-aaa').withChargeStarted().asCancelled(atMs: now));
+      await repo.enqueueGeneration(queuedItem('queued-old').withChargeStarted().asCancelled(atMs: longAgo));
+      bool landed = false;
+      final List<Object?> refunded = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async {
+          if (name != 'awardCoins') return <String, Object>{};
+          final Object? txId = (parameters as Map)['transactionId'];
+          if (!landed) throw FirebaseFunctionsException(code: 'failed-precondition', message: 'No refundable spend.');
+          refunded.add(txId);
+          return <String, Object>{'success': true, 'changed': true, 'currentBalance': 100, 'delta': 10};
+        },
+      );
+
+      await reconnect(tester, connectivity);
+      expect((await repo.loadQueuedGenerations(userId: 'user-1')).map((QueuedAiGeneration item) => item.id), <String>[
+        'queued-aaa',
+      ], reason: 'no charge can still arrive for the old one');
+
+      landed = true;
+      await reconnect(tester, connectivity);
+      expect(refunded, <Object?>['spend_user-1_queued-aaa']);
       expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
     });
 

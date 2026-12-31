@@ -114,7 +114,7 @@ class QueuedAiGeneration {
     this.challengeId,
     this.challengeTheme,
     this.chargeStarted = false,
-    this.cancelled = false,
+    this.cancelledAtMs,
   });
 
   final String id;
@@ -135,7 +135,9 @@ class QueuedAiGeneration {
   final bool chargeStarted;
 
   /// The user cancelled it after [chargeStarted]. It stays on disk, out of sight, until its charge is settled.
-  final bool cancelled;
+  final int? cancelledAtMs;
+
+  bool get cancelled => cancelledAtMs != null;
 
   bool get isDuoReveal => format == 'duo-reveal';
 
@@ -151,9 +153,9 @@ class QueuedAiGeneration {
 
   QueuedAiGeneration withChargeStarted() => _copy(chargeStarted: true);
 
-  QueuedAiGeneration asCancelled() => _copy(chargeStarted: chargeStarted, cancelled: true);
+  QueuedAiGeneration asCancelled({required int atMs}) => _copy(chargeStarted: chargeStarted, cancelledAtMs: atMs);
 
-  QueuedAiGeneration _copy({String? id, bool chargeStarted = false, bool cancelled = false}) => QueuedAiGeneration(
+  QueuedAiGeneration _copy({String? id, bool chargeStarted = false, int? cancelledAtMs}) => QueuedAiGeneration(
     id: id ?? this.id,
     userId: userId,
     prompt: prompt,
@@ -168,7 +170,7 @@ class QueuedAiGeneration {
     challengeId: challengeId,
     challengeTheme: challengeTheme,
     chargeStarted: chargeStarted,
-    cancelled: cancelled,
+    cancelledAtMs: cancelledAtMs,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -186,7 +188,7 @@ class QueuedAiGeneration {
     if (challengeId != null) 'challengeId': challengeId,
     if (challengeTheme != null) 'challengeTheme': challengeTheme,
     if (chargeStarted) 'chargeStarted': true,
-    if (cancelled) 'cancelled': true,
+    if (cancelledAtMs != null) 'cancelledAtMs': cancelledAtMs,
   };
 
   static QueuedAiGeneration? fromJson(Map<String, Object?> json) {
@@ -209,7 +211,7 @@ class QueuedAiGeneration {
       challengeId: _nonEmpty(json['challengeId']),
       challengeTheme: _nonEmpty(json['challengeTheme']),
       chargeStarted: json['chargeStarted'] == true,
-      cancelled: json['cancelled'] == true,
+      cancelledAtMs: parseInt(json['cancelledAtMs']),
     );
   }
 }

@@ -595,6 +595,9 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   List<QueuedAiGeneration> _visibleQueue(List<QueuedAiGeneration> queue) =>
       queue.where((QueuedAiGeneration item) => !item.cancelled && !_cancelledQueuedIds.contains(item.id)).toList();
 
+  /// How long after a cancel a slow charge can still reach the server. It is longer than any server call runs.
+  static const Duration _lateChargeWindow = Duration(minutes: 10);
+
   /// Gives back the charge of every cancelled request, and forgets the request once the server has answered for good.
   Future<void> _settleCancelledRequests(String ownerId, {required bool Function() ownsSession}) async {
     for (final QueuedAiGeneration item in await _safeLoadQueuedGenerations(ownerId)) {
@@ -613,6 +616,10 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         'refund_evidence_unavailable',
       };
       if (CoinsService.aiRefundOutcome(refund) == 'pending' || askAgain.contains(refund.reason)) continue;
+      // The server has no such charge. A charge sent just before the cancel can still arrive, and then only this entry
+      // gets the coins back.
+      final int sinceCancelMs = DateTime.now().millisecondsSinceEpoch - (item.cancelledAtMs ?? 0);
+      if (refund.reason == 'failed-precondition' && sinceCancelMs.abs() < _lateChargeWindow.inMilliseconds) continue;
       if (refund.reason != 'refund_denied_generation_succeeded') {
         final String chargeTxId = CoinsService.spendTransactionId(userId: ownerId, requestId: item.id);
         await _safeClearPendingJob(ownerId, chargeTxId);
@@ -853,7 +860,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         return;
       }
       // The coins may be spent, and this entry is the only trace of that charge.
-      cancelled = await _safeEnqueueGeneration(current.asCancelled());
+      cancelled = await _safeEnqueueGeneration(current.asCancelled(atMs: DateTime.now().millisecondsSinceEpoch));
       if (!cancelled || !mounted) return;
       setState(() => _queuedGenerations = _queuedGenerations.where((item) => item.id != queued.id).toList());
       unawaited(_reconcileOfflineWork());
