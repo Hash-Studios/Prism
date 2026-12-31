@@ -41,6 +41,7 @@ Do not deploy without the owner's OK. Deploy before a store build that has the n
 1. Indexes: `firebase deploy --only firestore:indexes`. Wait until the 7 `homeSetups` indexes are built.
 2. Rules: `firebase deploy --only firestore:rules`. This adds read access to `homeSetups` and `savedSetups`, and accepts the `setups` tab in `layoutPrefs`. It refuses nothing that installed builds write.
 3. Functions: `submitHomeSetup`, `withdrawHomeSetup`, `setHomeSetupSaved`, `reviewHomeSetup`, `deleteAccount`, `submitContentReport`, `onContentReportCreated`, `onFollowCreated`. Use `make functions-deploy`.
-4. The store build.
-5. Share and approve the first setups with an admin account.
-6. Set `setups_enabled` to `true` in Remote Config.
+4. The links Worker, so `/review?tab=setups` opens from the web too. The app does not need it.
+5. The store build.
+6. Share and approve the first setups with an admin account.
+7. Set `setups_enabled` to `true` in Remote Config.
