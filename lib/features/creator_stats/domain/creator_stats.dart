@@ -64,6 +64,7 @@ class CreatorStats {
     required this.walls,
     this.tips = CreatorTips.empty,
     this.sales = CreatorTips.empty,
+    this.nextCursor,
   });
   final DateTime generatedAt;
   final DateTime asOf;
@@ -76,6 +77,9 @@ class CreatorStats {
 
   /// Paid unlocks of the creator's priced walls. Same shape as [tips]; coins are the creator's share.
   final CreatorTips sales;
+
+  /// Opaque server cursor for fetching the next page of [walls] when using `schemaVersion: 2`.
+  final String? nextCursor;
   List<WallStats> ranked(StatsMetric metric, StatsPeriod period) => [...walls]
     ..sort((a, b) {
       final av = period.value(a.weeks, metric);

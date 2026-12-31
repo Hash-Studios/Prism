@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/creator_stats/data/creator_stats_repository_impl.dart';
 import 'package:Prism/features/creator_stats/domain/creator_stats.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, Object?> _statsFixture({int views = 10}) {
@@ -35,6 +38,72 @@ Map<String, Object?> _statsFixture({int views = 10}) {
     'walls': <Object?>[
       <String, Object?>{'wallId': 'one', 'title': 'Blue sky', 'thumbnailUrl': '', 'totals': totals, 'weeks': weeks},
     ],
+  };
+}
+
+Map<String, Object?> _statsV2Fixture({
+  int views = 10,
+  String asOf = '2026-10-21T12:00:00.000Z',
+  int approvedWallCount = 1,
+  List<String> wallIds = const <String>['one'],
+  String? nextCursor,
+  String? snapshotId,
+  int firstWeek = 36,
+}) {
+  final DateTime start = DateTime.utc(2026, 8, 31).add(Duration(days: (firstWeek - 36) * 7));
+  final List<String> weekIds = List<String>.generate(8, (int i) => '2026-W${firstWeek + i}');
+  final List<String> weekStarts = List<String>.generate(
+    8,
+    (int i) => start.add(Duration(days: i * 7)).toIso8601String(),
+  );
+  final List<List<int?>> weekTuples = List<List<int?>>.generate(
+    8,
+    (int i) => <int?>[i == 0 ? null : i, i, i, i, i, i, i],
+  );
+  final List<int?> totalsTuple = <int?>[views, 1, 2, 3, 4, 5, 6];
+  return <String, Object?>{
+    'schemaVersion': 2,
+    'timezone': 'UTC',
+    'generatedAt': asOf,
+    'asOf': asOf,
+    if (snapshotId != null) 'snapshotId': snapshotId,
+    'metricOrder': <String>[for (final StatsMetric m in StatsMetric.values) m.name],
+    'weekIds': weekIds,
+    'weekStarts': weekStarts,
+    'approvedWallCount': approvedWallCount,
+    'totals': totalsTuple,
+    'coverage': <String, Object?>{
+      for (final StatsMetric m in StatsMetric.values)
+        m.name: <String, Object?>{'weeklyFrom': null, 'totalBasis': 'currentMembership', 'totalFrom': null},
+    },
+    'weeks': weekTuples,
+    'walls': <Map<String, Object?>>[
+      for (final String id in wallIds)
+        <String, Object?>{
+          'wallId': id,
+          'title': 'Wall $id',
+          'thumbnailUrl': 'https://images.test/$id.jpg',
+          'totals': totalsTuple,
+          'weeks': weekTuples,
+        },
+    ],
+    'nextCursor': nextCursor,
+    'tips': <String, Object?>{
+      'count': 2,
+      'coins': 35,
+      'weeks': List<List<int>>.generate(8, (int i) => i == 7 ? <int>[2, 35] : <int>[0, 0]),
+      'walls': <List<Object>>[
+        for (final String id in wallIds) <Object>[id, 1, 20],
+      ],
+    },
+    'sales': <String, Object?>{
+      'count': 1,
+      'coins': 100,
+      'weeks': List<List<int>>.generate(8, (int i) => i == 7 ? <int>[1, 100] : <int>[0, 0]),
+      'walls': <List<Object>>[
+        if (wallIds.isNotEmpty) <Object>[wallIds.first, 1, 100],
+      ],
+    },
   };
 }
 
@@ -108,5 +177,223 @@ void main() {
     final CreatorStats recovered = await repo.fetch();
     expect(calls, 3);
     expect(recovered.totals[StatsMetric.views], 99);
+  });
+
+  test('parses compact v2 tuples losslessly including nulls, tips, sales, and nextCursor', () {
+    final CreatorStats stats = parseCreatorStats(
+      _statsV2Fixture(views: 77, approvedWallCount: 50, wallIds: const <String>['w1', 'w2'], nextCursor: 'cur_2'),
+    );
+
+    expect(stats.approvedWallCount, 50);
+    expect(stats.nextCursor, 'cur_2');
+    expect(stats.totals[StatsMetric.views], 77);
+    expect(stats.totals[StatsMetric.remixes], 6);
+    expect(stats.weeks, hasLength(8));
+    expect(stats.weeks.first.metrics[StatsMetric.views], isNull);
+    expect(stats.weeks[1].metrics[StatsMetric.views], 1);
+    expect(stats.walls.map((WallStats w) => w.wallId), <String>['w1', 'w2']);
+    expect(stats.tips.count, 2);
+    expect(stats.tips.coins, 35);
+    expect(stats.tips.walls['w2']?.coins, 20);
+    expect(stats.sales.count, 1);
+    expect(stats.sales.coins, 100);
+    expect(stats.sales.walls['w1']?.coins, 100);
+  });
+
+  test('requests every wall in v2, sends ifSnapshot on revalidation, and handles notModified', () async {
+    DateTime now = DateTime.utc(2026, 11, 1, 12);
+    final List<Map<String, Object?>> sentRequests = <Map<String, Object?>>[];
+    final CreatorStatsRepositoryImpl repo = CreatorStatsRepositoryImpl.withRequestCaller((
+      Map<String, Object?> req,
+    ) async {
+      sentRequests.add(Map<String, Object?>.from(req));
+      if (sentRequests.length == 1) {
+        return _statsV2Fixture(views: 120, snapshotId: 'snap-1');
+      }
+      return <String, Object?>{'schemaVersion': 2, 'notModified': true, 'asOf': '2026-10-21T12:00:00.000Z'};
+    }, clock: () => now);
+
+    final CreatorStats initial = await repo.fetch();
+    expect(sentRequests.single, <String, Object?>{'schemaVersion': 2});
+    expect(initial.totals[StatsMetric.views], 120);
+
+    // Expire TTL -> revalidates with ifSnapshot -> server returns notModified -> refreshes TTL without re-downloading.
+    now = now.add(const Duration(minutes: 6));
+    final CreatorStats revalidated = await repo.fetch();
+    expect(sentRequests, hasLength(2));
+    expect(sentRequests.last, <String, Object?>{'schemaVersion': 2, 'ifSnapshot': 'snap-1'});
+    expect(revalidated.totals[StatsMetric.views], 120);
+
+    // Within renewed 5-minute TTL -> served from memory without another callable call.
+    now = now.add(const Duration(minutes: 2));
+    await repo.fetch();
+    expect(sentRequests, hasLength(2));
+  });
+
+  test('supports cursor pagination via fetch(cursor:) and fetchMore()', () async {
+    final List<Map<String, Object?>> sentRequests = <Map<String, Object?>>[];
+    final CreatorStatsRepositoryImpl repo = CreatorStatsRepositoryImpl.withRequestCaller((
+      Map<String, Object?> req,
+    ) async {
+      sentRequests.add(Map<String, Object?>.from(req));
+      if (req['cursor'] == null) {
+        return _statsV2Fixture(approvedWallCount: 3, wallIds: const <String>['w1', 'w2'], nextCursor: 'cursor_p2');
+      }
+      return _statsV2Fixture(approvedWallCount: 3, wallIds: const <String>['w3']);
+    });
+
+    final CreatorStats page1 = await repo.fetch(limit: 2);
+    expect(page1.walls.map((WallStats w) => w.wallId), <String>['w1', 'w2']);
+    expect(page1.nextCursor, 'cursor_p2');
+
+    final CreatorStats? merged = await repo.fetchMore(limit: 2);
+    expect(merged, isNotNull);
+    expect(merged!.walls.map((WallStats w) => w.wallId), <String>['w1', 'w2', 'w3']);
+    expect(merged.nextCursor, isNull);
+    expect(merged.tips.walls.keys, containsAll(<String>['w1', 'w2', 'w3']));
+    expect(sentRequests[1], <String, Object?>{'schemaVersion': 2, 'limit': 2, 'cursor': 'cursor_p2'});
+
+    // No further cursor -> fetchMore returns null without calling backend.
+    expect(await repo.fetchMore(), isNull);
+    expect(sentRequests, hasLength(2));
+  });
+
+  test('fetchMore starts again when a new week began between the pages', () async {
+    int firstPages = 0;
+    final CreatorStatsRepositoryImpl repo = CreatorStatsRepositoryImpl.withRequestCaller((
+      Map<String, Object?> req,
+    ) async {
+      if (req['cursor'] == null && ++firstPages == 1) {
+        return _statsV2Fixture(approvedWallCount: 2, wallIds: const <String>['w1'], nextCursor: 'cursor_p2');
+      }
+      return _statsV2Fixture(
+        asOf: '2026-10-26T00:01:00.000Z',
+        approvedWallCount: 2,
+        wallIds: <String>[if (req['cursor'] == null) 'w1' else 'w2'],
+        nextCursor: req['cursor'] == null ? 'cursor_p2' : null,
+        firstWeek: 37,
+      );
+    });
+
+    await repo.fetch(limit: 1);
+    final CreatorStats? restarted = await repo.fetchMore(limit: 1);
+    expect(firstPages, 2);
+    expect(restarted!.walls.map((WallStats w) => w.wallId), <String>['w1']);
+    expect(restarted.weeks.first.week, '2026-W37');
+    expect(restarted.nextCursor, 'cursor_p2');
+  });
+
+  test('falls back to v1 on a server without v2', () async {
+    final List<Map<String, Object?>> v1Requests = <Map<String, Object?>>[];
+    final CreatorStatsRepositoryImpl v1OnlyRepo = CreatorStatsRepositoryImpl.withRequestCaller((
+      Map<String, Object?> req,
+    ) async {
+      v1Requests.add(Map<String, Object?>.from(req));
+      if (req.isNotEmpty) {
+        throw FirebaseFunctionsException(code: 'invalid-argument', message: 'v1 only');
+      }
+      return _statsFixture(views: 55);
+    });
+
+    final CreatorStats v1Stats = await v1OnlyRepo.fetch();
+    expect(v1Stats.totals[StatsMetric.views], 55);
+    expect(v1Requests, <Map<String, Object?>>[
+      <String, Object?>{'schemaVersion': 2},
+      <String, Object?>{},
+    ]);
+  });
+
+  test('keeps a snapshot on disk for a warm restart and for when the server cannot be reached', () async {
+    final Directory tempDir = await Directory.systemTemp.createTemp('creator_stats_swr_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('creator_stats_test', directory: tempDir);
+
+    DateTime now = DateTime.utc(2026, 10, 21, 12);
+    int remoteCalls = 0;
+    final CreatorStatsRepositoryImpl firstSession = CreatorStatsRepositoryImpl.withRequestCaller(
+      (Map<String, Object?> _) async {
+        remoteCalls++;
+        return _statsV2Fixture(views: 111, snapshotId: 'snap-1');
+      },
+      clock: () => now,
+      store: store,
+    );
+
+    final CreatorStats seeded = await firstSession.fetch();
+    expect(seeded.totals[StatsMetric.views], 111);
+    expect(remoteCalls, 1);
+
+    // Cold app restart within 5-minute TTL: hydrates from disk with 0 network calls.
+    now = now.add(const Duration(minutes: 2));
+    final CreatorStatsRepositoryImpl warmRestart = CreatorStatsRepositoryImpl.withRequestCaller(
+      (Map<String, Object?> _) async {
+        remoteCalls++;
+        return _statsV2Fixture(views: 999);
+      },
+      clock: () => now,
+      store: store,
+    );
+    final CreatorStats fromDiskFresh = await warmRestart.fetch();
+    expect(fromDiskFresh.totals[StatsMetric.views], 111);
+    expect(remoteCalls, 1);
+
+    // Cold app restart after the 5-minute TTL while offline: the disk snapshot is the answer.
+    now = now.add(const Duration(minutes: 10));
+    final CreatorStatsRepositoryImpl offlineRestart = CreatorStatsRepositoryImpl.withRequestCaller(
+      (Map<String, Object?> _) async => throw StateError('offline'),
+      clock: () => now,
+      store: store,
+    );
+    expect((await offlineRestart.fetch()).totals[StatsMetric.views], 111);
+
+    // In a new week the snapshot would show last week as this week, so the screen shows its error state.
+    final CreatorStatsRepositoryImpl nextWeekRestart = CreatorStatsRepositoryImpl.withRequestCaller(
+      (Map<String, Object?> _) async => throw StateError('offline'),
+      clock: () => DateTime.utc(2026, 10, 26),
+      store: store,
+    );
+    await expectLater(nextWeekRestart.fetch(), throwsStateError);
+
+    // The first restart while online: the screen gets the new numbers, not the old ones.
+    Map<String, Object?>? request;
+    final CreatorStatsRepositoryImpl onlineRestart = CreatorStatsRepositoryImpl.withRequestCaller(
+      (Map<String, Object?> req) async {
+        request = req;
+        return _statsV2Fixture(views: 222);
+      },
+      clock: () => now,
+      store: store,
+    );
+    expect((await onlineRestart.fetch()).totals[StatsMetric.views], 222);
+    expect(request?['ifSnapshot'], 'snap-1');
+  });
+
+  test('a switch of account while the disk is read never stores the new account under the old one', () async {
+    final Directory tempDir = await Directory.systemTemp.createTemp('creator_stats_switch_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('creator_stats_test', directory: tempDir);
+    final Completer<void> gate = Completer<void>();
+    final List<String> callers = <String>[];
+    final CreatorStatsRepositoryImpl repo = CreatorStatsRepositoryImpl.withRequestCaller((
+      Map<String, Object?> _,
+    ) async {
+      final String caller = app_state.prismUser.id;
+      callers.add(caller);
+      if (callers.length == 1) await gate.future;
+      return _statsV2Fixture(views: caller == 'creator-1' ? 1 : 2);
+    }, store: store);
+
+    final Future<CreatorStats> first = repo.fetch();
+    app_state.prismUser.id = 'creator-2';
+    while (callers.isEmpty) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
+    app_state.prismUser.id = 'creator-1';
+    final Future<CreatorStats> back = repo.fetch();
+    gate.complete();
+    await first;
+    expect((await back).totals[StatsMetric.views], 1);
+    expect((await repo.fetch()).totals[StatsMetric.views], 1);
+    expect(callers, <String>['creator-2', 'creator-1']);
   });
 }
