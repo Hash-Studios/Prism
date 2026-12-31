@@ -1,0 +1,32 @@
+name: prism_design
+description: "The Prism design system: tokens, theme parts and base components."
+version: 0.1.0
+publish_to: "none"
+
+environment:
+  sdk: ^3.13.0
+  flutter: '>=3.47.0'
+
+dependencies:
+  expressive_loading_indicator:
+    path: ../expressive_loading_indicator
+  flutter:
+    sdk: flutter
+  material_wavy_progress_indicator:
+    path: ../material_wavy_progress_indicator
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  licenses:
+    - fonts/OFL-GoogleSansFlex.txt
+    - fonts/LICENSE-MaterialSymbols.txt
+  fonts:
+    - family: Google Sans Flex
+      fonts:
+        - asset: fonts/GoogleSansFlex.ttf
+    - family: PrismIcons
+      fonts:
+        - asset: fonts/PrismIcons.ttf
