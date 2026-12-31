@@ -14094,7 +14094,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get promoAdminAmountHelpCoins => 'De 1 a 1.000 monedas';
 
   @override
-  String get promoAdminAmountHelpPro => 'De 1 a 90 días. Solo Android.';
+  String get promoAdminAmountHelpPro => 'De 1 a 366 días. Solo Android.';
 
   @override
   String get promoAdminMaxRedemptions => 'Canjes máximos';
