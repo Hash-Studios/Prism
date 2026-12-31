@@ -122,6 +122,33 @@ test.describe("why-prism landing page", () => {
     await expect(download.getByRole("link", { name: "Read the Source on GitHub" })).toHaveAttribute("href", GITHUB_URL);
   });
 
+  test("ad, weekly plan, and trial copy matches what the app can show", async ({ page }) => {
+    await stubExternal(page);
+    await page.goto(ROUTE);
+
+    // The app can show capped test ads to signed-in free accounts (ad_experiment_policy.dart), so no copy,
+    // metadata, or JSON-LD may promise that there are none.
+    const html = await page.content();
+    expect(html).not.toMatch(/(zero|no) (forced|banners?|pop-ups?|interstitials?)\b/i);
+    expect(html).not.toMatch(/nothing plays unless|completely free of banner|no weekly traps/i);
+    await expect(page.locator("#never ol > li").first()).toContainText("one full-screen ad a day");
+
+    // Half of new customers get the v3_weekly offering, which has no trial timeline.
+    await expect(page.locator("#free-vs-pro")).toContainText("Weekly plan ($4.99 US / ₹119 India)");
+    await expect(page.locator("#faq")).toContainText("the timeline is not shown");
+    const schemas = await page.locator('script[type="application/ld+json"]').evaluateAll((nodes) =>
+      nodes.map((node) => JSON.parse(node.textContent ?? "{}")),
+    );
+    const software = schemas.find((item) => item["@type"] === "SoftwareApplication");
+    expect(software.offers.map((offer: { name: string }) => offer.name)).toEqual([
+      "Free",
+      "Prism Pro Monthly",
+      "Prism Pro Weekly",
+      "Prism Pro Annual",
+      "Prism Pro Lifetime",
+    ]);
+  });
+
   test("every internal link resolves with HTTP 200 and sitemaps include /why-prism", async ({ page, request }) => {
     await stubExternal(page);
     await page.goto(ROUTE);

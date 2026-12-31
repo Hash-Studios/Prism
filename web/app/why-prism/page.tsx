@@ -46,6 +46,7 @@ function releaseHref(slug: string): string {
 const LICENSE_URL = `${GITHUB_URL}/blob/master/LICENSE.txt`;
 const FIRESTORE_RULES_URL = `${GITHUB_URL}/blob/master/firestore.rules`;
 const FUNCTIONS_URL = `${GITHUB_URL}/tree/master/functions`;
+const AD_POLICY_URL = `${GITHUB_URL}/blob/master/lib/features/ads/data/ad_experiment_policy.dart`;
 const HOME_FIT_TEST_URL = `${GITHUB_URL}/blob/master/test/features/home_fit/home_fit_widgets_test.dart#L67-L75`;
 
 const baseMetadata = seoMetadata("why-prism");
@@ -58,20 +59,20 @@ export const metadata: Metadata = {
     url: `${SITE_URL}/why-prism`,
     title: socialTitle,
     description:
-      "Zero banner ads. Upfront pricing before you tap. Full Flutter app, Cloud Functions, and Firestore rules open-sourced under BSD 3-Clause.",
+      "Limited ads, none on Pro. Upfront pricing before you tap. Full Flutter app, Cloud Functions, and Firestore rules open-sourced under BSD 3-Clause.",
     images: [OG_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
     title: socialTitle,
     description:
-      "Zero banners or interstitials, 1 free daily save, Hide AI switch, on-device Home Screen fit checks, and BSD 3-Clause open-source code.",
+      "Limited ads and none on Pro, 1 free daily save, Hide AI switch, on-device Home Screen fit checks, and BSD 3-Clause open-source code.",
     images: [OG_IMAGE.url],
   },
 };
 
 const factStrip = [
-  { stat: "0", label: "Banner ads or forced pop-up interstitials" },
+  { stat: "0", label: "Ads on Prism Pro (limited ads on free accounts)" },
   { stat: "1 / day", label: "Free standard wallpaper save after 3 welcome saves" },
   { stat: "BSD 3-Clause", label: "Open-source Flutter app, Cloud Functions, rules, and site" },
   { stat: "222K+", label: "Lifetime users (100K+ Google Play downloads)" },
@@ -91,12 +92,15 @@ type AntiSlopItem = {
 const antiSlopItems: AntiSlopItem[] = [
   {
     index: "01",
-    never: "Never interrupts your browsing with banners or forced pop-ups",
+    never: "Never fills the gallery with banners or timed pop-ups",
     instead:
-      "Browsing the gallery is completely free of banner ads and pop-up interstitials. If you want extra Prism Coins without paying, you can choose to watch an opt-in rewarded video. Nothing plays unless you tap to start it.",
+      "Most ads in Prism are rewarded videos you choose to watch for extra Prism Coins. We may also test a few other ads on some signed-in free accounts: at most one ad in the For You feed and one banner on the Rewards page per session, and one full-screen ad a day when you go back to browsing after using a wallpaper. Prism Pro has none of these.",
     receipt:
-      "Open the app and scroll for five minutes. You will never hit a timed interstitial or a persistent bottom ad bar.",
-    links: [{ label: "Privacy Policy", href: "/privacy" }],
+      "The limits are in the source: read the ad policy and see exactly who can get a test ad and how often.",
+    links: [
+      { label: "ad_experiment_policy.dart", href: AD_POLICY_URL, external: true },
+      { label: "Privacy Policy", href: "/privacy" },
+    ],
   },
   {
     index: "02",
@@ -140,11 +144,11 @@ const antiSlopItems: AntiSlopItem[] = [
   },
   {
     index: "05",
-    never: "Never sneaks you into an overpriced weekly subscription",
+    never: "Never hides what a subscription costs or how often it bills",
     instead:
-      "No \"$9.99/week\" traps. Prism Pro has three straightforward options: Monthly ($3.99 US / ₹99 India), Annual ($39.99 US / ₹999 India with a 7-day trial), or one-time Lifetime ($79.99 US / ₹1,999 Google Play / ₹2,999 iOS). Prices adjust to local purchasing power using World Bank PPP across 174 regions. Before you start a trial, Prism shows a plain timeline of what happens today, before renewal, and on billing day.",
+      "Prism Pro comes as Monthly ($3.99 US / ₹99 India), Annual ($39.99 US / ₹999 India with a 7-day trial), or one-time Lifetime ($79.99 US / ₹1,999 Google Play / ₹2,999 iOS). Some new customers are offered a Weekly plan ($4.99 US / ₹119 India) in place of Monthly. Prices adjust to local purchasing power using World Bank PPP across 174 regions. When Prism opens with the trial offer, it shows a plain timeline of what happens today, before renewal, and on billing day.",
     receipt:
-      "Transparent pre-trial timeline shipped in v3.18.2. Exact regional pricing is visible in-app and in the store listing before any purchase sheet opens.",
+      "The trial offer timeline shipped in v3.18.2. Exact regional pricing is visible in-app and in the store listing before any purchase sheet opens.",
     links: [
       { label: "v3.18.2 release", href: releaseHref("v3-18-2") },
       { label: "Full Free vs. Pro breakdown", href: "#free-vs-pro" },
@@ -226,7 +230,7 @@ const craftFeatures = [
 
 const freeVsProRows: Array<[string, string, string]> = [
   ["Browse full gallery without an account", "Yes (Android & iOS)", "Yes (Android & iOS)"],
-  ["Banner ads & pop-up interstitials", "Zero", "Zero"],
+  ["Ads you did not choose to watch", "Limited tests on some signed-in accounts", "None"],
   ["Welcome wallpaper saves", "3 included", "Unlimited"],
   ["Daily standard wallpaper saves", "1 free save every day", "Unlimited"],
   ["Upfront cost shown before Set, Download, or Edit", "Always", "Always"],
@@ -235,7 +239,7 @@ const freeVsProRows: Array<[string, string, string]> = [
   ["True-black AMOLED theme & Material You", "Included", "Included"],
   ["On-device Fits your Home Screen check", "Included", "Included"],
   ["Depth Effect, Spatial Scene & Readability checks", "Included", "Included"],
-  ["7-day free trial with clear billing timeline", "N/A", "Included on Annual plan"],
+  ["7-day free trial", "N/A", "On the Annual plan, with a billing timeline when the trial offer is shown"],
 ];
 
 const pricingPlans = [
@@ -253,7 +257,7 @@ const pricingPlans = [
     usCadence: "/ year",
     indiaPrice: "₹999",
     indiaCadence: "/ year",
-    note: "Includes a 7-day trial. Full timeline shown before you confirm (v3.18.2).",
+    note: "Includes a 7-day trial. When the trial offer is shown, it comes with a full billing timeline (v3.18.2).",
   },
   {
     name: "Lifetime",
@@ -275,7 +279,7 @@ const comparisonRows: Array<{
     category: "Browsing experience",
     adHeavy: "Banner ads and full-screen interstitials between taps",
     aiApp: "Paywall pop-up on launch before you can browse",
-    prism: "Zero banners, zero forced interstitials; browse without an account",
+    prism: "Limited, capped ads on some signed-in free accounts, none on Pro; browse without an account",
   },
   {
     category: "Free tier",
@@ -286,14 +290,14 @@ const comparisonRows: Array<{
   {
     category: "Price transparency",
     adHeavy: "Mixed free/paid items, often unclear until tap",
-    aiApp: "Weekly billing ($4.99 to $9.99/week) hidden in small print",
+    aiApp: "Weekly billing often hidden in small print",
     prism: "Exact price or remaining free saves shown before Set, Download, or Edit (v3.42.0)",
   },
   {
     category: "Pricing structure",
     adHeavy: "Ad-driven or standard flat subscription",
     aiApp: "Aggressive weekly or monthly recurring plans",
-    prism: "Monthly, Annual (7-day trial with clear timeline), or one-time Lifetime; PPP across 174 regions",
+    prism: "Monthly (or Weekly for some new customers), Annual with a 7-day trial, or one-time Lifetime; PPP across 174 regions",
   },
   {
     category: "Content sourcing",
@@ -382,7 +386,7 @@ const skepticFaqs = [
   {
     question: "Why does a wallpaper app have Pro or Prism Coins at all?",
     answer:
-      "Hosting high-resolution wallpapers, running human review, maintaining iOS and Android builds, and paying cloud infrastructure costs real money. Most wallpaper apps cover that by flooding your screen with banner ads, forced interstitials, or predatory weekly subscriptions. Prism covers it with optional Pro plans (including a one-time Lifetime option) and opt-in rewarded videos if you want extra Coins without spending money.",
+      "Hosting high-resolution wallpapers, running human review, maintaining iOS and Android builds, and paying cloud infrastructure costs real money. Most wallpaper apps cover that by flooding your screen with banner ads, forced interstitials, or predatory weekly subscriptions. Prism covers it with optional Pro plans (including a one-time Lifetime option), opt-in rewarded videos if you want extra Coins without spending money, and a few capped ads on some signed-in free accounts.",
   },
   {
     question: "Do I have to create an account just to look around?",
@@ -402,12 +406,12 @@ const skepticFaqs = [
   {
     question: "What does Prism do with ad tracking on iPhone and iPad?",
     answer:
-      "Since v3.36.0, iOS ads use no advertising identifier and are not personalized unless you explicitly tap Allow on the system prompt after launch. Even then, there are still zero banner ads and zero forced pop-up interstitials.",
+      "Since v3.36.0, iOS ads use no advertising identifier and are not personalized unless you explicitly tap Allow on the system prompt after launch. Tapping Allow does not change the limits on how many ads Prism can show, and Prism Pro has no ads.",
   },
   {
     question: "Will the 7-day Annual trial trick me into paying?",
     answer:
-      "No. Before you start the trial, Prism displays a clear timeline showing what happens today, when the trial ends, and when billing begins (v3.18.2). Subscriptions are handled natively by Apple App Store or Google Play, so you can cancel in two taps through your store settings.",
+      "No. When Prism shows you the trial offer, it includes a clear timeline of what happens today, when the trial ends, and when billing begins (v3.18.2). Some new customers see a plan list with a Weekly option instead, where the Annual plan still states its trial but the timeline is not shown. Subscriptions are handled natively by Apple App Store or Google Play, so you can cancel in two taps through your store settings.",
   },
   {
     question: "Why is Lifetime ₹1,999 on Google Play and ₹2,999 on iOS in India?",
@@ -451,6 +455,13 @@ const softwareApplicationSchema = {
       price: "3.99",
       priceCurrency: "USD",
       description: "Optional monthly subscription ($3.99 US / ₹99 India; World Bank PPP across 174 regions).",
+    },
+    {
+      "@type": "Offer",
+      name: "Prism Pro Weekly",
+      price: "4.99",
+      priceCurrency: "USD",
+      description: "Optional weekly subscription offered to some new customers in place of Monthly ($4.99 US / ₹119 India).",
     },
     {
       "@type": "Offer",
@@ -519,8 +530,8 @@ export default function WhyPrismPage() {
                 spam floods the feed.
               </p>
               <p className="mt-4 text-pretty text-lg leading-relaxed text-white/80">
-                Prism is built by Hash Studios to do the opposite. No banners. No forced pop-ups. Exact costs shown
-                before you tap. And the full codebase, backend functions, and database security rules are public on
+                Prism is built by Hash Studios to do the opposite. Few ads, with fixed limits, and none on Pro. Exact
+                costs shown before you tap. And the full codebase, backend functions, and database security rules are public on
                 GitHub so you do not have to take our word for it.
               </p>
 
@@ -691,8 +702,8 @@ export default function WhyPrismPage() {
                 Free vs. Prism Pro, in plain English
               </h2>
               <p className="mt-4 text-pretty text-base leading-relaxed text-white/75 sm:text-lg">
-                The free tier is meant to be usable indefinitely, not a locked demo. Pro removes limits and funds
-                development without selling your attention.
+                The free tier is meant to be usable indefinitely, not a locked demo. Pro removes limits and ads, and
+                funds development.
               </p>
             </div>
 
@@ -727,7 +738,7 @@ export default function WhyPrismPage() {
 
             <div className="mt-12">
               <h3 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-                Transparent pricing (no weekly traps)
+                Transparent pricing (every plan listed)
               </h3>
               <div className="mt-6 grid gap-4 md:grid-cols-3">
                 {pricingPlans.map((plan) => (
@@ -760,6 +771,11 @@ export default function WhyPrismPage() {
                   </div>
                 ))}
               </div>
+
+              <p className="mt-4 text-sm leading-relaxed text-white/75">
+                Some new customers are offered a Weekly plan ($4.99 US / ₹119 India) in place of Monthly. It renews every
+                week until you cancel.
+              </p>
 
               <div className="mt-6 rounded-2xl border border-white/15 bg-white/[0.03] p-5 text-sm leading-relaxed text-white/80">
                 <strong className="font-semibold text-white">Fair pricing across 174 regions.</strong> Prism adjusts
@@ -930,8 +946,8 @@ export default function WhyPrismPage() {
               Try it for two minutes. Decide for yourself.
             </h2>
             <p className="mt-4 max-w-2xl text-base leading-relaxed text-white/75 sm:text-lg">
-              Browse without an account. Start with 3 welcome saves, then 1 free standard wallpaper save every day. Zero
-              banner ads, zero forced pop-ups.
+              Browse without an account. Start with 3 welcome saves, then 1 free standard wallpaper save every day.
+              Limited ads, and none on Pro.
             </p>
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">

@@ -77,7 +77,7 @@ export const topicPages: Record<TopicPage["slug"], TopicPage> = {
     navLabel: "Why Prism",
     title: "Why Prism: A Wallpaper App Built for People Who Hate Wallpaper Apps",
     description:
-      "No banner ads, no forced pop-ups, 1 free save every day, and BSD 3-Clause open-source code. See how Prism compares to ad-heavy and AI apps on iOS and Android.",
+      "1 free save every day, limited ads, clear prices, and BSD 3-Clause open-source code. See how Prism compares to ad-heavy and AI apps on iOS and Android.",
   },
 };
 
