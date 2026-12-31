@@ -243,9 +243,9 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
           savedWallpaperId: wallpaperData.wallpaper?.wallpaperId,
           fallbackTags: _bloc.state.interestsData.selected,
         );
-        if (_ritualHandledPostSave) return;
       }
-      if (!_paywallShown) {
+      // The ritual takes the place of the paywall. Onboarding still goes on to the next step.
+      if (!_ritualHandledPostSave && !_paywallShown) {
         try {
           await FirstWallpaperPaywall.arm(_settingsLocal);
         } catch (error, stackTrace) {

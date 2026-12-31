@@ -30,7 +30,7 @@ class _StubDropProvider extends RitualDropCandidateProvider {
   _StubDropProvider() : super(_MockFirstWallpaperService(), _MockWallOfTheDayRepository());
 
   @override
-  Future<RitualDropPreview> prepareDrop({
+  Future<RitualDropPreview?> prepareDrop({
     required int ritualDay,
     required DateTime unlockAtUtc,
     required List<String> tasteTags,

@@ -21,6 +21,13 @@ import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
 import 'package:Prism/features/ai_wallpaper/views/widgets/ai_pickers.dart';
+import 'package:Prism/features/first_48h_ritual/biz/first_48h_ritual_cubit.dart';
+import 'package:Prism/features/first_48h_ritual/data/first_48h_ritual_store.dart';
+import 'package:Prism/features/first_48h_ritual/data/ritual_drop_candidate_provider.dart';
+import 'package:Prism/features/first_48h_ritual/domain/ritual_models.dart';
+import 'package:Prism/features/first_48h_ritual/first_48h_ritual_config.dart';
+import 'package:Prism/features/first_48h_ritual/views/ritual_setup_card.dart';
+import 'package:Prism/features/ios_widgets/views/widget_guide_sheet.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/entities/onboarding_starter_creator_entity.dart';
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
@@ -64,6 +71,8 @@ class _ShellRouter extends AppRouter {
     ),
   ];
 }
+
+class _MockDropProvider extends Mock implements RitualDropCandidateProvider {}
 
 class _MockStackRouter extends Mock implements StackRouter {}
 
@@ -124,7 +133,10 @@ void main() {
   late UrlLauncherPlatform originalUrlLauncher;
   final List<String> toasts = <String>[];
 
-  setUpAll(() => registerFallbackValue(const OnboardingV2Event.started()));
+  setUpAll(() {
+    registerFallbackValue(const OnboardingV2Event.started());
+    registerFallbackValue(DateTime.utc(2026));
+  });
 
   setUp(() {
     toasts.clear();
@@ -690,6 +702,61 @@ void main() {
       expect(sources, <String>['onboarding_first_wallpaper']);
       await settleToasts(tester);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('the ritual opens the widget guide after its sheet closes, then goes on without the paywall', (
+      tester,
+    ) async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..loggedIn = true
+        ..id = 'new-user';
+      IosWallpaperGuideSession.shown = true;
+      First48hRitualConfig.enabledOverride = true;
+      final List<String> paywalls = <String>[];
+      FirstWallpaperPaywall.presentOverride = (_, source) async {
+        paywalls.add(source);
+        return PaywallResultValue.cancelled;
+      };
+      addTearDown(() {
+        First48hRitualConfig.resetOverrides();
+        FirstWallpaperPaywall.presentOverride = null;
+        app_state.prismUser = app_constants.createGuestPrismUser();
+      });
+      final drops = _MockDropProvider();
+      when(
+        () => drops.prepareDrop(
+          ritualDay: any(named: 'ritualDay'),
+          unlockAtUtc: any(named: 'unlockAtUtc'),
+          tasteTags: any(named: 'tasteTags'),
+          fallbackStyleLabel: any(named: 'fallbackStyleLabel'),
+          excludeWallpaperIds: any(named: 'excludeWallpaperIds'),
+        ),
+      ).thenAnswer((_) async => null);
+      final ritual = First48hRitualCubit(First48hRitualStore(settings), drops);
+      addTearDown(ritual.close);
+      getIt.registerSingleton<First48hRitualCubit>(ritual);
+
+      await pumpShell(tester, wallpaperStep());
+      final success = wallpaperStep(status: FirstWallpaperStatus.success);
+      when(() => bloc.state).thenReturn(success);
+      await emit(tester, success);
+      expect(find.byType(RitualSetupCard), findsOneWidget);
+
+      await tester.tap(find.text('Show me how'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(RitualSetupCard), findsNothing);
+      expect(find.byType(WidgetGuideSheet), findsOneWidget);
+      expect(ritual.state.setupHookType, RitualSetupHookType.iosWidget);
+      expect(ritual.state.setupHookCompleted, isTrue);
+      verifyNever(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued()));
+
+      Navigator.of(tester.element(find.byType(WidgetGuideSheet))).pop();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      verify(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued())).called(1);
+      expect(paywalls, isEmpty);
+      await settleToasts(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('iOS shows the set-wallpaper guide before it moves on', (tester) async {
       await pumpShell(tester, wallpaperStep());

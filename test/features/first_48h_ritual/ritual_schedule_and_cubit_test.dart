@@ -25,14 +25,17 @@ class _MockWallOfTheDayRepository extends Mock implements WallOfTheDayRepository
 class _FakeDropProvider extends RitualDropCandidateProvider {
   _FakeDropProvider() : super(_MockFirstWallpaperService(), _MockWallOfTheDayRepository());
 
+  bool available = true;
+
   @override
-  Future<RitualDropPreview> prepareDrop({
+  Future<RitualDropPreview?> prepareDrop({
     required int ritualDay,
     required DateTime unlockAtUtc,
     required List<String> tasteTags,
     required String fallbackStyleLabel,
     Set<String> excludeWallpaperIds = const <String>{},
   }) async {
+    if (!available) return null;
     return RitualDropPreview(
       dropId: 'drop_day_$ritualDay',
       wallpaperId: 'wall_day_$ritualDay',
@@ -54,7 +57,8 @@ void main() {
   late FakeAppAnalytics fakeAnalytics;
   late DateTime currentClock;
 
-  First48hRitualCubit createCubit() => First48hRitualCubit(ritualStore, _FakeDropProvider(), clock: () => currentClock);
+  First48hRitualCubit createCubit({_FakeDropProvider? drops}) =>
+      First48hRitualCubit(ritualStore, drops ?? _FakeDropProvider(), clock: () => currentClock);
 
   setUp(() async {
     localStore = InMemoryLocalStore();
@@ -346,6 +350,60 @@ void main() {
       expect(cubit.shouldOfferDay2SetupReoffer, isTrue);
       await cubit.dismissSetupHook(RitualSetupHookType.androidPinWidget);
       expect(cubit.shouldOfferDay2SetupReoffer, isFalse);
+      await cubit.close();
+    });
+
+    test('the ATT hold ends after 72 hours when the user never claims a drop', () async {
+      First48hRitualConfig.enabledOverride = true;
+      final First48hRitualCubit cubit = createCubit();
+      await cubit.recordFirstSaveCompleted(
+        timeFromLaunchMs: 25000,
+        matchIndex: 1,
+        applyTarget: 'photos',
+        fallbackStyleLabel: 'Curated',
+      );
+      await cubit.markTeaserShown();
+
+      currentClock = DateTime(2026, 12, 4, 13, 59);
+      expect(cubit.shouldSuppressAtt, isTrue);
+      currentClock = DateTime(2026, 12, 4, 14, 0);
+      expect(cubit.state.isActive, isTrue);
+      expect(cubit.shouldSuppressAtt, isFalse);
+      await cubit.close();
+    });
+
+    test('a drop that could not be prepared is prepared later and keeps its unlock time', () async {
+      First48hRitualConfig.enabledOverride = true;
+      final _FakeDropProvider drops = _FakeDropProvider()..available = false;
+      final First48hRitualCubit cubit = createCubit(drops: drops);
+      await cubit.recordFirstSaveCompleted(
+        timeFromLaunchMs: 25000,
+        matchIndex: 1,
+        applyTarget: 'both',
+        fallbackStyleLabel: 'Curated',
+      );
+      await cubit.dismissSetupHook(RitualSetupHookType.androidPinWidget);
+      expect(cubit.state.firstSaveAtUtc, isNotNull);
+      expect(cubit.state.day1Drop, isNull);
+
+      currentClock = DateTime(2026, 12, 2, 10, 0);
+      await cubit.refreshSchedule();
+      expect(cubit.state.stage, RitualStage.teaserShown);
+
+      drops.available = true;
+      await cubit.refreshSchedule();
+      expect(cubit.state.day1Drop!.unlockAtUtc.toLocal(), DateTime(2026, 12, 2, 9, 0));
+      expect(cubit.state.stage, RitualStage.day1Unlocked);
+
+      drops.available = false;
+      await cubit.claimCurrentDrop(saveBucket: 'daily_free', streakLength: 2, fallbackStyleLabel: 'Curated');
+      expect(cubit.state.stage, RitualStage.day1Claimed);
+      expect(cubit.state.day2Drop, isNull);
+
+      drops.available = true;
+      await cubit.refreshSchedule();
+      expect(cubit.state.day2Drop!.ritualDay, 2);
+      expect(cubit.state.day2Drop!.unlockAtUtc.toLocal(), DateTime(2026, 12, 3, 9, 0));
       await cubit.close();
     });
 

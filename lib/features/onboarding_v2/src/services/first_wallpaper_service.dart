@@ -102,7 +102,8 @@ class FirstWallpaperService {
     }
   }
 
-  static bool _isFree(PrismWallpaper wall) =>
+  /// False for a wall that the server refuses to give away: priced, premium or streak-exclusive.
+  static bool isFreeWall(PrismWallpaper wall) =>
       wall.creatorPrice <= 0 &&
       !wall.isStreakExclusive &&
       !isPremiumWall(app_state.premiumCollections, wall.collections ?? const <String>[]);
@@ -110,7 +111,7 @@ class FirstWallpaperService {
   OnboardingWallpaperVm? _pickRandomValidItem(List<FeedItemEntity> items, {required String sourceCategory}) {
     final valid = <OnboardingWallpaperVm>[];
     for (final item in items) {
-      if (item is PrismFeedItem && !_isFree(item.wallpaper)) continue;
+      if (item is PrismFeedItem && !isFreeWall(item.wallpaper)) continue;
       final (fullUrl, thumbnailUrl) = item.when(
         prism: (_, wall) => (wall.fullUrl, wall.thumbnailUrl),
         wallhaven: (_, wall) => (wall.fullUrl, wall.thumbnailUrl),
@@ -136,7 +137,7 @@ class FirstWallpaperService {
     final wotd = result.data;
     if (!result.isSuccess || wotd == null || (wotd.url.isEmpty && wotd.thumbnailUrl.isEmpty)) return null;
     final wall = wotd.wallpaper;
-    if (wall != null && !_isFree(wall)) return null;
+    if (wall != null && !isFreeWall(wall)) return null;
     return OnboardingWallpaperVm(
       fullUrl: wotd.url,
       thumbnailUrl: wotd.source == WallpaperSource.prism

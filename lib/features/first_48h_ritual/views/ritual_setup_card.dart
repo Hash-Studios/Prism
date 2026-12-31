@@ -133,12 +133,12 @@ class _SetupCopy {
 
 /// Presents the calm half-height "Complete your setup" sheet after the first save.
 ///
-/// Returns the accepted [RitualSetupHookType], or `null` if the user tapped `"Not now"` or dismissed.
+/// Returns the accepted [RitualSetupHookType], or `null` if the user tapped `"Not now"` or dismissed. The caller opens
+/// the hook after this sheet closes, because both use the same navigator.
 Future<RitualSetupHookType?> showRitualSetupSheet(
   BuildContext context, {
   required RitualSetupHookType initialHook,
   required RitualSetupHookType Function(RitualSetupHookType current) alternateOf,
-  required Future<bool> Function(RitualSetupHookType hook) onAcceptHook,
   ValueChanged<RitualSetupHookType>? onSwitchAlternate,
 }) {
   return showPrismSheet<RitualSetupHookType>(
@@ -148,23 +148,16 @@ Future<RitualSetupHookType?> showRitualSetupSheet(
     builder: (BuildContext sheetContext) => _RitualSetupSheetContent(
       initialHook: initialHook,
       alternateOf: alternateOf,
-      onAcceptHook: onAcceptHook,
       onSwitchAlternate: onSwitchAlternate,
     ),
   );
 }
 
 class _RitualSetupSheetContent extends StatefulWidget {
-  const _RitualSetupSheetContent({
-    required this.initialHook,
-    required this.alternateOf,
-    required this.onAcceptHook,
-    this.onSwitchAlternate,
-  });
+  const _RitualSetupSheetContent({required this.initialHook, required this.alternateOf, this.onSwitchAlternate});
 
   final RitualSetupHookType initialHook;
   final RitualSetupHookType Function(RitualSetupHookType current) alternateOf;
-  final Future<bool> Function(RitualSetupHookType hook) onAcceptHook;
   final ValueChanged<RitualSetupHookType>? onSwitchAlternate;
 
   @override
@@ -173,20 +166,6 @@ class _RitualSetupSheetContent extends StatefulWidget {
 
 class _RitualSetupSheetContentState extends State<_RitualSetupSheetContent> {
   late RitualSetupHookType _hook = widget.initialHook;
-  bool _busy = false;
-
-  Future<void> _accept() async {
-    if (_busy) return;
-    setState(() => _busy = true);
-    try {
-      final bool accepted = await widget.onAcceptHook(_hook);
-      if (mounted) {
-        Navigator.of(context).pop(accepted ? _hook : null);
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
 
   void _switchAlternate() {
     final RitualSetupHookType previous = _hook;
@@ -202,8 +181,7 @@ class _RitualSetupSheetContentState extends State<_RitualSetupSheetContent> {
       child: RitualSetupCard(
         hookType: _hook,
         alternateHookType: alternate,
-        busy: _busy,
-        onAccept: _accept,
+        onAccept: () => Navigator.of(context).pop(_hook),
         onSwitchAlternate: _switchAlternate,
         onDismiss: () => Navigator.of(context).pop(),
       ),

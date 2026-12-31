@@ -65,10 +65,10 @@ abstract final class RitualSchedule {
     return '${hours}h ${minutes}m';
   }
 
-  /// True while the user is in the protected Day-0 to Day-2 no-ATT window.
+  /// True while the user is in the protected Day-0 to Day-2 no-ATT window. It ends after [noAttWindow] even when the
+  /// user never claims a drop, because ads wait for this answer.
   static bool isWithinNoAttWindow({required First48hRitualState state, required DateTime now}) {
     if (state.stage == RitualStage.notStarted) return false;
-    if (state.isActive) return true;
     final DateTime? startedAt = state.startedAtUtc ?? state.firstSaveAtUtc;
     if (startedAt == null) return false;
     return now.toUtc().difference(startedAt.toUtc()) < noAttWindow;

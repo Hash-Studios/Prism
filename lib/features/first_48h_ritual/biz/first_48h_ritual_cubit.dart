@@ -23,6 +23,8 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
   final RitualDropCandidateProvider _dropProvider;
   final DateTime Function() _clock;
 
+  bool _preparingDrop = false;
+
   DateTime _now() => _clock();
 
   /// True while ATT must stay suppressed (Days 0 to 2 of an active ritual).
@@ -138,7 +140,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
       dropLocalHour: First48hRitualConfig.dropLocalHour,
       minLeadHours: First48hRitualConfig.teaserMinLeadHours,
     );
-    final RitualDropPreview drop =
+    final RitualDropPreview? drop =
         preparedDrop ??
         await _dropProvider.prepareDrop(
           ritualDay: 1,
@@ -163,7 +165,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
         startedAtUtc: state.startedAtUtc ?? nowUtc,
         firstSaveAtUtc: nowUtc,
         tasteTags: mergedTags,
-        styleLabel: drop.styleLabel,
+        styleLabel: drop?.styleLabel ?? state.styleLabel,
         day1Drop: drop,
       ),
     );
@@ -273,6 +275,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
   /// Gracefully recovers a missed Day 1 by unlocking immediately on Day 2+ without streak guilt.
   Future<void> refreshSchedule() async {
     if (!First48hRitualConfig.enabled) return;
+    await _prepareMissingDrop();
     final DateTime now = _now();
 
     if (state.stage == RitualStage.teaserShown ||
@@ -291,6 +294,45 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
       if (day2 != null && RitualSchedule.isUnlockReady(now: now, unlockAtUtc: day2.unlockAtUtc)) {
         await _commit(state.copyWith(stage: RitualStage.day2Unlocked));
       }
+    }
+  }
+
+  /// Tries again to find the waiting drop when no wallpaper was available after the save or claim that scheduled it.
+  Future<void> _prepareMissingDrop() async {
+    if (_preparingDrop) return;
+    final First48hRitualState before = state;
+    final int ritualDay = before.stage == RitualStage.day1Claimed ? 2 : 1;
+    final DateTime? scheduledFrom = switch (before.stage) {
+      RitualStage.firstSaveCompleted ||
+      RitualStage.setupHookOffered ||
+      RitualStage.teaserShown => before.day1Drop == null ? before.firstSaveAtUtc : null,
+      RitualStage.day1Claimed => before.day2Drop == null ? before.day1ClaimedAtUtc : null,
+      _ => null,
+    };
+    if (scheduledFrom == null) return;
+    _preparingDrop = true;
+    try {
+      final DateTime unlockLocal = RitualSchedule.computeNextDropUnlockLocal(
+        referenceLocal: scheduledFrom.toLocal(),
+        dropLocalHour: First48hRitualConfig.dropLocalHour,
+        minLeadHours: First48hRitualConfig.teaserMinLeadHours,
+      );
+      final RitualDropPreview? drop = await _dropProvider.prepareDrop(
+        ritualDay: ritualDay,
+        unlockAtUtc: unlockLocal.toUtc(),
+        tasteTags: before.tasteTags,
+        fallbackStyleLabel: before.styleLabel,
+        excludeWallpaperIds: <String>{if (before.day1Drop case final RitualDropPreview day1) day1.wallpaperId},
+      );
+      // An account clean-up may have reset the ritual while the drop loaded.
+      if (drop == null || isClosed || state.firstSaveAtUtc != before.firstSaveAtUtc) return;
+      if (ritualDay == 1 && state.day1Drop == null) {
+        await _commit(state.copyWith(day1Drop: drop));
+      } else if (ritualDay == 2 && state.stage == RitualStage.day1Claimed && state.day2Drop == null) {
+        await _commit(state.copyWith(day2Drop: drop));
+      }
+    } finally {
+      _preparingDrop = false;
     }
   }
 
@@ -320,7 +362,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
         dropLocalHour: First48hRitualConfig.dropLocalHour,
         minLeadHours: First48hRitualConfig.teaserMinLeadHours,
       );
-      final RitualDropPreview day2Drop =
+      final RitualDropPreview? day2Drop =
           preparedDay2Drop ??
           await _dropProvider.prepareDrop(
             ritualDay: 2,

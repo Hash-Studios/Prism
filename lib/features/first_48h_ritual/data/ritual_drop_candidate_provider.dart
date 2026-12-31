@@ -1,4 +1,5 @@
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/first_48h_ritual/domain/ritual_models.dart';
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
@@ -20,7 +21,8 @@ class RitualDropCandidateProvider {
   static const List<int> defaultWarmPaletteArgb = <int>[0xFF3E2723, 0xFF8D5B4C, 0xFFD49A6A, 0xFFF2D3B3];
   static const List<int> defaultCoolPaletteArgb = <int>[0xFF102A43, 0xFF243B53, 0xFF486581, 0xFF9FB3C8];
 
-  Future<RitualDropPreview> prepareDrop({
+  /// Null when no wallpaper is available right now, for example when the phone is offline and out of storage.
+  Future<RitualDropPreview?> prepareDrop({
     required int ritualDay,
     required DateTime unlockAtUtc,
     required List<String> tasteTags,
@@ -58,7 +60,12 @@ class RitualDropCandidateProvider {
     try {
       final result = await _wallOfTheDayRepository.fetchToday().timeout(const Duration(seconds: 3));
       final WallOfTheDayEntity? wotd = result.data;
-      if (result.isSuccess && wotd != null && !excludeWallpaperIds.contains(wotd.wallId)) {
+      final PrismWallpaper? wall = wotd?.wallpaper;
+      if (result.isSuccess &&
+          wotd != null &&
+          (wotd.url.isNotEmpty || wotd.thumbnailUrl.isNotEmpty) &&
+          (wall == null || FirstWallpaperService.isFreeWall(wall)) &&
+          !excludeWallpaperIds.contains(wotd.wallId)) {
         return RitualDropPreview(
           dropId: dropId,
           wallpaperId: wotd.wallId,
@@ -90,17 +97,7 @@ class RitualDropCandidateProvider {
         ritualDay: ritualDay,
       );
     } catch (_) {
-      return RitualDropPreview(
-        dropId: dropId,
-        wallpaperId: dropId,
-        wallpaperSource: WallpaperSource.prism,
-        fullUrl: '',
-        thumbnailUrl: '',
-        styleLabel: styleLabel,
-        paletteArgb: palette,
-        unlockAtUtc: unlockAtUtc.toUtc(),
-        ritualDay: ritualDay,
-      );
+      return null;
     }
   }
 

@@ -10,6 +10,7 @@ import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/platform/widget_channel.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/first_48h_ritual/biz/first_48h_ritual_cubit.dart';
 import 'package:Prism/features/first_48h_ritual/data/android_widget_pin_channel.dart';
 import 'package:Prism/features/first_48h_ritual/domain/ritual_models.dart';
@@ -84,11 +85,11 @@ abstract final class First48hRitualCoordinator {
         alternateOf: (RitualSetupHookType current) =>
             RitualSetupHookSelector.selectAlternate(primary: current, androidPinWidgetSupported: canPinWidget),
         onSwitchAlternate: cubit.switchSetupHookAlt,
-        onAcceptHook: (RitualSetupHookType hook) =>
-            _executeSetupHook(context, hook: hook, cubit: cubit, widgetPinChannel: widgetPinChannel),
       );
       if (accepted == null) {
         await cubit.dismissSetupHook(primaryHook);
+      } else if (context.mounted) {
+        await _executeSetupHook(context, hook: accepted, cubit: cubit, widgetPinChannel: widgetPinChannel);
       }
     }
 
@@ -173,7 +174,8 @@ abstract final class First48hRitualCoordinator {
     }
   }
 
-  static Future<bool> _executeSetupHook(
+  /// Runs the accepted hook and waits until the user leaves the screen it opened.
+  static Future<void> _executeSetupHook(
     BuildContext context, {
     required RitualSetupHookType hook,
     required First48hRitualCubit cubit,
@@ -187,32 +189,27 @@ abstract final class First48hRitualCoordinator {
         if (pinned && context.mounted) {
           toasts.success(context.l10n.ritual48hWidgetPinnedFeedback);
         }
-        return true;
       case RitualSetupHookType.androidMatchAccent:
         await _applySystemAccent(context);
         await cubit.completeSetupHook(hook, outcome: 'accepted');
         if (context.mounted) {
           toasts.success(context.l10n.ritual48hAccentMatchedFeedback);
         }
-        return true;
       case RitualSetupHookType.androidAutoRotate:
         await cubit.completeSetupHook(hook, outcome: 'accepted');
         if (context.mounted) {
-          unawaited(context.router.push(AutoRotateRoute()));
+          await context.router.push(AutoRotateRoute());
         }
-        return true;
       case RitualSetupHookType.iosWidget:
         await cubit.completeSetupHook(hook, outcome: 'accepted');
         if (context.mounted) {
-          unawaited(showWidgetGuideSheet(context, source: WidgetGuideSourceValue.wallOfTheDay));
+          await showWidgetGuideSheet(context, source: WidgetGuideSourceValue.wallOfTheDay);
         }
-        return true;
       case RitualSetupHookType.iosShortcut:
         await cubit.completeSetupHook(hook, outcome: 'shortcut_opened');
         if (context.mounted) {
-          unawaited(context.router.push(IosShortcutsGuideRoute(source: 'first_48h_ritual')));
+          await context.router.push(IosShortcutsGuideRoute(source: 'first_48h_ritual'));
         }
-        return true;
     }
   }
 
@@ -243,9 +240,10 @@ abstract final class First48hRitualCoordinator {
     required int streakDays,
     required AppLocalizations l10n,
   }) async {
-    if (!getIt.isRegistered<FirstWallpaperService>() || drop.fullUrl.isEmpty) {
-      return false;
-    }
+    // A Prism wall can arrive with only a thumbnail: the server finds the original by its id.
+    final bool canResolve =
+        drop.fullUrl.isNotEmpty || (drop.wallpaperSource == WallpaperSource.prism && drop.wallpaperId.isNotEmpty);
+    if (!getIt.isRegistered<FirstWallpaperService>() || !canResolve) return false;
     final FirstWallpaperResult result = await getIt<FirstWallpaperService>().performAction(
       drop.fullUrl,
       wallpaperId: drop.wallpaperId,
