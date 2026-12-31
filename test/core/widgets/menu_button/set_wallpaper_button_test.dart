@@ -1212,6 +1212,7 @@ void main() {
     await tester.tap(find.text('Not now'));
     await tester.pumpAndSettle(const Duration(seconds: 2));
     expect(ritual.state.firstSaveAtUtc, isNotNull);
+    expect(analytics.events.whereType<RitualFirstSaveCompletedEvent>().single.applyTarget, 'home');
     expect(shown, isEmpty);
 
     await tester.tap(find.text(l10n.coreSet));
@@ -1382,6 +1383,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(RitualSetupCard), findsOneWidget);
     expect(opened, isEmpty);
+    expect(analytics.events.whereType<RitualFirstSaveCompletedEvent>().single.applyTarget, 'home');
 
     await tester.tap(find.text('Not now'));
     await tester.pumpAndSettle(const Duration(seconds: 2));
