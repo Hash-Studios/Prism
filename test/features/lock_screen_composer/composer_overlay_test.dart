@@ -5,9 +5,11 @@ import 'dart:ui' as ui;
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_choice.dart';
+import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
 import 'package:Prism/features/lock_screen_composer/biz/bloc/lock_screen_composer_bloc.j.dart';
 import 'package:Prism/features/lock_screen_composer/data/lock_screen_composer_flag.dart';
@@ -35,6 +37,10 @@ const ValueKey<String> _setKey = ValueKey<String>('set-screen-set');
 
 class _Client implements WallpaperClient {
   final List<aw.StaticWallpaperRequest> requests = <aw.StaticWallpaperRequest>[];
+  bool lock = true;
+
+  /// Holds the answer about what the phone can set.
+  Future<void>? capabilitiesGate;
 
   @override
   Future<aw.WallpaperOperationResult> applyWallpaper(aw.StaticWallpaperRequest request) async {
@@ -43,21 +49,33 @@ class _Client implements WallpaperClient {
   }
 
   @override
-  Future<aw.WallpaperCapabilities> getCapabilities() async => const aw.WallpaperCapabilities(
-    supportsStaticWallpaper: true,
-    supportsHomeWallpaper: true,
-    supportsLockWallpaper: true,
-    supportsBothWallpapers: true,
-  );
+  Future<aw.WallpaperCapabilities> getCapabilities() async {
+    await capabilitiesGate;
+    return aw.WallpaperCapabilities(
+      supportsStaticWallpaper: true,
+      supportsHomeWallpaper: true,
+      supportsLockWallpaper: lock,
+      supportsBothWallpapers: true,
+    );
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Keeps new events back while [held] is a list, like a queue that is still busy.
+class _HeldBloc extends LockScreenComposerBloc {
+  List<LockScreenComposerEvent>? held;
+
+  @override
+  void add(LockScreenComposerEvent event) => held == null ? super.add(event) : held!.add(event);
 }
 
 /// Records what a render starts from. The file it gives is a copy of the wall.
 class _Repository implements WallpaperPositionRepository {
   final List<String> inputs = <String>[];
   final List<WallpaperPlacement> placements = <WallpaperPlacement>[];
+  final List<String> files = <String>[];
   Future<void>? gate;
 
   @override
@@ -72,7 +90,8 @@ class _Repository implements WallpaperPositionRepository {
   Future<File> render(PlacementSource source, WallpaperPlacement placement, Size size, {bool lossless = false}) async {
     placements.add(placement);
     await gate;
-    return File(_copy());
+    files.add(_copy());
+    return File(files.last);
   }
 }
 
@@ -112,10 +131,12 @@ void main() {
       ..registerSingleton<WallpaperPositionRepository>(repository)
       ..registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
     aw.AsyncWallpaper.debugSetClient(client = _Client());
+    WallpaperService.resetCapabilitiesCache();
   });
 
   tearDown(() async {
     aw.AsyncWallpaper.debugResetClient();
+    WallpaperService.resetCapabilitiesCache();
     LockScreenComposerFlag.debugOverride = null;
     LockScreenComposerBloc.useIsolate = true;
     ReadabilityTips.useIsolate = true;
@@ -512,6 +533,54 @@ void main() {
     await until(tester, () => shade.evaluate().isNotEmpty, 'the edits show again');
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('edits of one picture never show on the next while its check still waits', (tester) async {
+    final _HeldBloc slow = _HeldBloc();
+    await getIt.unregister<LockScreenComposerBloc>();
+    getIt.registerSingleton<LockScreenComposerBloc>(bloc = slow);
+    await pump(tester, ClockOverlay(link: _wall, file: true));
+    await tester.tap(find.text('Lock screen'));
+    await tester.pumpAndSettle();
+    await until(tester, ready, 'the first picture is checked');
+    await compose(tester);
+    expect(find.byKey(const ValueKey<String>('lsc-scrim')), findsOneWidget);
+
+    slow.held = <LockScreenComposerEvent>[];
+    await pump(tester, ClockOverlay(link: _copy(), file: true));
+    await until(tester, () => slow.held!.isNotEmpty, 'the second picture waits for its check');
+    await tester.pumpAndSettle();
+    expect(slow.state.transform.isIdentity, isFalse);
+    expect(find.byKey(const ValueKey<String>('lsc-scrim')), findsNothing);
+
+    final List<LockScreenComposerEvent> waiting = slow.held!;
+    slow.held = null;
+    waiting.forEach(slow.add);
+    await until(tester, () => ready() && slow.state.transform.isIdentity, 'the second picture is checked');
+    await compose(tester);
+    expect(find.byKey(const ValueKey<String>('lsc-scrim')), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a rendered wall is not swapped for the plain one when the phone cannot set the target', (tester) async {
+    app_state.prismUser = profileUser(premium: true);
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+    final Completer<void> answer = Completer<void>();
+    client
+      ..lock = false
+      ..capabilitiesGate = answer.future;
+    await pump(tester, Scaffold(body: ClockOverlay(link: _wall, file: true)));
+    await tester.tap(find.text('Lock screen'));
+    await tester.pumpAndSettle();
+    await until(tester, ready, 'the wall is checked');
+    await compose(tester);
+    await tester.tap(find.byKey(_setKey));
+    await until(tester, () => repository.placements.isNotEmpty, 'the picture renders');
+    answer.complete();
+    await until(tester, () => repository.files.isNotEmpty, 'the picture is rendered');
+    await until(tester, () => !File(repository.files.single).existsSync(), 'the rendered copy is deleted');
+    await until(tester, () => !tester.widget<PrismButton>(find.byKey(_setKey)).loading, 'the screen is usable again');
+    expect(find.byType(ClockOverlay), findsOneWidget);
+    expect(client.requests, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('a placed wall has no 3D view, because the depth map is of the uncropped wall', (tester) async {
     mockCacheFolder(tester);
     await openLockSet(
@@ -547,6 +616,7 @@ void main() {
       addTearDown(tester.view.reset);
       await pump(tester, ClockOverlay(link: path, file: true, spatial: crowded, spatialMapUrl: crowded.mapUrl));
       await until(tester, ready, '$name is checked');
+      expect(find.text('3D'), cropped ? findsNothing : findsOneWidget, reason: name);
       expect(bloc.state.assessment?.spatialTier, cropped ? isNull : SpatialClockSafeTier.crowded, reason: name);
       await tester.pumpWidget(const SizedBox.shrink());
       await getIt.unregister<LockScreenComposerBloc>();

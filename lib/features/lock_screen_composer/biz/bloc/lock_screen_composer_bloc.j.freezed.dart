@@ -152,10 +152,10 @@ return commitRecorded(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String? wallId,  TargetPlatform platform,  Size viewport,  double topSafeInset,  Color? clockTextColor,  WallDepthTier? wallDepthTier,  WallSpatial? wallSpatial,  ReadabilityFrame? frame,  DepthMapGrid? depthMap,  AndroidClockStyle androidClockStyle)?  started,TResult Function( double dx,  double dy,  double zoom)?  cropChanged,TResult Function( DepthMapGrid depthMap)?  depthMapHydrated,TResult Function( ReadabilityFrame frame)?  filtersChanged,TResult Function()?  autoFrameTapped,TResult Function( ScrimStrength strength,  bool depthAware)?  scrimChanged,TResult Function( bool enabled)?  tiltPreviewToggled,TResult Function( bool holding)?  compareOriginalChanged,TResult Function( bool? open,  String entrySurface)?  trayToggled,TResult Function()?  resetTapped,TResult Function( AndroidClockStyle style)?  androidClockStyleChanged,TResult Function( String commitType)?  commitRecorded,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String? wallId,  int picture,  TargetPlatform platform,  Size viewport,  double topSafeInset,  Color? clockTextColor,  WallDepthTier? wallDepthTier,  WallSpatial? wallSpatial,  ReadabilityFrame? frame,  DepthMapGrid? depthMap,  AndroidClockStyle androidClockStyle)?  started,TResult Function( double dx,  double dy,  double zoom)?  cropChanged,TResult Function( DepthMapGrid depthMap)?  depthMapHydrated,TResult Function( ReadabilityFrame frame)?  filtersChanged,TResult Function()?  autoFrameTapped,TResult Function( ScrimStrength? strength,  bool? depthAware)?  scrimChanged,TResult Function( bool enabled)?  tiltPreviewToggled,TResult Function( bool holding)?  compareOriginalChanged,TResult Function( bool? open,  String entrySurface)?  trayToggled,TResult Function()?  resetTapped,TResult Function( AndroidClockStyle style)?  androidClockStyleChanged,TResult Function( String commitType)?  commitRecorded,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
-return started(_that.wallId,_that.platform,_that.viewport,_that.topSafeInset,_that.clockTextColor,_that.wallDepthTier,_that.wallSpatial,_that.frame,_that.depthMap,_that.androidClockStyle);case _CropChanged() when cropChanged != null:
+return started(_that.wallId,_that.picture,_that.platform,_that.viewport,_that.topSafeInset,_that.clockTextColor,_that.wallDepthTier,_that.wallSpatial,_that.frame,_that.depthMap,_that.androidClockStyle);case _CropChanged() when cropChanged != null:
 return cropChanged(_that.dx,_that.dy,_that.zoom);case _DepthMapHydrated() when depthMapHydrated != null:
 return depthMapHydrated(_that.depthMap);case _FiltersChanged() when filtersChanged != null:
 return filtersChanged(_that.frame);case _AutoFrameTapped() when autoFrameTapped != null:
@@ -184,10 +184,10 @@ return commitRecorded(_that.commitType);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String? wallId,  TargetPlatform platform,  Size viewport,  double topSafeInset,  Color? clockTextColor,  WallDepthTier? wallDepthTier,  WallSpatial? wallSpatial,  ReadabilityFrame? frame,  DepthMapGrid? depthMap,  AndroidClockStyle androidClockStyle)  started,required TResult Function( double dx,  double dy,  double zoom)  cropChanged,required TResult Function( DepthMapGrid depthMap)  depthMapHydrated,required TResult Function( ReadabilityFrame frame)  filtersChanged,required TResult Function()  autoFrameTapped,required TResult Function( ScrimStrength strength,  bool depthAware)  scrimChanged,required TResult Function( bool enabled)  tiltPreviewToggled,required TResult Function( bool holding)  compareOriginalChanged,required TResult Function( bool? open,  String entrySurface)  trayToggled,required TResult Function()  resetTapped,required TResult Function( AndroidClockStyle style)  androidClockStyleChanged,required TResult Function( String commitType)  commitRecorded,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String? wallId,  int picture,  TargetPlatform platform,  Size viewport,  double topSafeInset,  Color? clockTextColor,  WallDepthTier? wallDepthTier,  WallSpatial? wallSpatial,  ReadabilityFrame? frame,  DepthMapGrid? depthMap,  AndroidClockStyle androidClockStyle)  started,required TResult Function( double dx,  double dy,  double zoom)  cropChanged,required TResult Function( DepthMapGrid depthMap)  depthMapHydrated,required TResult Function( ReadabilityFrame frame)  filtersChanged,required TResult Function()  autoFrameTapped,required TResult Function( ScrimStrength? strength,  bool? depthAware)  scrimChanged,required TResult Function( bool enabled)  tiltPreviewToggled,required TResult Function( bool holding)  compareOriginalChanged,required TResult Function( bool? open,  String entrySurface)  trayToggled,required TResult Function()  resetTapped,required TResult Function( AndroidClockStyle style)  androidClockStyleChanged,required TResult Function( String commitType)  commitRecorded,}) {final _that = this;
 switch (_that) {
 case _Started():
-return started(_that.wallId,_that.platform,_that.viewport,_that.topSafeInset,_that.clockTextColor,_that.wallDepthTier,_that.wallSpatial,_that.frame,_that.depthMap,_that.androidClockStyle);case _CropChanged():
+return started(_that.wallId,_that.picture,_that.platform,_that.viewport,_that.topSafeInset,_that.clockTextColor,_that.wallDepthTier,_that.wallSpatial,_that.frame,_that.depthMap,_that.androidClockStyle);case _CropChanged():
 return cropChanged(_that.dx,_that.dy,_that.zoom);case _DepthMapHydrated():
 return depthMapHydrated(_that.depthMap);case _FiltersChanged():
 return filtersChanged(_that.frame);case _AutoFrameTapped():
@@ -215,10 +215,10 @@ return commitRecorded(_that.commitType);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String? wallId,  TargetPlatform platform,  Size viewport,  double topSafeInset,  Color? clockTextColor,  WallDepthTier? wallDepthTier,  WallSpatial? wallSpatial,  ReadabilityFrame? frame,  DepthMapGrid? depthMap,  AndroidClockStyle androidClockStyle)?  started,TResult? Function( double dx,  double dy,  double zoom)?  cropChanged,TResult? Function( DepthMapGrid depthMap)?  depthMapHydrated,TResult? Function( ReadabilityFrame frame)?  filtersChanged,TResult? Function()?  autoFrameTapped,TResult? Function( ScrimStrength strength,  bool depthAware)?  scrimChanged,TResult? Function( bool enabled)?  tiltPreviewToggled,TResult? Function( bool holding)?  compareOriginalChanged,TResult? Function( bool? open,  String entrySurface)?  trayToggled,TResult? Function()?  resetTapped,TResult? Function( AndroidClockStyle style)?  androidClockStyleChanged,TResult? Function( String commitType)?  commitRecorded,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String? wallId,  int picture,  TargetPlatform platform,  Size viewport,  double topSafeInset,  Color? clockTextColor,  WallDepthTier? wallDepthTier,  WallSpatial? wallSpatial,  ReadabilityFrame? frame,  DepthMapGrid? depthMap,  AndroidClockStyle androidClockStyle)?  started,TResult? Function( double dx,  double dy,  double zoom)?  cropChanged,TResult? Function( DepthMapGrid depthMap)?  depthMapHydrated,TResult? Function( ReadabilityFrame frame)?  filtersChanged,TResult? Function()?  autoFrameTapped,TResult? Function( ScrimStrength? strength,  bool? depthAware)?  scrimChanged,TResult? Function( bool enabled)?  tiltPreviewToggled,TResult? Function( bool holding)?  compareOriginalChanged,TResult? Function( bool? open,  String entrySurface)?  trayToggled,TResult? Function()?  resetTapped,TResult? Function( AndroidClockStyle style)?  androidClockStyleChanged,TResult? Function( String commitType)?  commitRecorded,}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
-return started(_that.wallId,_that.platform,_that.viewport,_that.topSafeInset,_that.clockTextColor,_that.wallDepthTier,_that.wallSpatial,_that.frame,_that.depthMap,_that.androidClockStyle);case _CropChanged() when cropChanged != null:
+return started(_that.wallId,_that.picture,_that.platform,_that.viewport,_that.topSafeInset,_that.clockTextColor,_that.wallDepthTier,_that.wallSpatial,_that.frame,_that.depthMap,_that.androidClockStyle);case _CropChanged() when cropChanged != null:
 return cropChanged(_that.dx,_that.dy,_that.zoom);case _DepthMapHydrated() when depthMapHydrated != null:
 return depthMapHydrated(_that.depthMap);case _FiltersChanged() when filtersChanged != null:
 return filtersChanged(_that.frame);case _AutoFrameTapped() when autoFrameTapped != null:
@@ -241,10 +241,12 @@ return commitRecorded(_that.commitType);case _:
 
 
 class _Started implements LockScreenComposerEvent {
-  const _Started({this.wallId, required this.platform, required this.viewport, this.topSafeInset = 0.0, this.clockTextColor, this.wallDepthTier, this.wallSpatial, this.frame, this.depthMap, this.androidClockStyle = AndroidClockStyle.standard});
+  const _Started({this.wallId, this.picture = 0, required this.platform, required this.viewport, this.topSafeInset = 0.0, this.clockTextColor, this.wallDepthTier, this.wallSpatial, this.frame, this.depthMap, this.androidClockStyle = AndroidClockStyle.standard});
   
 
  final  String? wallId;
+/// Names the picture. The state carries it, so edits of one picture never count for another.
+@JsonKey() final  int picture;
  final  TargetPlatform platform;
  final  Size viewport;
 @JsonKey() final  double topSafeInset;
@@ -265,16 +267,16 @@ _$StartedCopyWith<_Started> get copyWith => __$StartedCopyWithImpl<_Started>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Started&&(identical(other.wallId, wallId) || other.wallId == wallId)&&(identical(other.platform, platform) || other.platform == platform)&&(identical(other.viewport, viewport) || other.viewport == viewport)&&(identical(other.topSafeInset, topSafeInset) || other.topSafeInset == topSafeInset)&&(identical(other.clockTextColor, clockTextColor) || other.clockTextColor == clockTextColor)&&(identical(other.wallDepthTier, wallDepthTier) || other.wallDepthTier == wallDepthTier)&&(identical(other.wallSpatial, wallSpatial) || other.wallSpatial == wallSpatial)&&(identical(other.frame, frame) || other.frame == frame)&&(identical(other.depthMap, depthMap) || other.depthMap == depthMap)&&(identical(other.androidClockStyle, androidClockStyle) || other.androidClockStyle == androidClockStyle));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Started&&(identical(other.wallId, wallId) || other.wallId == wallId)&&(identical(other.picture, picture) || other.picture == picture)&&(identical(other.platform, platform) || other.platform == platform)&&(identical(other.viewport, viewport) || other.viewport == viewport)&&(identical(other.topSafeInset, topSafeInset) || other.topSafeInset == topSafeInset)&&(identical(other.clockTextColor, clockTextColor) || other.clockTextColor == clockTextColor)&&(identical(other.wallDepthTier, wallDepthTier) || other.wallDepthTier == wallDepthTier)&&(identical(other.wallSpatial, wallSpatial) || other.wallSpatial == wallSpatial)&&(identical(other.frame, frame) || other.frame == frame)&&(identical(other.depthMap, depthMap) || other.depthMap == depthMap)&&(identical(other.androidClockStyle, androidClockStyle) || other.androidClockStyle == androidClockStyle));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,wallId,platform,viewport,topSafeInset,clockTextColor,wallDepthTier,wallSpatial,frame,depthMap,androidClockStyle);
+int get hashCode => Object.hash(runtimeType,wallId,picture,platform,viewport,topSafeInset,clockTextColor,wallDepthTier,wallSpatial,frame,depthMap,androidClockStyle);
 
 @override
 String toString() {
-  return 'LockScreenComposerEvent.started(wallId: $wallId, platform: $platform, viewport: $viewport, topSafeInset: $topSafeInset, clockTextColor: $clockTextColor, wallDepthTier: $wallDepthTier, wallSpatial: $wallSpatial, frame: $frame, depthMap: $depthMap, androidClockStyle: $androidClockStyle)';
+  return 'LockScreenComposerEvent.started(wallId: $wallId, picture: $picture, platform: $platform, viewport: $viewport, topSafeInset: $topSafeInset, clockTextColor: $clockTextColor, wallDepthTier: $wallDepthTier, wallSpatial: $wallSpatial, frame: $frame, depthMap: $depthMap, androidClockStyle: $androidClockStyle)';
 }
 
 
@@ -285,7 +287,7 @@ abstract mixin class _$StartedCopyWith<$Res> implements $LockScreenComposerEvent
   factory _$StartedCopyWith(_Started value, $Res Function(_Started) _then) = __$StartedCopyWithImpl;
 @useResult
 $Res call({
- String? wallId, TargetPlatform platform, Size viewport, double topSafeInset, Color? clockTextColor, WallDepthTier? wallDepthTier, WallSpatial? wallSpatial, ReadabilityFrame? frame, DepthMapGrid? depthMap, AndroidClockStyle androidClockStyle
+ String? wallId, int picture, TargetPlatform platform, Size viewport, double topSafeInset, Color? clockTextColor, WallDepthTier? wallDepthTier, WallSpatial? wallSpatial, ReadabilityFrame? frame, DepthMapGrid? depthMap, AndroidClockStyle androidClockStyle
 });
 
 
@@ -302,10 +304,11 @@ class __$StartedCopyWithImpl<$Res>
 
 /// Create a copy of LockScreenComposerEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? wallId = freezed,Object? platform = null,Object? viewport = null,Object? topSafeInset = null,Object? clockTextColor = freezed,Object? wallDepthTier = freezed,Object? wallSpatial = freezed,Object? frame = freezed,Object? depthMap = freezed,Object? androidClockStyle = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? wallId = freezed,Object? picture = null,Object? platform = null,Object? viewport = null,Object? topSafeInset = null,Object? clockTextColor = freezed,Object? wallDepthTier = freezed,Object? wallSpatial = freezed,Object? frame = freezed,Object? depthMap = freezed,Object? androidClockStyle = null,}) {
   return _then(_Started(
 wallId: freezed == wallId ? _self.wallId : wallId // ignore: cast_nullable_to_non_nullable
-as String?,platform: null == platform ? _self.platform : platform // ignore: cast_nullable_to_non_nullable
+as String?,picture: null == picture ? _self.picture : picture // ignore: cast_nullable_to_non_nullable
+as int,platform: null == platform ? _self.platform : platform // ignore: cast_nullable_to_non_nullable
 as TargetPlatform,viewport: null == viewport ? _self.viewport : viewport // ignore: cast_nullable_to_non_nullable
 as Size,topSafeInset: null == topSafeInset ? _self.topSafeInset : topSafeInset // ignore: cast_nullable_to_non_nullable
 as double,clockTextColor: freezed == clockTextColor ? _self.clockTextColor : clockTextColor // ignore: cast_nullable_to_non_nullable
@@ -559,11 +562,11 @@ String toString() {
 
 
 class _ScrimChanged implements LockScreenComposerEvent {
-  const _ScrimChanged({required this.strength, required this.depthAware});
+  const _ScrimChanged({this.strength, this.depthAware});
   
 
- final  ScrimStrength strength;
- final  bool depthAware;
+ final  ScrimStrength? strength;
+ final  bool? depthAware;
 
 /// Create a copy of LockScreenComposerEvent
 /// with the given fields replaced by the non-null parameter values.
@@ -595,7 +598,7 @@ abstract mixin class _$ScrimChangedCopyWith<$Res> implements $LockScreenComposer
   factory _$ScrimChangedCopyWith(_ScrimChanged value, $Res Function(_ScrimChanged) _then) = __$ScrimChangedCopyWithImpl;
 @useResult
 $Res call({
- ScrimStrength strength, bool depthAware
+ ScrimStrength? strength, bool? depthAware
 });
 
 
@@ -612,11 +615,11 @@ class __$ScrimChangedCopyWithImpl<$Res>
 
 /// Create a copy of LockScreenComposerEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? strength = null,Object? depthAware = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? strength = freezed,Object? depthAware = freezed,}) {
   return _then(_ScrimChanged(
-strength: null == strength ? _self.strength : strength // ignore: cast_nullable_to_non_nullable
-as ScrimStrength,depthAware: null == depthAware ? _self.depthAware : depthAware // ignore: cast_nullable_to_non_nullable
-as bool,
+strength: freezed == strength ? _self.strength : strength // ignore: cast_nullable_to_non_nullable
+as ScrimStrength?,depthAware: freezed == depthAware ? _self.depthAware : depthAware // ignore: cast_nullable_to_non_nullable
+as bool?,
   ));
 }
 
@@ -990,7 +993,8 @@ as String,
 /// @nodoc
 mixin _$LockScreenComposerState {
 
- LockScreenAssessment? get assessment; AutoFrameProposal? get proposal; ComposerTransform get transform; bool get isTrayOpen; bool get isTiltActive; bool get isComparingOriginal; ComposerHydration get hydration; bool get hasDepthMap; double get fgThreshold; bool get usedAutoFrame; AndroidClockStyle get androidClockStyle; int get evalMs; int get solveMs;
+/// The picture this state is about, from the last started event.
+ int get picture; LockScreenAssessment? get assessment; AutoFrameProposal? get proposal; ComposerTransform get transform; bool get isTrayOpen; bool get isTiltActive; bool get isComparingOriginal; ComposerHydration get hydration; bool get hasDepthMap; double get fgThreshold; bool get usedAutoFrame; AndroidClockStyle get androidClockStyle; int get evalMs; int get solveMs;
 /// Create a copy of LockScreenComposerState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -1001,16 +1005,16 @@ $LockScreenComposerStateCopyWith<LockScreenComposerState> get copyWith => _$Lock
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LockScreenComposerState&&(identical(other.assessment, assessment) || other.assessment == assessment)&&(identical(other.proposal, proposal) || other.proposal == proposal)&&(identical(other.transform, transform) || other.transform == transform)&&(identical(other.isTrayOpen, isTrayOpen) || other.isTrayOpen == isTrayOpen)&&(identical(other.isTiltActive, isTiltActive) || other.isTiltActive == isTiltActive)&&(identical(other.isComparingOriginal, isComparingOriginal) || other.isComparingOriginal == isComparingOriginal)&&(identical(other.hydration, hydration) || other.hydration == hydration)&&(identical(other.hasDepthMap, hasDepthMap) || other.hasDepthMap == hasDepthMap)&&(identical(other.fgThreshold, fgThreshold) || other.fgThreshold == fgThreshold)&&(identical(other.usedAutoFrame, usedAutoFrame) || other.usedAutoFrame == usedAutoFrame)&&(identical(other.androidClockStyle, androidClockStyle) || other.androidClockStyle == androidClockStyle)&&(identical(other.evalMs, evalMs) || other.evalMs == evalMs)&&(identical(other.solveMs, solveMs) || other.solveMs == solveMs));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is LockScreenComposerState&&(identical(other.picture, picture) || other.picture == picture)&&(identical(other.assessment, assessment) || other.assessment == assessment)&&(identical(other.proposal, proposal) || other.proposal == proposal)&&(identical(other.transform, transform) || other.transform == transform)&&(identical(other.isTrayOpen, isTrayOpen) || other.isTrayOpen == isTrayOpen)&&(identical(other.isTiltActive, isTiltActive) || other.isTiltActive == isTiltActive)&&(identical(other.isComparingOriginal, isComparingOriginal) || other.isComparingOriginal == isComparingOriginal)&&(identical(other.hydration, hydration) || other.hydration == hydration)&&(identical(other.hasDepthMap, hasDepthMap) || other.hasDepthMap == hasDepthMap)&&(identical(other.fgThreshold, fgThreshold) || other.fgThreshold == fgThreshold)&&(identical(other.usedAutoFrame, usedAutoFrame) || other.usedAutoFrame == usedAutoFrame)&&(identical(other.androidClockStyle, androidClockStyle) || other.androidClockStyle == androidClockStyle)&&(identical(other.evalMs, evalMs) || other.evalMs == evalMs)&&(identical(other.solveMs, solveMs) || other.solveMs == solveMs));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,assessment,proposal,transform,isTrayOpen,isTiltActive,isComparingOriginal,hydration,hasDepthMap,fgThreshold,usedAutoFrame,androidClockStyle,evalMs,solveMs);
+int get hashCode => Object.hash(runtimeType,picture,assessment,proposal,transform,isTrayOpen,isTiltActive,isComparingOriginal,hydration,hasDepthMap,fgThreshold,usedAutoFrame,androidClockStyle,evalMs,solveMs);
 
 @override
 String toString() {
-  return 'LockScreenComposerState(assessment: $assessment, proposal: $proposal, transform: $transform, isTrayOpen: $isTrayOpen, isTiltActive: $isTiltActive, isComparingOriginal: $isComparingOriginal, hydration: $hydration, hasDepthMap: $hasDepthMap, fgThreshold: $fgThreshold, usedAutoFrame: $usedAutoFrame, androidClockStyle: $androidClockStyle, evalMs: $evalMs, solveMs: $solveMs)';
+  return 'LockScreenComposerState(picture: $picture, assessment: $assessment, proposal: $proposal, transform: $transform, isTrayOpen: $isTrayOpen, isTiltActive: $isTiltActive, isComparingOriginal: $isComparingOriginal, hydration: $hydration, hasDepthMap: $hasDepthMap, fgThreshold: $fgThreshold, usedAutoFrame: $usedAutoFrame, androidClockStyle: $androidClockStyle, evalMs: $evalMs, solveMs: $solveMs)';
 }
 
 
@@ -1021,7 +1025,7 @@ abstract mixin class $LockScreenComposerStateCopyWith<$Res>  {
   factory $LockScreenComposerStateCopyWith(LockScreenComposerState value, $Res Function(LockScreenComposerState) _then) = _$LockScreenComposerStateCopyWithImpl;
 @useResult
 $Res call({
- LockScreenAssessment? assessment, AutoFrameProposal? proposal, ComposerTransform transform, bool isTrayOpen, bool isTiltActive, bool isComparingOriginal, ComposerHydration hydration, bool hasDepthMap, double fgThreshold, bool usedAutoFrame, AndroidClockStyle androidClockStyle, int evalMs, int solveMs
+ int picture, LockScreenAssessment? assessment, AutoFrameProposal? proposal, ComposerTransform transform, bool isTrayOpen, bool isTiltActive, bool isComparingOriginal, ComposerHydration hydration, bool hasDepthMap, double fgThreshold, bool usedAutoFrame, AndroidClockStyle androidClockStyle, int evalMs, int solveMs
 });
 
 
@@ -1038,9 +1042,10 @@ class _$LockScreenComposerStateCopyWithImpl<$Res>
 
 /// Create a copy of LockScreenComposerState
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? assessment = freezed,Object? proposal = freezed,Object? transform = null,Object? isTrayOpen = null,Object? isTiltActive = null,Object? isComparingOriginal = null,Object? hydration = null,Object? hasDepthMap = null,Object? fgThreshold = null,Object? usedAutoFrame = null,Object? androidClockStyle = null,Object? evalMs = null,Object? solveMs = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? picture = null,Object? assessment = freezed,Object? proposal = freezed,Object? transform = null,Object? isTrayOpen = null,Object? isTiltActive = null,Object? isComparingOriginal = null,Object? hydration = null,Object? hasDepthMap = null,Object? fgThreshold = null,Object? usedAutoFrame = null,Object? androidClockStyle = null,Object? evalMs = null,Object? solveMs = null,}) {
   return _then(_self.copyWith(
-assessment: freezed == assessment ? _self.assessment : assessment // ignore: cast_nullable_to_non_nullable
+picture: null == picture ? _self.picture : picture // ignore: cast_nullable_to_non_nullable
+as int,assessment: freezed == assessment ? _self.assessment : assessment // ignore: cast_nullable_to_non_nullable
 as LockScreenAssessment?,proposal: freezed == proposal ? _self.proposal : proposal // ignore: cast_nullable_to_non_nullable
 as AutoFrameProposal?,transform: null == transform ? _self.transform : transform // ignore: cast_nullable_to_non_nullable
 as ComposerTransform,isTrayOpen: null == isTrayOpen ? _self.isTrayOpen : isTrayOpen // ignore: cast_nullable_to_non_nullable
@@ -1138,10 +1143,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( LockScreenAssessment? assessment,  AutoFrameProposal? proposal,  ComposerTransform transform,  bool isTrayOpen,  bool isTiltActive,  bool isComparingOriginal,  ComposerHydration hydration,  bool hasDepthMap,  double fgThreshold,  bool usedAutoFrame,  AndroidClockStyle androidClockStyle,  int evalMs,  int solveMs)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int picture,  LockScreenAssessment? assessment,  AutoFrameProposal? proposal,  ComposerTransform transform,  bool isTrayOpen,  bool isTiltActive,  bool isComparingOriginal,  ComposerHydration hydration,  bool hasDepthMap,  double fgThreshold,  bool usedAutoFrame,  AndroidClockStyle androidClockStyle,  int evalMs,  int solveMs)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _LockScreenComposerState() when $default != null:
-return $default(_that.assessment,_that.proposal,_that.transform,_that.isTrayOpen,_that.isTiltActive,_that.isComparingOriginal,_that.hydration,_that.hasDepthMap,_that.fgThreshold,_that.usedAutoFrame,_that.androidClockStyle,_that.evalMs,_that.solveMs);case _:
+return $default(_that.picture,_that.assessment,_that.proposal,_that.transform,_that.isTrayOpen,_that.isTiltActive,_that.isComparingOriginal,_that.hydration,_that.hasDepthMap,_that.fgThreshold,_that.usedAutoFrame,_that.androidClockStyle,_that.evalMs,_that.solveMs);case _:
   return orElse();
 
 }
@@ -1159,10 +1164,10 @@ return $default(_that.assessment,_that.proposal,_that.transform,_that.isTrayOpen
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( LockScreenAssessment? assessment,  AutoFrameProposal? proposal,  ComposerTransform transform,  bool isTrayOpen,  bool isTiltActive,  bool isComparingOriginal,  ComposerHydration hydration,  bool hasDepthMap,  double fgThreshold,  bool usedAutoFrame,  AndroidClockStyle androidClockStyle,  int evalMs,  int solveMs)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int picture,  LockScreenAssessment? assessment,  AutoFrameProposal? proposal,  ComposerTransform transform,  bool isTrayOpen,  bool isTiltActive,  bool isComparingOriginal,  ComposerHydration hydration,  bool hasDepthMap,  double fgThreshold,  bool usedAutoFrame,  AndroidClockStyle androidClockStyle,  int evalMs,  int solveMs)  $default,) {final _that = this;
 switch (_that) {
 case _LockScreenComposerState():
-return $default(_that.assessment,_that.proposal,_that.transform,_that.isTrayOpen,_that.isTiltActive,_that.isComparingOriginal,_that.hydration,_that.hasDepthMap,_that.fgThreshold,_that.usedAutoFrame,_that.androidClockStyle,_that.evalMs,_that.solveMs);case _:
+return $default(_that.picture,_that.assessment,_that.proposal,_that.transform,_that.isTrayOpen,_that.isTiltActive,_that.isComparingOriginal,_that.hydration,_that.hasDepthMap,_that.fgThreshold,_that.usedAutoFrame,_that.androidClockStyle,_that.evalMs,_that.solveMs);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -1179,10 +1184,10 @@ return $default(_that.assessment,_that.proposal,_that.transform,_that.isTrayOpen
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( LockScreenAssessment? assessment,  AutoFrameProposal? proposal,  ComposerTransform transform,  bool isTrayOpen,  bool isTiltActive,  bool isComparingOriginal,  ComposerHydration hydration,  bool hasDepthMap,  double fgThreshold,  bool usedAutoFrame,  AndroidClockStyle androidClockStyle,  int evalMs,  int solveMs)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int picture,  LockScreenAssessment? assessment,  AutoFrameProposal? proposal,  ComposerTransform transform,  bool isTrayOpen,  bool isTiltActive,  bool isComparingOriginal,  ComposerHydration hydration,  bool hasDepthMap,  double fgThreshold,  bool usedAutoFrame,  AndroidClockStyle androidClockStyle,  int evalMs,  int solveMs)?  $default,) {final _that = this;
 switch (_that) {
 case _LockScreenComposerState() when $default != null:
-return $default(_that.assessment,_that.proposal,_that.transform,_that.isTrayOpen,_that.isTiltActive,_that.isComparingOriginal,_that.hydration,_that.hasDepthMap,_that.fgThreshold,_that.usedAutoFrame,_that.androidClockStyle,_that.evalMs,_that.solveMs);case _:
+return $default(_that.picture,_that.assessment,_that.proposal,_that.transform,_that.isTrayOpen,_that.isTiltActive,_that.isComparingOriginal,_that.hydration,_that.hasDepthMap,_that.fgThreshold,_that.usedAutoFrame,_that.androidClockStyle,_that.evalMs,_that.solveMs);case _:
   return null;
 
 }
@@ -1194,9 +1199,11 @@ return $default(_that.assessment,_that.proposal,_that.transform,_that.isTrayOpen
 
 
 class _LockScreenComposerState implements LockScreenComposerState {
-  const _LockScreenComposerState({this.assessment, this.proposal, this.transform = ComposerTransform.identity, this.isTrayOpen = false, this.isTiltActive = false, this.isComparingOriginal = false, this.hydration = ComposerHydration.localOnly, this.hasDepthMap = false, this.fgThreshold = 0.65, this.usedAutoFrame = false, this.androidClockStyle = AndroidClockStyle.standard, this.evalMs = 0, this.solveMs = 0});
+  const _LockScreenComposerState({this.picture = 0, this.assessment, this.proposal, this.transform = ComposerTransform.identity, this.isTrayOpen = false, this.isTiltActive = false, this.isComparingOriginal = false, this.hydration = ComposerHydration.localOnly, this.hasDepthMap = false, this.fgThreshold = 0.65, this.usedAutoFrame = false, this.androidClockStyle = AndroidClockStyle.standard, this.evalMs = 0, this.solveMs = 0});
   
 
+/// The picture this state is about, from the last started event.
+@override@JsonKey() final  int picture;
 @override final  LockScreenAssessment? assessment;
 @override final  AutoFrameProposal? proposal;
 @override@JsonKey() final  ComposerTransform transform;
@@ -1221,16 +1228,16 @@ _$LockScreenComposerStateCopyWith<_LockScreenComposerState> get copyWith => __$L
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _LockScreenComposerState&&(identical(other.assessment, assessment) || other.assessment == assessment)&&(identical(other.proposal, proposal) || other.proposal == proposal)&&(identical(other.transform, transform) || other.transform == transform)&&(identical(other.isTrayOpen, isTrayOpen) || other.isTrayOpen == isTrayOpen)&&(identical(other.isTiltActive, isTiltActive) || other.isTiltActive == isTiltActive)&&(identical(other.isComparingOriginal, isComparingOriginal) || other.isComparingOriginal == isComparingOriginal)&&(identical(other.hydration, hydration) || other.hydration == hydration)&&(identical(other.hasDepthMap, hasDepthMap) || other.hasDepthMap == hasDepthMap)&&(identical(other.fgThreshold, fgThreshold) || other.fgThreshold == fgThreshold)&&(identical(other.usedAutoFrame, usedAutoFrame) || other.usedAutoFrame == usedAutoFrame)&&(identical(other.androidClockStyle, androidClockStyle) || other.androidClockStyle == androidClockStyle)&&(identical(other.evalMs, evalMs) || other.evalMs == evalMs)&&(identical(other.solveMs, solveMs) || other.solveMs == solveMs));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _LockScreenComposerState&&(identical(other.picture, picture) || other.picture == picture)&&(identical(other.assessment, assessment) || other.assessment == assessment)&&(identical(other.proposal, proposal) || other.proposal == proposal)&&(identical(other.transform, transform) || other.transform == transform)&&(identical(other.isTrayOpen, isTrayOpen) || other.isTrayOpen == isTrayOpen)&&(identical(other.isTiltActive, isTiltActive) || other.isTiltActive == isTiltActive)&&(identical(other.isComparingOriginal, isComparingOriginal) || other.isComparingOriginal == isComparingOriginal)&&(identical(other.hydration, hydration) || other.hydration == hydration)&&(identical(other.hasDepthMap, hasDepthMap) || other.hasDepthMap == hasDepthMap)&&(identical(other.fgThreshold, fgThreshold) || other.fgThreshold == fgThreshold)&&(identical(other.usedAutoFrame, usedAutoFrame) || other.usedAutoFrame == usedAutoFrame)&&(identical(other.androidClockStyle, androidClockStyle) || other.androidClockStyle == androidClockStyle)&&(identical(other.evalMs, evalMs) || other.evalMs == evalMs)&&(identical(other.solveMs, solveMs) || other.solveMs == solveMs));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,assessment,proposal,transform,isTrayOpen,isTiltActive,isComparingOriginal,hydration,hasDepthMap,fgThreshold,usedAutoFrame,androidClockStyle,evalMs,solveMs);
+int get hashCode => Object.hash(runtimeType,picture,assessment,proposal,transform,isTrayOpen,isTiltActive,isComparingOriginal,hydration,hasDepthMap,fgThreshold,usedAutoFrame,androidClockStyle,evalMs,solveMs);
 
 @override
 String toString() {
-  return 'LockScreenComposerState(assessment: $assessment, proposal: $proposal, transform: $transform, isTrayOpen: $isTrayOpen, isTiltActive: $isTiltActive, isComparingOriginal: $isComparingOriginal, hydration: $hydration, hasDepthMap: $hasDepthMap, fgThreshold: $fgThreshold, usedAutoFrame: $usedAutoFrame, androidClockStyle: $androidClockStyle, evalMs: $evalMs, solveMs: $solveMs)';
+  return 'LockScreenComposerState(picture: $picture, assessment: $assessment, proposal: $proposal, transform: $transform, isTrayOpen: $isTrayOpen, isTiltActive: $isTiltActive, isComparingOriginal: $isComparingOriginal, hydration: $hydration, hasDepthMap: $hasDepthMap, fgThreshold: $fgThreshold, usedAutoFrame: $usedAutoFrame, androidClockStyle: $androidClockStyle, evalMs: $evalMs, solveMs: $solveMs)';
 }
 
 
@@ -1241,7 +1248,7 @@ abstract mixin class _$LockScreenComposerStateCopyWith<$Res> implements $LockScr
   factory _$LockScreenComposerStateCopyWith(_LockScreenComposerState value, $Res Function(_LockScreenComposerState) _then) = __$LockScreenComposerStateCopyWithImpl;
 @override @useResult
 $Res call({
- LockScreenAssessment? assessment, AutoFrameProposal? proposal, ComposerTransform transform, bool isTrayOpen, bool isTiltActive, bool isComparingOriginal, ComposerHydration hydration, bool hasDepthMap, double fgThreshold, bool usedAutoFrame, AndroidClockStyle androidClockStyle, int evalMs, int solveMs
+ int picture, LockScreenAssessment? assessment, AutoFrameProposal? proposal, ComposerTransform transform, bool isTrayOpen, bool isTiltActive, bool isComparingOriginal, ComposerHydration hydration, bool hasDepthMap, double fgThreshold, bool usedAutoFrame, AndroidClockStyle androidClockStyle, int evalMs, int solveMs
 });
 
 
@@ -1258,9 +1265,10 @@ class __$LockScreenComposerStateCopyWithImpl<$Res>
 
 /// Create a copy of LockScreenComposerState
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? assessment = freezed,Object? proposal = freezed,Object? transform = null,Object? isTrayOpen = null,Object? isTiltActive = null,Object? isComparingOriginal = null,Object? hydration = null,Object? hasDepthMap = null,Object? fgThreshold = null,Object? usedAutoFrame = null,Object? androidClockStyle = null,Object? evalMs = null,Object? solveMs = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? picture = null,Object? assessment = freezed,Object? proposal = freezed,Object? transform = null,Object? isTrayOpen = null,Object? isTiltActive = null,Object? isComparingOriginal = null,Object? hydration = null,Object? hasDepthMap = null,Object? fgThreshold = null,Object? usedAutoFrame = null,Object? androidClockStyle = null,Object? evalMs = null,Object? solveMs = null,}) {
   return _then(_LockScreenComposerState(
-assessment: freezed == assessment ? _self.assessment : assessment // ignore: cast_nullable_to_non_nullable
+picture: null == picture ? _self.picture : picture // ignore: cast_nullable_to_non_nullable
+as int,assessment: freezed == assessment ? _self.assessment : assessment // ignore: cast_nullable_to_non_nullable
 as LockScreenAssessment?,proposal: freezed == proposal ? _self.proposal : proposal // ignore: cast_nullable_to_non_nullable
 as AutoFrameProposal?,transform: null == transform ? _self.transform : transform // ignore: cast_nullable_to_non_nullable
 as ComposerTransform,isTrayOpen: null == isTrayOpen ? _self.isTrayOpen : isTrayOpen // ignore: cast_nullable_to_non_nullable

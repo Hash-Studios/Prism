@@ -217,6 +217,29 @@ void main() {
       expect(proposal.transform.depthAwareScrim, isFalse);
     });
 
+    test('the result of a shade still carries the server warning the shade does not fix', () {
+      const WallSpatial spatial = WallSpatial(
+        tier: WallSpatialTier.great,
+        clockProfile: SpatialClockProfile(
+          clockNearRatio: 0.65,
+          clockEdgeOverlap: 0.9,
+          fgThreshold: 0.55,
+          clockSafeTier: SpatialClockSafeTier.crowded,
+          suggestedOffsetY: -0.12,
+        ),
+      );
+      final AutoFrameProposal proposal = AutoFrameSolver.solve(
+        platform: TargetPlatform.iOS,
+        clockBox: PlatformClockBox.forPlatform(TargetPlatform.iOS),
+        frame: _frameWithBand(width: 108, height: 234, darkUntilFraction: 1.0, topRgb: 175),
+        wallSpatial: spatial,
+      );
+
+      expect(proposal.scrimOnly, isTrue);
+      expect(proposal.after.readability, ClockReadabilityStatus.clear);
+      expect(proposal.after.spatialTier, SpatialClockSafeTier.crowded);
+    });
+
     test('does not crop to escape a server warning it cannot measure without the depth map', () {
       final AutoFrameProposal proposal = AutoFrameSolver.solve(
         platform: TargetPlatform.iOS,

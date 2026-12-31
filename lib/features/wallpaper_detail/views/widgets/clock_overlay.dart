@@ -296,14 +296,27 @@ class _ClockOverlayState extends State<ClockOverlay> {
   DepthMapGrid? _composerDepth;
   ui.Image? _composerDepthMask;
 
-  /// The depth map is of the uncropped wall, so a placed wall has none. Only the composer reads it from [spatial].
-  String? get _effectiveSpatialMapUrl =>
-      _placed != null ? null : widget.spatialMapUrl ?? (_composerBloc == null ? null : widget.spatial?.mapUrl);
+  /// The depth map has no subject, so there is nothing to show in 3D.
+  bool _composerFlat = false;
+
+  /// The depth map is of the uncropped wall, so a placed wall and a saved copy of one have none. With the composer off
+  /// a saved copy keeps the 3D view it always had.
+  String? get _effectiveSpatialMapUrl {
+    if (_placed != null) return null;
+    if (_composerBloc == null) return widget.spatialMapUrl;
+    if (_composerFlat || _isCroppedCopy) return null;
+    return widget.spatialMapUrl ?? widget.spatial?.mapUrl;
+  }
+
+  bool get _isCroppedCopy => _file && isCroppedCopy(_link);
+
+  /// True once the composer state is about the picture on screen, and not about an earlier one.
+  bool get _composerReady => _composerSource != null && _composerBloc?.state.picture == _composerRun;
   bool get _composerEnabled => _composerBloc != null && !_duo;
 
   /// True when the composer edits go into the wall that Set or Save makes, so every mock of that wall shows them.
   bool get _composes {
-    if (!_composerEnabled || _composerSource == null) return false;
+    if (!_composerEnabled || !_composerReady) return false;
     if (hideSetWallpaperUi) return true;
     if (widget.request != null) return widget.request!.onApplyFixes != null && _target != WallpaperTarget.home;
     return widget.file ? _target != WallpaperTarget.home : _mode == ClockPreviewMode.lock;
@@ -671,6 +684,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
     _composerRun++;
     _composerSource = null;
     _composerDepth = null;
+    _composerFlat = false;
     _composerDepthMask?.dispose();
     _composerDepthMask = null;
   }
@@ -685,7 +699,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
     if (!_composerEnabled || bloc == null || !mounted) return;
     final ui.Image? fixed = _fixedPreview?.clone();
     if (fixed == null && provider == null) return;
-    final bool original = fixed == null && _placed == null && !(_file && isCroppedCopy(_link));
+    final bool original = fixed == null && _placed == null && !_isCroppedCopy;
     final int run = ++_composerRun;
     bool stale() => !mounted || run != _composerRun || bloc.isClosed;
     final Size viewport = MediaQuery.sizeOf(context);
@@ -698,6 +712,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
       bloc.add(
         LockScreenComposerEvent.started(
           wallId: widget.wallpaperId,
+          picture: run,
           platform: defaultTargetPlatform,
           viewport: viewport,
           topSafeInset: topInset,
@@ -714,7 +729,11 @@ class _ClockOverlayState extends State<ClockOverlay> {
         CachedNetworkImageProvider(mapUrl, cacheManager: PrismImageCache.instance),
         serverFgThreshold: widget.spatial?.clockProfile?.fgThreshold,
       );
-      if (stale() || depth == null) return;
+      if (stale()) return;
+      if (depth == null) {
+        setState(() => _composerFlat = true);
+        return;
+      }
       final ui.Image mask = await subjectShadeMask(depth);
       if (stale()) {
         mask.dispose();
@@ -764,7 +783,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
               (state) => !state.transform.depthAwareScrim,
               orElse: () => composer.state,
             );
-            composer.add(LockScreenComposerEvent.scrimChanged(strength: current.scrimStrength, depthAware: false));
+            composer.add(const LockScreenComposerEvent.scrimChanged(depthAware: false));
             await standard;
           }
           return mounted;
@@ -1283,7 +1302,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
     final ThemeData theme = Theme.of(context);
     final Color textColor = _textColor ?? theme.colorScheme.secondary;
     final bool lock = _duo || _mode == ClockPreviewMode.lock;
-    final bool composerActive = _composerEnabled && composerBloc != null && composerState != null && lock;
+    final bool composerActive =
+        _composerEnabled && _composerReady && composerBloc != null && composerState != null && lock;
     final bool comparing = composerState?.isComparingOriginal ?? false;
     final ComposerTransform composerTransform = composerState != null && _composes && !comparing
         ? composerState.transform
@@ -1520,16 +1540,9 @@ class _ClockOverlayState extends State<ClockOverlay> {
                                               composerBloc.add(const LockScreenComposerEvent.autoFrameTapped()),
                                           onReset: () => composerBloc.add(const LockScreenComposerEvent.resetTapped()),
                                           onScrimChanged: (strength) => composerBloc.add(
-                                            LockScreenComposerEvent.scrimChanged(
-                                              strength: strength,
-                                              depthAware: composerState.transform.depthAwareScrim,
-                                            ),
+                                            LockScreenComposerEvent.scrimChanged(strength: strength),
                                           ),
                                           onDepthMaskToggled: (depthAware) {
-                                            final ScrimStrength strength =
-                                                composerState.transform.scrimStrength == ScrimStrength.off && depthAware
-                                                ? ScrimStrength.soft
-                                                : composerState.transform.scrimStrength;
                                             if (depthAware && !app_state.prismUser.premium) {
                                               unawaited(
                                                 analytics.track(
@@ -1538,10 +1551,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
                                               );
                                             }
                                             composerBloc.add(
-                                              LockScreenComposerEvent.scrimChanged(
-                                                strength: strength,
-                                                depthAware: depthAware,
-                                              ),
+                                              LockScreenComposerEvent.scrimChanged(depthAware: depthAware),
                                             );
                                           },
                                           onTiltToggled: (enabled) =>

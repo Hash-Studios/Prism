@@ -3,6 +3,8 @@ part of 'lock_screen_composer_bloc.j.dart';
 @freezed
 abstract class LockScreenComposerState with _$LockScreenComposerState {
   const factory LockScreenComposerState({
+    /// The picture this state is about, from the last started event.
+    @Default(0) int picture,
     LockScreenAssessment? assessment,
     AutoFrameProposal? proposal,
     @Default(ComposerTransform.identity) ComposerTransform transform,

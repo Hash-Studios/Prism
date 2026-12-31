@@ -49,15 +49,14 @@ abstract final class AutoFrameSolver {
 
     // Without a depth map the server profile covers only the uncropped wall, so no crop can be compared with it. The
     // search then looks at readability alone.
-    final WallSpatial? searchSpatial = depthMap == null ? null : wallSpatial;
-    LockScreenAssessment assess(ComposerTransform candidate) => ClockZoneEvaluator.evaluate(
+    LockScreenAssessment assess(ComposerTransform candidate, {WallSpatial? spatial}) => ClockZoneEvaluator.evaluate(
       platform: platform,
       clockBox: clockBox,
       transform: candidate,
       frame: frame,
       depthMap: depthMap,
       wallDepthTier: wallDepthTier,
-      wallSpatial: searchSpatial,
+      wallSpatial: spatial,
       clockTextColor: clockTextColor,
       viewport: viewport,
     );
@@ -68,7 +67,6 @@ abstract final class AutoFrameSolver {
         : const <ScrimStrength>[ScrimStrength.off, ScrimStrength.soft, ScrimStrength.deep];
 
     ComposerTransform bestTransform = ComposerTransform.identity;
-    LockScreenAssessment bestAssessment = baseline;
     double bestScore = _objective(assess(ComposerTransform.identity), ComposerTransform.identity, platform);
 
     void consider(ComposerTransform candidate, LockScreenAssessment assessment, {double extraCost = 0}) {
@@ -76,7 +74,6 @@ abstract final class AutoFrameSolver {
       if (_isBetter(score, candidate, bestScore, bestTransform)) {
         bestScore = score;
         bestTransform = candidate;
-        bestAssessment = assessment;
       }
     }
 
@@ -109,7 +106,12 @@ abstract final class AutoFrameSolver {
     }
 
     final bool scrimOnly = !bestTransform.hasCropChange && bestTransform.scrimStrength != ScrimStrength.off;
-    return AutoFrameProposal(transform: bestTransform, before: baseline, after: bestAssessment, scrimOnly: scrimOnly);
+    return AutoFrameProposal(
+      transform: bestTransform,
+      before: baseline,
+      after: assess(bestTransform, spatial: wallSpatial),
+      scrimOnly: scrimOnly,
+    );
   }
 
   static bool _hasHorizontalSlack(ReadabilityFrame? frame, DepthMapGrid? depthMap, Size viewport) {

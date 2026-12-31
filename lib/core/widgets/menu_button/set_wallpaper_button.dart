@@ -235,6 +235,8 @@ class SetWallpaperFlow {
       choice = SetWallpaperChoice(saved, placed: placed);
       usedDefault = target == null;
     }
+    // The Set screen would start again from the plain wall, so a rendered wall with no target stops here.
+    if (placed != null && choice == null) return null;
     if (!context.mounted || !stillActive()) return null;
     // Consent and the colour variation run once, on Adjust or on Set, whichever comes first.
     Future<String?>? authorization;

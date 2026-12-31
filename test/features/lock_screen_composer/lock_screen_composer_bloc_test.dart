@@ -138,6 +138,28 @@ void main() {
     expect(last.transform, const ComposerTransform(dy: 0.4, zoom: 1.1, scrimStrength: ScrimStrength.deep));
   });
 
+  test('quick taps on two shade controls keep both changes, in either order', () async {
+    for (final bool strengthFirst in <bool>[true, false]) {
+      final LockScreenComposerBloc bloc = LockScreenComposerBloc();
+      addTearDown(bloc.close);
+      const LockScreenComposerEvent deep = LockScreenComposerEvent.scrimChanged(strength: ScrimStrength.deep);
+      const LockScreenComposerEvent behind = LockScreenComposerEvent.scrimChanged(depthAware: true);
+      bloc
+        ..add(
+          LockScreenComposerEvent.started(
+            platform: TargetPlatform.android,
+            viewport: const Size(393, 852),
+            depthMap: _depthGrid(startFraction: 0.5),
+          ),
+        )
+        ..add(strengthFirst ? deep : behind)
+        ..add(strengthFirst ? behind : deep);
+      await pumpEventQueue();
+
+      expect(bloc.state.transform, const ComposerTransform(scrimStrength: ScrimStrength.deep, depthAwareScrim: true));
+    }
+  });
+
   test('a shade change is tracked as scrim and a Behind subject change as depth_mask', () async {
     final FakeAppAnalytics recorded = FakeAppAnalytics();
     AnalyticsRuntime.instance = recorded;

@@ -4,6 +4,9 @@ part of 'lock_screen_composer_bloc.j.dart';
 abstract class LockScreenComposerEvent with _$LockScreenComposerEvent {
   const factory LockScreenComposerEvent.started({
     String? wallId,
+
+    /// Names the picture. The state carries it, so edits of one picture never count for another.
+    @Default(0) int picture,
     required TargetPlatform platform,
     required Size viewport,
     @Default(0.0) double topSafeInset,
@@ -24,8 +27,8 @@ abstract class LockScreenComposerEvent with _$LockScreenComposerEvent {
 
   const factory LockScreenComposerEvent.autoFrameTapped() = _AutoFrameTapped;
 
-  const factory LockScreenComposerEvent.scrimChanged({required ScrimStrength strength, required bool depthAware}) =
-      _ScrimChanged;
+  /// Null keeps what the earlier events in the queue set.
+  const factory LockScreenComposerEvent.scrimChanged({ScrimStrength? strength, bool? depthAware}) = _ScrimChanged;
 
   const factory LockScreenComposerEvent.tiltPreviewToggled(bool enabled) = _TiltPreviewToggled;
 
