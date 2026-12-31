@@ -20,6 +20,8 @@ import 'package:Prism/features/creator_directory/data/creator_directory_reposito
 import 'package:Prism/features/creator_directory/domain/creator_directory_repository.dart';
 import 'package:Prism/features/draw/data/repositories/draw_repository_impl.dart';
 import 'package:Prism/features/favourite_walls/data/guest_favourites_store.dart';
+import 'package:Prism/features/folders/data/repositories/folders_repository_impl.dart';
+import 'package:Prism/features/folders/domain/repositories/folders_repository.dart';
 import 'package:Prism/features/ios_shortcuts/data/native_asset_paths_store.dart';
 import 'package:Prism/features/ios_shortcuts/data/shortcuts_favourites_store.dart';
 import 'package:Prism/features/ios_shortcuts/data/shortcuts_folders_store.dart';
@@ -205,6 +207,12 @@ class LocalAccountDataCleaner {
   static Future<void> _clearSavedScreens(String storeName, String userId) async {
     final String owner = userId.trim();
     if (owner.isEmpty) return;
+    if (storeName == 'folders_snapshots' && getIt.isRegistered<FoldersRepository>()) {
+      if (getIt<FoldersRepository>() case final FoldersRepositoryImpl repository) {
+        await repository.clearCachedForUser(owner);
+        return;
+      }
+    }
     final DurableJsonStore store = DurableJsonStore(storeName);
     final records = await store.readAll();
     await store.deleteBatch(

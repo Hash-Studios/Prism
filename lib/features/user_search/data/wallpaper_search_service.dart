@@ -192,7 +192,12 @@ class WallpaperSearchService {
     if (!await _isOnline()) {
       List<FeedItemEntity> local = const <FeedItemEntity>[];
       try {
-        local = await _localResults(query, filters);
+        local = query.trim().isEmpty && (filters.depthOnly || filters.spatialOnly || filters.kinds.isNotEmpty)
+            ? (await _offlineCatalog.browse())
+                  .where((item) => _matchesLocalFilters(item, filters))
+                  .take(100)
+                  .toList(growable: false)
+            : await _localResults(query, filters);
       } catch (error) {
         logger.w('Local wallpaper catalog search failed: $error');
       }

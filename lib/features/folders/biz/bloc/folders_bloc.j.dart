@@ -574,6 +574,11 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
           session.isLatestFolderEdit(event.folderId, _VisibilityRequested, event)) {
         emit(state.copyWith(folders: _replace(latest.copyWith(isPublic: serverIsPublic))));
       }
+      if (_repository is FoldersRepositoryImpl) {
+        await session.wait(
+          _repository.saveCachedVisibility(prior.id, userId: session.userId, isPublic: serverIsPublic),
+        );
+      }
     }
     _finish(emit, event.operationId, failure: result.failure);
   }
@@ -1138,6 +1143,8 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
     final Result<void> result = await session.wait(shared.leave(id));
     if (result.isFailure) {
       emit(_restoreRemovedFolder(rollbackPatch));
+    } else if (_repository is FoldersRepositoryImpl) {
+      await session.wait(_repository.removeCachedFolder(id, userId: session.userId));
     }
     _finish(emit, event.operationId, failure: result.failure);
   }

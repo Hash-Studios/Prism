@@ -27,13 +27,15 @@ class StreakShopBloc extends Bloc<StreakShopEvent, StreakShopState> {
     on<_ShopBlocksChanged>((_, emit) async {
       final List<PrismWallpaper> visible = _visible(state.items);
       if (visible.length != state.items.length) emit(state.copyWith(items: visible));
-      if (!_blocksWereUnknown || _blocks?.blockedCreators is! KnownBlockedCreators) return;
+      if (_blocks?.blockedCreators is! KnownBlockedCreators) return;
+      final bool blocksWereUnknown = _blocksWereUnknown;
       _blocksWereUnknown = false;
-      final List<PrismWallpaper> saved = _visible(await _readCached() ?? const <PrismWallpaper>[]);
-      if (emit.isDone || state.items.isNotEmpty) return;
-      if (saved.isNotEmpty) {
+      final List<PrismWallpaper>? disk = blocksWereUnknown && _rawItems == null ? await _readCached() : null;
+      if (emit.isDone) return;
+      final List<PrismWallpaper> saved = _visible(_rawItems ?? disk ?? const <PrismWallpaper>[]);
+      if (saved.length > state.items.length) {
         emit(state.copyWith(status: StreakShopStatus.success, items: saved));
-      } else if (state.status == StreakShopStatus.failure) {
+      } else if (blocksWereUnknown && state.items.isEmpty && state.status == StreakShopStatus.failure) {
         add(const StreakShopLoaded());
       }
     });
@@ -47,6 +49,8 @@ class StreakShopBloc extends Bloc<StreakShopEvent, StreakShopState> {
   final PrismWallpaperRepository _repository;
   final DurableJsonStore _store;
   late final StreamSubscription<BlockedCreators>? _blockChanges;
+
+  List<PrismWallpaper>? _rawItems;
 
   /// The last load could not show the saved shop, because the block list had not loaded.
   bool _blocksWereUnknown = false;
@@ -74,6 +78,7 @@ class StreakShopBloc extends Bloc<StreakShopEvent, StreakShopState> {
       final List<PrismWallpaper>? cached = await _readCached();
       if (emit.isDone) return;
       if (cached != null) {
+        _rawItems = cached;
         final List<PrismWallpaper> visible = _visible(cached);
         if (visible.isNotEmpty) {
           paintedCached = true;
@@ -90,6 +95,7 @@ class StreakShopBloc extends Bloc<StreakShopEvent, StreakShopState> {
 
     result.fold(
       onSuccess: (items) {
+        _rawItems = items;
         unawaited(_writeCached(items));
         unawaited(
           analytics.track(

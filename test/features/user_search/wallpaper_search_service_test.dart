@@ -1243,6 +1243,49 @@ void main() {
       ),
     );
 
+    test('offline empty depth browse shows matching saved walls without asking providers', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-offline-depth');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('catalog', directory: dir);
+      final catalog = OfflineWallpaperCatalog(store: store, blockedUids: () => KnownBlockedCreators({}));
+      await catalog.remember([
+        savedPrism('depth', WallDepthTier.auto),
+        savedPrism('flat', WallDepthTier.none),
+        const PrismFeedItem(
+          id: 'blocked',
+          wallpaper: PrismWallpaper(
+            core: WallpaperCore(
+              id: 'blocked',
+              source: WallpaperSource.prism,
+              fullUrl: 'https://prism/blocked.jpg',
+              thumbnailUrl: 'https://prism/blocked-thumb.jpg',
+              authorUid: 'blocked-creator',
+            ),
+            depthTier: WallDepthTier.menu,
+          ),
+        ),
+      ]);
+      final wallhaven = _FakeWallhavenRepository(Result.success(<WallhavenWallpaper>[]));
+      final pexels = _FakePexelsRepository(Result.success(<PexelsWallpaper>[]));
+      final firestore = FakeFirestoreClient();
+      final service = WallpaperSearchService(
+        wallhaven,
+        pexels,
+        SettingsLocalDataSource(InMemoryLocalStore()),
+        PrismWallSearch(firestore, FakeUserBlockRepository.pending()..completeInitial(<String>{})),
+        OfflineWallpaperCatalog(store: store, blockedUids: () => KnownBlockedCreators({})),
+        () => KnownBlockedCreators({'blocked-creator'}),
+        () async => false,
+      );
+
+      final page = await service.search('', filters: depthOnly);
+      expect(page.results.map((wall) => wall.id), ['depth']);
+      expect(page.isLocal, isTrue);
+      expect(firestore.querySpecs, isEmpty);
+      expect(wallhaven.calls, 0);
+      expect(pexels.calls, 0);
+    });
+
     test('lists only Prism auto and menu walls and never asks Wallhaven or Pexels', () async {
       final wallhaven = _FakeWallhavenRepository(Result.success(<WallhavenWallpaper>[_wallhaven('wh')]));
       final pexels = _FakePexelsRepository(Result.success(<PexelsWallpaper>[_pexels('px')]));

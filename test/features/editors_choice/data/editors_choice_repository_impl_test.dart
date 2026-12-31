@@ -49,6 +49,17 @@ class _PendingPicksClient extends FakeFirestoreClient {
   }
 }
 
+class _RacingPicksClient extends FakeFirestoreClient {
+  final smaller = Completer<List<FakeDocRow>>();
+  final larger = Completer<List<FakeDocRow>>();
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, Object?>, String) map) async {
+    final rows = await (spec.limit == 60 ? smaller : larger).future;
+    return rows.map((row) => map(row.data, row.id)).toList();
+  }
+}
+
 void main() {
   late FakeFirestoreClient client;
   late FakeUserBlockRepository blocks;
@@ -250,6 +261,30 @@ void main() {
   });
 
   group('disk SWR and memory cache', () {
+    test('the smaller query finishing last cannot replace the larger saved snapshot until expiry', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-picks-race');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('picks', directory: dir);
+      final racing = _RacingPicksClient();
+      DateTime now = DateTime.utc(2026);
+      final repo = EditorsChoiceRepositoryImpl(racing, blocks, settings, store: store, now: () => now);
+      final smaller = repo.fetchPicks(limit: 30);
+      final larger = repo.fetchPicks(limit: 60);
+      final rows = <FakeDocRow>[for (int i = 0; i < 100; i++) (id: 'wall-$i', data: _wall('wall-$i'))];
+      racing.larger.complete(rows);
+      expect(await larger, hasLength(60));
+      racing.smaller.complete(rows.take(40).toList());
+      expect(await smaller, hasLength(30));
+      expect(await repo.readCachedPicks(limit: 60), hasLength(60));
+
+      final restarted = EditorsChoiceRepositoryImpl(client, blocks, settings, store: store);
+      expect(await restarted.readCachedPicks(limit: 60), hasLength(60));
+
+      now = now.add(const Duration(minutes: 6));
+      expect(await repo.fetchPicks(limit: 30), hasLength(30));
+      expect(await restarted.readCachedPicks(limit: 60), hasLength(40));
+    });
+
     test('caches picks in memory within TTL and serves disk snapshot offline', () async {
       final Directory dir = Directory.systemTemp.createTempSync('prism-editors-choice-test');
       addTearDown(() => dir.deleteSync(recursive: true));
@@ -273,7 +308,6 @@ void main() {
       expect(client.querySpecs, hasLength(1));
 
       // Restarted offline repository serves persisted disk snapshot immediately.
-      await Future<void>.delayed(const Duration(milliseconds: 50));
       final FakeFirestoreClient offline = FakeFirestoreClient()
         ..queryError = FirestoreError(code: 'unavailable', message: 'offline');
       final EditorsChoiceRepositoryImpl restarted = EditorsChoiceRepositoryImpl(

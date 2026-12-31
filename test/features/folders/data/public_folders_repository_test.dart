@@ -18,10 +18,14 @@ import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsExce
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/fake_firestore_client.dart';
-
 import '../../../support/fake_user_block_repository.dart';
+import '../../../support/offline_sdk_firestore_client.dart';
 
-class _PublicFolderClient extends FakeFirestoreClient {
+class _PublicFolderClient extends OfflineSdkFirestoreClient {
+  _PublicFolderClient() {
+    online = true;
+  }
+
   Object? docError;
   final Map<String, Object> docErrors = {};
   Map<String, Object?>? cachedHeader;
@@ -135,6 +139,26 @@ void main() {
       final discover = (await repo.fetchDiscover()).data;
       expect(discover?.trending.map((f) => f.id), ['other']);
       expect(discover?.fresh, isEmpty);
+    });
+
+    test('a stale SDK document cannot restore a private folder to offline Discover', () async {
+      final sdk = OfflineSdkFirestoreClient()
+        ..online = true
+        ..docs[FirebaseCollections.folderTrending] = {
+          'current': <String, Object?>{
+            'trending': [folder, other],
+            'new': [folder],
+          },
+        };
+      final repository = PublicFoldersRepositoryImpl(sdk, store: store, callFunction: (_, _) async => null);
+      expect((await repository.fetchDiscover()).data?.trending.map((f) => f.id), ['f', 'other']);
+      expect((await repository.setPublic('f', isPublic: false)).data, isFalse);
+      sdk.online = false;
+
+      final discover = (await repository.fetchDiscover()).data;
+      expect(discover?.trending.map((f) => f.id), ['other']);
+      expect(discover?.fresh, isEmpty);
+      expect((await repository.readCachedDiscover())?.trending.map((f) => f.id), ['other']);
     });
 
     test('stale Firestore query snapshots do not undo offline list patches', () async {

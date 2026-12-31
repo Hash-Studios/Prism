@@ -119,6 +119,30 @@ class FoldersRepositoryImpl implements FoldersRepository {
     return limit == null ? items : items?.take(limit).toList(growable: false);
   }
 
+  Future<void> removeCachedFolder(String folderId, {required String userId}) {
+    final bool Function() maySave = _saveGuard(userId);
+    return _updateSnapshot(() => _removeFolderSnapshot(userId, folderId, maySave: maySave));
+  }
+
+  Future<void> saveCachedVisibility(String folderId, {required String userId, required bool isPublic}) {
+    final bool Function() maySave = _saveGuard(userId);
+    return _updateSnapshot(() async {
+      final List<FolderEntity>? folders = await _readFoldersSnapshot(userId);
+      if (folders == null || !maySave()) return;
+      await _saveFoldersSnapshot(userId, <FolderEntity>[
+        for (final FolderEntity folder in folders)
+          if (folder.id == folderId) folder.copyWith(isPublic: isPublic) else folder,
+      ]);
+    });
+  }
+
+  /// Drains pending snapshot updates before listing the records to delete.
+  Future<void> clearCachedForUser(String userId) async {
+    await _snapshotTail;
+    final records = await _store.readAll();
+    await _store.deleteBatch(records.keys.where((key) => key == 'folders:$userId' || key.startsWith('items:$userId:')));
+  }
+
   /// Whether a read for [userId] may still be saved. Deleting the account clears its copies, and a late answer must not
   /// bring them back.
   static bool Function() _saveGuard(String userId) {
@@ -589,7 +613,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
       } else {
         next.remove(itemKey);
       }
-      _folderItemKeys[folderId] = (keys: next, cachedAt: stamp);
+      _folderItemKeys[folderId] = (keys: next, cachedAt: full.cachedAt);
     }
   }
 
@@ -617,8 +641,9 @@ class FoldersRepositoryImpl implements FoldersRepository {
     await _saveFoldersSnapshot(userId, updated);
   }
 
-  Future<void> _removeFolderSnapshot(String userId, String folderId) async {
+  Future<void> _removeFolderSnapshot(String userId, String folderId, {bool Function()? maySave}) async {
     final List<FolderEntity>? existing = await _readFoldersSnapshot(userId);
+    if (maySave?.call() == false) return;
     if (existing != null) {
       await _saveFoldersSnapshot(
         userId,

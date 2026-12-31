@@ -101,8 +101,8 @@ class EditorsChoiceRepositoryImpl implements EditorsChoiceRepository {
             limit >= existing.fetchedLimit ||
             _now().difference(existing.cachedAt) >= _memoryCacheTtl) {
           _cachedPicks = (rawPicks: picks, fetchedLimit: limit, cachedAt: _now());
+          unawaited(_writeDiskPicks(picks));
         }
-        unawaited(_writeDiskPicks(picks));
       }
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
       return _visible(picks, blocked).take(limit).toList(growable: false);

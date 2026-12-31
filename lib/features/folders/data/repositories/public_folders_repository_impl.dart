@@ -7,6 +7,7 @@ import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/firestore/firestore_server_read.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
@@ -359,7 +360,7 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
     final int generation = _snapshotGeneration;
     try {
       final FolderDiscoverLists lists =
-          await _firestoreClient.getById<FolderDiscoverLists>(
+          await _firestoreClient.getFromServer<FolderDiscoverLists>(
             FirebaseCollections.folderTrending,
             'current',
             (data, docId) => folderDiscoverListsFromDoc(data),

@@ -13,6 +13,8 @@ import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/folders/biz/bloc/folders_bloc.j.dart';
 import 'package:Prism/features/folders/data/repositories/folders_repository_impl.dart';
+import 'package:Prism/features/folders/data/repositories/public_folders_repository_impl.dart';
+import 'package:Prism/features/folders/data/repositories/shared_folders_repository_impl.dart';
 import 'package:Prism/features/folders/domain/entities/discover_folder.dart';
 import 'package:Prism/features/folders/domain/entities/folder_edit.dart';
 import 'package:Prism/features/folders/domain/entities/folder_entity.dart';
@@ -25,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/fake_firestore_client.dart';
 import '../../../support/offline_sdk_firestore_client.dart';
+import '../../favourite_walls/support/fav_fixtures.dart';
 
 class _Batch implements FirestoreBatch {
   final List<({String op, String collection, String id, Map<String, dynamic>? data})> writes = [];
@@ -537,6 +540,28 @@ void main() {
     expect(await containing(), {'a'});
   });
 
+  test('adding one item does not renew an expired full membership read', () async {
+    final dir = Directory.systemTemp.createTempSync('prism-folder-membership');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    DateTime now = DateTime.utc(2026);
+    final client = _Client()..onQuery = (spec) => _queryItems(spec, _itemRows().take(1).toList());
+    final repo = FoldersRepositoryImpl(
+      client,
+      store: DurableJsonStore('folders', directory: dir),
+      now: () => now,
+    );
+    expect((await repo.fetchItems('a', userId: 'u1')).data, hasLength(1));
+
+    client.docs[FirebaseCollections.folderItems('a')] = {'prism_new': <String, Object?>{}};
+    now = now.add(const Duration(seconds: 61));
+    final local = prismFav('local');
+    expect((await repo.addItem(_folder(), local, userId: 'u1')).isSuccess, isTrue);
+
+    expect((await repo.foldersContaining(['a'], folderItemKey(local))).data, {'a'});
+    expect((await repo.foldersContaining(['a'], 'prism_new')).data, {'a'});
+    await repo.readCachedFolders('u1');
+  });
+
   test('denied orphan membership is absent while other read failures still fail', () async {
     final client = _Client()..membershipError = FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied');
     final repository = FoldersRepositoryImpl(client);
@@ -762,6 +787,71 @@ void main() {
 
     Future<List<String>?> savedKeys(String folderId) async =>
         (await repository.readCachedItems(folderId, userId: 'u1'))?.map((item) => folderItemKey(item.wall)).toList();
+
+    for (final bool succeeds in [true, false]) {
+      test('leaving a shared folder changes only the viewer snapshot on success: $succeeds', () async {
+        const sharedFolder = <String, Object?>{
+          'ownerId': 'u1',
+          'name': 'Shared',
+          'members': {
+            'viewer': {'addedBy': 'u1'},
+          },
+        };
+        client.docs[FirebaseCollections.folders]!['a'] = sharedFolder;
+        client.onQuery = (spec) => switch (spec.sourceTag) {
+          'folders.fetch_folders' when spec.filters.single.value == 'u1' => [(id: 'a', data: sharedFolder)],
+          'folders.fetch_shared_folders' when spec.filters.single.value == 'viewer' => [(id: 'a', data: sharedFolder)],
+          'folders.fetch_folders' || 'folders.fetch_shared_folders' => [],
+          _ => _queryItems(spec, _itemRows()),
+        };
+        final shared = SharedFoldersRepositoryImpl(
+          client,
+          callFunction: (_, _) async {
+            if (!succeeds) throw StateError('leave failed');
+            return null;
+          },
+        );
+        final bloc = FoldersBloc(repository, _NoPublicFolders(), sharedRepository: shared);
+        addTearDown(bloc.close);
+        expect(await bloc.run((id) => FoldersEvent.started(userId: 'viewer', operationId: id)), isTrue);
+        expect((await repository.fetchItems('a', userId: 'viewer')).data, isNotEmpty);
+        await repository.fetchFolders('u1');
+        await repository.fetchItems('a', userId: 'u1');
+        expect((await repository.readCachedFolders('viewer'))!.single.editors.single.uid, 'viewer');
+        expect(await repository.readCachedItems('a', userId: 'viewer'), isNotEmpty);
+
+        expect(await bloc.run((id) => FoldersEvent.folderLeft(folderId: 'a', operationId: id)), succeeds);
+        goOffline();
+
+        expect(await repository.readCachedItems('a', userId: 'viewer'), succeeds ? isNull : isNotEmpty);
+        expect((await repository.fetchFolders('viewer')).data?.map((f) => f.id), succeeds ? const <String>[] : ['a']);
+        expect((await repository.fetchFolders('u1')).data?.map((f) => f.id), ['a']);
+        expect(await savedKeys('a'), isNotEmpty);
+      });
+
+      test('offline visibility reflects only a confirmed change on success: $succeeds', () async {
+        final public = PublicFoldersRepositoryImpl(
+          client,
+          store: store,
+          callFunction: (_, _) async {
+            if (!succeeds) throw StateError('visibility failed');
+            return {'public': true};
+          },
+        );
+        final bloc = FoldersBloc(repository, public);
+        addTearDown(bloc.close);
+        expect(await bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id)), isTrue);
+        expect((await repository.readCachedFolders('u1'))!.first.isPublic, isFalse);
+
+        expect(
+          await bloc.run((id) => FoldersEvent.visibilityRequested(folderId: 'a', isPublic: true, operationId: id)),
+          succeeds,
+        );
+        goOffline();
+        final folders = (await repository.fetchFolders('u1')).data!;
+        expect(folders.map((f) => (f.id, f.isPublic)), [('a', succeeds), ('b', false)]);
+      });
+    }
 
     test('gives back every kind of wall as the server sent it', () async {
       final DateTime created = DateTime.utc(2024, 2, 3, 4, 5, 6);

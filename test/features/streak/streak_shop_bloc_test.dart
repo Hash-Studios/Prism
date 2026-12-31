@@ -103,6 +103,41 @@ void main() {
     expect(second.state.items, isEmpty);
   });
 
+  test('unblocking restores saved walls alongside walls that stayed visible, without reloading', () async {
+    final dir = Directory.systemTemp.createTempSync('prism-shop-unblock');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{'always-hidden'});
+    getIt.registerSingleton<UserBlockRepository>(blocks);
+    addTearDown(() => getIt.unregister<UserBlockRepository>());
+    final store = DurableJsonStore('streak_shop', directory: dir);
+    final repo = _MockPrismWallpaperRepository();
+    when(() => repo.fetchStreakShopWallpapers()).thenAnswer(
+      (_) async => Result.success(<PrismWallpaper>[
+        _streakWall('a', creator: 'creator'),
+        _streakWall('b', creator: 'other'),
+        _streakWall('c', creator: 'always-hidden'),
+      ]),
+    );
+    final first = StreakShopBloc(repo, store: store)..add(const StreakShopLoaded());
+    await first.stream.firstWhere((s) => s.status == StreakShopStatus.success);
+    await first.close();
+
+    when(() => repo.fetchStreakShopWallpapers()).thenAnswer((_) async => Result.error(const ServerFailure('offline')));
+    final bloc = StreakShopBloc(repo, store: store)..add(const StreakShopLoaded());
+    addTearDown(bloc.close);
+    final loaded = await bloc.stream.firstWhere((s) => s.status == StreakShopStatus.success);
+    expect(loaded.items.map((w) => w.id), ['a', 'b']);
+
+    blocks.completeInitial(<String>{'creator', 'always-hidden'});
+    await waitUntil(() => bloc.state.items.length == 1);
+    expect(bloc.state.items.map((w) => w.id), ['b']);
+
+    blocks.completeInitial(<String>{'always-hidden'});
+    await waitUntil(() => bloc.state.items.length == 2);
+    expect(bloc.state.items.map((w) => w.id), ['a', 'b']);
+    verify(() => repo.fetchStreakShopWallpapers()).called(2);
+  });
+
   test('paints cached streak shop walls immediately from disk and preserves them on offline failure', () async {
     final Directory dir = Directory.systemTemp.createTempSync('prism-streak-shop-test');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -115,7 +150,6 @@ void main() {
     final StreakShopBloc firstBloc = StreakShopBloc(onlineRepo, store: store);
     firstBloc.add(const StreakShopLoaded());
     await firstBloc.stream.firstWhere((s) => s.status == StreakShopStatus.success);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
     await firstBloc.close();
 
     final Completer<Result<List<PrismWallpaper>>> pending = Completer<Result<List<PrismWallpaper>>>();
