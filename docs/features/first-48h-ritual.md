@@ -28,4 +28,4 @@
 
 - The client prepares drop candidates from existing personalized category feeds, Wall of the Day, and `BundledWallpapers` (`lib/features/first_48h_ritual/data/ritual_drop_candidate_provider.dart`). No new Cloud Function is required to merge or ship this client feature.
 - Optional future backend work: add server callables `prepareTomorrowDrop` (returning a server-blurred thumbnail and palette before unlock) and `claimDailyDrop`, plus a timezone-aware 9:00 AM FCM push dispatcher and Day-1 8:00 PM fallback suppression in `functions/`. Deploy those Cloud Functions before switching the client to call them.
-- Account deletion clears local ritual state through `LocalAccountDataCleaner` (`lib/core/account/local_account_data_cleaner.dart`). Anonymous-to-signed-in server state merge waits for the optional backend endpoint.
+- Sign-out resets the ritual (`lib/auth/google_auth.dart`), so the next account on the phone starts its own. Account deletion clears local ritual state through `LocalAccountDataCleaner` (`lib/core/account/local_account_data_cleaner.dart`). Anonymous-to-signed-in server state merge waits for the optional backend endpoint.

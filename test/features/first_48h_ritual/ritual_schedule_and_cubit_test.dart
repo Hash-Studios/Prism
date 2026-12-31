@@ -31,6 +31,9 @@ class _FakeDropProvider extends RitualDropCandidateProvider {
 
   /// Holds [prepareDrop] open, so a test can change the ritual while a drop loads.
   Completer<void>? gate;
+
+  /// Completes when a held [prepareDrop] starts.
+  Completer<void> started = Completer<void>();
   Set<String> lastExcluded = const <String>{};
 
   @override
@@ -42,7 +45,10 @@ class _FakeDropProvider extends RitualDropCandidateProvider {
     Set<String> excludeWallpaperIds = const <String>{},
   }) async {
     lastExcluded = excludeWallpaperIds;
-    await gate?.future;
+    if (gate case final Completer<void> held) {
+      started.complete();
+      await held.future;
+    }
     if (!available) return null;
     return RitualDropPreview(
       dropId: 'drop_day_$ritualDay',
@@ -469,6 +475,7 @@ void main() {
       final First48hRitualCubit cubit = await cubitWithoutDrop(drops);
       drops.gate = Completer<void>();
       final Future<void> refresh = cubit.refreshSchedule();
+      await drops.started.future;
       final Future<void> reset = cubit.reset();
       drops.gate!.complete();
       await refresh;
@@ -486,6 +493,7 @@ void main() {
       final First48hRitualState before = cubit.state;
       drops.gate = Completer<void>();
       final Future<void> refresh = cubit.refreshSchedule();
+      await drops.started.future;
       First48hRitualConfig.enabledOverride = false;
       drops.gate!.complete();
       await refresh;
