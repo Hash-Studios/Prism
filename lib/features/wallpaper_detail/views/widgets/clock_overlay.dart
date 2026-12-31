@@ -299,12 +299,12 @@ class _ClockOverlayState extends State<ClockOverlay> {
   /// The depth map has no subject, so there is nothing to show in 3D.
   bool _composerFlat = false;
 
-  /// The depth map is of the uncropped wall, so a placed wall and a saved copy of one have none. With the composer off
-  /// a saved copy keeps the 3D view it always had.
+  /// The depth map is of the uncropped wall, so a placed or fixed wall and a saved copy of one have none. With the
+  /// composer off a fixed wall and a saved copy keep the 3D view they always had.
   String? get _effectiveSpatialMapUrl {
     if (_placed != null) return null;
     if (_composerBloc == null) return widget.spatialMapUrl;
-    if (_composerFlat || _isCroppedCopy) return null;
+    if (_composerFlat || _isCroppedCopy || _fixedPreview != null) return null;
     return widget.spatialMapUrl ?? widget.spatial?.mapUrl;
   }
 
@@ -769,10 +769,12 @@ class _ClockOverlayState extends State<ClockOverlay> {
     }
     // Busy until the shade is settled, so a second tap cannot ask again or open a page over this screen.
     if (_busy) return false;
+    // The answer is about this picture. When another one takes its place, the user must look and tap again.
+    final int run = _composerRun;
     setState(() => _busy = true);
     try {
       final ProDepthScrimChoice? choice = await showProDepthScrimChoiceSheet(context);
-      if (!mounted) return false;
+      if (!mounted || run != _composerRun) return false;
       switch (choice) {
         case ProDepthScrimChoice.useStandardFree:
           unawaited(analytics.track(LscProScrimChoiceEvent(wallId: _analyticsWallId, action: 'used_standard_free')));
@@ -786,7 +788,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
             composer.add(const LockScreenComposerEvent.scrimChanged(depthAware: false));
             await standard;
           }
-          return mounted;
+          return mounted && run == _composerRun;
         case ProDepthScrimChoice.unlockPro:
           unawaited(analytics.track(LscProScrimChoiceEvent(wallId: _analyticsWallId, action: 'opened_pro')));
           unawaited(context.router.push(const PremiumRoute()));
@@ -853,7 +855,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
 
   /// The zone whose tip shows now: the zone of the mock on screen, when it is busy and not fixed yet.
   ReadabilityZone? get _tipZone {
-    if (_duo || _spatial || !_canFix) return null;
+    // The 3D view can end by itself, when its depth map turns out to be flat.
+    if (_duo || (_spatial && _effectiveSpatialMapUrl != null) || !_canFix) return null;
     if (_composerEnabled && _mode == ClockPreviewMode.lock) return null;
     final ReadabilityZone zone = _mode == ClockPreviewMode.lock ? ReadabilityZone.clock : ReadabilityZone.icons;
     final ReadabilityResult? result = _readability?[zone];

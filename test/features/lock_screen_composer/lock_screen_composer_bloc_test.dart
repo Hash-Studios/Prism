@@ -187,6 +187,26 @@ void main() {
     ]);
   });
 
+  test('a second quick tap on the same shade is still tracked as scrim', () async {
+    final FakeAppAnalytics recorded = FakeAppAnalytics();
+    AnalyticsRuntime.instance = recorded;
+    addTearDown(AnalyticsRuntime.reset);
+    await pumpEventQueue();
+    recorded.events.clear();
+    final LockScreenComposerBloc bloc = LockScreenComposerBloc();
+    addTearDown(bloc.close);
+    bloc
+      ..add(const LockScreenComposerEvent.started(platform: TargetPlatform.android, viewport: Size(393, 852)))
+      ..add(const LockScreenComposerEvent.scrimChanged(strength: ScrimStrength.soft))
+      ..add(const LockScreenComposerEvent.scrimChanged(strength: ScrimStrength.soft));
+    await pumpEventQueue();
+
+    expect(recorded.events.whereType<LscManualAdjustedEvent>().map((event) => event.control), <String>[
+      'scrim',
+      'scrim',
+    ]);
+  });
+
   test('LockScreenComposerBloc re-evaluates readability on filtersChanged and cropChanged', () async {
     final LockScreenComposerBloc bloc = LockScreenComposerBloc();
     addTearDown(bloc.close);

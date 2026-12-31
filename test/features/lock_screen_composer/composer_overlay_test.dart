@@ -12,18 +12,22 @@ import 'package:Prism/core/widgets/menu_button/set_wallpaper_choice.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
 import 'package:Prism/features/lock_screen_composer/biz/bloc/lock_screen_composer_bloc.j.dart';
+import 'package:Prism/features/lock_screen_composer/data/composer_buffers.dart';
 import 'package:Prism/features/lock_screen_composer/data/lock_screen_composer_flag.dart';
 import 'package:Prism/features/lock_screen_composer/domain/composed_save.dart';
 import 'package:Prism/features/lock_screen_composer/domain/lock_screen_composer_models.dart';
 import 'package:Prism/features/readability/data/readability_tips.dart';
+import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/preview_layers.dart';
+import 'package:Prism/features/wallpaper_detail/views/widgets/spatial_tilt_view.dart';
 import 'package:Prism/features/wallpaper_position/data/placement_renderer.dart';
 import 'package:Prism/features/wallpaper_position/domain/entities/wallpaper_placement.dart';
 import 'package:Prism/features/wallpaper_position/domain/repositories/wallpaper_position_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:async_wallpaper/async_wallpaper.dart' as aw;
 import 'package:async_wallpaper/src/wallpaper_client.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -597,6 +601,123 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('3D'), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  /// Every wall has busy icons, so the Home mock offers a fix.
+  void stubBusyIcons() {
+    ReadabilityTips.analyzer = (_, {required platform, textColors = const <ReadabilityZone, Color>{}}) =>
+        const <ReadabilityZone, ReadabilityResult>{
+          ReadabilityZone.clock: ReadabilityResult(zone: ReadabilityZone.clock, lowContrastShare: 0, edgeShare: 0),
+          ReadabilityZone.icons: ReadabilityResult(
+            zone: ReadabilityZone.icons,
+            lowContrastShare: 0,
+            edgeShare: 0.9,
+            fix: ReadabilityFixKind.blur,
+          ),
+        };
+    addTearDown(() => ReadabilityTips.analyzer = analyzeReadability);
+    ReadabilityTips.budget = const Duration(minutes: 1);
+    addTearDown(() => ReadabilityTips.budget = const Duration(seconds: 2));
+  }
+
+  testWidgets('a depth map that turns out flat ends the 3D view, and the icons tip can show', (tester) async {
+    mockCacheFolder(tester);
+    stubBusyIcons();
+    final Completer<ImageInfo> map = Completer<ImageInfo>();
+    final Object key = await ResizeImage(
+      CachedNetworkImageProvider(crowded.mapUrl!),
+      width: composerDepthGridLongSide,
+      height: composerDepthGridLongSide,
+      policy: ResizeImagePolicy.fit,
+    ).obtainKey(ImageConfiguration.empty);
+    // An earlier test can still be loading the same map.
+    imageCache
+      ..clear()
+      ..clearLiveImages();
+    imageCache.putIfAbsent(key, () => OneFrameImageStreamCompleter(map.future));
+    addTearDown(imageCache.clear);
+    await openSet(tester, SetScreenRequest(url: _wall, spatial: crowded, onApplyFixes: place));
+    await until(tester, ready, 'the wall is checked');
+    await tester.tap(find.text('3D'));
+    await tester.pump();
+    expect(find.byType(SpatialTiltView), findsOneWidget);
+
+    await tester.runAsync(() async {
+      final ui.PictureRecorder recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawColor(const Color(0xFF808080), BlendMode.src);
+      map.complete(ImageInfo(image: await recorder.endRecording().toImage(8, 8)));
+    });
+    await until(tester, () => find.text('3D').evaluate().isEmpty, 'a flat map has no 3D view');
+    expect(find.byType(SpatialTiltView), findsNothing);
+    await until(
+      tester,
+      () => find.byKey(const ValueKey<String>('readability-chip-icons')).evaluate().isNotEmpty,
+      'the icons tip shows on the flat wall',
+    );
+    // The image cache keeps a clean-up timer.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 30));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a fixed picture has no 3D view, because the depth map is of the wall without the fix', (tester) async {
+    mockCacheFolder(tester);
+    stubBusyIcons();
+    await pump(
+      tester,
+      ClockOverlay(
+        link: _wall,
+        file: true,
+        spatial: crowded,
+        spatialMapUrl: crowded.mapUrl,
+        saveAction: (label, _, _) => Text(label),
+      ),
+    );
+    await until(tester, ready, 'the wall is checked');
+    expect(find.text('3D'), findsOneWidget);
+    await tester.tap(find.text('Home'));
+    await tester.pumpAndSettle();
+    final Finder chip = find.byKey(const ValueKey<String>('readability-chip-icons'));
+    await until(tester, () => chip.evaluate().isNotEmpty, 'the icons tip shows');
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+    final Finder apply = find.byKey(const ValueKey<String>('readability-apply'));
+    await until(tester, () => tester.widget<PrismButton>(apply).onPressed != null, 'the fix can be applied');
+    await tester.tap(apply);
+    await tester.pumpAndSettle();
+    final Finder fixed = find.byKey(const ValueKey<String>('readability-fixed-preview'));
+    await until(tester, () => fixed.evaluate().isNotEmpty, 'the fixed picture shows');
+    expect(find.text('3D'), findsNothing);
+    // The image cache keeps a clean-up timer.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 30));
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('a shade choice made for one picture does not save the next one', (tester) async {
+    ComposedSave? composed;
+    ClockOverlay preview(String link) => ClockOverlay(
+      link: link,
+      file: true,
+      saveAction: (label, _, save) {
+        composed = save;
+        return Text(label);
+      },
+    );
+    await pump(tester, preview(_wall));
+    await until(tester, ready, 'the wall is checked');
+    await shadeBehindSubject(tester);
+    bool answered = false;
+    WallpaperPlacement? confirmed;
+    composed!.confirm().then((placement) {
+      answered = true;
+      confirmed = placement;
+    });
+    await tester.pumpAndSettle();
+
+    await pump(tester, preview(_copy()));
+    await until(tester, () => ready() && bloc.state.transform.isIdentity, 'the next picture is checked');
+    await tester.tap(find.byKey(const ValueKey<String>('lsc-pro-scrim-standard')));
+    await until(tester, () => answered, 'the save ends');
+    expect(confirmed, isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('a reopened cropped copy is checked without the depth data of the whole wall', (tester) async {
     mockCacheFolder(tester);

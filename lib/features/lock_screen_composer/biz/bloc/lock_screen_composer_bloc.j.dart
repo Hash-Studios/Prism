@@ -228,13 +228,14 @@ class LockScreenComposerBloc extends Bloc<LockScreenComposerEvent, LockScreenCom
     final ComposerTransform next = current.copyWith(scrimStrength: strength, depthAwareScrim: depthAware);
     final ({LockScreenAssessment assessment, int evalMs}) evaluated = await _evaluateOnly(transform: next);
     if (isClosed) return;
-    final bool strengthChanged = event.strength != null && strength != current.scrimStrength;
+    // A second quick tap on the same shade changes nothing, but it is still a tap on the shade.
+    final bool shadeTap = event.strength != null && (event.depthAware == null || strength != current.scrimStrength);
     emit(state.copyWith(transform: next, assessment: evaluated.assessment, evalMs: evaluated.evalMs));
     unawaited(
       analytics.track(
         LscManualAdjustedEvent(
           wallId: _safeWallId,
-          control: strengthChanged ? 'scrim' : 'depth_mask',
+          control: shadeTap ? 'scrim' : 'depth_mask',
           value: depthAware ? '${strength.name}_depth' : strength.name,
         ),
       ),
