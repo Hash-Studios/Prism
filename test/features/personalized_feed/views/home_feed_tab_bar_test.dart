@@ -216,6 +216,17 @@ void main() {
     }
   });
 
+  testWidgets('the arrow in For you has the colour of its label, chosen or not', (tester) async {
+    await pumpBar(tester, onTuneTap: () {});
+    Color? arrow() => IconTheme.of(tester.element(find.byIcon(PrismIcons.expandMore))).color;
+    expect(tester.widget<Icon>(find.byIcon(PrismIcons.expandMore)).color, isNull);
+    expect(arrow(), cs.onPrimaryContainer);
+
+    await tester.tap(tab('Latest'));
+    await tester.pumpAndSettle();
+    expect(arrow(), cs.onSurfaceVariant);
+  });
+
   testWidgets('a new choice updates the selected and unselected label colours', (tester) async {
     await pumpBar(tester);
 
@@ -286,15 +297,12 @@ void main() {
     expect(tuned, 0);
   });
 
-  testWidgets('For you shows a secondary ink caret while the feed settings can open, and none without them', (
-    tester,
-  ) async {
+  testWidgets('For you shows a caret while the feed settings can open, and none without them', (tester) async {
     await pumpBar(tester, onTuneTap: () {});
 
     final Icon caret = tester.widget<Icon>(find.descendant(of: tab('For you'), matching: find.byType(Icon)));
     expect(caret.icon, PrismIcons.expandMore);
     expect(caret.size, 18);
-    expect(caret.color, cs.onSurfaceVariant);
     expect(find.byIcon(PrismIcons.expandMore), findsOneWidget);
 
     await pumpBar(tester);

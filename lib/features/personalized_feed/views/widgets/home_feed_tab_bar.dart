@@ -89,7 +89,7 @@ class _HomeFeedTabBarState extends State<HomeFeedTabBar> {
               height: HomeFeedTabBar.height,
               controller: widget.controller,
               onTap: _handleTap,
-              tabs: <Widget>[for (final HomeFeedChip chip in HomeFeedChip.values) _label(context, cs, chip)],
+              tabs: <Widget>[for (final HomeFeedChip chip in HomeFeedChip.values) _label(context, chip)],
             ),
           ),
           if (_moreToTheRight)
@@ -124,7 +124,7 @@ class _HomeFeedTabBarState extends State<HomeFeedTabBar> {
     );
   }
 
-  Widget _label(BuildContext context, ColorScheme cs, HomeFeedChip chip) {
+  Widget _label(BuildContext context, HomeFeedChip chip) {
     final String label = switch (chip) {
       HomeFeedChip.forYou => context.l10n.wallpaperFeedTabForYou,
       HomeFeedChip.following => context.l10n.wallpaperFeedTabFollowing,
@@ -142,7 +142,8 @@ class _HomeFeedTabBarState extends State<HomeFeedTabBar> {
         children: <Widget>[
           Text(label, softWrap: false),
           const SizedBox(width: PrismSpace.xxs),
-          Icon(PrismIcons.expandMore, size: 18, color: cs.onSurfaceVariant),
+          // The tab gives the colour, so the arrow reads on the pill like the label.
+          const Icon(PrismIcons.expandMore, size: 18),
         ],
       ),
     );
