@@ -37,6 +37,7 @@ class _Functions extends FirebaseFunctionsPlatform {
   _Functions(super.app, super.region);
 
   bool fail = false;
+  final List<String?> calls = <String?>[];
 
   @override
   FirebaseFunctionsPlatform delegateFor({FirebaseApp? app, required String region}) => this;
@@ -51,6 +52,11 @@ class _Callable extends HttpsCallablePlatform {
 
   @override
   Future<dynamic> call([dynamic parameters]) async {
+    (functions as _Functions).calls.add(name);
+    // A server without direct uploads, so the photo takes the githubPutFile fallback.
+    if (name != 'githubPutFile') {
+      throw FirebaseFunctionsException(code: 'unimplemented', message: 'Not deployed');
+    }
     if ((functions as _Functions).fail) throw PlatformException(code: 'upload_failed');
     return <String, Object>{
       'content': <String, String>{'download_url': 'https://example.test/profile.png'},
@@ -103,6 +109,7 @@ void main() {
       ..profilePhoto = ''
       ..coverPhoto = null;
     functions.fail = false;
+    functions.calls.clear();
     failCompression = false;
     directory = Directory('test').createTempSync('.profile-haptics-');
     final image = File('${directory.path}/profile.png')..writeAsBytesSync(bytes);
@@ -172,6 +179,8 @@ void main() {
         await tester.tap(find.text('Save'));
         await tester.pumpAndSettle();
 
+        // Every failure shows the same toast, so this proves that each stage stops where its name says.
+        expect(functions.calls, stage == 'compression' ? isEmpty : <String>['requestOwnedUploadUrl', 'githubPutFile']);
         if (stage == 'success') {
           expect(messages, <String>['Profile updated']);
           expect(haptics, <String>['HapticFeedbackType.lightImpact', 'HapticFeedbackType.successNotification']);

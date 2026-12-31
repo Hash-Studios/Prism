@@ -13950,7 +13950,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get promoAdminAmountHelpCoins => '1 sampai 1.000 koin';
 
   @override
-  String get promoAdminAmountHelpPro => '1 sampai 90 hari. Khusus Android.';
+  String get promoAdminAmountHelpPro => '1 sampai 366 hari. Khusus Android.';
 
   @override
   String get promoAdminMaxRedemptions => 'Maks. penukaran';

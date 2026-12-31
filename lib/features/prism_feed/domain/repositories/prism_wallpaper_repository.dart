@@ -5,7 +5,8 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 const String ambiguousWallpaperIdentity = 'Ambiguous wallpaper identity';
 
 abstract class PrismWallpaperRepository {
-  Future<Result<List<PrismWallpaper>>> fetchFeed({required bool refresh});
+  /// Set [allowSavedFallback] to false when the screen already has items.
+  Future<Result<List<PrismWallpaper>>> fetchFeed({required bool refresh, bool allowSavedFallback = true});
 
   /// Reviewed walls whose classifier category is [category], newest first. Hides blocked creators.
   Future<Result<List<PrismWallpaper>>> fetchByCategory(

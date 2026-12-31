@@ -13910,7 +13910,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get promoAdminAmountHelpCoins => '1 to 1,000 coins';
 
   @override
-  String get promoAdminAmountHelpPro => '1 to 90 days. Android only.';
+  String get promoAdminAmountHelpPro => '1 to 366 days. Android only.';
 
   @override
   String get promoAdminMaxRedemptions => 'Max redemptions';

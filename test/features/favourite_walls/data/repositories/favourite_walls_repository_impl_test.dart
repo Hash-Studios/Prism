@@ -8,6 +8,7 @@ import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -114,6 +115,7 @@ class _HangingLegacyLookupFirestore extends _MetadataFirestore {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) {
     if (id == hangingId) return Completer<T?>().future;
     return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
@@ -164,6 +166,14 @@ class _BatchingFirestore extends _MetadataFirestore {
 }
 
 /// A Firestore whose writes never finish, like a write made with no network.
+class _AlwaysOfflineConnectivity implements ConnectivityService {
+  @override
+  Future<bool> hasConnection() async => false;
+
+  @override
+  Stream<bool> get onConnectionChange => const Stream<bool>.empty();
+}
+
 class _OfflineWriteFirestore extends _MetadataFirestore {
   Object? writeError;
 
@@ -642,6 +652,33 @@ void main() {
   });
 
   group('offline writes', () {
+    test('offline toggleFavourite returns immediately without waiting for 8s write timeout', () {
+      fakeAsync((async) {
+        final local = _local();
+        final repository = FavouriteWallsRepositoryImpl(
+          _OfflineWriteFirestore(),
+          local,
+          unusedGuestStore(),
+          EmptyCanonicalWallpaperRepository(),
+          connectivity: _AlwaysOfflineConnectivity(),
+        );
+        Result<bool>? result;
+
+        repository
+            .toggleFavourite(userId: 'u', wall: prismFav('w-fast'), currentlyFavourited: false)
+            .then((value) => result = value);
+        async.flushMicrotasks();
+
+        expect(result?.isSuccess, isTrue, reason: 'known offline toggle must not block for 8s _writeTimeout');
+        expect(result?.data, isTrue);
+        expect(local.isWallFavourite('u', 'w-fast'), isTrue);
+        Map<String, Object?>? op;
+        unawaited(local.readFavouriteOperation('u', 'w-fast').then((value) => op = value));
+        async.flushMicrotasks();
+        expect(op?['status'], 'pending');
+      });
+    });
+
     test('a heart tap with no network finishes after 8 seconds, keeps the local heart and reports success', () {
       fakeAsync((async) {
         final local = _local();

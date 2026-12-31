@@ -8,6 +8,7 @@ import 'package:Prism/core/analytics/analytics_correlation.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -17,11 +18,13 @@ import 'package:Prism/features/ai_wallpaper/domain/entities/photo_job.dart';
 import 'package:Prism/features/user_search/data/photo_search_service.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:crypto/crypto.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// The usual Extend and Restyle upload long side. Narrow photos keep a longer side so the short side stays at least 256 px.
+/// Maximum Extend/Restyle upload long side when a target canvas or placement is larger than typical phones.
+/// Narrow panoramas keep a longer side so the short side stays at least 256 px.
 const int photoExtendUploadSide = 2560;
 
 /// The long side the app sends for Upscale. An Upscale photo is smaller than the screen, so it is sent at full size.
@@ -30,9 +33,14 @@ const int photoUpscaleUploadSide = 4096;
 /// The callable can take up to 180 seconds. The app waits a little longer so a slow job is not dropped.
 const Duration photoJobTimeout = Duration(seconds: 190);
 
+const int _photoUploadJpegQuality = 86;
+const Duration _photoUploadUrlTimeout = Duration(seconds: 30);
+const Duration _photoPutTimeout = Duration(seconds: 120);
+
 typedef PhotoJobCall = Future<Object?> Function(Map<String, Object?> payload);
 
-/// Picks a photo, makes a metadata-free upload copy, and runs a job on the `createPhotoWallpaper` callable.
+/// Picks a photo, makes a right-sized metadata-free upload copy, uploads raw JPEG bytes directly to R2 staging
+/// (falling back to inline base64 when `requestPhotoUploadUrl` is not deployed), and runs `createPhotoWallpaper`.
 class PhotoWallpaperRepository {
   PhotoWallpaperRepository([
     Future<Uint8List?> Function()? pick,
@@ -44,11 +52,18 @@ class PhotoWallpaperRepository {
     Future<void> Function(String? json)? writePending,
     void Function(int balance)? onBalance,
     String Function()? nextRequestId,
+    PhotoJobCall? requestUploadUrl,
+    Future<void> Function(Uri url, Uint8List bytes, Map<String, String> headers)? putUploadBytes,
+    Future<Uint8List> Function(Uint8List bytes, PhotoSize sourceSize, PhotoSize targetSize)? toRestyleJpeg,
   ]) : _pick = pick ?? _pickFromGallery,
        _measure = measure ?? _uprightSize,
        _toUploadJpeg = toUploadJpeg ?? _uploadJpegOf,
+       _hasCustomUploadJpeg = toUploadJpeg != null,
+       _toRestyleJpeg = toRestyleJpeg,
        _call = call ?? _callCallable,
        _lookup = lookup ?? _lookupCallable,
+       _requestUploadUrl = requestUploadUrl ?? (call == null ? _requestUploadUrlCallable : null),
+       _putUploadBytes = putUploadBytes ?? _putBinaryBytes,
        _readPending = readPending ?? _readPendingSetting,
        _writePending = writePending ?? _writePendingSetting,
        _onBalance = onBalance ?? _applyServerBalance,
@@ -57,8 +72,12 @@ class PhotoWallpaperRepository {
   final Future<Uint8List?> Function() _pick;
   final Future<PhotoSize> Function(Uint8List bytes) _measure;
   final Future<Uint8List> Function(Uint8List bytes, int longSide) _toUploadJpeg;
+  final bool _hasCustomUploadJpeg;
+  final Future<Uint8List> Function(Uint8List bytes, PhotoSize sourceSize, PhotoSize targetSize)? _toRestyleJpeg;
   final PhotoJobCall _call;
   final PhotoJobCall _lookup;
+  final PhotoJobCall? _requestUploadUrl;
+  final Future<void> Function(Uri url, Uint8List bytes, Map<String, String> headers) _putUploadBytes;
   final void Function(int balance) _onBalance;
   final String Function() _nextRequestId;
   final Map<({String userId, String requestId}), String> _replacedRequestIds =
@@ -234,9 +253,128 @@ class PhotoWallpaperRepository {
     return (resolved: null, closedOriginal: false);
   }
 
-  /// Runs [job], and if the connection drops checks `getPhotoWallpaper` first before re-uploading the base64 image.
+  static int _extendUploadSide(PhotoSize size, PhotoSize targetSize, PhotoPlacement? placement) {
+    final int minimumLongSide = (256 * math.max(size.width, size.height) / size.shortSide).ceil();
+    final PhotoPlacement effective = placement ?? PhotoPlacement.fit(canvas: targetSize, photo: size);
+    final int placementLongSide = math.max(effective.width, effective.height).clamp(256, photoExtendUploadSide);
+    return math.max(placementLongSide, minimumLongSide).clamp(256, photoUpscaleUploadSide);
+  }
+
+  /// Target upload size for a Restyle center-crop to [targetSize], or `null` when cropping would drop below the
+  /// server's 256 px minimum short side (extreme panoramas keep an uncropped resize for the server to crop).
+  static PhotoSize? _restyleCropOutputSize(PhotoSize source, PhotoSize targetSize) {
+    final double cropScale = math.min(source.width / targetSize.width, source.height / targetSize.height);
+    final int cropWidth = (targetSize.width * cropScale).round().clamp(1, source.width);
+    final int cropHeight = (targetSize.height * cropScale).round().clamp(1, source.height);
+    if (math.min(cropWidth, cropHeight) < 256) return null;
+    if (cropWidth > targetSize.width || cropHeight > targetSize.height) return targetSize;
+    return PhotoSize(cropWidth, cropHeight);
+  }
+
+  /// Requests a presigned R2 PUT URL and uploads raw binary JPEG bytes directly, avoiding +33% base64 JSON bloat.
+  /// Falls back to legacy inline base64 when `requestPhotoUploadUrl` is not deployed (`unimplemented` / `not-found`)
+  /// or staging storage is unconfigured.
+  Future<({String? uploadId, PhotoJobFailed? failure})> _uploadStagedJpeg(
+    Uint8List jpeg,
+    ({String userId, int session})? owner,
+  ) async {
+    final PhotoJobCall? requestUploadUrl = _requestUploadUrl;
+    if (requestUploadUrl == null) return (uploadId: null, failure: null);
+
+    final String digest = sha256.convert(jpeg).toString();
+    final Map<String, Object?> grantRequest = <String, Object?>{
+      'contentType': 'image/jpeg',
+      'contentLength': jpeg.length,
+      'sha256': digest,
+    };
+
+    Object? rawGrant;
+    for (int attempt = 0; ; attempt++) {
+      if (_ownerChanged(owner)) {
+        return (
+          uploadId: null,
+          failure: const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false),
+        );
+      }
+      try {
+        rawGrant = await requestUploadUrl(grantRequest);
+        break;
+      } on FirebaseFunctionsException catch (error) {
+        if (error.code == 'unimplemented' ||
+            error.code == 'not-found' ||
+            (error.code == 'failed-precondition' && error.message == 'storage_unconfigured')) {
+          logger.w('[PhotoWallpaper] requestPhotoUploadUrl ${error.code}; falling back to inline upload');
+          return (uploadId: null, failure: null);
+        }
+        logger.w('[PhotoWallpaper] requestPhotoUploadUrl failed: ${error.code}');
+        final bool dropped = const <String>{'deadline-exceeded', 'unavailable', 'internal'}.contains(error.code);
+        if (!dropped || attempt > 0) {
+          return (uploadId: null, failure: photoJobFailureFor(error.code, error.message));
+        }
+      } catch (error) {
+        logger.w('[PhotoWallpaper] requestPhotoUploadUrl failed (${error.runtimeType})');
+        if (attempt > 0) {
+          return (
+            uploadId: null,
+            failure: const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false),
+          );
+        }
+      }
+    }
+
+    if (rawGrant is! Map) {
+      return (
+        uploadId: null,
+        failure: const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false),
+      );
+    }
+    final Object? uploadId = rawGrant['uploadId'];
+    final Object? uploadUrlRaw = rawGrant['uploadUrl'];
+    final Object? headersRaw = rawGrant['requiredHeaders'];
+    final Uri? uploadUri = uploadUrlRaw is String ? Uri.tryParse(uploadUrlRaw) : null;
+    if (uploadId is! String ||
+        uploadId.isEmpty ||
+        uploadUri == null ||
+        (uploadUri.scheme != 'https' && uploadUri.scheme != 'http')) {
+      return (
+        uploadId: null,
+        failure: const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false),
+      );
+    }
+    final Map<String, String> headers = <String, String>{};
+    if (headersRaw is Map) {
+      headersRaw.forEach((Object? key, Object? value) {
+        if (key is String && value is String) headers[key] = value;
+      });
+    }
+    headers.putIfAbsent('content-type', () => 'image/jpeg');
+    headers.putIfAbsent('x-amz-content-sha256', () => digest);
+
+    for (int attempt = 0; ; attempt++) {
+      if (_ownerChanged(owner)) {
+        return (
+          uploadId: null,
+          failure: const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false),
+        );
+      }
+      try {
+        await _putUploadBytes(uploadUri, jpeg, headers);
+        return (uploadId: uploadId, failure: null);
+      } catch (error) {
+        logger.w('[PhotoWallpaper] staged binary PUT failed (${error.runtimeType})');
+        if (attempt > 0) {
+          return (
+            uploadId: null,
+            failure: const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false),
+          );
+        }
+      }
+    }
+  }
+
+  /// Runs [job], and if the connection drops checks `getPhotoWallpaper` first before retrying the callable.
   /// When the server already received the job (`running`, `succeeded`, or `failed`), returns its state without
-  /// re-uploading the payload. When `getPhotoWallpaper` returns `unknown` (closing the original [requestId]), retries
+  /// re-sending the request. When `getPhotoWallpaper` returns `unknown` (closing the original [requestId]), retries
   /// once with a fresh request ID.
   Future<PhotoJobState> run(
     PhotoJob job, {
@@ -248,16 +386,33 @@ class PhotoWallpaperRepository {
     final Uint8List jpeg;
     try {
       final PhotoSize size = job.source.size;
-      final int minimumLongSide = (256 * math.max(size.width, size.height) / size.shortSide).ceil();
-      final int extendSide = math
-          .max(photoExtendUploadSide, minimumLongSide)
-          .clamp(photoExtendUploadSide, photoUpscaleUploadSide);
-      jpeg = await _toUploadJpeg(
-        job.source.bytes,
-        job.mode == PhotoJobMode.upscale ? photoUpscaleUploadSide : extendSide,
-      );
+      if (job.mode == PhotoJobMode.upscale) {
+        jpeg = await _toUploadJpeg(job.source.bytes, photoUpscaleUploadSide);
+      } else if (job.mode == PhotoJobMode.restyle) {
+        if (_toRestyleJpeg != null) {
+          jpeg = await _toRestyleJpeg(job.source.bytes, size, targetSize);
+        } else if (_hasCustomUploadJpeg) {
+          final PhotoSize? cropOut = _restyleCropOutputSize(size, targetSize);
+          final int minimumLongSide = (256 * math.max(size.width, size.height) / size.shortSide).ceil();
+          final int restyleSide = cropOut != null
+              ? math.max(cropOut.width, cropOut.height).clamp(256, photoExtendUploadSide)
+              : math.max(photoExtendUploadSide, minimumLongSide).clamp(photoExtendUploadSide, photoUpscaleUploadSide);
+          jpeg = await _toUploadJpeg(job.source.bytes, restyleSide);
+        } else {
+          jpeg = await _restyleUploadJpegOf(job.source.bytes, size, targetSize);
+        }
+      } else {
+        jpeg = await _toUploadJpeg(job.source.bytes, _extendUploadSide(size, targetSize, placement));
+      }
     } catch (_) {
       return const PhotoJobFailed(reason: PhotoJobFailure.unreadable, charged: false, refunded: false);
+    }
+    if (_ownerChanged(owner)) {
+      return const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false);
+    }
+    final ({String? uploadId, PhotoJobFailed? failure}) staged = await _uploadStagedJpeg(jpeg, owner);
+    if (staged.failure case final PhotoJobFailed failure?) {
+      return failure;
     }
     final Map<String, Object?> payload = <String, Object?>{
       'requestId': requestId,
@@ -269,7 +424,7 @@ class PhotoWallpaperRepository {
       },
       if (job.mode == PhotoJobMode.extend && placement != null) 'placement': placement.toJson(),
       if (job.style case final AiStylePreset style) 'styleId': style.apiValue,
-      'image': base64Encode(jpeg),
+      if (staged.uploadId case final String uploadId?) 'uploadId': uploadId else 'image': base64Encode(jpeg),
     };
     Map<String, Object?> activePayload = payload;
     for (int attempt = 0; ; attempt++) {
@@ -338,6 +493,38 @@ class PhotoWallpaperRepository {
               .call<Object?>(payload))
           .data;
 
+  static Future<Object?> _requestUploadUrlCallable(Map<String, Object?> payload) async =>
+      (await appFunctions
+              .httpsCallable('requestPhotoUploadUrl', options: HttpsCallableOptions(timeout: _photoUploadUrlTimeout))
+              .call<Object?>(payload))
+          .data;
+
+  static Future<void> _putBinaryBytes(Uri url, Uint8List bytes, Map<String, String> headers) async {
+    final HttpClientRequest request = await PrismHttpClient.ioClient.putUrl(url).timeout(_photoPutTimeout);
+    final HttpClientResponse response;
+    try {
+      request.followRedirects = false;
+      request.contentLength = bytes.length;
+      headers.forEach((String key, String value) {
+        if (key.toLowerCase() == 'content-length') return;
+        request.headers.set(key, value);
+      });
+      request.add(bytes);
+      response = await request.close().timeout(_photoPutTimeout);
+    } catch (_) {
+      request.abort();
+      rethrow;
+    }
+    try {
+      await response.drain<void>().timeout(_photoPutTimeout);
+    } catch (_) {
+      // Best-effort drain so the keep-alive socket can be reused.
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw HttpException('Photo upload PUT failed with status ${response.statusCode}', uri: url);
+    }
+  }
+
   static Future<Uint8List?> _pickFromGallery() async {
     final XFile? file = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
     if (file == null) return null;
@@ -370,13 +557,58 @@ class PhotoWallpaperRepository {
     }
   }
 
-  /// Decodes to raw pixels, then encodes a JPEG. A JPEG made from raw pixels has no EXIF, GPS or other metadata.
+  /// Decodes to raw pixels, then encodes a JPEG at Q86. A JPEG made from raw pixels has no EXIF, GPS or other metadata.
   static Future<Uint8List> _uploadJpegOf(Uint8List bytes, int longSide) async {
     final ui.Image image = await decodePhotoAtMost(bytes, longSide);
     try {
-      return await encodeJpeg(image, quality: 92);
+      return await encodeJpeg(image, quality: _photoUploadJpegQuality);
     } finally {
       image.dispose();
+    }
+  }
+
+  /// Center-crops to [targetSize] aspect and caps dimensions to [targetSize] before encoding at JPEG Q86 so Restyle
+  /// never uploads pixels that the server's `cropToShape` would immediately discard.
+  static Future<Uint8List> _restyleUploadJpegOf(Uint8List bytes, PhotoSize sourceSize, PhotoSize targetSize) async {
+    final PhotoSize? cropOut = _restyleCropOutputSize(sourceSize, targetSize);
+    if (cropOut == null) {
+      final int minimumLongSide = (256 * math.max(sourceSize.width, sourceSize.height) / sourceSize.shortSide).ceil();
+      final int fallbackSide = math
+          .max(photoExtendUploadSide, minimumLongSide)
+          .clamp(photoExtendUploadSide, photoUpscaleUploadSide);
+      return _uploadJpegOf(bytes, fallbackSide);
+    }
+    final double cropScale = math.min(sourceSize.width / targetSize.width, sourceSize.height / targetSize.height);
+    final double cropWidth = math.min(sourceSize.width.toDouble(), targetSize.width * cropScale);
+    final double decodeScale = (cropOut.width / cropWidth).clamp(0.0, 1.0);
+    final int sourceLongSide = math.max(sourceSize.width, sourceSize.height);
+    final int outLongSide = math.max(cropOut.width, cropOut.height);
+    final int decodeLongSide = (sourceLongSide * decodeScale).ceil().clamp(outLongSide, photoUpscaleUploadSide);
+    final ui.Image decoded = await decodePhotoAtMost(bytes, decodeLongSide);
+    try {
+      if (decoded.width == cropOut.width && decoded.height == cropOut.height) {
+        return await encodeJpeg(decoded, quality: _photoUploadJpegQuality);
+      }
+      final double actualScale = math.min(decoded.width / targetSize.width, decoded.height / targetSize.height);
+      final double srcW = math.min(decoded.width.toDouble(), targetSize.width * actualScale);
+      final double srcH = math.min(decoded.height.toDouble(), targetSize.height * actualScale);
+      final ui.Rect srcRect = ui.Rect.fromLTWH((decoded.width - srcW) / 2, (decoded.height - srcH) / 2, srcW, srcH);
+      final ui.Rect dstRect = ui.Rect.fromLTWH(0, 0, cropOut.width.toDouble(), cropOut.height.toDouble());
+      final ui.PictureRecorder recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawImageRect(decoded, srcRect, dstRect, ui.Paint()..filterQuality = ui.FilterQuality.high);
+      final ui.Picture picture = recorder.endRecording();
+      try {
+        final ui.Image cropped = await picture.toImage(cropOut.width, cropOut.height);
+        try {
+          return await encodeJpeg(cropped, quality: _photoUploadJpegQuality);
+        } finally {
+          cropped.dispose();
+        }
+      } finally {
+        picture.dispose();
+      }
+    } finally {
+      decoded.dispose();
     }
   }
 }

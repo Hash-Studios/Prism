@@ -21,6 +21,7 @@ import 'package:Prism/features/category_feed/views/widgets/category_feed_refresh
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_tile.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/favourite_wallpaper_card.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/prefetch_tiles.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -195,55 +196,58 @@ class _SourceFeedGridState<T extends FeedItemEntity> extends State<SourceFeedGri
           }
           return false;
         },
-        child: GridView.builder(
-          physics: const AlwaysScrollableScrollPhysics(),
-          scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
-          padding: PrismWallGrid.padding.copyWith(
-            top: PrismSpace.xxs,
-            bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md,
-          ),
-          itemCount: walls.length + (state.hasMore ? 1 : 0),
-          gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight, columns: crossAxisCount),
-          itemBuilder: (context, index) {
-            if (index == walls.length) {
-              return SeeMoreButton(
-                seeMoreLoader: state.isFetchingMore,
-                failed: loadFailed,
-                func: () {
-                  unawaited(
-                    analytics.track(
-                      SurfaceActionTappedEvent(
-                        surface: widget.surface,
-                        action: AnalyticsActionValue.seeMoreTapped,
-                        sourceContext: '${widget.sourceContextPrefix}_see_more',
+        child: ValueListenableBuilder<bool>(
+          valueListenable: LowDataMode.enabled,
+          builder: (context, _, _) => GridView.builder(
+            physics: const AlwaysScrollableScrollPhysics(),
+            scrollCacheExtent: gridScrollCacheExtent(),
+            padding: PrismWallGrid.padding.copyWith(
+              top: PrismSpace.xxs,
+              bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md,
+            ),
+            itemCount: walls.length + (state.hasMore ? 1 : 0),
+            gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight, columns: crossAxisCount),
+            itemBuilder: (context, index) {
+              if (index == walls.length) {
+                return SeeMoreButton(
+                  seeMoreLoader: state.isFetchingMore,
+                  failed: loadFailed,
+                  func: () {
+                    unawaited(
+                      analytics.track(
+                        SurfaceActionTappedEvent(
+                          surface: widget.surface,
+                          action: AnalyticsActionValue.seeMoreTapped,
+                          sourceContext: '${widget.sourceContextPrefix}_see_more',
+                        ),
                       ),
-                    ),
-                  );
-                  if (loadFailed && refreshFailed) {
-                    unawaited(_refresh());
-                  } else {
-                    _loadMore();
-                  }
-                },
+                    );
+                    if (loadFailed && refreshFailed) {
+                      unawaited(_refresh());
+                    } else {
+                      _loadMore();
+                    }
+                  },
+                );
+              }
+              final FeedItemEntity item = walls[index];
+              final Widget tile = WallpaperTile(
+                item: item,
+                index: index,
+                crossAxisCount: crossAxisCount,
+                memCacheHeight: tileMemCacheHeight,
+                impressionSession: _impressions,
+                sourceContext: widget.includePrism && item is PrismFeedItem ? 'category_prism_first' : null,
+                feed: walls,
+                desktopDownload: widget.desktopDownload,
+                onOpened: widget.onItemOpened,
               );
-            }
-            final FeedItemEntity item = walls[index];
-            final Widget tile = WallpaperTile(
-              item: item,
-              index: index,
-              crossAxisCount: crossAxisCount,
-              memCacheHeight: tileMemCacheHeight,
-              impressionSession: _impressions,
-              sourceContext: widget.includePrism && item is PrismFeedItem ? 'category_prism_first' : null,
-              feed: walls,
-              desktopDownload: widget.desktopDownload,
-              onOpened: widget.onItemOpened,
-            );
-            return KeyedSubtree(
-              key: ValueKey<String>(item.id),
-              child: item is T ? widget.itemWrapper?.call(context, item, tile) ?? tile : tile,
-            );
-          },
+              return KeyedSubtree(
+                key: ValueKey<String>(item.id),
+                child: item is T ? widget.itemWrapper?.call(context, item, tile) ?? tile : tile,
+              );
+            },
+          ),
         ),
       ),
     );

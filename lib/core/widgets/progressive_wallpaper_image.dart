@@ -10,6 +10,7 @@ import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/utils/url_utils.dart';
 import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -92,6 +93,18 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
   @override
   void initState() {
     super.initState();
+    LowDataMode.enabled.addListener(_onLowDataModeChanged);
+    _resolve();
+  }
+
+  void _onLowDataModeChanged() {
+    // The setting changes only what is downloaded. Starting over for a local or empty link would drop its callbacks.
+    if (!mounted || !isValidNetworkUrl(widget.display.full)) return;
+    // A full picture on screen is already paid for. Do not download a smaller one to replace it.
+    if (_shown && LowDataMode.enabled.value) return;
+    _failed = false;
+    _errorReported = false;
+    _attempt = 0;
     _resolve();
   }
 
@@ -115,6 +128,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
 
   @override
   void dispose() {
+    LowDataMode.enabled.removeListener(_onLowDataModeChanged);
     ++_generation;
     _full = null;
     _fullFile = null;
@@ -149,7 +163,12 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
   }
 
   void _notifyThumbnailOnly() {
-    if (_thumbnailOnlyReported || widget.onThumbnailOnly == null || widget.display.full.isNotEmpty) return;
+    final String? effectiveFull = _full;
+    if (_thumbnailOnlyReported ||
+        widget.onThumbnailOnly == null ||
+        (effectiveFull != null ? effectiveFull.isNotEmpty : widget.display.full.isNotEmpty)) {
+      return;
+    }
     _thumbnailOnlyReported = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.onThumbnailOnly?.call();
@@ -195,26 +214,54 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
     // A wall that already shows its full picture keeps it until the new one is ready.
     if (!_shown) _full = null;
     unawaited(
-      _onDevice(full).then((File? file) {
+      _onDevice(full).then((File? file) async {
         if (!mounted || generation != _generation) return;
+        if (file != null) {
+          setState(() {
+            _fullFile = file;
+            _instant = true;
+            _full = full;
+          });
+          return;
+        }
+        final String link = _downloadLink(full);
+        File? cachedLowData;
+        if (link.isNotEmpty && link != full) {
+          cachedLowData = await _cachedFullFile(link);
+          if (!mounted || generation != _generation) return;
+        }
         setState(() {
-          _fullFile = file;
-          _instant = file != null;
-          _full = full;
+          _fullFile = cachedLowData;
+          _instant = cachedLowData != null || link.isEmpty;
+          _full = link;
         });
       }),
     );
   }
 
-  Future<File?> _onDevice(String full) async {
-    final File? offline = await (ProgressiveWallpaperImage.offlineCopyOverride ?? wallpaperOfflineCopy)(widget.display);
-    if (offline != null) return offline;
-    if (!isValidNetworkUrl(full)) return null;
+  /// What to download for [full]. Data saver mode takes the capped preview. An original that cannot be resized (such as
+  /// Wallhaven's) gives an empty link, so the thumbnail stays.
+  String _downloadLink(String full) {
+    if (!LowDataMode.enabled.value || !isValidNetworkUrl(full)) return full;
+    final String capped = lowDataWallpaperPreviewUrl(full);
+    return capped.isEmpty && _thumbnail.isEmpty ? full : capped;
+  }
+
+  Future<File?> _cachedFullFile(String url) async {
+    if (!isValidNetworkUrl(url)) return null;
+    final File? syncCached = PrismFullImageCache.getCachedFileSync(url);
+    if (syncCached != null && syncCached.existsSync()) return syncCached;
     try {
-      return (await PrismFullImageCache.instance.getFileFromCache(full))?.file;
+      return (await PrismFullImageCache.instance.getFileFromCache(url))?.file;
     } catch (_) {
       return null;
     }
+  }
+
+  Future<File?> _onDevice(String full) async {
+    final File? offline = await (ProgressiveWallpaperImage.offlineCopyOverride ?? wallpaperOfflineCopy)(widget.display);
+    if (offline != null) return offline;
+    return _cachedFullFile(full);
   }
 
   /// The thumbnail remains visible until the full image has actually painted, even when both links are the same.
@@ -222,13 +269,14 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
 
   void _onFullError(Object error, int attempt, int generation) {
     if (!mounted || generation != _generation || attempt != _attempt || _failed) return;
-    final String full = widget.display.full;
+    final String full = _full ?? widget.display.full;
     if (_attempt == 0) {
       _evict(full, () => PrismFullImageCache.instance);
       setState(() {
         _attempt++;
         _instant = false;
         _fullFile = null;
+        _full = _downloadLink(full);
       });
       return;
     }
@@ -260,7 +308,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
   void _retry() {
     if (!mounted) return;
     _evict(widget.display.thumbnail, () => PrismImageCache.instance);
-    _evict(widget.display.full, () => PrismFullImageCache.instance);
+    _evict(_full ?? widget.display.full, () => PrismFullImageCache.instance);
     _clearPaintedImages();
     setState(() {
       _failed = false;
@@ -336,7 +384,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
         : sized(_provider(full, () => PrismFullImageCache.instance, _fullFile));
     final ui.Image? fullFallback = _shown ? _lastPaintedImage : null;
     final ImageProvider? thumbnail = _shown ? null : sized(_provider(_thumbnail, () => PrismImageCache.instance, null));
-    final bool fullMissing = _failed || widget.display.full.isEmpty;
+    final bool fullMissing = _failed || (full != null ? full.isEmpty : widget.display.full.isEmpty);
     Widget buildError() => widget.errorBuilder?.call(context, _retry) ?? const SizedBox.expand();
 
     return Stack(
@@ -403,8 +451,16 @@ Future<void> precacheWallpaperDisplay(
   ];
   if (includeFull && isValidNetworkUrl(display.full)) {
     try {
-      final File file = await PrismFullImageCache.instance.getSingleFile(display.full);
-      if (context.mounted) work.add(precacheImage(sized(FileImage(file)), context, onError: (_, _) {}));
+      final File? syncCached = PrismFullImageCache.getCachedFileSync(display.full);
+      final File? cached = syncCached != null && syncCached.existsSync()
+          ? syncCached
+          : (await PrismFullImageCache.instance.getFileFromCache(display.full))?.file;
+      if (cached != null) {
+        if (context.mounted) work.add(precacheImage(sized(FileImage(cached)), context, onError: (_, _) {}));
+      } else if (!LowDataMode.enabled.value) {
+        final File file = await PrismFullImageCache.instance.getSingleFile(display.full);
+        if (context.mounted) work.add(precacheImage(sized(FileImage(file)), context, onError: (_, _) {}));
+      }
     } catch (_) {}
   }
   await Future.wait(work);

@@ -50,6 +50,7 @@ import 'package:Prism/features/personalized_feed/views/widgets/prefetch_tiles.da
 import 'package:Prism/features/personalized_feed/views/widgets/trending_chip_sliver.dart';
 import 'package:Prism/features/prism_feed/biz/bloc/latest_feed_bloc.j.dart';
 import 'package:Prism/features/prism_feed/biz/bloc/paged_feed_bloc.j.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/trending/biz/bloc/trending_bloc.j.dart';
 import 'package:Prism/features/wallpaper_history/data/history_owner.dart';
@@ -778,62 +779,65 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
                               child: PinchDensity(
                                 store: _layout,
                                 controller: _scrollController,
-                                child: CustomScrollView(
-                                  controller: _scrollController,
-                                  scrollCacheExtent: const ScrollCacheExtent.viewport(1.5),
-                                  physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                                  slivers: [
-                                    _SliverHeaderReveal(
-                                      key: _headerKey,
-                                      sliver: SliverAppBar(
-                                        primary: false,
-                                        floating: true,
-                                        snap: true,
-                                        automaticallyImplyLeading: false,
-                                        centerTitle: false,
-                                        toolbarHeight: PrismTopAppBar.height,
-                                        titleSpacing: 0,
-                                        backgroundColor: cs.surface,
-                                        surfaceTintColor: Colors.transparent,
-                                        elevation: 0,
-                                        scrolledUnderElevation: 0,
-                                        title: const PrismTopAppBar(),
-                                        bottom: HomeFeedTabBar(
-                                          controller: _tabs,
-                                          selected: state.chip,
-                                          onSelected: (chip) {
-                                            setState(() => _impressions = WallpaperImpressionSession());
-                                            _bloc.add(PersonalizedFeedEvent.chipSelected(chip));
-                                          },
-                                          onTuneTap: widget.onTuneTap,
-                                          isRefreshing: state.isRefreshing,
+                                child: ValueListenableBuilder<bool>(
+                                  valueListenable: LowDataMode.enabled,
+                                  builder: (context, _, _) => CustomScrollView(
+                                    controller: _scrollController,
+                                    scrollCacheExtent: gridScrollCacheExtent(),
+                                    physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                                    slivers: [
+                                      _SliverHeaderReveal(
+                                        key: _headerKey,
+                                        sliver: SliverAppBar(
+                                          primary: false,
+                                          floating: true,
+                                          snap: true,
+                                          automaticallyImplyLeading: false,
+                                          centerTitle: false,
+                                          toolbarHeight: PrismTopAppBar.height,
+                                          titleSpacing: 0,
+                                          backgroundColor: cs.surface,
+                                          surfaceTintColor: Colors.transparent,
+                                          elevation: 0,
+                                          scrolledUnderElevation: 0,
+                                          title: const PrismTopAppBar(),
+                                          bottom: HomeFeedTabBar(
+                                            controller: _tabs,
+                                            selected: state.chip,
+                                            onSelected: (chip) {
+                                              setState(() => _impressions = WallpaperImpressionSession());
+                                              _bloc.add(PersonalizedFeedEvent.chipSelected(chip));
+                                            },
+                                            onTuneTap: widget.onTuneTap,
+                                            isRefreshing: state.isRefreshing,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                    AnimatedBuilder(
-                                      animation: _tabSwitchCurve,
-                                      builder: (context, sliver) => _SliverShift(
-                                        dx: _tabShift * _tabDirection * (1 - _tabSwitchCurve.value),
-                                        sliver: sliver!,
-                                      ),
-                                      child: SliverFadeTransition(
-                                        opacity: _incomingFade,
-                                        sliver: _SliverSnapshot(
-                                          key: _contentKey,
-                                          sliver: SliverMainAxisGroup(
-                                            slivers: _contentSlivers(
-                                              context,
-                                              state,
-                                              _shownChip,
-                                              crossAxisCount,
-                                              tileMemCacheHeight,
+                                      AnimatedBuilder(
+                                        animation: _tabSwitchCurve,
+                                        builder: (context, sliver) => _SliverShift(
+                                          dx: _tabShift * _tabDirection * (1 - _tabSwitchCurve.value),
+                                          sliver: sliver!,
+                                        ),
+                                        child: SliverFadeTransition(
+                                          opacity: _incomingFade,
+                                          sliver: _SliverSnapshot(
+                                            key: _contentKey,
+                                            sliver: SliverMainAxisGroup(
+                                              slivers: _contentSlivers(
+                                                context,
+                                                state,
+                                                _shownChip,
+                                                crossAxisCount,
+                                                tileMemCacheHeight,
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                    const SliverToBoxAdapter(child: SizedBox(height: PrismSpace.bottomBarClearance)),
-                                  ],
+                                      const SliverToBoxAdapter(child: SizedBox(height: PrismSpace.bottomBarClearance)),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),

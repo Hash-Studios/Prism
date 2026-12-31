@@ -26,13 +26,18 @@ class AppUpdateHost extends StatefulWidget {
     required this.storeUpdate,
     required this.child,
     this.paywallPresenting,
+    this.launchCheckDelay = defaultLaunchCheckDelay,
   });
+
+  /// Delays the launch OTA check past first-paint so Shorebird never competes with home feed loading.
+  static const Duration defaultLaunchCheckDelay = Duration(seconds: 9);
 
   final OtaUpdateController controller;
 
   /// Read when the host tries to show a prompt, after startup config has loaded.
   final StoreUpdate Function() storeUpdate;
   final ValueListenable<bool>? paywallPresenting;
+  final Duration launchCheckDelay;
   final Widget child;
 
   @override
@@ -42,6 +47,7 @@ class AppUpdateHost extends StatefulWidget {
 class _AppUpdateHostState extends State<AppUpdateHost> with WidgetsBindingObserver {
   late final ValueListenable<bool> _paywall = widget.paywallPresenting ?? PaywallOrchestrator.instance.presenting;
   TabsRouter? _tabsRouter;
+  Timer? _launchCheckTimer;
   bool _scheduled = false;
   bool _showing = false;
   bool _storeUpdateHandled = false;
@@ -51,7 +57,14 @@ class _AppUpdateHostState extends State<AppUpdateHost> with WidgetsBindingObserv
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _paywall.addListener(_schedule);
-    unawaited(widget.controller.check(trigger: 'launch'));
+    if (widget.launchCheckDelay <= Duration.zero) {
+      unawaited(widget.controller.check(trigger: 'launch'));
+    } else {
+      _launchCheckTimer = Timer(widget.launchCheckDelay, () {
+        _launchCheckTimer = null;
+        if (mounted) unawaited(widget.controller.check(trigger: 'launch'));
+      });
+    }
   }
 
   @override
@@ -76,6 +89,8 @@ class _AppUpdateHostState extends State<AppUpdateHost> with WidgetsBindingObserv
 
   @override
   void dispose() {
+    _launchCheckTimer?.cancel();
+    _launchCheckTimer = null;
     WidgetsBinding.instance.removeObserver(this);
     _paywall.removeListener(_schedule);
     _tabsRouter?.removeListener(_schedule);

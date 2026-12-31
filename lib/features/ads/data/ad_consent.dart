@@ -84,6 +84,7 @@ class AdConsent {
   Future<bool>? _pending;
   Future<bool>? _tracking;
   Future<void>? _updating;
+  int? _updatedGeneration;
   bool _trackingAllowed = false;
   bool _trackingAnswered = false;
   int generation = 0;
@@ -97,8 +98,19 @@ class AdConsent {
   /// Platforms without App Tracking Transparency answer true.
   Future<bool?> trackingAnswer() async => await requestTracking() ? _trackingAllowed : null;
 
-  Future<void> _updateInfo() =>
-      _updating ??= _requestInfoUpdate().timeout(updateTimeout).whenComplete(() => _updating = null);
+  /// Runs UMP's `requestConsentInfoUpdate` at most once per [generation] (while coalescing concurrent callers), so
+  /// `ensure()` and `MetaAttribution.start()` share one network round-trip per launch. Invalidated when privacy
+  /// options open/close or when `ensure()` returns refused so a retry fetches fresh consent.
+  Future<void> _updateInfo() {
+    final int currentGeneration = generation;
+    if (_updatedGeneration == currentGeneration) return Future<void>.value();
+    return _updating ??= _requestInfoUpdate()
+        .timeout(updateTimeout)
+        .then((_) {
+          if (generation == currentGeneration) _updatedGeneration = currentGeneration;
+        })
+        .whenComplete(() => _updating = null);
+  }
 
   /// The raw UMP answer of the last [consentNotRequired] check, as `<consentStatus>/<privacyOptions>`, or the step
   /// that failed: `update_failed:<code_N|timeout|type>` or `read_failed`. `not_checked` means the check stopped
@@ -201,7 +213,10 @@ class AdConsent {
     final Future<bool> pending = _pending ??= _run(generation);
     unawaited(
       pending.then((bool canRequest) {
-        if (!canRequest && identical(_pending, pending)) _pending = null;
+        if (!canRequest && identical(_pending, pending)) {
+          _pending = null;
+          _updatedGeneration = null;
+        }
       }),
     );
     return pending;
@@ -223,6 +238,7 @@ class AdConsent {
   Future<void> showPrivacyOptions() async {
     privacyOptionsOpen = true;
     _pending = null;
+    _updatedGeneration = null;
     generation++;
     for (final listener in invalidationListeners.toList()) {
       listener();
@@ -235,6 +251,7 @@ class AdConsent {
     } finally {
       privacyOptionsOpen = false;
       _pending = null;
+      _updatedGeneration = null;
       generation++;
       for (final listener in invalidationListeners.toList()) {
         listener();

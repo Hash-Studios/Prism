@@ -11,6 +11,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/upload/wallpaper/wall_files.dart';
 import 'package:Prism/features/wallpaper_upload/biz/wall_release.dart';
+import 'package:Prism/features/wallpaper_upload/data/upload_limits.dart';
 import 'package:Prism/features/wallpaper_upload/views/pages/resubmit_wall_screen.dart';
 import 'package:Prism/features/wallpaper_upload/views/pages/wall_metadata_editor.dart';
 import 'package:Prism/features/wallpaper_upload/views/widgets/rejection_feedback.dart';
@@ -351,5 +352,8 @@ Future<void> _deleteDoc({
   } catch (error, stackTrace) {
     logger.e('review file cleanup failed ($sourceTag)', error: error, stackTrace: stackTrace);
     toasts.error(l10n.wallpaperUploadDeleteError);
+  } finally {
+    // Also after a failure: the server gives the upload back as soon as the files are gone.
+    if (pendingWallData != null) UploadLimits.invalidate();
   }
 }

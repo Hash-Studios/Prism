@@ -33,7 +33,7 @@ void main() {
     home: Align(alignment: Alignment.topLeft, child: child),
   );
 
-  testWidgets('first-frame visible tile records at 500 ms exactly once with its payload', (tester) async {
+  testWidgets('first-frame visible tile records at 1000 ms exactly once with its payload', (tester) async {
     int visible = 0;
     await tester.pumpWidget(
       app(
@@ -43,7 +43,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 499));
+    await tester.pump(const Duration(milliseconds: 999));
     expect(requests(), isEmpty);
     await tester.pump(const Duration(milliseconds: 1));
     expect(requests(), <String>['first']);
@@ -83,7 +83,7 @@ void main() {
     expect(requests(), isEmpty);
     scroll.jumpTo(700);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 499));
+    await tester.pump(const Duration(milliseconds: 999));
     expect(requests(), isEmpty);
     await tester.pump(const Duration(milliseconds: 1));
     expect(requests(), <String>['scroll']);
@@ -110,13 +110,13 @@ void main() {
         ),
       ),
     );
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 900));
     scroll.jumpTo(200);
     await tester.pump(const Duration(milliseconds: 100));
     expect(requests(), isEmpty);
     scroll.jumpTo(0);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 499));
+    await tester.pump(const Duration(milliseconds: 999));
     expect(requests(), isEmpty);
     await tester.pump(const Duration(milliseconds: 1));
     expect(requests(), <String>['deadline']);
@@ -168,7 +168,7 @@ void main() {
     expect(requests(), isEmpty);
     vertical.jumpTo(700);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 499));
+    await tester.pump(const Duration(milliseconds: 999));
     expect(requests(), isEmpty);
     await tester.pump(const Duration(milliseconds: 1));
     expect(requests(), <String>['nested']);
@@ -186,10 +186,10 @@ void main() {
       ),
     );
     await show('before');
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 1000));
     expect(requests(), <String>['before']);
     await show('after');
-    await tester.pump(const Duration(milliseconds: 499));
+    await tester.pump(const Duration(milliseconds: 999));
     expect(requests(), <String>['before']);
     await tester.pump(const Duration(milliseconds: 1));
     expect(requests(), <String>['before', 'after']);
@@ -207,10 +207,10 @@ void main() {
       ),
     );
     await show(explicit);
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 1000));
     expect(requests(), <String>['explicit']);
     await show(null);
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 1000));
     expect(requests(), <String>['explicit', 'inherited']);
   });
 
@@ -237,20 +237,20 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(requests(), isEmpty);
     await tester.pumpWidget(app(tile(session: session)));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 1000));
     expect(requests(), <String>['dispose']);
   });
 
   testWidgets('a recycled tile deduplicates the item but records a new item in the same session', (tester) async {
     final WallpaperImpressionSession session = WallpaperImpressionSession(requestId: 'retry');
     await tester.pumpWidget(app(tile(session: session)));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 1000));
     await tester.pumpWidget(const SizedBox());
     await tester.pumpWidget(app(tile(session: session)));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 1000));
     expect(requests(), <String>['retry']);
     await tester.pumpWidget(app(tile(session: session, itemId: 'second')));
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 1000));
     expect(analytics.events.whereType<WallpaperImpressionEvent>().map((e) => e.itemId), <String>['wall', 'second']);
   });
 
@@ -260,12 +260,12 @@ void main() {
     expect(tester.binding.hasScheduledFrame, isFalse);
     expect(tester.binding.transientCallbackCount, 0);
 
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 500));
     expect(tester.binding.hasScheduledFrame, isFalse);
     expect(tester.binding.transientCallbackCount, 0);
     expect(requests(), isEmpty);
 
-    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 500));
     expect(requests(), <String>['zero-ticker']);
     expect(tester.binding.hasScheduledFrame, isFalse);
     expect(tester.binding.transientCallbackCount, 0);

@@ -57,7 +57,7 @@ class PurchasesService {
       _onCustomerInfo = TrialReminder.instance.apply,
       _resetTrialState = TrialReminder.instance.clear,
       _syncPurchases = Purchases.syncPurchases,
-      _tagAttribution = _tagAdAttribution;
+      _tagAttributionOverride = null;
 
   @visibleForTesting
   PurchasesService.forTesting({
@@ -86,7 +86,7 @@ class PurchasesService {
        _onCustomerInfo = onCustomerInfo ?? _ignoreCustomerInfo,
        _resetTrialState = resetTrialState ?? _ignoreTrialStateReset,
        _syncPurchases = syncPurchases,
-       _tagAttribution = tagAttribution ?? _noAttribution;
+       _tagAttributionOverride = tagAttribution ?? _noAttribution;
 
   static Future<void> _noAttribution() async {}
   static Future<void> _ignoreCustomerInfo(CustomerInfo info, {required String userId}) async {}
@@ -124,7 +124,7 @@ class PurchasesService {
   final Future<void> Function()? _syncPurchases;
 
   /// Tags the current RevenueCat customer for ad attribution. Runs after configure and after each account switch.
-  final Future<void> Function() _tagAttribution;
+  final Future<void> Function()? _tagAttributionOverride;
   Future<void> _setupQueue = Future<void>.value();
   bool _configured = false;
   bool _customerInfoListenerRegistered = false;
@@ -144,6 +144,8 @@ class PurchasesService {
   static const Duration _subscriptionPersistThrottle = Duration(minutes: 5);
   static const Duration _subscriptionResyncAfter = Duration(hours: 24);
   static const String _lastSyncedKeyPrefix = 'lastSyncedSubscription.';
+  static const String _firebaseInstanceIdTaggedPrefix = 'purchases.firebaseInstanceIdTagged.';
+  static const String _guestHasEntitlementKey = 'purchases.guestHasEntitlement';
   bool? _lastPersistedPremium;
   String? _lastPersistedUserId;
   String? _lastPersistedTier;
@@ -198,8 +200,9 @@ class PurchasesService {
 
   /// Attribution is best effort: a failure must never block purchases.
   void _startAttributionTagging() {
+    final Future<void> Function() tagCall = _tagAttributionOverride ?? () => _tagAdAttribution(settings: _settings);
     unawaited(
-      Future<void>(_tagAttribution).catchError((Object error, StackTrace stackTrace) {
+      Future<void>(tagCall).catchError((Object error, StackTrace stackTrace) {
         logger.w('RevenueCat attribution tagging failed.', error: error, stackTrace: stackTrace);
       }),
     );
@@ -209,7 +212,7 @@ class PurchasesService {
   /// campaign and keyword. Standard attribution needs no ATT answer, so this does not wait for one. The SDK posts the
   /// token once for each customer, so an account switch gets it too. The Firebase app instance id lets RevenueCat's
   /// Google Analytics events join this install's Firebase events. Meta tagging waits for its own gate and never throws.
-  static Future<void> _tagAdAttribution() {
+  static Future<void> _tagAdAttribution({SettingsLocalDataSource? settings}) {
     unawaited(MetaAttribution.instance.tagCustomer());
     return tagAdAttribution(
       isIOS: Platform.isIOS,
@@ -217,11 +220,14 @@ class PurchasesService {
       firebaseReady: () => FirebaseInit.readyFuture,
       appInstanceId: FirebaseAnalyticsProvider.appInstanceId,
       setFirebaseAppInstanceId: Purchases.setFirebaseAppInstanceId,
+      settings: settings,
+      customerId: () => Purchases.appUserID,
     );
   }
 
   /// Startup configures RevenueCat after the first frame while Firebase may still be starting, so the instance id
-  /// waits for Firebase. Reading it earlier throws, and this customer would never get it.
+  /// waits for Firebase. Reading it earlier throws, and this customer would never get it. Persists the last tagged
+  /// instance id per RevenueCat customer so cold starts skip redundant subscriber-attribute POSTs.
   @visibleForTesting
   static Future<void> tagAdAttribution({
     required bool isIOS,
@@ -229,11 +235,36 @@ class PurchasesService {
     required Future<bool> Function() firebaseReady,
     required Future<String?> Function() appInstanceId,
     required Future<void> Function(String id) setFirebaseAppInstanceId,
+    SettingsLocalDataSource? settings,
+    Future<String> Function()? customerId,
   }) async {
+    // Empty when the customer cannot be read. The tag still goes out, but no marker is read or saved.
+    Future<String> currentCustomer() async {
+      try {
+        return (await customerId?.call())?.trim() ?? '';
+      } catch (_) {
+        return '';
+      }
+    }
+
     if (isIOS) await enableAdServices();
     if (!await firebaseReady()) return;
     final String instanceId = (await appInstanceId())?.trim() ?? '';
-    if (instanceId.isNotEmpty) await setFirebaseAppInstanceId(instanceId);
+    if (instanceId.isEmpty) return;
+    final String customer = await currentCustomer();
+    final String storageKey = '$_firebaseInstanceIdTaggedPrefix$customer';
+    if (customer.isNotEmpty &&
+        settings != null &&
+        settings.isOpen &&
+        settings.get<String>(storageKey, defaultValue: '') == instanceId) {
+      return;
+    }
+    await setFirebaseAppInstanceId(instanceId);
+    if (customer.isEmpty || settings == null) return;
+    // The SDK tags whoever is current, so an account switch during the write leaves this customer unmarked.
+    if (await currentCustomer() == customer && settings.isOpen) {
+      unawaited(settings.set(storageKey, instanceId).catchError((Object _) {}));
+    }
   }
 
   Future<T> _serializeSetup<T>(Future<T> Function() action) {
@@ -276,8 +307,23 @@ class PurchasesService {
     });
   }
 
+  /// True until RevenueCat has answered once for a guest on this install, and after that only while the answer was Pro.
+  /// The first check covers a guest who paid on an older version, which saved no marker (iOS 5.1.1(v)).
+  bool guestEntitlementCheckDue() => _settings?.get<bool>(_guestHasEntitlementKey, defaultValue: true) ?? false;
+
+  /// Startup calls this before it wipes a signed-out user's stored premium. Only a RevenueCat answer changes it, so a
+  /// check that fails or never finishes runs again on the next launch.
+  Future<void> keepCheckingGuestEntitlement() async {
+    try {
+      await _settings?.set(_guestHasEntitlementKey, true);
+    } catch (error, stackTrace) {
+      logger.w('Could not save the guest entitlement marker.', error: error, stackTrace: stackTrace);
+    }
+  }
+
   /// Configures RevenueCat after the first frame so startup is not blocked.
-  /// No-op if already configured or if API key is empty.
+  /// No-op if already configured, if API key is empty, or for an anonymous guest whose last check found no Pro
+  /// (deferred until paywall/restore/purchase tap to save cold-start wire bytes).
   ///
   /// A saved account configures as itself. An anonymous ID can take the account's subscription when the SDK posts
   /// store transactions before `logIn`, and only a store restore brings it back (#526).
@@ -285,6 +331,9 @@ class PurchasesService {
     if (kDebugMode && Env.localQa) return;
     if (_apiKey().isEmpty) return;
     final String savedUserId = app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
+    if (savedUserId.isEmpty && !app_state.prismUser.premium && !guestEntitlementCheckDue()) {
+      return;
+    }
     try {
       await PerformanceProbe.measure(
         'startup',
@@ -617,6 +666,8 @@ class PurchasesService {
         _sameActiveTrial(activeTrial.value, nextTrial)) {
       // A renewal or a cancellation changes the plan but not the access.
       activePlan.value = nextPlan;
+      // Startup can mark the guest check as due again after this answer was first applied.
+      _saveGuestAnswer(isPremium: isPremium, loggedIn: loggedIn, userId: userId);
       return lastApplied.status;
     }
 
@@ -624,6 +675,7 @@ class PurchasesService {
     app_state.prismUser.premium = isPremium;
     app_state.prismUser.subscriptionTier = tier.name;
     app_state.persistPrismUser();
+    _saveGuestAnswer(isPremium: isPremium, loggedIn: loggedIn, userId: userId);
     activeTrial.value = nextTrial;
     activePlan.value = nextPlan;
     if (loggedIn && userId.isNotEmpty) {
@@ -685,6 +737,15 @@ class PurchasesService {
       );
     }
     return status;
+  }
+
+  /// Saves RevenueCat's answer for a guest, so [guestEntitlementCheckDue] stays true only while the answer is Pro.
+  void _saveGuestAnswer({required bool isPremium, required bool loggedIn, required String userId}) {
+    if (loggedIn || userId.isNotEmpty) return;
+    final SettingsLocalDataSource? settings = _settings;
+    if (settings != null && settings.get<bool>(_guestHasEntitlementKey, defaultValue: !isPremium) != isPremium) {
+      unawaited(settings.set(_guestHasEntitlementKey, isPremium).catchError((Object _) {}));
+    }
   }
 
   /// A paid purchase can sit on another RevenueCat app user ID, for example one an older build created anonymously.

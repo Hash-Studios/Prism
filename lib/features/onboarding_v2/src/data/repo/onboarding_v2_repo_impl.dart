@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_functions.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -17,6 +18,7 @@ import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart'
 import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/entities/onboarding_starter_creator_entity.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
+import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:injectable/injectable.dart';
 
@@ -179,7 +181,10 @@ class OnboardingV2RepositoryImpl implements OnboardingV2Repository {
         return Result.error(const ServerFailure('Failed to follow creators: invalid user id'));
       }
       await Future.wait(
-        creators.where((creator) => creator.userId.isNotEmpty).map((creator) => _setFollow(creator.userId, true)),
+        // Each follow counts at once, also when another one is slow or fails. One whose reply was lost can have landed.
+        creators
+            .where((creator) => creator.userId.isNotEmpty)
+            .map((creator) => _setFollow(creator.userId, true).whenComplete(() => _forgetFollowing(currentUserId))),
       );
       followedOnServer = true;
       _trackCreatorFollows(creators, 'success');
@@ -190,6 +195,11 @@ class OnboardingV2RepositoryImpl implements OnboardingV2Repository {
       if (!followedOnServer) _trackCreatorFollows(creators, 'failure');
       return Result.error(ServerFailure('Failed to follow creators: $error', code: mapFirestoreError(error).code));
     }
+  }
+
+  void _forgetFollowing(String userId) {
+    if (!getIt.isRegistered<PersonalizedFeedRepository>()) return;
+    unawaited(getIt<PersonalizedFeedRepository>().invalidateFollowingCache(userId: userId.trim()));
   }
 
   void _trackCreatorFollows(List<OnboardingStarterCreatorEntity> creators, String result) {

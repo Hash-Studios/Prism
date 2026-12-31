@@ -7,14 +7,19 @@ import 'dart:ui' as ui;
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/ai_wallpaper/data/repositories/photo_wallpaper_repository.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/photo_job.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
+
+import '../../support/fake_jpeg_compressor.dart';
 
 const PhotoSize _phone = PhotoSize(1080, 2340);
 
@@ -26,6 +31,8 @@ const Map<String, Object?> _successMap = <String, Object?>{
   'height': 2340,
   'watermarked': false,
 };
+
+class _LoopbackHttpOverrides extends HttpOverrides {}
 
 PhotoJob _job({required PhotoJobMode mode, PhotoJobTarget target = PhotoJobTarget.phone}) => PhotoJob(
   source: PhotoSource(bytes: Uint8List(4), size: const PhotoSize(4000, 3000)),
@@ -419,7 +426,7 @@ void main() {
       expect(sides, <int>[3496]);
     });
 
-    test('extend job sends the phone target, placement and image, and uploads at side 2560', () async {
+    test('extend job sends the phone target, placement and image, and uploads at placement side', () async {
       final List<Map<String, Object?>> payloads = <Map<String, Object?>>[];
       final List<int> sides = <int>[];
       final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
@@ -443,7 +450,7 @@ void main() {
       );
 
       expect(result, isA<PhotoJobSucceeded>());
-      expect(sides, <int>[2560]);
+      expect(sides, <int>[1080]);
       expect(payloads, hasLength(1));
       final Map<String, Object?> payload = payloads.single;
       expect(payload['requestId'], 'req-00000001');
@@ -455,7 +462,7 @@ void main() {
       expect(payload['image'], 'AQID');
     });
 
-    test('restyle job sends the style ID and no placement, and uploads at the Extend side', () async {
+    test('restyle job sends the style ID and no placement, and uploads at target-cropped side', () async {
       final List<Map<String, Object?>> payloads = <Map<String, Object?>>[];
       final List<int> sides = <int>[];
       final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
@@ -485,7 +492,7 @@ void main() {
       );
 
       expect(result, isA<PhotoJobSucceeded>());
-      expect(sides, <int>[photoExtendUploadSide]);
+      expect(sides, <int>[2340]);
       expect(payloads.single['mode'], 'restyle');
       expect(payloads.single['styleId'], 'watercolor');
       expect(payloads.single.containsKey('placement'), isFalse);
@@ -1414,5 +1421,389 @@ void main() {
     await pending;
     expect(app_state.prismUser.coins, 900);
     expect(CoinsService.instance.balanceNotifier.value, 900);
+  });
+
+  group('presigned R2 binary PUT and local right-sizing', () {
+    test('uploads raw binary JPEG via requestPhotoUploadUrl + PUT and passes uploadId without base64 image', () async {
+      final Uint8List jpeg = Uint8List.fromList(<int>[255, 216, 1, 2, 3, 4, 255, 217]);
+      final String expectedSha = sha256.convert(jpeg).toString();
+      final List<Map<String, Object?>> grantRequests = <Map<String, Object?>>[];
+      final List<({Uri url, Uint8List bytes, Map<String, String> headers})> puts =
+          <({Uri url, Uint8List bytes, Map<String, String> headers})>[];
+      final List<Map<String, Object?>> createPayloads = <Map<String, Object?>>[];
+
+      final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+        null,
+        null,
+        (Uint8List bytes, int side) async => jpeg,
+        (Map<String, Object?> payload) async {
+          createPayloads.add(payload);
+          return _successMap;
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        (Map<String, Object?> payload) async {
+          grantRequests.add(payload);
+          return <String, Object?>{
+            'uploadId': '0123456789abcdef0123456789abcdef',
+            'uploadUrl': 'https://r2.example.test/prism-private/photo-staging/u1/0123456789abcdef0123456789abcdef.jpg',
+            'method': 'PUT',
+            'requiredHeaders': <String, String>{
+              'content-length': '${jpeg.length}',
+              'content-type': 'image/jpeg',
+              'x-amz-content-sha256': expectedSha,
+            },
+          };
+        },
+        (Uri url, Uint8List bytes, Map<String, String> headers) async {
+          puts.add((url: url, bytes: bytes, headers: headers));
+        },
+      );
+
+      final PhotoJobState result = await repo.run(
+        _job(mode: PhotoJobMode.extend),
+        requestId: 'req-00000201',
+        targetSize: _phone,
+        placement: PhotoPlacement.fit(canvas: _phone, photo: const PhotoSize(4000, 3000)),
+      );
+
+      expect(result, isA<PhotoJobSucceeded>());
+      expect(grantRequests, <Map<String, Object?>>[
+        <String, Object?>{'contentType': 'image/jpeg', 'contentLength': jpeg.length, 'sha256': expectedSha},
+      ]);
+      expect(puts, hasLength(1));
+      expect(puts.single.bytes, jpeg);
+      expect(puts.single.headers['content-type'], 'image/jpeg');
+      expect(puts.single.headers['x-amz-content-sha256'], expectedSha);
+      expect(createPayloads, hasLength(1));
+      expect(createPayloads.single['uploadId'], '0123456789abcdef0123456789abcdef');
+      expect(createPayloads.single.containsKey('image'), isFalse);
+    });
+
+    for (final ({String code, String message}) fallback in <({String code, String message})>[
+      (code: 'unimplemented', message: 'unimplemented'),
+      (code: 'not-found', message: 'not found'),
+      (code: 'failed-precondition', message: 'storage_unconfigured'),
+    ]) {
+      test('falls back to legacy inline base64 when requestPhotoUploadUrl returns ${fallback.code}', () async {
+        final Uint8List jpeg = Uint8List.fromList(<int>[1, 2, 3, 4]);
+        int puts = 0;
+        final List<Map<String, Object?>> createPayloads = <Map<String, Object?>>[];
+        final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+          null,
+          null,
+          (Uint8List bytes, int side) async => jpeg,
+          (Map<String, Object?> payload) async {
+            createPayloads.add(payload);
+            return _successMap;
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          (Map<String, Object?> payload) =>
+              throw FirebaseFunctionsException(code: fallback.code, message: fallback.message),
+          (Uri url, Uint8List bytes, Map<String, String> headers) async => puts++,
+        );
+
+        final PhotoJobState result = await repo.run(
+          _job(mode: PhotoJobMode.upscale),
+          requestId: 'req-00000202',
+          targetSize: _phone,
+        );
+
+        expect(result, isA<PhotoJobSucceeded>());
+        expect(puts, 0);
+        expect(createPayloads.single.containsKey('uploadId'), isFalse);
+        expect(createPayloads.single['image'], base64Encode(jpeg));
+      });
+    }
+
+    test('does not fall back to base64 when requestPhotoUploadUrl refuses due to daily_limit', () async {
+      int createCalls = 0;
+      final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+        null,
+        null,
+        (Uint8List bytes, int side) async => Uint8List.fromList(<int>[1, 2, 3]),
+        (Map<String, Object?> payload) async {
+          createCalls++;
+          return _successMap;
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        (Map<String, Object?> payload) =>
+            throw FirebaseFunctionsException(code: 'resource-exhausted', message: 'daily_limit'),
+        (Uri url, Uint8List bytes, Map<String, String> headers) async {},
+      );
+
+      final PhotoJobState result = await repo.run(
+        _job(mode: PhotoJobMode.extend),
+        requestId: 'req-00000203',
+        targetSize: _phone,
+      );
+
+      expect(createCalls, 0);
+      expect(
+        result,
+        isA<PhotoJobFailed>()
+            .having((PhotoJobFailed f) => f.reason, 'reason', PhotoJobFailure.dailyLimit)
+            .having((PhotoJobFailed f) => f.charged, 'charged', isFalse),
+      );
+    });
+
+    test('retries binary PUT once on transient error and fails cleanly if both attempts fail', () async {
+      int putAttempts = 0;
+      int createCalls = 0;
+      final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+        null,
+        null,
+        (Uint8List bytes, int side) async => Uint8List.fromList(<int>[9, 8, 7]),
+        (Map<String, Object?> payload) async {
+          createCalls++;
+          return _successMap;
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        (Map<String, Object?> payload) async => <String, Object?>{
+          'uploadId': 'fedcba9876543210fedcba9876543210',
+          'uploadUrl': 'https://r2.example.test/staged.jpg',
+          'requiredHeaders': <String, String>{'content-type': 'image/jpeg'},
+        },
+        (Uri url, Uint8List bytes, Map<String, String> headers) async {
+          putAttempts++;
+          if (putAttempts == 1) throw const SocketException('reset');
+        },
+      );
+
+      expect(
+        await repo.run(
+          _job(mode: PhotoJobMode.upscale),
+          requestId: 'req-00000204',
+          targetSize: _phone,
+        ),
+        isA<PhotoJobSucceeded>(),
+      );
+      expect(putAttempts, 2);
+      expect(createCalls, 1);
+
+      int failingPuts = 0;
+      int blockedCreateCalls = 0;
+      final PhotoWallpaperRepository failingRepo = PhotoWallpaperRepository(
+        null,
+        null,
+        (Uint8List bytes, int side) async => Uint8List.fromList(<int>[9, 8, 7]),
+        (Map<String, Object?> payload) async {
+          blockedCreateCalls++;
+          return _successMap;
+        },
+        null,
+        null,
+        null,
+        null,
+        null,
+        (Map<String, Object?> payload) async => <String, Object?>{
+          'uploadId': 'fedcba9876543210fedcba9876543210',
+          'uploadUrl': 'https://r2.example.test/staged.jpg',
+          'requiredHeaders': <String, String>{'content-type': 'image/jpeg'},
+        },
+        (Uri url, Uint8List bytes, Map<String, String> headers) {
+          failingPuts++;
+          return Future<void>.error(const SocketException('offline'));
+        },
+      );
+
+      final PhotoJobState failed = await failingRepo.run(
+        _job(mode: PhotoJobMode.upscale),
+        requestId: 'req-00000205',
+        targetSize: _phone,
+      );
+      expect(failingPuts, 2);
+      expect(blockedCreateCalls, 0);
+      expect(failed, isA<PhotoJobFailed>().having((PhotoJobFailed f) => f.reason, 'reason', PhotoJobFailure.network));
+    });
+
+    test('default binary PUT streams exact bytes and signed headers through PrismHttpClient.ioClient', () async {
+      addTearDown(PrismHttpClient.resetForTesting);
+      await HttpOverrides.runWithHttpOverrides(() async {
+        final HttpServer server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+
+        String? receivedMethod;
+        String? receivedContentType;
+        String? receivedSha256;
+        int? receivedContentLength;
+        List<int> receivedBody = <int>[];
+        server.listen((HttpRequest request) async {
+          receivedMethod = request.method;
+          receivedContentType = request.headers.value('content-type');
+          receivedSha256 = request.headers.value('x-amz-content-sha256');
+          receivedContentLength = request.contentLength;
+          final BytesBuilder builder = BytesBuilder();
+          await for (final List<int> chunk in request) {
+            builder.add(chunk);
+          }
+          receivedBody = builder.takeBytes();
+          request.response.statusCode = HttpStatus.ok;
+          await request.response.close();
+        });
+
+        final Uint8List jpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4, 0xFF, 0xD9]);
+        final String digest = sha256.convert(jpeg).toString();
+        final List<Map<String, Object?>> createPayloads = <Map<String, Object?>>[];
+        final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+          null,
+          null,
+          (Uint8List bytes, int side) async => jpeg,
+          (Map<String, Object?> payload) async {
+            createPayloads.add(payload);
+            return _successMap;
+          },
+          null,
+          null,
+          null,
+          null,
+          null,
+          (Map<String, Object?> payload) async => <String, Object?>{
+            'uploadId': '11112222333344445555666677778888',
+            'uploadUrl': 'http://${server.address.address}:${server.port}/photo-staging/u1/test.jpg',
+            'method': 'PUT',
+            'requiredHeaders': <String, String>{
+              'content-length': '${jpeg.length}',
+              'content-type': 'image/jpeg',
+              'x-amz-content-sha256': digest,
+            },
+          },
+        );
+
+        final PhotoJobState result = await repo.run(
+          _job(mode: PhotoJobMode.upscale),
+          requestId: 'req-00000206',
+          targetSize: _phone,
+        );
+
+        expect(result, isA<PhotoJobSucceeded>());
+        expect(receivedMethod, 'PUT');
+        expect(receivedContentType, 'image/jpeg');
+        expect(receivedSha256, digest);
+        expect(receivedContentLength, jpeg.length);
+        expect(receivedBody, jpeg);
+        expect(createPayloads.single['uploadId'], '11112222333344445555666677778888');
+        expect(createPayloads.single.containsKey('image'), isFalse);
+      }, _LoopbackHttpOverrides());
+    });
+
+    test('real restyle upload center-crops to target aspect and encodes at JPEG Q86', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final Directory tempDir = await Directory.systemTemp.createTemp('photo-restyle-crop-');
+      addTearDown(() => tempDir.delete(recursive: true));
+      const MethodChannel pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        pathChannel,
+        (MethodCall call) async => tempDir.path,
+      );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          pathChannel,
+          null,
+        ),
+      );
+      final FakeJpegCompressor compressor = FakeJpegCompressor.install();
+
+      // Render a real 1600x1200 landscape PNG (4:3). On a 1080x2340 phone, center-crop is 554x1200.
+      final ui.PictureRecorder recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawColor(const ui.Color(0xFF285AA0), ui.BlendMode.src);
+      final ui.Picture picture = recorder.endRecording();
+      addTearDown(picture.dispose);
+      final ui.Image image = await picture.toImage(1600, 1200);
+      addTearDown(image.dispose);
+      final Uint8List pngBytes = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+
+      final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+        null,
+        null,
+        null,
+        (Map<String, Object?> payload) async => _successMap,
+      );
+
+      final PhotoJobState result = await repo.run(
+        PhotoJob(
+          source: PhotoSource(bytes: pngBytes, size: const PhotoSize(1600, 1200)),
+          mode: PhotoJobMode.restyle,
+          target: PhotoJobTarget.phone,
+          cost: 75,
+          style: AiStylePreset.anime,
+        ),
+        requestId: 'req-00000207',
+        targetSize: _phone,
+      );
+
+      expect(result, isA<PhotoJobSucceeded>());
+      expect(compressor.calls, hasLength(1));
+      expect(compressor.calls.single.minWidth, 554);
+      expect(compressor.calls.single.minHeight, 1200);
+      expect(compressor.calls.single.quality, 86);
+    });
+
+    test('real extend upload resizes to placement bounds and encodes at JPEG Q86', () async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final Directory tempDir = await Directory.systemTemp.createTemp('photo-extend-resize-');
+      addTearDown(() => tempDir.delete(recursive: true));
+      const MethodChannel pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        pathChannel,
+        (MethodCall call) async => tempDir.path,
+      );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+          pathChannel,
+          null,
+        ),
+      );
+      final FakeJpegCompressor compressor = FakeJpegCompressor.install();
+
+      final ui.PictureRecorder recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawColor(const ui.Color(0xFF285AA0), ui.BlendMode.src);
+      final ui.Picture picture = recorder.endRecording();
+      addTearDown(picture.dispose);
+      final ui.Image image = await picture.toImage(2000, 1500);
+      addTearDown(image.dispose);
+      final Uint8List pngBytes = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+
+      final PhotoPlacement placement = PhotoPlacement.fit(canvas: _phone, photo: const PhotoSize(2000, 1500));
+      final PhotoWallpaperRepository repo = PhotoWallpaperRepository(
+        null,
+        null,
+        null,
+        (Map<String, Object?> payload) async => _successMap,
+      );
+
+      final PhotoJobState result = await repo.run(
+        PhotoJob(
+          source: PhotoSource(bytes: pngBytes, size: const PhotoSize(2000, 1500)),
+          mode: PhotoJobMode.extend,
+          target: PhotoJobTarget.phone,
+          cost: 75,
+        ),
+        requestId: 'req-00000208',
+        targetSize: _phone,
+        placement: placement,
+      );
+
+      expect(result, isA<PhotoJobSucceeded>());
+      expect(compressor.calls, hasLength(1));
+      expect(compressor.calls.single.minWidth, 1080);
+      expect(compressor.calls.single.minHeight, 810);
+      expect(compressor.calls.single.quality, 86);
+    });
   });
 }

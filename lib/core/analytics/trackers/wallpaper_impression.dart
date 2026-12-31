@@ -11,10 +11,18 @@ import 'package:flutter/scheduler.dart';
 /// One result set. Pagination keeps this object; refresh replaces it.
 class WallpaperImpressionSession {
   static final Expando<WallpaperImpressionSession> _sessions = Expando<WallpaperImpressionSession>();
-  WallpaperImpressionSession({String? requestId}) : requestId = requestId ?? AnalyticsCorrelation.newId();
+
+  /// Caps per-surface analytics impression events per session so endless scrolling does not flood analytics wire bytes.
+  /// Local `onVisible` callbacks remain uncapped for every unique tile.
+  static const int defaultMaxTrackedPerSurface = 20;
+
+  WallpaperImpressionSession({String? requestId, this.maxTrackedPerSurface = defaultMaxTrackedPerSurface})
+    : requestId = requestId ?? AnalyticsCorrelation.newId();
 
   final String requestId;
+  final int maxTrackedPerSurface;
   final Set<String> _seen = <String>{};
+  final Map<String, int> _trackedBySurface = <String, int>{};
 
   String _key(String provider, String itemId, String? surface) =>
       surface == null ? '$provider:$itemId' : '$surface:$provider:$itemId';
@@ -22,6 +30,14 @@ class WallpaperImpressionSession {
   bool contains(String provider, String itemId, {String? surface}) => _seen.contains(_key(provider, itemId, surface));
 
   bool record(String provider, String itemId, {String? surface}) => _seen.add(_key(provider, itemId, surface));
+
+  bool _claimAnalyticsSlot(String surface) {
+    if (maxTrackedPerSurface <= 0) return false;
+    final int current = _trackedBySurface[surface] ?? 0;
+    if (current >= maxTrackedPerSurface) return false;
+    _trackedBySurface[surface] = current + 1;
+    return true;
+  }
 
   factory WallpaperImpressionSession.forContext(BuildContext context) {
     final WallpaperImpressionSession? scope = WallpaperImpressionScope.maybeOf(context);
@@ -40,7 +56,7 @@ class WallpaperImpressionScope extends InheritedWidget {
   bool updateShouldNotify(WallpaperImpressionScope oldWidget) => session != oldWidget.session;
 }
 
-/// Counts a tile only after at least half its area remains visible for 500 ms.
+/// Counts a tile only after at least half its area remains visible for 1000 ms.
 class WallpaperImpression extends StatefulWidget {
   const WallpaperImpression({
     super.key,
@@ -68,7 +84,7 @@ class WallpaperImpression extends StatefulWidget {
 }
 
 class _WallpaperImpressionState extends State<WallpaperImpression> with WidgetsBindingObserver {
-  static const Duration _dwellDuration = Duration(milliseconds: 500);
+  static const Duration _dwellDuration = Duration(milliseconds: 1000);
 
   final Set<ScrollPosition> _positions = <ScrollPosition>{};
   Animation<double>? _secondaryAnimation;
@@ -271,6 +287,7 @@ class _WallpaperImpressionState extends State<WallpaperImpression> with WidgetsB
     if (!_session.record(widget.provider, widget.itemId, surface: surfaceWire)) return;
     widget.onVisible?.call();
     if (LowDataMode.enabled.value) return;
+    if (!_session._claimAnalyticsSlot(surfaceWire)) return;
     unawaited(
       analytics.track(
         WallpaperImpressionEvent(

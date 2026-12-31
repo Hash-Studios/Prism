@@ -243,9 +243,33 @@ function setup(t, { firestoreStatus = null } = {}) {
     invalidFirestoreJson: false,
   };
   const cache = new FakeCache();
-  const maskedFields = (path, mask) => encodeFields(mask.length > 0
-    ? Object.fromEntries(Object.entries(state.docs[path]).filter(([key]) => mask.includes(key)))
-    : state.docs[path]);
+  const maskedFields = (path, mask) => {
+    const doc = state.docs[path];
+    if (mask.length === 0) return encodeFields(doc);
+    const out = {};
+    for (const fieldPath of mask) {
+      const parts = fieldPath.split('.');
+      let src = doc;
+      let valid = true;
+      for (const part of parts) {
+        if (src == null || typeof src !== 'object' || !Object.hasOwn(src, part)) {
+          valid = false;
+          break;
+        }
+        src = src[part];
+      }
+      if (!valid) continue;
+      let dst = out;
+      for (let i = 0; i < parts.length - 1; i += 1) {
+        if (!Object.hasOwn(dst, parts[i]) || typeof dst[parts[i]] !== 'object' || dst[parts[i]] == null) {
+          dst[parts[i]] = {};
+        }
+        dst = dst[parts[i]];
+      }
+      dst[parts[parts.length - 1]] = src;
+    }
+    return encodeFields(out);
+  };
 
   globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
@@ -2032,4 +2056,117 @@ test('catalogue pages use sized favicon icons instead of the 1024px ios.png', as
     assert.ok(body.includes('<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" sizes="180x180" type="image/png">'), path);
     assert.ok(!body.includes('/assets/ios.png'), path);
   }
+});
+
+test('preview forwards snapped w= param with separate cache keys and supports Range 206 and 416', async (t) => {
+  const h = setup(t);
+  const full = await h.get('/api/catalog/preview/W1.jpg');
+  assert.equal(full.status, 200);
+  assert.equal(full.headers.get('accept-ranges'), 'bytes');
+  await full.arrayBuffer();
+  await h.flush();
+  assert.equal(new URL(h.state.previewCalls[0]).searchParams.get('w'), null);
+
+  const small = await h.get('/api/catalog/preview/W1.jpg?w=600');
+  assert.equal(small.status, 200);
+  await small.arrayBuffer();
+  await h.flush();
+  assert.equal(new URL(h.state.previewCalls[1]).searchParams.get('w'), '600');
+
+  const snapped = await h.get('/api/catalog/preview/W1.jpg?w=800');
+  assert.equal(snapped.status, 200);
+  await snapped.arrayBuffer();
+  await h.flush();
+  assert.equal(new URL(h.state.previewCalls[2]).searchParams.get('w'), '1170');
+
+  const partial = await worker.fetch(
+    new Request('https://prismwalls.com/api/catalog/preview/W1.jpg', { headers: { range: 'bytes=0-1' } }),
+    h.env,
+    { waitUntil(p) { h.state.pending.push(p); } },
+  );
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-range'), 'bytes 0-1/3');
+  assert.deepEqual([...new Uint8Array(await partial.arrayBuffer())], [1, 2]);
+
+  const invalid = await worker.fetch(
+    new Request('https://prismwalls.com/api/catalog/preview/W1.jpg', { headers: { range: 'bytes=99-' } }),
+    h.env,
+    { waitUntil(p) { h.state.pending.push(p); } },
+  );
+  assert.equal(invalid.status, 416);
+  assert.equal(invalid.headers.get('content-range'), 'bytes */3');
+});
+
+test('catalog OG image uses mask.fieldPaths and supports Range 206 and 416 on R2-backed image', async (t) => {
+  const h = setup(t);
+  const ogBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6]);
+  // Seed R2 object under the exact key renderOgImage will check.
+  const wall = h.state.docs['webWalls/W1'];
+  const ogR2 = {
+    async get() {
+      return { body: ogBytes, httpMetadata: { contentType: 'image/jpeg' } };
+    },
+    async put() {},
+  };
+  h.env.OG_IMAGES = ogR2;
+
+  const first = await h.get('/og/wall/W1.jpg');
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('accept-ranges'), 'bytes');
+  await first.arrayBuffer();
+  await h.flush();
+  assert.deepEqual(
+    new URL(h.state.reads[0]).searchParams.getAll('mask.fieldPaths'),
+    ['state', 'thumb', 'updatedAt', 'title', 'category', 'creator', 'creatorName', 'width', 'height'],
+  );
+
+  const partial = await worker.fetch(
+    new Request('https://prismwalls.com/og/wall/W1.jpg', { headers: { range: 'bytes=2-5' } }),
+    h.env,
+    { waitUntil(p) { h.state.pending.push(p); } },
+  );
+  assert.equal(partial.status, 206);
+  assert.equal(partial.headers.get('content-range'), `bytes 2-5/${ogBytes.length}`);
+  assert.deepEqual(new Uint8Array(await partial.arrayBuffer()), ogBytes.subarray(2, 6));
+
+  const oob = await worker.fetch(
+    new Request('https://prismwalls.com/og/wall/W1.jpg', { headers: { range: 'bytes=99-' } }),
+    h.env,
+    { waitUntil(p) { h.state.pending.push(p); } },
+  );
+  assert.equal(oob.status, 416);
+  assert.equal(oob.headers.get('content-range'), `bytes */${ogBytes.length}`);
+  assert.ok(wall.thumb);
+});
+
+test('hasLiveWallPage and referralCoins use mask.fieldPaths and referralCoins edge-caches for 5 minutes', async (t) => {
+  const clock = stubClock(t);
+  const h = setup(t);
+  await storeLink(h, 'Share1AA', 'share', '/share?id=W1&source=prism&provider=Prism', {});
+  const shareResp = await h.get('/l/Share1AA', DESKTOP_UA);
+  assert.equal(shareResp.status, 302);
+  assert.deepEqual(new URL(h.state.reads[0]).searchParams.getAll('mask.fieldPaths'), ['state', 'thumb', 'updatedAt']);
+
+  h.state.reads.length = 0;
+  h.state.docs['economyConfig/current'] = { award: { referral: 75, daily: 10 }, other: 'ignored' };
+  await storeLink(h, 'Ref1AAAA', 'refer', '/refer/uid-1', { title: 'Invite', description: 'Old' });
+
+  const first = await (await h.get('/l/Ref1AAAA', ANDROID_UA)).text();
+  await h.flush();
+  assert.ok(first.includes('75 coins'));
+  assert.equal(h.state.reads.length, 1);
+  assert.deepEqual(new URL(h.state.reads[0]).searchParams.getAll('mask.fieldPaths'), ['award.referral']);
+
+  // Second request within 5 minutes hits edgeCache and skips Firestore.
+  const second = await (await h.get('/l/Ref1AAAA', IPHONE_UA)).text();
+  assert.ok(second.includes('75 coins'));
+  assert.equal(h.state.reads.length, 1, 'referralCoins should hit edgeCache within 5 minutes');
+
+  // After 5 minutes (301s), referralCoins refreshes from Firestore.
+  clock.advance(301);
+  h.state.docs['economyConfig/current'] = { award: { referral: 90 } };
+  const third = await (await h.get('/l/Ref1AAAA', ANDROID_UA)).text();
+  await h.flush();
+  assert.ok(third.includes('90 coins'));
+  assert.equal(h.state.reads.length, 2, 'referralCoins refreshes after 5 minute TTL');
 });

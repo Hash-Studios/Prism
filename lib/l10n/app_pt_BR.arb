@@ -3924,7 +3924,7 @@
   "promoAdminTypePro": "Dias de Pro",
   "promoAdminAmount": "Quantidade",
   "promoAdminAmountHelpCoins": "De 1 a 1.000 moedas",
-  "promoAdminAmountHelpPro": "De 1 a 90 dias. Só Android.",
+  "promoAdminAmountHelpPro": "De 1 a 366 dias. Só Android.",
   "promoAdminMaxRedemptions": "Resgates máximos",
   "promoAdminExpiresInDays": "Expira em (dias)",
   "promoAdminMinAccountAge": "Idade mínima da conta (dias)",

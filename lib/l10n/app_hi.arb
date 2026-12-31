@@ -13981,10 +13981,10 @@
   "promoAdminTypePro": "Pro के दिन",
   "promoAdminAmount": "राशि",
   "@promoAdminAmount": {
-    "description": "Field: coins (1 to 1000) or Pro days (1 to 90)."
+    "description": "Field: coins (1 to 1000) or Pro days (1 to 366)."
   },
   "promoAdminAmountHelpCoins": "1 से 1,000 सिक्के",
-  "promoAdminAmountHelpPro": "1 से 90 दिन। केवल Android।",
+  "promoAdminAmountHelpPro": "1 से 366 दिन। केवल Android।",
   "promoAdminMaxRedemptions": "अधिकतम रिडेम्पशन",
   "promoAdminExpiresInDays": "इतने दिनों में खत्म (दिन)",
   "promoAdminMinAccountAge": "न्यूनतम खाता आयु (दिन)",

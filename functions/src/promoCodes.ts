@@ -19,7 +19,7 @@ export const ATTEMPTS_PER_USER_HOUR = 10;
 // Only misses add to the IP counter. Once it reaches 30, new attempts from that IP are refused for the hour.
 export const MISSES_PER_IP_HOUR = 30;
 const MAX_COINS = 1_000;
-const MAX_DAYS = 90;
+const MAX_DAYS = 366;
 const MAX_REDEMPTIONS = 100_000;
 const MAX_AGE_RULE_DAYS = 365;
 const MAX_LIFETIME_MS = 366 * DAY_MS;

@@ -2,13 +2,19 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/features/live_wallpaper/data/live_texture_preparer.dart';
 import 'package:Prism/features/live_wallpaper/domain/entities/live_apply_outcome.dart';
+import 'package:file/local.dart' as local;
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../support/fake_jpeg_compressor.dart';
 import '../../support/offline_asset_fixture.dart';
+
+class _MockImageCacheManager extends Mock implements BaseCacheManager {}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -56,7 +62,9 @@ void main() {
     fixture.mapSource('https://example.com/photo.png', photo);
     final File depth = await fixture.createImage('broken-depth.png');
     await depth.writeAsBytes(Uint8List.fromList(<int>[1, 2, 3]));
-    fixture.mapSource('https://example.com/broken-depth.png', depth);
+    when(
+      () => fixture.cacheManager.getSingleFile('https://example.com/broken-depth.png'),
+    ).thenAnswer((_) async => const local.LocalFileSystem().file(depth.path));
     FakeJpegCompressor.install();
 
     await expectLater(
@@ -127,17 +135,25 @@ void main() {
     });
   });
 
-  testWidgets('the photo and its depth map keep the same crop', (tester) async {
+  testWidgets('the photo and its depth map keep the same crop and depth uses PrismImageCache', (tester) async {
     await tester.runAsync(() async {
       final OfflineAssetFixture fixture = await OfflineAssetFixture.create(cacheMissByDefault: true);
       fixture.install(immediateResolver: true);
       addTearDown(fixture.dispose);
+      final _MockImageCacheManager thumbCache = _MockImageCacheManager();
+      final _MockImageCacheManager fullCache = _MockImageCacheManager();
+      PrismImageCache.testOverride = thumbCache;
+      PrismFullImageCache.testOverride = fullCache;
+
       final File photo = await fixture.createImage('photo.png');
       await photo.writeAsBytes(await _splitPng(width: 300, height: 200, whiteWidth: 120));
       fixture.mapSource('https://example.com/photo.png', photo);
       final File depth = await fixture.createImage('depth.png');
       await depth.writeAsBytes(await _splitPng(width: 150, height: 100, whiteWidth: 60));
-      fixture.mapSource('https://example.com/depth.png', depth);
+      when(() => thumbCache.getFileFromCache('https://example.com/depth.png')).thenAnswer((_) async => null);
+      when(
+        () => thumbCache.getSingleFile('https://example.com/depth.png'),
+      ).thenAnswer((_) async => const local.LocalFileSystem().file(depth.path));
       final FakeJpegCompressor compressor = FakeJpegCompressor.install();
 
       final ({String photo, String depth}) paths = await const LiveTexturePreparer().prepareWithDepth(
@@ -146,6 +162,9 @@ void main() {
         0.5,
       );
 
+      verify(() => thumbCache.getFileFromCache('https://example.com/depth.png')).called(1);
+      verify(() => thumbCache.getSingleFile('https://example.com/depth.png')).called(1);
+      verifyZeroInteractions(fullCache);
       expect(paths.photo, isNot(paths.depth));
       expect(compressor.calls, hasLength(2));
       final ui.Image photoImage = await _decode(compressor.calls[0].bitmap);

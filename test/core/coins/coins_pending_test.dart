@@ -666,6 +666,51 @@ void main() {
       expect(calls, 0);
       expect(stored(_queueKey), isEmpty);
     });
+
+    test('aiGeneration refund stays retryable for 24 hours while non-AI refunds expire after 10 minutes', () async {
+      final int twelveHoursAgo = DateTime.now().subtract(const Duration(hours: 12)).millisecondsSinceEpoch;
+      final int twentyFiveHoursAgo = DateTime.now().subtract(const Duration(hours: 25)).millisecondsSinceEpoch;
+      final int fifteenMinAgo = DateTime.now().subtract(const Duration(minutes: 15)).millisecondsSinceEpoch;
+      await getIt<SettingsLocalDataSource>().set(
+        _queueKey,
+        jsonEncode(<Object>[
+          <String, Object>{
+            'userId': app_state.prismUser.id,
+            'kind': 'refund',
+            'transactionId': 'spend_ai_12h',
+            'action': 'aiGeneration',
+            'reason': 'ai_generation_failed_refund',
+            'atMs': twelveHoursAgo,
+          },
+          <String, Object>{
+            'userId': app_state.prismUser.id,
+            'kind': 'refund',
+            'transactionId': 'spend_ai_25h',
+            'action': 'aiGeneration',
+            'reason': 'ai_generation_failed_refund',
+            'atMs': twentyFiveHoursAgo,
+          },
+          <String, Object>{
+            'userId': app_state.prismUser.id,
+            'kind': 'refund',
+            'transactionId': 'spend_dl_15m',
+            'action': 'wallpaperDownload',
+            'reason': 'download_failed_refund',
+            'atMs': fifteenMinAgo,
+          },
+        ]),
+      );
+      final List<String> retriedTxIds = <String>[];
+      backend.onCall = (name, parameters) async {
+        if (parameters['transactionId'] case final String txId) retriedTxIds.add(txId);
+        return _refunded;
+      };
+
+      await service.retryPendingRefunds();
+
+      expect(retriedTxIds, <String>['spend_ai_12h']);
+      expect(stored(_queueKey), isEmpty);
+    });
   });
 
   group('pending download ledger', () {

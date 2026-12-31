@@ -22273,7 +22273,7 @@ abstract class AppLocalizations {
   /// **'Pro days'**
   String get promoAdminTypePro;
 
-  /// Field: coins (1 to 1000) or Pro days (1 to 90).
+  /// Field: coins (1 to 1000) or Pro days (1 to 366).
   ///
   /// In en, this message translates to:
   /// **'Amount'**
@@ -22288,7 +22288,7 @@ abstract class AppLocalizations {
   /// No description provided for @promoAdminAmountHelpPro.
   ///
   /// In en, this message translates to:
-  /// **'1 to 90 days. Android only.'**
+  /// **'1 to 366 days. Android only.'**
   String get promoAdminAmountHelpPro;
 
   /// No description provided for @promoAdminMaxRedemptions.

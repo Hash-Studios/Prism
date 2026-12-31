@@ -25,6 +25,7 @@ import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notification
 import 'package:Prism/features/in_app_notifications/domain/entities/in_app_notification_entity.dart';
 import 'package:Prism/features/moods/biz/moods_cubit.dart';
 import 'package:Prism/features/navigation/views/pages/home_tab_page.dart';
+import 'package:Prism/features/navigation/views/widgets/offline_banner.dart';
 import 'package:Prism/features/personalized_feed/biz/bloc/personalized_feed_bloc.j.dart';
 import 'package:Prism/features/theme_mode/seasonal_themes.dart';
 import 'package:Prism/features/trending/biz/bloc/trending_bloc.j.dart';
@@ -93,8 +94,10 @@ class _MemoryDurableStore extends DurableJsonStore {
 }
 
 class _Connectivity extends Fake implements ConnectivityService {
+  bool online = true;
+
   @override
-  Future<bool> hasConnection() async => true;
+  Future<bool> hasConnection() async => online;
 
   @override
   Stream<bool> get onConnectionChange => const Stream<bool>.empty();
@@ -120,6 +123,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   late FakeFirestoreClient client;
+  late _Connectivity connectivity;
   late _Sync sync;
   late _FavouritesBloc favourites;
   late _WotdBloc wotd;
@@ -164,6 +168,7 @@ void main() {
     quickActionCalls.clear();
     client = FakeFirestoreClient();
     final store = InMemoryLocalStore();
+    connectivity = _Connectivity();
     sync = _Sync();
     favourites = _FavouritesBloc();
     wotd = _WotdBloc();
@@ -188,7 +193,7 @@ void main() {
       ..registerSingleton<FavouritesSyncService>(sync)
       ..registerSingleton<SettingsLocalDataSource>(settings)
       ..registerSingleton<NotificationsLocalDataSource>(localInbox)
-      ..registerSingleton<ConnectivityService>(_Connectivity())
+      ..registerSingleton<ConnectivityService>(connectivity)
       ..registerSingleton<PersonalizedFeedBloc>(feed)
       ..registerSingleton<TrendingBloc>(trending)
       ..registerSingleton<MoodsCubit>(MoodsCubit(const EmptyMoodRepository()))
@@ -470,11 +475,22 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android}));
 
-  testWidgets('a signed-in user starts the favourites sync and a sync update reaches the favourites bloc', (
-    tester,
-  ) async {
+  testWidgets('Home that opens after the connection dropped shows the offline state', (tester) async {
+    connectivity.online = false;
+    await mount(tester);
+    expect(tester.widget<ConnectivityWidget>(find.byType(ConnectivityWidget)).offline, isTrue);
+    await tester.pump(const Duration(seconds: 3));
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.android}));
+
+  testWidgets('a signed-in user defers favourites sync 3s post-first-paint', (tester) async {
     await mount(tester);
 
+    expect(sync.started, isEmpty);
+
+    await tester.pump(const Duration(seconds: 2));
+    expect(sync.started, isEmpty);
+
+    await tester.pump(const Duration(seconds: 1));
     expect(sync.started, <String>['u1']);
 
     sync.updates.add(const FavouritesSyncUpdate(userId: 'u1', items: []));

@@ -10,13 +10,14 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 const String _previewUrl =
-    'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&thumb=https%3A%2F%2Fimg%2Fthumb.jpg';
+    'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=p1&thumb=https%3A%2F%2Fimg%2Fthumb.jpg&fmt=webp&w=2560';
 
 FeedItemEntity _prism({
   String id = 'p1',
@@ -72,6 +73,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   tearDown(() async {
+    LowDataMode.enabled.value = false;
     app_state.prismUser = app_constants.createGuestPrismUser();
     await getIt.reset();
     OfflineAssetStore.testOverride = null;
@@ -262,7 +264,7 @@ void main() {
       expect(pexelsBannerUrl(''), '');
     });
 
-    test('forBanner right-sizes Pexels display while leaving Detail/Prism/Wallhaven untouched', () {
+    test('forBanner right-sizes Pexels and Prism previews while leaving Detail and Wallhaven untouched', () {
       const FeedItemEntity pexels = FeedItemEntity.pexels(
         id: 'x1',
         wallpaper: PexelsWallpaper(
@@ -284,7 +286,89 @@ void main() {
       expect(banner.thumbnail, detail.thumbnail);
 
       final WallpaperDisplaySource prismDisplay = WallpaperDisplaySource.of(_prism(), projectId: 'prism-test');
-      expect(prismDisplay.forBanner(), prismDisplay);
+      final Uri prismBannerUri = Uri.parse(prismDisplay.forBanner().full);
+      expect(prismBannerUri.queryParameters['fmt'], 'webp');
+      expect(prismBannerUri.queryParameters['w'], '1170');
+
+      LowDataMode.enabled.value = true;
+      final Uri prismLowDataBannerUri = Uri.parse(prismDisplay.forBanner().full);
+      expect(prismLowDataBannerUri.queryParameters['fmt'], 'webp');
+      expect(prismLowDataBannerUri.queryParameters['w'], '600');
+      LowDataMode.enabled.value = false;
+
+      const FeedItemEntity wallhaven = FeedItemEntity.wallhaven(
+        id: 'w1',
+        wallpaper: WallhavenWallpaper(
+          core: WallpaperCore(
+            id: 'w1',
+            source: WallpaperSource.wallhaven,
+            fullUrl: 'https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg',
+            thumbnailUrl: 'https://th.wallhaven.cc/small/ab/ab1234.jpg',
+          ),
+        ),
+      );
+      final WallpaperDisplaySource wallhavenDisplay = WallpaperDisplaySource.of(wallhaven, projectId: 'prism-test');
+      expect(wallhavenDisplay.forBanner(), wallhavenDisplay);
+    });
+  });
+
+  group('prismWallpaperPreviewUrl WebP and width presets', () {
+    test('snaps requested widths to server presets [600, 1170, 1440, 2560]', () {
+      expect(snapPrismPreviewWidth(300), 600);
+      expect(snapPrismPreviewWidth(600), 600);
+      expect(snapPrismPreviewWidth(1080), 1170);
+      expect(snapPrismPreviewWidth(1170), 1170);
+      expect(snapPrismPreviewWidth(1290), 1440);
+      expect(snapPrismPreviewWidth(1440), 1440);
+      expect(snapPrismPreviewWidth(1640), 2560);
+      expect(snapPrismPreviewWidth(4000), 2560);
+    });
+
+    test('requests fmt=webp and snapped width for explicit surfaces and LowDataMode', () {
+      final Uri compact = Uri.parse(
+        prismWallpaperPreviewUrl(id: 'p1', thumbnail: 'https://img/t.jpg', projectId: 'prism-test', width: 540),
+      );
+      expect(compact.queryParameters['fmt'], 'webp');
+      expect(compact.queryParameters['w'], '600');
+
+      final Uri standardPhone = Uri.parse(
+        prismWallpaperPreviewUrl(id: 'p1', thumbnail: 'https://img/t.jpg', projectId: 'prism-test', width: 1080),
+      );
+      expect(standardPhone.queryParameters['fmt'], 'webp');
+      expect(standardPhone.queryParameters['w'], '1170');
+
+      final Uri widePhone = Uri.parse(
+        prismWallpaperPreviewUrl(id: 'p1', thumbnail: 'https://img/t.jpg', projectId: 'prism-test', width: 1290),
+      );
+      expect(widePhone.queryParameters['fmt'], 'webp');
+      expect(widePhone.queryParameters['w'], '1440');
+
+      final Uri tablet = Uri.parse(
+        prismWallpaperPreviewUrl(id: 'p1', thumbnail: 'https://img/t.jpg', projectId: 'prism-test', width: 2048),
+      );
+      expect(tablet.queryParameters['fmt'], 'webp');
+      expect(tablet.queryParameters['w'], '2560');
+
+      LowDataMode.enabled.value = true;
+      final Uri lowData = Uri.parse(
+        prismWallpaperPreviewUrl(id: 'p1', thumbnail: 'https://img/t.jpg', projectId: 'prism-test', width: 2560),
+      );
+      expect(lowData.queryParameters['fmt'], 'webp');
+      expect(lowData.queryParameters['w'], '600');
+    });
+
+    test('lowDataWallpaperPreviewUrl caps Prism and Pexels to 600px WebP and returns empty for Wallhaven', () {
+      final Uri prismLow = Uri.parse(lowDataWallpaperPreviewUrl(_previewUrl));
+      expect(prismLow.queryParameters['fmt'], 'webp');
+      expect(prismLow.queryParameters['w'], '600');
+
+      final Uri pexelsLow = Uri.parse(
+        lowDataWallpaperPreviewUrl('https://images.pexels.com/photos/1/pexels-photo-1.jpeg'),
+      );
+      expect(pexelsLow.queryParameters['fm'], 'webp');
+      expect(pexelsLow.queryParameters['w'], '600');
+
+      expect(lowDataWallpaperPreviewUrl('https://w.wallhaven.cc/full/ab/wallhaven-ab1234.jpg'), '');
     });
   });
 

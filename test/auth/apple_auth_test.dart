@@ -41,6 +41,7 @@ class _FailingReadFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     if (!readStarted.isCompleted) readStarted.complete();
     await readGate?.future;

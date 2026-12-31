@@ -277,7 +277,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 1000));
 
     await tester.pumpWidget(
       moodTestApp(
@@ -290,7 +290,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 1000));
 
     expect(
       recordingAnalytics.events.whereType<MoodRowSeenEvent>().map((event) => event.moodId),
@@ -346,7 +346,7 @@ void main() {
     );
     await tester.pump();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 1000));
 
     final List<String> heroTags = tester
         .widgetList<Hero>(find.byType(Hero))
@@ -373,7 +373,7 @@ void main() {
     await tester.pump();
     await tester.drag(find.byType(ListView), const Offset(-1000, 0));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 1000));
 
     expect(recordingAnalytics.events.whereType<MoodRowSeenEvent>(), hasLength(1));
   });

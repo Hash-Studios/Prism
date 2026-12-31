@@ -11,10 +11,12 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
+import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
@@ -22,6 +24,8 @@ import '../../support/in_memory_local_store.dart';
 String _pack(List<(String, int)> creators) => jsonEncode(<Object?>[
   for (final (String uid, int rank) in creators) <String, Object?>{'uid': uid, 'rank': rank},
 ]);
+
+class _MockFeedRepository extends Mock implements PersonalizedFeedRepository {}
 
 class _FailableLocalStore extends InMemoryLocalStore {
   bool ready = true;
@@ -101,6 +105,28 @@ void main() {
     expect(followed, <String>['a', 'b', 'c']);
     expect(analytics.events.whereType<FollowResultEvent>().map((e) => e.source).toSet(), <String>{'new_account_auto'});
     expect(StarterFollows.ranFor(settings, 'new'), isTrue);
+  });
+
+  test('each confirmed starter follow makes the saved follow list old', () async {
+    final _MockFeedRepository feed = _MockFeedRepository();
+    when(() => feed.invalidateFollowingCache(userId: any(named: 'userId'))).thenAnswer((_) async {});
+    getIt.registerSingleton<PersonalizedFeedRepository>(feed);
+
+    await StarterFollows.startForNewAccount('new');
+
+    verify(() => feed.invalidateFollowingCache(userId: 'new')).called(3);
+  });
+
+  test('a starter follow whose reply is lost makes the saved follow list old', () async {
+    final _MockFeedRepository feed = _MockFeedRepository();
+    when(() => feed.invalidateFollowingCache(userId: any(named: 'userId'))).thenAnswer((_) async {});
+    getIt.registerSingleton<PersonalizedFeedRepository>(feed);
+    StarterFollows.followOverride = (_) async =>
+        throw FirebaseFunctionsException(code: 'unavailable', message: 'reply lost');
+
+    await StarterFollows.startForNewAccount('new');
+
+    verify(() => feed.invalidateFollowingCache(userId: 'new')).called(1);
   });
 
   test('an account that was here before follows nobody', () async {

@@ -2,7 +2,11 @@ import { AiQuotaCoordinator, type AiEnvBindings, bumpRateLimit, handleAiApiReque
 import { maybeHandleAssociationRequest } from './association_files';
 import { creatorPagePath, handleCatalogRequest, hasLiveWallPage, referralCoins } from './catalog';
 import { handleAgentRequest } from './agent';
-import { computeWeakEtag, edgeCache, etagMatches, notModifiedResponse, r2ObjectEtag, r2ObjectSize, utf8ByteLength } from './http_cache';
+import {
+  applyByteRangeToResponse, computeWeakEtag, edgeCache, etagMatches, notModifiedResponse,
+  parseRangeHeaderSyntax, r2ObjectEtag, r2ObjectSize, r2RangeOption, rejectedRangeResponse, resolveByteRange,
+  utf8ByteLength,
+} from './http_cache';
 import { handleLegacyThumbRequest } from './legacy_thumbs';
 import { formatCount, type OgCard, type OgChip, type OgStat, renderOgCardHtml } from './og_card';
 import {
@@ -222,7 +226,7 @@ export default {
       return fetch(request);
     }
 
-    const catalogResponse = await handleCatalogRequest(request, url, env, ctx, (target) => renderDirectLanding(target, request, env),
+    const catalogResponse = await handleCatalogRequest(request, url, env, ctx, (target) => renderDirectLanding(target, request, env, ctx),
       (ip) => limitDownloads(ip, env), (ip) => limitOgRenders(ip, env));
     if (catalogResponse != null) {
       return catalogResponse;
@@ -233,7 +237,7 @@ export default {
     }
 
     if (request.method === 'GET' && url.pathname.startsWith('/api/links/')) {
-      return getLinkDetails(url.pathname, request, env);
+      return getLinkDetails(url.pathname, request, env, ctx);
     }
 
     if ((request.method === 'GET' || request.method === 'HEAD') && url.pathname.startsWith('/og/')) {
@@ -243,16 +247,16 @@ export default {
     if (request.method === 'GET' && url.pathname === '/l') {
       const code = shortCodeFromQuery(url);
       if (code == null) return html(renderUnavailableHtml(request, env), 400);
-      return resolveShortLink(`/l/${code}`, request, env);
+      return resolveShortLink(`/l/${code}`, request, env, ctx);
     }
 
     if (request.method === 'GET' && url.pathname.startsWith('/l/')) {
-      return resolveShortLink(url.pathname, request, env);
+      return resolveShortLink(url.pathname, request, env, ctx);
     }
 
     const isAppLinkPath = APP_LINK_PATHS.some((path) => url.pathname === path || url.pathname.startsWith(`${path}/`));
     if (request.method === 'GET' && isAppLinkPath) {
-      return renderDirectLanding(url, request, env);
+      return renderDirectLanding(url, request, env, ctx);
     }
 
     const workerOwnedPath = ['/api', '/og', '/l', '/.well-known'].some(
@@ -394,10 +398,21 @@ function sanitizeCampaign(raw: unknown): Record<string, string> | undefined {
   return Object.fromEntries(entries) as Record<string, string>;
 }
 
-async function getLinkDetails(pathname: string, request: Request, env: Env): Promise<Response> {
+async function getLinkDetails(pathname: string, request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const code = pathname.replace('/api/links/', '').trim();
   if (!SHORT_CODE_REGEX.test(code)) {
     return json({ error: 'invalid_code' }, 400);
+  }
+
+  const cache = edgeCache();
+  const cacheKey = new Request(`https://${DOMAIN}/__links/v1/${code}`);
+  const hit = cache ? await cache.match(cacheKey) : undefined;
+  if (hit) {
+    if (etagMatches(request.headers.get('if-none-match'), hit.headers.get('etag'))) {
+      await hit.body?.cancel();
+      return notModifiedResponse(hit.headers);
+    }
+    return new Response(hit.body, { status: 200, headers: hit.headers });
   }
 
   const record = await readLinkRecord(code, env);
@@ -434,13 +449,20 @@ async function getLinkDetails(pathname: string, request: Request, env: Env): Pro
     etag,
     'content-length': `${utf8ByteLength(body)}`,
   });
+  const response = new Response(body, { status: 200, headers });
+  if (cache) {
+    const putPromise = cache.put(cacheKey, response.clone())
+      .catch((error) => console.warn('[links] details_cache_put_failed', `${error}`));
+    if (ctx) ctx.waitUntil(putPromise);
+    else await putPromise;
+  }
   if (etagMatches(request.headers.get('if-none-match'), etag)) {
     return notModifiedResponse(headers);
   }
-  return new Response(body, { status: 200, headers });
+  return response;
 }
 
-async function resolveShortLink(pathname: string, request: Request, env: Env): Promise<Response> {
+async function resolveShortLink(pathname: string, request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const code = pathname.replace('/l/', '').trim();
   if (!SHORT_CODE_REGEX.test(code)) {
     return html(renderUnavailableHtml(request, env), 400);
@@ -452,7 +474,7 @@ async function resolveShortLink(pathname: string, request: Request, env: Env): P
   }
 
   if (isCrawlerRequest(request)) {
-    const markup = renderCrawlerPreviewHtml(code, await withReferralReward(record, env), env);
+    const markup = renderCrawlerPreviewHtml(code, await withReferralReward(record, env, ctx), env);
     const etag = await computeWeakEtag(markup);
     const headers = new Headers({
       'content-type': 'text/html; charset=utf-8',
@@ -475,16 +497,18 @@ async function resolveShortLink(pathname: string, request: Request, env: Env): P
     }
   }
 
-  return renderLanding(`https://${DOMAIN}/l/${code}`, record, request, env);
+  return renderLanding(`https://${DOMAIN}/l/${code}`, record, request, env, ctx);
 }
 
 /** A person who opens a link: the public web page that shows it, or the card that opens the app. */
-async function renderLanding(shortUrl: string, record: LinkRecord, request: Request, env: Env): Promise<Response> {
+async function renderLanding(
+  shortUrl: string, record: LinkRecord, request: Request, env: Env, ctx?: ExecutionContext,
+): Promise<Response> {
   const location = isCrawlerRequest(request) ? null : await publicWebPath(record, request, env);
   if (location != null) {
     return new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } });
   }
-  return html(renderHumanLandingHtml(shortUrl, await withReferralReward(record, env), request, env));
+  return html(renderHumanLandingHtml(shortUrl, await withReferralReward(record, env, ctx), request, env));
 }
 
 /** A computer gets the wall page with its downloads, and everyone gets the creator page, when that page exists. */
@@ -501,9 +525,9 @@ async function publicWebPath(record: LinkRecord, request: Request, env: Env): Pr
 }
 
 /** Says what the friend gets, with the amount the app and the server use now. Without it, the old text stays. */
-async function withReferralReward(record: LinkRecord, env: Env): Promise<LinkRecord> {
+async function withReferralReward(record: LinkRecord, env: Env, ctx?: ExecutionContext): Promise<LinkRecord> {
   if (record.type !== 'refer') return record;
-  const coins = await orNull(referralCoins(env));
+  const coins = await orNull(referralCoins(env, ctx));
   if (coins == null) return record;
   const description = `New to Prism? Join from this invite and you both get ${coins} coins.`;
   return { ...record, preview: { ...record.preview, description } };
@@ -551,20 +575,26 @@ async function getOgImage(
       await hit.body?.cancel();
       return notModifiedResponse(hit.headers);
     }
-    return imageResponse(hit, method);
+    return applyByteRangeToResponse(hit, request, method);
   }
 
-  const serveOgImage = (response: Response, cacheImmutable: boolean): Response => {
-    if (cacheImmutable && cache != null && method === 'GET') {
+  const serveOgImage = async (response: Response, cacheImmutable: boolean): Promise<Response> => {
+    if (response.status === 200 && cacheImmutable && cache != null && method === 'GET') {
       const putPromise = cache.put(cacheKey, response.clone())
         .catch((error) => console.warn('[og] cache_put_failed', `${error}`));
       if (ctx) ctx.waitUntil(putPromise);
+    }
+    if (response.status === 416) {
+      return response;
     }
     if (etagMatches(request.headers.get('if-none-match'), response.headers.get('etag'))) {
       response.body?.cancel().catch(() => undefined);
       return notModifiedResponse(response.headers);
     }
-    return imageResponse(response, method);
+    if (response.status === 206) {
+      return imageResponse(response, method);
+    }
+    return applyByteRangeToResponse(response, request, method);
   };
 
   const record = await readLinkRecord(code, env);
@@ -573,7 +603,7 @@ async function getOgImage(
   }
 
   if (record.version === OG_CARD_VERSION) {
-    const fromStorage = await fetchOgImageFromStorage(code, record, env);
+    const fromStorage = await fetchOgImageFromStorage(code, record, request, method, env);
     if (fromStorage != null) {
       return serveOgImage(fromStorage, true);
     }
@@ -589,7 +619,7 @@ async function getOgImage(
     };
     await persistLinkRecord(code, updated, env);
 
-    const generated = await fetchOgImageFromStorage(code, updated, env);
+    const generated = await fetchOgImageFromStorage(code, updated, request, method, env);
     if (generated != null) {
       return serveOgImage(generated, true);
     }
@@ -598,7 +628,7 @@ async function getOgImage(
   // The new card failed to render: an older card is still better than the fallback. Cache it only briefly,
   // because the versioned URL gets the new card once a render succeeds.
   if (record.version !== OG_CARD_VERSION) {
-    const legacy = await fetchOgImageFromStorage(code, record, env);
+    const legacy = await fetchOgImageFromStorage(code, record, request, method, env);
     if (legacy != null) {
       const headers = new Headers(legacy.headers);
       headers.set('cache-control', 'public, max-age=300');
@@ -626,7 +656,7 @@ function fallbackToStore(request: Request, env: Env): Response {
   return Response.redirect(selectStoreUrl(request, env), 302);
 }
 
-async function renderDirectLanding(url: URL, request: Request, env: Env): Promise<Response> {
+async function renderDirectLanding(url: URL, request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const parsed = parseCanonicalUrl(`https://${DOMAIN}${url.pathname}${url.search}`, env);
   if (parsed == null) {
     return fallbackToStore(request, env);
@@ -639,7 +669,7 @@ async function renderDirectLanding(url: URL, request: Request, env: Env): Promis
     preview: normalizePreview(parsed.type, parsed.canonical, undefined, env),
     version: DEFAULT_OG_VERSION,
   };
-  return renderLanding(record.canonical_url, record, request, env);
+  return renderLanding(record.canonical_url, record, request, env, ctx);
 }
 
 /** Web downloads: their own counters, apart from the link API's. */
@@ -1447,22 +1477,122 @@ async function generateAndPersistOgImage(code: string, record: LinkRecord, env: 
   return 'kv';
 }
 
-async function fetchOgImageFromStorage(code: string, record: LinkRecord, env: Env): Promise<Response | null> {
+async function fetchOgImageFromStorage(
+  code: string, record: LinkRecord, request: Request, method: string, env: Env,
+): Promise<Response | null> {
   const objectKey = ogObjectKey(code, record.version);
 
   if (record.og_storage === 'r2' && env.OG_IMAGES != null) {
+    const rangeHeader = method === 'GET' ? request.headers.get('range') : null;
+    if (rangeHeader != null) {
+      const syntax = parseRangeHeaderSyntax(rangeHeader);
+      if (syntax.kind === 'invalid') {
+        let headObj: R2Object | null = typeof env.OG_IMAGES.head === 'function'
+          ? await env.OG_IMAGES.head(objectKey)
+          : null;
+        if (headObj == null) {
+          const full = await env.OG_IMAGES.get(objectKey);
+          if (full != null) {
+            headObj = full;
+            if (full.body != null && typeof (full.body as ReadableStream).cancel === 'function') {
+              (full.body as ReadableStream).cancel().catch(() => undefined);
+            }
+          }
+        }
+        if (headObj == null) return null;
+        const errHeaders = new Headers({
+          'cache-control': headObj.httpMetadata?.cacheControl ?? 'public, max-age=31536000, immutable',
+        });
+        const etag = r2ObjectEtag(headObj);
+        if (etag) errHeaders.set('etag', etag);
+        const rejected = rejectedRangeResponse(request, r2ObjectSize(headObj), errHeaders);
+        if (rejected != null) return rejected;
+      }
+      const r2Range = r2RangeOption(syntax);
+      if (r2Range != null) {
+        let rangedObject: R2ObjectBody | null = null;
+        let rangeRejectedByR2 = false;
+        try {
+          rangedObject = await env.OG_IMAGES.get(objectKey, { range: r2Range });
+        } catch {
+          rangeRejectedByR2 = true;
+        }
+        if (rangeRejectedByR2) {
+          let headObj: R2Object | null = typeof env.OG_IMAGES.head === 'function'
+            ? await env.OG_IMAGES.head(objectKey)
+            : null;
+          if (headObj == null) {
+            const full = await env.OG_IMAGES.get(objectKey);
+            if (full != null) {
+              headObj = full;
+              if (full.body != null && typeof (full.body as ReadableStream).cancel === 'function') {
+                (full.body as ReadableStream).cancel().catch(() => undefined);
+              }
+            }
+          }
+          if (headObj == null) return null;
+          const errHeaders = new Headers({
+            'cache-control': headObj.httpMetadata?.cacheControl ?? 'public, max-age=31536000, immutable',
+          });
+          const etag = r2ObjectEtag(headObj);
+          if (etag) errHeaders.set('etag', etag);
+          const rejected = rejectedRangeResponse(request, r2ObjectSize(headObj), errHeaders);
+          if (rejected != null) return rejected;
+        }
+        if (rangedObject == null && !rangeRejectedByR2) return null;
+        if (rangedObject != null) {
+          const headers = new Headers({
+            'content-type': rangedObject.httpMetadata?.contentType ?? ogContentType(record.version),
+            'cache-control': rangedObject.httpMetadata?.cacheControl ?? 'public, max-age=31536000, immutable',
+            'accept-ranges': 'bytes',
+          });
+          const rangedMeta = (rangedObject as { range?: R2Range }).range;
+          const etag = r2ObjectEtag(rangedObject)
+            ?? (rangedMeta == null && rangedObject.body instanceof Uint8Array
+              ? await computeWeakEtag(rangedObject.body)
+              : null);
+          if (etag) headers.set('etag', etag);
+          const totalSize = r2ObjectSize(rangedObject);
+          if (totalSize != null) {
+            const resolved = resolveByteRange(rangeHeader, totalSize, request.headers.get('if-range'), etag);
+            if (resolved.kind === 'unsatisfiable') {
+              if (rangedObject.body != null && typeof (rangedObject.body as ReadableStream).cancel === 'function') {
+                (rangedObject.body as ReadableStream).cancel().catch(() => undefined);
+              }
+              return rejectedRangeResponse(request, resolved.totalSize, headers);
+            }
+            if (resolved.kind === 'partial') {
+              headers.set('content-range', `bytes ${resolved.start}-${resolved.end}/${resolved.totalSize}`);
+              headers.set('content-length', `${resolved.length}`);
+              if (rangedMeta != null) {
+                return new Response(rangedObject.body, { status: 206, headers });
+              }
+              const bytes = rangedObject.body instanceof Uint8Array
+                ? rangedObject.body
+                : new Uint8Array(await rangedObject.arrayBuffer());
+              return new Response(bytes.subarray(resolved.start, resolved.end + 1), { status: 206, headers });
+            }
+          }
+          if (rangedObject.body != null && typeof (rangedObject.body as ReadableStream).cancel === 'function') {
+            (rangedObject.body as ReadableStream).cancel().catch(() => undefined);
+          }
+        }
+      }
+    }
+
     const object = await env.OG_IMAGES.get(objectKey);
     if (object != null) {
       const headers = new Headers({
         'content-type': object.httpMetadata?.contentType ?? ogContentType(record.version),
         'cache-control': object.httpMetadata?.cacheControl ?? 'public, max-age=31536000, immutable',
+        'accept-ranges': 'bytes',
       });
       const etag = r2ObjectEtag(object)
         ?? (object.body instanceof Uint8Array ? await computeWeakEtag(object.body) : null);
       if (etag) headers.set('etag', etag);
       const size = r2ObjectSize(object);
       if (size != null) headers.set('content-length', `${size}`);
-      return new Response(object.body, { headers });
+      return new Response(object.body, { status: 200, headers });
     }
   }
 
@@ -1471,14 +1601,14 @@ async function fetchOgImageFromStorage(code: string, record: LinkRecord, env: En
     if (isNonEmptyString(base64)) {
       const bytes = fromBase64(base64);
       const etag = await computeWeakEtag(bytes);
-      return new Response(bytes, {
-        headers: {
-          'content-type': ogContentType(record.version),
-          'cache-control': 'public, max-age=31536000, immutable',
-          etag,
-          'content-length': `${bytes.byteLength}`,
-        },
+      const headers = new Headers({
+        'content-type': ogContentType(record.version),
+        'cache-control': 'public, max-age=31536000, immutable',
+        'accept-ranges': 'bytes',
+        etag,
+        'content-length': `${bytes.byteLength}`,
       });
+      return new Response(bytes, { status: 200, headers });
     }
   }
 

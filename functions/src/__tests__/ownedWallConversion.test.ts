@@ -9,8 +9,8 @@ import {db} from "../common";
 import {verifiedUploadOwner} from "../creatorProgress";
 import {cleanupDeletedOwnedWall, onOwnedWallWritten, STUDIO_STORAGE_REPO, stored,
   sweepR2Tombstones} from "../ownedAssetDelivery";
-import {buildAiRow, buildFirebaseRow, convertApprovedWall, convertWall, conversionDeps, buildStudioRow, gitBlobSha,
-  readFirebaseObjectMeta, verifyR2MigrationCopy,
+import {AI_FEED_THUMB_WIDTH, buildAiRow, buildFirebaseRow, convertApprovedWall, convertWall, conversionDeps,
+  buildStudioRow, gitBlobSha, optimizeAiFeedThumb, readFirebaseObjectMeta, verifyR2MigrationCopy,
   type GithubAsset, type MigrationDeps, type MigrationResult, type MigrationWall,
   type WallInventory} from "../ownedWallConversion";
 import {R2Storage} from "../r2Storage";
@@ -1234,4 +1234,43 @@ test("legacy Firebase Storage metadata is read without bytes and validated", asy
   body = {...body, size: "99999999999"};
   await assert.rejects(readFirebaseObjectMeta(path), /metadata is invalid/);
   await assert.rejects(readFirebaseObjectMeta("other-bucket/x.jpg"), /outside the legacy bucket/);
+});
+
+test("community AI wallpaper conversion downscales preview to 400w WebP while keeping original untouched", async (t) => {
+  configure(t);
+  process.env.STUDIO_SECRET = "studio-secret";
+  const largePng = await sharp({create: {width: 1080, height: 1920, channels: 3, background: "purple"}})
+    .png({compressionLevel: 0}).toBuffer();
+  const wall = aiWall(NEW_GEN);
+  const id = String(wall.id);
+  const store = installFakeDb(t, {[`walls/${id}`]: wall});
+  const network = installNetwork(t, {
+    [`${WORKER}/ai/original/${NEW_GEN}.png`]: largePng,
+    [`${WORKER}/ai/public/${NEW_GEN}.png`]: largePng,
+    [`${RECORDS}/${NEW_GEN}`]: aiRecord(NEW_GEN),
+  });
+  mockAuth(t);
+
+  assert.equal(await convertApprovedWall(id), "converted");
+  const manifest = store.get(`ownedAssets/${id}`) as {original: {object: string}; thumb: {objectId: string}};
+  const storedOriginal = network.objects.get(`private-assets/${manifest.original.object}`)!.bytes;
+  const storedPreview = network.objects.get(`public-previews/previews/${manifest.thumb.objectId}.img`)!.bytes;
+
+  const origMeta = await sharp(storedOriginal).metadata();
+  const previewMeta = await sharp(storedPreview).metadata();
+  assert.equal(origMeta.format, "png");
+  assert.equal(origMeta.width, 1080);
+  assert.equal(origMeta.height, 1920);
+  assert.equal(storedOriginal.length, largePng.length, "full original bytes stay untouched");
+
+  assert.equal(previewMeta.format, "webp");
+  assert.equal(previewMeta.width, AI_FEED_THUMB_WIDTH);
+  assert.equal(previewMeta.height, Math.round((1920 * AI_FEED_THUMB_WIDTH) / 1080));
+  assert.ok(storedPreview.length < largePng.length / 20, "preview is dramatically smaller than raw PNG");
+
+  const tiny = await sharp({create: {width: 240, height: 420, channels: 3, background: "teal"}}).png().toBuffer();
+  const tinyThumb = await optimizeAiFeedThumb(tiny);
+  const tinyMeta = await sharp(tinyThumb).metadata();
+  assert.equal(tinyMeta.format, "webp");
+  assert.equal(tinyMeta.width, 240, "optimizeAiFeedThumb never enlarges smaller images");
 });

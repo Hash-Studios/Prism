@@ -8,6 +8,7 @@ import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/firestore/firestore_sentinels.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -45,17 +46,31 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
     this._guestStore,
     this._prismWallpapers, {
     @ignoreParam FavouritesSyncService? syncService,
-  }) : _syncService = syncService;
+    @ignoreParam ConnectivityService? connectivity,
+  }) : _syncService = syncService,
+       _connectivity = connectivity;
 
   final FirestoreClient _firestoreClient;
   final FavoritesLocalDataSource _favoritesLocal;
   final GuestFavouritesStore _guestStore;
   final PrismWallpaperRepository _prismWallpapers;
   final FavouritesSyncService? _syncService;
+  final ConnectivityService? _connectivity;
   final PrismFavouriteHydrationCache _localHydrationCache = PrismFavouriteHydrationCache();
   String? _lastLocalCacheUserId;
 
   String _collectionPath(String userId) => 'usersv2/$userId/images';
+
+  Future<bool> _isKnownOffline() async {
+    final ConnectivityService? service =
+        _connectivity ?? (getIt.isRegistered<ConnectivityService>() ? getIt<ConnectivityService>() : null);
+    if (service == null) return false;
+    try {
+      return !(await service.hasConnection().timeout(const Duration(milliseconds: 100), onTimeout: () => true));
+    } catch (_) {
+      return false;
+    }
+  }
 
   FavouritesSyncService? get _resolvedSyncService =>
       _syncService ?? (getIt.isRegistered<FavouritesSyncService>() ? getIt<FavouritesSyncService>() : null);
@@ -194,12 +209,22 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
         userId,
         <FavouriteWallEntity>[...items, ...local.where(_isBundledStarter)],
       );
-      return Result.success(await hydratePrismFavourites(merged, _prismWallpapers, cache: cache));
+      final List<FavouriteWallEntity> hydrated = await hydratePrismFavourites(merged, _prismWallpapers, cache: cache);
+      if (userId.isNotEmpty) {
+        unawaited(
+          _favoritesLocal
+              .persistHydratedWalls(userId, hydrated, basedOn: merged)
+              .catchError((Object e) => logger.w('Persisting hydrated favourites failed: $e', tag: 'Favourites')),
+        );
+      }
+      return Result.success(hydrated);
     } catch (error) {
       try {
         final List<FavouriteWallEntity> cached = await _favoritesLocal.readWallSnapshot(userId);
         if (cached.isNotEmpty) {
-          return Result.success(await hydratePrismFavourites(cached, _prismWallpapers, cache: cache));
+          return Result.success(
+            await hydratePrismFavourites(cached, _prismWallpapers, cache: cache, fetchMissing: false),
+          );
         }
       } catch (cacheError) {
         return Result.error(ServerFailure('Unable to fetch favourite walls: $error; local read failed: $cacheError'));
@@ -259,6 +284,10 @@ class FavouriteWallsRepositoryImpl implements FavouriteWallsRepository {
           userId,
           (current) => current.where((item) => item.key != key).toList(growable: false),
         );
+      }
+      if (await _isKnownOffline()) {
+        logger.w('Favourite write queued offline immediately for $key.', tag: 'Favourites');
+        return Result.success(add);
       }
       try {
         final bool sent = await _favoritesLocal.runFavouriteOperationsIfCurrent(

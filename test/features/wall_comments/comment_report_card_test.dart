@@ -22,6 +22,7 @@ class _Client extends FakeFirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => map(<String, dynamic>{'authorName': 'Author', 'text': 'Comment $id'}, id);
 }
 

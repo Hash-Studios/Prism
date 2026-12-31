@@ -55,6 +55,7 @@ abstract class FirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   });
 
   Future<void> setDoc(

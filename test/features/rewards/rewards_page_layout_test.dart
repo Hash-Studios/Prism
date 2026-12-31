@@ -204,6 +204,8 @@ void main() {
     await tester.tap(more);
     await tester.pump();
     expect(find.byType(RankProgressCard), findsNothing);
+    // The balance refresh ends its coin animation on a timer.
+    await tester.pump(const Duration(seconds: 2));
   });
 
   testWidgets('legacy layout keeps hero, quests and balance', (tester) async {
@@ -238,6 +240,8 @@ void main() {
       expect(tester.getTopLeft(before).dy, lessThanOrEqualTo(tester.getTopLeft(after).dy));
     }
     expect(find.byKey(const ValueKey<String>('rewards-more')), findsNothing);
+    // The balance refresh ends its coin animation on a timer.
+    await tester.pump(const Duration(seconds: 2));
   });
 
   for (final enabled in <bool>[true, false]) {
@@ -253,6 +257,8 @@ void main() {
         expect(banner.availableWidth, lessThanOrEqualTo(640));
         expect(tester.getBottomLeft(find.byType(RewardsEarnSection)).dy, tester.getTopLeft(slot).dy);
         expect(tester.getBottomLeft(slot).dy, tester.getTopLeft(find.byType(RewardsSpendSection)).dy);
+        // The balance refresh ends its coin animation on a timer.
+        await tester.pump(const Duration(seconds: 2));
       });
     }
   }

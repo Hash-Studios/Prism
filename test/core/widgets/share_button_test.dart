@@ -278,7 +278,7 @@ void main() {
     AnalyticsRuntime.instance = analytics;
     const String thumb = 'https://legacy.test/thumb.jpg';
     const String preview =
-        'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=wall-1&thumb=https%3A%2F%2Flegacy.test%2Fthumb.jpg';
+        'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=wall-1&thumb=https%3A%2F%2Flegacy.test%2Fthumb.jpg&fmt=webp&w=2560';
     ShareCardContent? shared;
     String? linkThumbnail;
     String? sourceContext;
@@ -491,7 +491,7 @@ void main() {
 
     expect(
       shared?.imageUrl,
-      'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=wall-1&thumb=https%3A%2F%2Fimg.test%2Fthumb.jpg',
+      'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=wall-1&thumb=https%3A%2F%2Fimg.test%2Fthumb.jpg&fmt=webp&w=2560',
     );
     expect(shared?.contextLine, 'by Akshay');
     expect(sourceContext, 'wallpaper_screen');
@@ -617,7 +617,7 @@ void main() {
     expect(opened.single.contentId, 'wall-1');
     expect(await opened.single.computerLinkReady, Uri.parse('https://prismwalls.com/wallpaper/wall-1?view=desktop'));
     expect(firstShare, <String?>[
-      'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=wall-1&thumb=https%3A%2F%2Fimg.test%2Fone.jpg-thumb',
+      'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=wall-1&thumb=https%3A%2F%2Fimg.test%2Fone.jpg-thumb&fmt=webp&w=2560',
       'https://prismwalls.com/share?id=wall-1',
       'by One',
     ]);
