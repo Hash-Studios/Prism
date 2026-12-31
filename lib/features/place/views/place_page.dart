@@ -4,7 +4,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
@@ -215,7 +214,7 @@ class _PlaceViewState extends State<_PlaceView> {
           actions: <Widget>[
             if (canvas != null && admin && open)
               PrismIconButton(
-                icon: _selecting ? Icons.close_rounded : Icons.select_all_rounded,
+                icon: _selecting ? PrismIcons.close : PrismIcons.selectAll,
                 tooltip: context.l10n.placeRollbackTitle,
                 onPressed: () => setState(() {
                   _selecting = !_selecting;
@@ -224,7 +223,7 @@ class _PlaceViewState extends State<_PlaceView> {
               ),
             if (canvas != null)
               PrismIconButton(
-                icon: Icons.flag_rounded,
+                icon: PrismIcons.flag,
                 tooltip: context.l10n.placeReport,
                 onPressed: () =>
                     showContentReportSheet(context, contentType: 'place', targetFirestoreDocId: canvas.weekKey),

@@ -1,8 +1,8 @@
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
-import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/accent_contrast.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// The labelled accent button at the end of the action row on the wallpaper detail screen. A spinner takes the place
 /// of the label while [isLoading], and the button keeps its width.
@@ -30,11 +30,8 @@ class PrimaryActionPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final Color background = Theme.of(context).colorScheme.primary;
     final Color foreground = onColor(background);
-    final TextStyle style = TextStyle(
+    final TextStyle style = PrismTextStyles.button.copyWith(
       color: foreground,
-      fontFamily: PrismFonts.proximaNova,
-      fontSize: 16,
-      fontWeight: FontWeight.w600,
       fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
     );
     return Semantics(

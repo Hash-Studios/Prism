@@ -1,5 +1,4 @@
 import 'package:Prism/core/cache/prism_image_cache.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -61,7 +60,7 @@ class ModerationThumb extends StatelessWidget {
     final ColorScheme cs = Theme.of(context).colorScheme;
     Widget missing() => ColoredBox(
       color: cs.surfaceContainerHighest,
-      child: Center(child: Icon(Icons.image_not_supported_outlined, color: cs.onSurface.withValues(alpha: 0.5))),
+      child: Center(child: Icon(PrismIcons.imageNotSupported, color: cs.onSurface.withValues(alpha: 0.5))),
     );
     final Widget image = ClipRRect(
       borderRadius: BorderRadius.circular(PrismRadius.sm),

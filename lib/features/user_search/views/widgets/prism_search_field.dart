@@ -1,8 +1,8 @@
 import 'package:Prism/core/motion/prism_motion.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// The search field of the wallpaper and creator search pages: a 48 point pill with a search icon, and a clear button
 /// once there is text. Clearing calls [onChanged] with an empty string.
@@ -48,7 +48,7 @@ class _PrismSearchFieldState extends State<PrismSearchField> {
   @override
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
-    final TextStyle text = PrismTextStyles.rowTitle(context).copyWith(fontSize: 16);
+    final TextStyle text = PrismTextStyles.rowTitle(context);
     return ListenableBuilder(
       listenable: _focus,
       builder: (context, child) => AnimatedContainer(
@@ -56,16 +56,16 @@ class _PrismSearchFieldState extends State<PrismSearchField> {
         curve: PrismCurves.enter,
         height: 48,
         decoration: BoxDecoration(
-          color: cs.surfaceContainerHigh,
-          borderRadius: BorderRadius.circular(PrismRadius.pill),
-          border: Border.all(color: _focus.hasFocus ? cs.primary : cs.onSurface.withValues(alpha: 0.08)),
+          color: cs.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(PrismRadius.search),
+          border: Border.all(color: _focus.hasFocus ? cs.primary : cs.surfaceContainerHighest),
         ),
         child: child,
       ),
       child: Row(
         children: <Widget>[
           const SizedBox(width: PrismSpace.md),
-          Icon(Icons.search_rounded, size: 22, color: cs.onSurfaceVariant),
+          Icon(PrismIcons.search, size: 22, color: cs.onSurfaceVariant),
           const SizedBox(width: PrismSpace.xs),
           Expanded(
             child: TextField(
@@ -97,9 +97,10 @@ class _PrismSearchFieldState extends State<PrismSearchField> {
             builder: (context, value, _) => value.text.isEmpty
                 ? const SizedBox(width: PrismSpace.md)
                 : PrismIconButton(
-                    icon: Icons.close_rounded,
+                    icon: PrismIcons.close,
                     tooltip: context.l10n.accountClearSearch,
                     iconSize: 20,
+                    filled: false,
                     onPressed: _clear,
                   ),
           ),

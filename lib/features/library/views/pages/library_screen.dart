@@ -5,7 +5,6 @@ import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/fav_grid.dart';
 import 'package:Prism/features/folders/folders.dart';
@@ -18,7 +17,6 @@ import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
 import 'package:Prism/features/wallpaper_history/views/widgets/wallpaper_history_list.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/theme.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -217,34 +215,14 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final ColorScheme cs = theme.colorScheme;
-    final Color accent = prismReadableAccent(theme);
-    final TextStyle label = PrismTextStyles.rowTitle(context);
     return PrismPage(
       title: context.l10n.wallpaperLibraryTitle,
       maxContentWidth: double.infinity,
       actions: const <Widget>[OfflineChip()],
-      headerBottom: _ClampedTabBar(
-        TabBar(
-          controller: _controller,
-          onTap: (_) => PrismHaptics.selection(),
-          isScrollable: true,
-          tabAlignment: TabAlignment.start,
-          padding: const EdgeInsets.symmetric(horizontal: PrismSpace.xs),
-          labelPadding: const EdgeInsets.symmetric(horizontal: PrismSpace.sm),
-          labelColor: accent,
-          unselectedLabelColor: prismSoftInk(theme),
-          labelStyle: label,
-          unselectedLabelStyle: label,
-          indicator: UnderlineTabIndicator(
-            borderSide: BorderSide(color: accent, width: 3),
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
-          ),
-          indicatorSize: TabBarIndicatorSize.label,
-          dividerColor: cs.onSurface.withValues(alpha: 0.08),
-          tabs: <Widget>[for (final LibraryTab tab in _tabs) Tab(text: tab.label(context.l10n))],
-        ),
+      headerBottom: PrismTabBar(
+        controller: _controller,
+        onTap: (_) => PrismHaptics.selection(),
+        tabs: <Widget>[for (final LibraryTab tab in _tabs) Text(tab.label(context.l10n))],
       ),
       body: TabBarView(
         controller: _controller,
@@ -252,18 +230,6 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
       ),
     );
   }
-}
-
-class _ClampedTabBar extends StatelessWidget implements PreferredSizeWidget {
-  const _ClampedTabBar(this.tabBar);
-
-  final TabBar tabBar;
-
-  @override
-  Size get preferredSize => tabBar.preferredSize;
-
-  @override
-  Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.5, child: tabBar);
 }
 
 class _KeepAlive extends StatefulWidget {

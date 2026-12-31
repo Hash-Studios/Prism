@@ -26,6 +26,7 @@ import '../../../support/fake_app_analytics.dart';
 import '../../../support/fake_firestore_client.dart';
 import '../../../support/pending_image_picker.dart';
 import '../../../support/profile_user_fixture.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -2011,7 +2012,7 @@ void main() {
 
     expect(find.text('Link type'), findsOneWidget);
     expect(find.text('GitHub'), findsOneWidget);
-    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.check), findsOneWidget);
 
     await tester.tap(find.text('GitHub'));
     await tester.pumpAndSettle();

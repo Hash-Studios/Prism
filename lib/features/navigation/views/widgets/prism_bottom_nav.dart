@@ -1,42 +1,39 @@
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/layout_prefs/domain/entities/layout_prefs.dart';
 import 'package:Prism/features/layout_prefs/views/layout_prefs_scope.dart';
 import 'package:Prism/features/layout_prefs/views/nav_tab_view.dart';
-import 'package:Prism/features/navigation/views/widgets/nav_glass.dart';
+import 'package:Prism/features/navigation/views/widgets/nav_surface.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 
-/// The floating glass pill with the visible tab destinations, in the user's order, and a More entry for hidden tabs. Each
-/// tab shows its icon over a short label, and a tinted pill sits behind the active one. [axis] is vertical in the side rail.
-/// The rail, and a row without [labels], shows icons only, with a filled circle behind the active one.
+/// The floating pill with the visible tab destinations, in the user's order, and a More entry for hidden tabs. It shows
+/// icons only: the name is the tooltip and the screen reader label. A soft accent pill sits behind the active one.
+/// [axis] is vertical in the side rail.
 class PrismBottomNav extends StatefulWidget {
-  const PrismBottomNav({this.axis = Axis.horizontal, this.labels = true, super.key});
+  const PrismBottomNav({this.axis = Axis.horizontal, this.compact = false, super.key});
 
   final Axis axis;
 
-  /// Shows a label under each icon. The bottom row turns it off where the wider pill does not fit. The rail is always
-  /// icons only.
-  final bool labels;
+  /// Puts the tabs closer together, for the one-handed row that also holds the avatar and the bell.
+  final bool compact;
 
   /// The pill length with every tab in it, the most it can hold.
-  static double maxLength({required bool labels}) =>
-      NavTab.values.length * (labels ? _PrismBottomNavState._slotWidth : _PrismBottomNavState._slot) + 8;
+  static double maxLength({bool compact = false}) =>
+      NavTab.values.length * _PrismBottomNavState._slot(compact: compact) + 2 * _PrismBottomNavState._inset;
 
   @override
   State<PrismBottomNav> createState() => _PrismBottomNavState();
 }
 
 class _PrismBottomNavState extends State<PrismBottomNav> {
-  static const double _slot = 48;
+  static const double _inset = 4;
 
-  /// A horizontal slot is wider than it is high, so the label under the icon fits.
-  static const double _slotWidth = 64;
+  /// Length of one tab along the bar.
+  static double _slot({required bool compact}) => compact ? 48 : PrismSize.bottomBarSlot;
 
   TabsRouter? _tabsRouter;
 
@@ -96,7 +93,7 @@ class _PrismBottomNavState extends State<PrismBottomNav> {
                 onTap: () => Navigator.of(sheetContext).pop(tab),
               ),
             PrismRow(
-              icon: Icons.tune_rounded,
+              icon: PrismIcons.tune,
               title: sheetContext.l10n.navMoreEditTabs,
               onTap: () {
                 Navigator.of(sheetContext).pop();
@@ -117,30 +114,31 @@ class _PrismBottomNavState extends State<PrismBottomNav> {
     final List<NavTab> hidden = prefs.hiddenInOrder;
 
     final bool vertical = widget.axis == Axis.vertical;
-    final bool iconOnly = vertical || !widget.labels;
-    return NavGlass(
+    return NavSurface(
       child: Container(
-        padding: const EdgeInsets.all(4),
-        width: vertical ? 56 : null,
-        height: vertical ? null : 56,
+        padding: const EdgeInsets.all(_inset),
+        width: vertical ? PrismSize.bottomBar : null,
+        height: vertical ? null : PrismSize.bottomBar,
         child: Flex(
           direction: widget.axis,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             for (final NavTab tab in prefs.visibleTabs)
               _TabButton(
-                icon: tab.icon,
+                icon: active == tab ? tab.activeIcon : tab.icon,
                 label: tab.label(context),
                 isActive: active == tab,
-                iconOnly: iconOnly,
+                axis: widget.axis,
+                length: _slot(compact: widget.compact),
                 onPressed: () => _switchTab(tab),
               ),
             if (hidden.isNotEmpty)
               _TabButton(
-                icon: JamIcons.more_horizontal_f,
+                icon: PrismIcons.moreHoriz,
                 label: context.l10n.navMore,
                 isActive: hidden.contains(active),
-                iconOnly: iconOnly,
+                axis: widget.axis,
+                length: _slot(compact: widget.compact),
                 onPressed: () => _openMore(hidden),
               ),
           ],
@@ -155,24 +153,28 @@ class _TabButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.isActive,
-    required this.iconOnly,
+    required this.axis,
+    required this.length,
     required this.onPressed,
   });
 
   final IconData icon;
   final String label;
   final bool isActive;
-  final bool iconOnly;
+  final Axis axis;
+  final double length;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final Color secondary = theme.colorScheme.secondary;
+    final ColorScheme cs = Theme.of(context).colorScheme;
     final Duration duration = context.motion(PrismDurations.fast);
+    // The active pill is longer along the bar. The tap area is the whole slot.
+    const double thickness = PrismSize.bottomBar - 2 * _PrismBottomNavState._inset;
+    final bool vertical = axis == Axis.vertical;
     return SizedBox(
-      width: iconOnly ? _PrismBottomNavState._slot : _PrismBottomNavState._slotWidth,
-      height: _PrismBottomNavState._slot,
+      width: vertical ? thickness : length,
+      height: vertical ? length : thickness,
       child: Semantics(
         button: true,
         selected: isActive,
@@ -191,40 +193,15 @@ class _TabButton extends StatelessWidget {
                 curve: PrismCurves.enter,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  // Translucent, so the active pill tints with the glass behind it.
-                  color: isActive ? secondary.withValues(alpha: 0.12) : Colors.transparent,
-                  shape: iconOnly ? BoxShape.circle : BoxShape.rectangle,
-                  borderRadius: iconOnly ? null : BorderRadius.circular(PrismRadius.pill),
+                  color: isActive ? cs.primaryContainer : cs.primaryContainer.withValues(alpha: 0),
+                  borderRadius: BorderRadius.circular(PrismRadius.pill),
                 ),
                 child: TweenAnimationBuilder<Color?>(
-                  tween: ColorTween(end: isActive ? secondary : secondary.withValues(alpha: 0.6)),
+                  tween: ColorTween(end: isActive ? cs.onPrimaryContainer : cs.onSurfaceVariant),
                   duration: duration,
                   curve: PrismCurves.enter,
-                  builder: (BuildContext context, Color? color, Widget? _) {
-                    if (iconOnly) return Icon(icon, size: 19, color: color);
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Icon(icon, size: 20, color: color),
-                        const SizedBox(height: 2),
-                        MediaQuery.withClampedTextScaling(
-                          maxScaleFactor: 1.2,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2),
-                            child: Text(
-                              label,
-                              maxLines: 1,
-                              softWrap: false,
-                              overflow: TextOverflow.ellipsis,
-                              style: PrismTextStyles.caption(
-                                context,
-                              ).copyWith(fontSize: 10.5, fontWeight: FontWeight.w600, height: 1.2, color: color),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
+                  builder: (BuildContext context, Color? color, Widget? _) =>
+                      Icon(icon, size: PrismSize.icon, color: color),
                 ),
               ),
             ),

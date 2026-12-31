@@ -24,7 +24,6 @@ import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/pair_picker_sheet.dart';
 import 'package:Prism/core/widgets/menu_button/primary_action_pill.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
-import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
@@ -42,6 +41,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../../support/coins_test_backend.dart';
 import '../../../support/fake_app_analytics.dart';

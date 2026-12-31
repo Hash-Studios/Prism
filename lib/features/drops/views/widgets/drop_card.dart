@@ -4,7 +4,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/drops/biz/bloc/drops_bloc.j.dart';
@@ -110,7 +109,7 @@ class _DropCardViewState extends State<DropCardView> {
                     ],
                   ),
                 ),
-                Icon(Icons.chevron_right_rounded, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                Icon(PrismIcons.chevronRight, color: Theme.of(context).colorScheme.onSurfaceVariant),
               ],
             ),
           ),

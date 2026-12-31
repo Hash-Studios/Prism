@@ -21,7 +21,7 @@ class SettingsAccountCard extends StatelessWidget {
               width: 52,
               height: 52,
               decoration: BoxDecoration(color: cs.onSurface.withValues(alpha: 0.08), shape: BoxShape.circle),
-              child: Icon(Icons.person_rounded, color: cs.onSurface.withValues(alpha: 0.6)),
+              child: Icon(PrismIcons.person, color: cs.onSurface.withValues(alpha: 0.6)),
             ),
             const SizedBox(width: PrismSpace.md),
             Expanded(
@@ -78,7 +78,7 @@ class SettingsAccountCard extends StatelessWidget {
               ],
             ),
           ),
-          Icon(Icons.chevron_right_rounded, size: 22, color: cs.onSurface.withValues(alpha: PrismInk.iconAlpha)),
+          Icon(PrismIcons.chevronRight, size: 22, color: cs.onSurface.withValues(alpha: PrismInk.iconAlpha)),
         ],
       ),
     );

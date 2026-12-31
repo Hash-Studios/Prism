@@ -467,7 +467,7 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
                   const SizedBox(height: PrismSpace.xs),
                   PrismButton(
                     label: l10n.economyOddsTitle,
-                    icon: Icons.info_outline_rounded,
+                    icon: PrismIcons.info,
                     variant: PrismButtonVariant.ghost,
                     size: PrismButtonSize.compact,
                     onPressed: () {
@@ -489,7 +489,7 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
                   ),
                 ],
                 const SizedBox(height: PrismSpace.md),
-                PrismTag(label: l10n.dailyMomentBalance(state.balance), icon: Icons.toll_rounded),
+                PrismTag(label: l10n.dailyMomentBalance(state.balance), icon: PrismIcons.toll),
               ],
             );
             final Widget headline = Semantics(
@@ -521,7 +521,7 @@ class _DailyMomentContentState extends State<DailyMomentContent> {
                         Expanded(child: Text(l10n.dailyMomentTitle, style: PrismTextStyles.caption(context))),
                         PrismIconButton(
                           tooltip: l10n.dailyMomentClose,
-                          icon: Icons.close_rounded,
+                          icon: PrismIcons.close,
                           onPressed: () => Navigator.of(context).pop(),
                         ),
                       ],

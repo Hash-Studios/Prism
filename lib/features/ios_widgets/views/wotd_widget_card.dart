@@ -77,7 +77,7 @@ class _WotdWidgetCardState extends State<WotdWidgetCard> {
           children: <Widget>[
             Padding(
               padding: const EdgeInsets.only(top: PrismSpace.xxs),
-              child: Icon(Icons.widgets_rounded, color: cs.primary),
+              child: Icon(PrismIcons.widgets, color: cs.primary),
             ),
             const SizedBox(width: PrismSpace.sm),
             Expanded(
@@ -105,7 +105,7 @@ class _WotdWidgetCardState extends State<WotdWidgetCard> {
               ),
             ),
             PrismIconButton(
-              icon: Icons.close_rounded,
+              icon: PrismIcons.close,
               tooltip: l10n.widgetsCardDismiss,
               onPressed: () {
                 PrismHaptics.impact();

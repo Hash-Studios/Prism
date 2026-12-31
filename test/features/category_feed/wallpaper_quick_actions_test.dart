@@ -30,6 +30,7 @@ import 'package:mocktail/mocktail.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/favourite_test_scope.dart';
 import '../../support/in_memory_local_store.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _MockFavouriteWallsBloc extends MockBloc<FavouriteWallsEvent, FavouriteWallsState>
     implements FavouriteWallsBloc {}
@@ -209,7 +210,7 @@ void main() {
     final label = AppLocalizationsEn().wallpaperUnfavourite;
     expect(find.byTooltip(label), findsOneWidget);
     final Rect image = tester.getRect(find.byType(PrismImageTile));
-    final Rect heart = tester.getRect(find.byIcon(Icons.favorite_rounded));
+    final Rect heart = tester.getRect(find.byIcon(PrismIcons.favoriteFilled));
     expect(image.contains(heart.topLeft) && image.contains(heart.bottomRight), isTrue);
     expect(heart.center.dx, lessThan(image.center.dx));
     expect(heart.center.dy, greaterThan(image.center.dy));

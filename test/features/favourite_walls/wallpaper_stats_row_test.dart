@@ -2,6 +2,7 @@ import 'package:Prism/features/favourite_walls/views/widgets/wallpaper_stats_row
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   testWidgets('compact totals use one decimal and locale separators', (tester) async {
@@ -47,8 +48,8 @@ void main() {
         home: Center(child: WallpaperStatsRow(favourites: 0, views: 0)),
       ),
     );
-    expect(find.byIcon(Icons.bar_chart_rounded), findsNothing);
-    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.barChart), findsNothing);
+    expect(find.byIcon(PrismIcons.favoriteFilled), findsOneWidget);
     expect(find.text('0'), findsNothing);
     expect(find.bySemanticsLabel('No favourites'), findsOneWidget);
 

@@ -8,11 +8,6 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
-import 'package:Prism/core/widgets/prism/prism_bits.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_card.dart';
-import 'package:Prism/core/widgets/prism/prism_row.dart';
-import 'package:Prism/core/widgets/prism/prism_section.dart';
 import 'package:Prism/core/widgets/prism/prism_skeleton.dart';
 import 'package:Prism/features/rewards/data/coin_history_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -20,6 +15,7 @@ import 'package:Prism/theme/app_tokens.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:prism_design/prism_design.dart';
 
 const int _kActivityLimit = 30;
 const int _kActivityCollapsed = 8;
@@ -122,7 +118,7 @@ class _RewardsActivitySectionState extends State<RewardsActivitySection> {
       body = const _ActivitySkeleton();
     } else if (_failed) {
       body = PrismInlineState(
-        icon: Icons.cloud_off_rounded,
+        icon: PrismIcons.cloudOff,
         title: l10n.economyActivityLoadFailed,
         body: l10n.errorNetwork,
         actionLabel: l10n.actionRetry,
@@ -130,7 +126,7 @@ class _RewardsActivitySectionState extends State<RewardsActivitySection> {
       );
     } else if (_items.isEmpty) {
       body = PrismInlineState(
-        icon: Icons.receipt_long_rounded,
+        icon: PrismIcons.receiptLong,
         title: l10n.economyCoinHistoryEmpty,
         body: l10n.economyActivityEmptyMessage,
       );
@@ -185,7 +181,7 @@ class _ActivityRow extends StatelessWidget {
       label: l10n.economyCoinActivitySemantics(label, date, amount, entry.delta.abs()),
       excludeSemantics: true,
       child: PrismRow(
-        icon: entry.isCredit ? Icons.add_rounded : Icons.remove_rounded,
+        icon: entry.isCredit ? PrismIcons.add : PrismIcons.remove,
         title: label,
         subtitle: date,
         trailing: Text(

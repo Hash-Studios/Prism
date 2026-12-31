@@ -87,6 +87,7 @@ import 'package:flutter_floating_bottom_bar/flutter_floating_bottom_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../support/app_fonts.dart';
 import '../../../support/coins_test_backend.dart';
 import '../../../support/empty_editors_choice_repository.dart';
 import '../../../support/empty_weekly_challenges_repository.dart';
@@ -221,7 +222,8 @@ void main() {
   late _FakeMoodRepository moodRepository;
   late FakeUserBlockRepository blockRepository;
 
-  setUpAll(() {
+  setUpAll(() async {
+    await loadAppFontsForTest();
     registerFallbackValue(
       const FetchPersonalizedFeedRequest(
         page: 1,
@@ -954,7 +956,7 @@ void main() {
     expect(find.text('For you'), findsOneWidget, reason: 'only the tab says it');
     expect(find.byTooltip('Tune your feed'), findsNothing);
     expect(find.text('Tune your feed'), findsNothing);
-    expect(find.byIcon(Icons.tune_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.tune), findsNothing);
     expect(tuned, 0);
   });
 
@@ -1843,7 +1845,10 @@ void main() {
     expect(tiles[2].right, closeTo(584, 0.01));
     expect(tiles[1].left - tiles[0].right, closeTo(8, 0.01));
     expect(tiles[3].top - tiles[0].bottom, closeTo(8, 0.01));
-    expect(tester.widget<PrismWallTile>(find.byType(PrismWallTile).first).borderRadius, BorderRadius.circular(12));
+    expect(
+      tester.widget<PrismWallTile>(find.byType(PrismWallTile).first).borderRadius,
+      BorderRadius.circular(PrismRadius.tile),
+    );
   });
 
   testWidgets('the carousel and the first grid row are 8 px apart', (tester) async {
@@ -1866,7 +1871,10 @@ void main() {
     expect(tiles[0].left, 16);
     expect(tiles[1].left - tiles[0].right, closeTo(8, 0.01));
     expect(tiles[3].top - tiles[0].bottom, closeTo(8, 0.01));
-    expect(tester.widget<PrismWallTile>(find.byType(PrismWallTile).first).borderRadius, BorderRadius.circular(12));
+    expect(
+      tester.widget<PrismWallTile>(find.byType(PrismWallTile).first).borderRadius,
+      BorderRadius.circular(PrismRadius.tile),
+    );
   });
 
   group('boosted walls on the home', () {

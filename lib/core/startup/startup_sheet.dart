@@ -1,8 +1,8 @@
 import 'package:Prism/core/analytics/analytics_session_manager.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Tracks whether this session already showed a sheet that Prism opened on its own, such as the notification
 /// pre-prompt or the session ended sheet. A feature that wants to open one checks [shown] first, so a user never gets

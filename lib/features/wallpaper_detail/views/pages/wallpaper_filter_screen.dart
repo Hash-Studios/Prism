@@ -10,7 +10,6 @@ import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
@@ -452,7 +451,6 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         upgradeSource: 'premium_filter_low_balance',
         isMounted: () => sourceIsCurrent() && app_state.prismUser.loggedIn && owner == app_state.prismUser.id,
         perform: () => sourceIsCurrent() ? action() : Future<bool>.value(false),
-        creditAfterUnmount: true,
         choose: _choosePremiumFilterAction,
         failureLabel: context.l10n.economyExportFailedLabel,
         refundReason: 'premium_filter_export_failed_refund',
@@ -857,7 +855,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
         },
         actions: <Widget>[
           PrismIconButton(
-            icon: Icons.refresh_rounded,
+            icon: PrismIcons.refresh,
             tooltip: context.l10n.wallpaperReset,
             onPressed: _isEdited && !_busy
                 ? () {
@@ -876,7 +874,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
                   )
                 : PrismIconButton(
                     key: const ValueKey('download'),
-                    icon: Icons.download_rounded,
+                    icon: PrismIcons.download,
                     tooltip: context.l10n.wallpaperDownload,
                     onPressed: !_editorReady
                         ? null
@@ -893,7 +891,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
           ),
           if (!widget.sharedImage)
             PrismIconButton(
-              icon: Icons.ios_share_rounded,
+              icon: PrismIcons.iosShare,
               tooltip: context.l10n.wallpaperShare,
               onPressed: !_editorReady || _busy
                   ? null
@@ -904,7 +902,7 @@ class _WallpaperFilterScreenState extends State<WallpaperFilterScreen> with Sing
             ),
           if (!hideSetWallpaperUi)
             PrismIconButton(
-              icon: Icons.check_rounded,
+              icon: PrismIcons.check,
               tooltip: context.l10n.wallpaperSetAsWallpaper,
               onPressed: !_editorReady || _busy
                   ? null

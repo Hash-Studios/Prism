@@ -130,10 +130,10 @@ void main() {
       (widget) =>
           widget is AnimatedContainer &&
           widget.decoration is BoxDecoration &&
-          (widget.decoration! as BoxDecoration).border!.top.color == accent,
+          (widget.decoration! as BoxDecoration).border?.top.color == accent,
     );
     expect(selected, findsNWidgets(2), reason: 'system mode shows two grids, each with one selected theme');
-    expect(find.byIcon(Icons.check_rounded), findsWidgets);
+    expect(find.byIcon(PrismIcons.check), findsWidgets);
   });
 
   testWidgets('tapping a light theme chip dispatches themeChanged', (tester) async {

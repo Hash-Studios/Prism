@@ -3,10 +3,11 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/data/categories/category_cover.dart';
 import 'package:Prism/data/categories/category_definition.dart';
-import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/features/onboarding_v2/src/theme/onboarding_theme.dart';
+import 'package:Prism/l10n/l10n.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 class InterestCategoryTile extends StatelessWidget {
   const InterestCategoryTile({
@@ -82,12 +83,10 @@ class InterestCategoryTile extends StatelessWidget {
                   bottom: 8,
                   child: Text(
                     displayName,
-                    style: const TextStyle(
-                      fontFamily: OnboardingTypography.sans,
+                    style: PrismType.caption.copyWith(
                       color: Colors.white,
-                      fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      shadows: [Shadow(blurRadius: 4, color: Colors.black54)],
+                      shadows: const <Shadow>[Shadow(blurRadius: 4, color: Colors.black54)],
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -107,7 +106,7 @@ class InterestCategoryTile extends StatelessWidget {
                         width: 20,
                         height: 20,
                         decoration: BoxDecoration(color: accent, shape: BoxShape.circle),
-                        child: const Icon(Icons.check_rounded, color: Colors.white, size: 14),
+                        child: const Icon(PrismIcons.check, color: Colors.white, size: 14),
                       ),
                     ),
                   ),

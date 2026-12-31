@@ -10,7 +10,6 @@ import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/router/short_link_resolver.dart';
 import 'package:Prism/core/startup/notification_channels.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
-import 'package:Prism/features/navigation/views/widgets/nav_glass.dart';
 import 'package:Prism/features/session/data/app_session_tracker.dart';
 import 'package:Prism/features/wallpaper_history/data/history_wall_stores.dart';
 import 'package:Prism/features/wallpaper_history/data/wallpaper_history_store.dart';
@@ -19,7 +18,6 @@ import 'package:Prism/features/wallpaper_history/domain/entities/history_wall.da
 import 'package:Prism/features/wallpaper_history/domain/recently_viewed_rules.dart';
 import 'package:Prism/features/wallpaper_history/views/widgets/pick_up_row.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/contrast.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -83,21 +81,6 @@ class _MockAndroidPlugin extends Mock implements AndroidFlutterLocalNotification
 class _FakeChannelGroup extends Fake implements AndroidNotificationChannelGroup {}
 
 class _FakeChannel extends Fake implements AndroidNotificationChannel {}
-
-/// Reproduces the previous uncached NavGlass.tintOf contrast loop for paired benchmarking.
-double _uncachedTintOf(ThemeData theme) {
-  final Color ink = theme.colorScheme.secondary;
-  bool readable(double alpha) => const <Color>[Colors.black, Colors.white].every((Color wall) {
-    final Color glass = Color.alphaBlend(theme.primaryColor.withValues(alpha: alpha), wall);
-    return contrastRatio(ink, glass) >= 4.5 &&
-        contrastRatio(Color.alphaBlend(ink.withValues(alpha: 0.6), glass), glass) >= 3;
-  });
-  double alpha = NavGlass.tintAlpha;
-  while (alpha < 1 && !readable(alpha)) {
-    alpha += 0.02;
-  }
-  return alpha.clamp(0, 1);
-}
 
 /// Reproduces the previous O(N^2) batch lookup loop in SyncedHistoryStore._write for paired benchmarking.
 Map<String, Map<String, Object?>> _quadraticWriteBatchLookup(
@@ -237,40 +220,6 @@ void main() {
       'before(O(N^2))=${beforeSw.elapsedMicroseconds}us, '
       'after_lookup(O(N))=${pureLinearSw.elapsedMicroseconds}us (${lookupSpeedup.toStringAsFixed(1)}x), '
       'after_full_restore=${afterSw.elapsedMicroseconds}us (${e2eSpeedup.toStringAsFixed(1)}x)',
-    );
-  });
-
-  test('benchmark: NavGlass.tintOf cached vs uncached contrast math', () {
-    // Low-contrast ink forces ~10 iterations of contrastRatio() pow() math per call when uncached.
-    final ThemeData lowContrast = ThemeData(
-      primaryColor: Colors.white,
-      colorScheme: const ColorScheme.light(secondary: Color(0xFF666666)),
-    );
-    // Warm up & seed cache.
-    final double expected = _uncachedTintOf(lowContrast);
-    expect(NavGlass.tintOf(lowContrast), expected);
-
-    const int iterations = 5000;
-    final Stopwatch beforeSw = Stopwatch()..start();
-    double sinkBefore = 0;
-    for (int i = 0; i < iterations; i++) {
-      sinkBefore += _uncachedTintOf(lowContrast);
-    }
-    beforeSw.stop();
-
-    final Stopwatch afterSw = Stopwatch()..start();
-    double sinkAfter = 0;
-    for (int i = 0; i < iterations; i++) {
-      sinkAfter += NavGlass.tintOf(lowContrast);
-    }
-    afterSw.stop();
-
-    expect(sinkAfter, closeTo(sinkBefore, 1e-6));
-    final double speedup = beforeSw.elapsedMicroseconds / afterSw.elapsedMicroseconds.clamp(1, 1 << 30);
-    debugPrint(
-      'BENCH NavGlass.tintOf ($iterations calls): '
-      'before(uncached)=${beforeSw.elapsedMicroseconds}us, '
-      'after(cached)=${afterSw.elapsedMicroseconds}us (${speedup.toStringAsFixed(1)}x)',
     );
   });
 

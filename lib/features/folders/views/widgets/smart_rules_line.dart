@@ -81,7 +81,7 @@ class _SmartRulesLineState extends State<SmartRulesLine> {
               children: <Widget>[
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Icon(Icons.auto_awesome_rounded, size: 16, color: cs.onSurfaceVariant),
+                  child: Icon(PrismIcons.autoAwesome, size: 16, color: cs.onSurfaceVariant),
                 ),
                 const SizedBox(width: PrismSpace.xs),
                 Expanded(child: Text(summary, style: PrismTextStyles.body(context))),
@@ -93,7 +93,7 @@ class _SmartRulesLineState extends State<SmartRulesLine> {
             PrismButton(
               key: const ValueKey<String>('smart-rules-edit'),
               label: l10n.foldersSmartEditRules,
-              icon: Icons.tune_rounded,
+              icon: PrismIcons.tune,
               variant: PrismButtonVariant.tonal,
               size: PrismButtonSize.compact,
               onPressed: widget.onEdit,

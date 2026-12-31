@@ -23,19 +23,14 @@ class DebugPanelPage extends StatelessWidget {
       initialIndex: tabs.contains(tab) ? tabs.indexOf(tab) : 0,
       child: PrismPage(
         title: context.l10n.debugTitle,
-        headerBottom: Padding(
-          padding: EdgeInsets.symmetric(horizontal: PrismSpace.xs),
-          child: TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            tabs: <Tab>[
-              Tab(text: context.l10n.debugLogs),
-              Tab(text: context.l10n.debugTools),
-              Tab(text: context.l10n.debugStorage),
-              Tab(text: context.l10n.debugAppInfo),
-              Tab(text: context.l10n.debugMascot),
-            ],
-          ),
+        headerBottom: PrismTabBar(
+          tabs: <Widget>[
+            Text(context.l10n.debugLogs),
+            Text(context.l10n.debugTools),
+            Text(context.l10n.debugStorage),
+            Text(context.l10n.debugAppInfo),
+            Text(context.l10n.debugMascot),
+          ],
         ),
         body: TabBarView(
           children: <Widget>[

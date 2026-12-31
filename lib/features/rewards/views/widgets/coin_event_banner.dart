@@ -82,7 +82,7 @@ class CoinEventBanner extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Icon(Icons.bolt_rounded, color: cs.primary, size: 24),
+              Icon(PrismIcons.boltFilled, color: cs.primary, size: 24),
               const SizedBox(width: PrismSpace.sm),
               Expanded(
                 child: Column(

@@ -5,7 +5,6 @@ import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/glint/glint.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/features/rewards/views/widgets/streak_cycle_strip.dart';
@@ -14,6 +13,7 @@ import 'package:Prism/features/streak/data/streak_rescue_service.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 const double _kSmallScreenHeight = 700;
 

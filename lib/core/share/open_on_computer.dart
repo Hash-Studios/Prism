@@ -158,7 +158,7 @@ class _OpenOnComputerSheetState extends State<OpenOnComputerSheet> {
           PrismButton(
             key: const ValueKey<String>('open-on-computer-copy'),
             label: l10n.coreShareTargetCopyLink,
-            icon: Icons.link_rounded,
+            icon: PrismIcons.link,
             expand: true,
             onPressed: _copy,
           ),

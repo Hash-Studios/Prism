@@ -59,7 +59,7 @@ class DropHeader extends StatelessWidget {
                 ),
               ),
               if (rename != null)
-                PrismIconButton(tooltip: l10n.economyDropRename, icon: Icons.edit_rounded, onPressed: rename),
+                PrismIconButton(tooltip: l10n.economyDropRename, icon: PrismIcons.edit, onPressed: rename),
             ],
           ),
           const SizedBox(height: PrismSpace.xxs),
@@ -79,7 +79,7 @@ class DropHeader extends StatelessWidget {
                 PrismTag(
                   label: l10n.economyDropCollected(owned, drop.count),
                   tone: PrismTone.success,
-                  icon: Icons.check_rounded,
+                  icon: PrismIcons.check,
                 ),
               if (live && remaining > 0 && isPro) PrismTag(label: l10n.economyProPrice, tone: PrismTone.accent),
             ],

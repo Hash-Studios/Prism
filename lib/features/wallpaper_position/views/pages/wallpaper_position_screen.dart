@@ -7,7 +7,6 @@ import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/widgets/glint/glint_state.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_choice.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/wallpaper_position/biz/bloc/wallpaper_position_bloc.j.dart';
@@ -16,7 +15,6 @@ import 'package:Prism/features/wallpaper_position/domain/repositories/wallpaper_
 import 'package:Prism/features/wallpaper_position/views/widgets/placement_panel.dart';
 import 'package:Prism/features/wallpaper_position/views/widgets/placement_preview.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/app_tokens.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -251,12 +249,12 @@ class _WallpaperPositionViewState extends State<_WallpaperPositionView> {
               child: AspectRatio(
                 aspectRatio: screen.width / screen.height,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(PrismRadius.tile),
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       color: scheme.surfaceContainerHigh,
                       border: Border.all(color: scheme.secondary.withValues(alpha: 0.3)),
-                      borderRadius: BorderRadius.circular(20),
+                      borderRadius: BorderRadius.circular(PrismRadius.tile),
                     ),
                     child: Stack(
                       fit: StackFit.expand,

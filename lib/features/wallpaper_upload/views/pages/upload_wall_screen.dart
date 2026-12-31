@@ -1435,7 +1435,7 @@ class _UploadWallScreenState extends State<UploadWallScreen> {
                 Row(
                   children: <Widget>[
                     Icon(
-                      Icons.motion_photos_on_rounded,
+                      PrismIcons.motionPhotosOn,
                       size: 18,
                       color: cs.onSurface.withValues(alpha: PrismInk.iconAlpha),
                     ),
@@ -1618,7 +1618,7 @@ class _QualityWarningRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Icon(Icons.info_outline_rounded, size: 18, color: cs.tertiary),
+        Icon(PrismIcons.info, size: 18, color: cs.tertiary),
         const SizedBox(width: PrismSpace.xs),
         Expanded(child: Text(text, style: PrismTextStyles.caption(context))),
       ],

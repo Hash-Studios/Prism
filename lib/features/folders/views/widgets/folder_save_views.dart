@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
@@ -139,7 +138,7 @@ class FolderSavePlanSheet extends StatelessWidget {
             maxLines: null,
             key: const ValueKey<String>('folder-save-all'),
             label: l10n.foldersSaveAllCountButton(free),
-            icon: Icons.download_rounded,
+            icon: PrismIcons.download,
             expand: true,
             onPressed: () => start(FolderSaveChoice.all),
           ),
@@ -149,7 +148,7 @@ class FolderSavePlanSheet extends StatelessWidget {
             maxLines: null,
             key: const ValueKey<String>('folder-save-paid'),
             label: l10n.foldersSaveAllPaidButton(plan.affordableCost),
-            icon: Icons.download_rounded,
+            icon: PrismIcons.download,
             expand: true,
             onPressed: () => start(FolderSaveChoice.all),
           ),
@@ -184,12 +183,11 @@ class FolderSavePlanSheet extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          if (free > 0) _PlanRow(icon: Icons.check_circle_rounded, text: l10n.foldersSaveAllRowFree(free)),
-          if (coins > 0)
-            _PlanRow(icon: Icons.toll_rounded, text: l10n.foldersSaveAllRowCoins(coins, plan.account.price)),
-          if (pro > 0) _PlanRow(icon: Icons.workspace_premium_rounded, text: l10n.foldersSaveAllRowPro(pro)),
-          if (saved > 0) _PlanRow(icon: Icons.download_done_rounded, text: l10n.foldersSaveAllRowSaved(saved)),
-          if (blocked > 0) _PlanRow(icon: Icons.block_rounded, text: l10n.foldersSaveAllRowBlocked(blocked)),
+          if (free > 0) _PlanRow(icon: PrismIcons.checkCircleFilled, text: l10n.foldersSaveAllRowFree(free)),
+          if (coins > 0) _PlanRow(icon: PrismIcons.toll, text: l10n.foldersSaveAllRowCoins(coins, plan.account.price)),
+          if (pro > 0) _PlanRow(icon: PrismIcons.workspacePremium, text: l10n.foldersSaveAllRowPro(pro)),
+          if (saved > 0) _PlanRow(icon: PrismIcons.downloadDone, text: l10n.foldersSaveAllRowSaved(saved)),
+          if (blocked > 0) _PlanRow(icon: PrismIcons.block, text: l10n.foldersSaveAllRowBlocked(blocked)),
           const SizedBox(height: PrismSpace.sm),
           if (!plan.isPro && coins > 0 && affordable < coins)
             _Note(text: l10n.foldersSaveAllAffordable(affordable), emphasis: true),
@@ -430,7 +428,7 @@ class _Summary extends StatelessWidget {
                       maxLines: null,
                       key: const ValueKey<String>('folder-save-retry'),
                       label: l10n.foldersSaveAllRetry,
-                      icon: Icons.refresh_rounded,
+                      icon: PrismIcons.refresh,
                       variant: PrismButtonVariant.tonal,
                       onPressed: onRetry,
                     ),

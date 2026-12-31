@@ -7,6 +7,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 final Uint8List _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -487,7 +488,7 @@ void main() {
     final Finder hint = find.ancestor(of: find.text('Drag to tilt'), matching: find.byType(DecoratedBox));
     final DecoratedBox decoration = tester.widget<DecoratedBox>(hint.first);
     final Text label = tester.widget<Text>(find.text('Drag to tilt'));
-    final Icon icon = tester.widget<Icon>(find.byIcon(Icons.swipe_rounded));
+    final Icon icon = tester.widget<Icon>(find.byIcon(PrismIcons.swipe));
 
     expect((decoration.decoration as BoxDecoration).color, background);
     expect(label.style?.color, foreground);

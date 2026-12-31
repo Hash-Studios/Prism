@@ -50,7 +50,7 @@ class ProfileSkeleton extends StatelessWidget {
             top: top + PrismSpace.xxs,
             left: PrismSpace.xs,
             child: PrismIconButton(
-              icon: Icons.arrow_back_rounded,
+              icon: PrismIcons.arrowBack,
               tooltip: MaterialLocalizations.of(context).backButtonTooltip,
               onImage: true,
               onPressed: () => context.router.maybePop(),

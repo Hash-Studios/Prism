@@ -8,12 +8,12 @@ import 'package:Prism/features/daily_flow/daily_moment_presentation_gate.dart';
 import 'package:Prism/features/rewards/views/widgets/daily_claim_host.dart';
 import 'package:Prism/features/rewards/views/widgets/daily_claim_sheet.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
-import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
+import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/app_fonts.dart';
 import '../../../support/coins_test_backend.dart';
 
 StreakClaimResult _r({
@@ -66,14 +66,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final backend = CoinsTestBackend();
 
-  setUpAll(() async {
-    await (FontLoader('Proxima Nova')
-          ..addFont(rootBundle.load('assets/fonts/ProximaNova-Regular.otf'))
-          ..addFont(rootBundle.load('assets/fonts/Proxima Nova Bold.otf'))
-          ..addFont(rootBundle.load('assets/fonts/Proxima Nova Extrabold.otf')))
-        .load();
-    await (FontLoader('Fraunces')..addFont(rootBundle.load('assets/fonts/Fraunces-Variable.ttf'))).load();
-  });
+  setUpAll(loadAppFontsForTest);
 
   tearDown(() async {
     app_state.prismUser = app_constants.createGuestPrismUser();

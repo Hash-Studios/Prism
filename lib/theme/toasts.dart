@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:Prism/core/haptics/prism_haptics.dart';
-import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
+import 'package:prism_design/prism_design.dart';
 
 // Platform-toast fallback colours, used only before the app's overlay exists.
 const Color _fallbackSuccess = Color(0xFF2E7D32);

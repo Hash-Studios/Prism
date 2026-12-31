@@ -2,7 +2,7 @@ import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
-import 'package:Prism/core/widgets/prism/prism_bits.dart';
+import 'package:Prism/core/widgets/prism/prism_avatar.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notifications_bloc.j.dart';
 import 'package:Prism/features/navigation/views/widgets/prism_top_app_bar.dart';
@@ -14,6 +14,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../support/in_memory_local_store.dart';
 
@@ -63,7 +64,7 @@ void main() {
         (tester.getTopLeft(find.byType(SvgPicture)).dx + tester.getTopRight(find.text('prism')).dx) / 2;
     expect(tester.getCenter(find.byType(PrismAvatar)).dx, lessThan(screenMiddle));
     expect(wordmarkMiddle, closeTo(screenMiddle, 0.5));
-    expect(tester.getCenter(find.byIcon(Icons.notifications_none_rounded)).dx, greaterThan(screenMiddle));
+    expect(tester.getCenter(find.byIcon(PrismIcons.notifications)).dx, greaterThan(screenMiddle));
   });
 
   testWidgets('the bell and avatar are buttons for screen readers, and the wordmark is a plain header', (tester) async {
@@ -104,7 +105,7 @@ void main() {
     await pumpBar(tester);
 
     expect(find.ancestor(of: find.text('prism'), matching: find.byType(GestureDetector)), findsNothing);
-    expect(find.byIcon(Icons.expand_more_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.expandMore), findsNothing);
   });
 
   group('create sheet', () {

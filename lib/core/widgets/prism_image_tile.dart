@@ -14,6 +14,7 @@ import 'package:Prism/logger/logger.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Hero tag for a wallpaper tile. It is unique per grid ([scope]), position and wallpaper, so the same wallpaper
 /// shown twice never shares a tag.
@@ -342,7 +343,7 @@ class _PrismImageTileState extends State<PrismImageTile> {
           child: IconButton(
             tooltip: context.l10n.coreRetryImage,
             onPressed: _retrying ? null : _retry,
-            icon: const Icon(Icons.refresh_rounded),
+            icon: const Icon(PrismIcons.refresh),
             color: Theme.of(context).colorScheme.onSurface,
           ),
         ),

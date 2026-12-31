@@ -96,7 +96,7 @@ class _BoostWallRowState extends State<BoostWallRow> {
   Widget build(BuildContext context) {
     final DateTime? until = _boostedUntil;
     return PrismRow(
-      icon: Icons.bolt_rounded,
+      icon: PrismIcons.boltFilled,
       title: context.l10n.wallpaperBoostTitle,
       subtitle: _active && until != null
           ? context.l10n.wallpaperBoostedUntil(_time(until, context))

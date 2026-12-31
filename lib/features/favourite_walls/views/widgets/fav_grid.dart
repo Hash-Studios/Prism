@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/content_load_tracker.dart';
 import 'package:Prism/core/analytics/trackers/scroll_milestone_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -348,8 +347,9 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                 },
               ),
               PrismIconButton(
-                icon: Icons.close_rounded,
+                icon: PrismIcons.close,
                 tooltip: context.l10n.wallpaperDismiss,
+                filled: false,
                 onPressed: () {
                   unawaited(analytics.track(const FavouritesActionEvent(action: 'guest_banner_dismissed')));
                   setState(() => _guestBannerDismissed = true);
@@ -387,7 +387,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
               .map(
                 (wall) => _isExternalSource(wall.source)
                     ? wall.fullUrl
-                    : canonicalWallpaperLink(id: wall.id, source: wall.source, url: null, thumbUrl: wall.thumbnailUrl),
+                    : canonicalWallpaperLink(id: wall.id, source: wall.source, thumbUrl: wall.thumbnailUrl),
               )
               .where((url) => url.isNotEmpty)
               .join('\n');
@@ -504,13 +504,14 @@ class _FavouriteGridState extends State<FavouriteGrid> {
           ? PrismTextField(
               controller: _searchController,
               hint: l10n.wallpaperFavouriteSearchCountHint(state.items.length),
-              prefixIcon: Icons.search_rounded,
+              prefixIcon: PrismIcons.search,
               textInputAction: TextInputAction.search,
               onChanged: (value) => bloc.add(FavouriteWallsEvent.queryChanged(query: value)),
               suffix: state.query.isEmpty
                   ? null
                   : PrismIconButton(
-                      icon: Icons.close_rounded,
+                      filled: false,
+                      icon: PrismIcons.close,
                       tooltip: l10n.wallpaperClearSearch,
                       onPressed: () {
                         _searchController.clear();
@@ -519,7 +520,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                     ),
             )
           : Padding(
-              padding: const EdgeInsetsDirectional.only(start: PrismSpace.page - PrismWallGrid.margin),
+              padding: const EdgeInsetsDirectional.only(),
               child: Text(l10n.wallpaperFavouriteCount(state.items.length), style: PrismTextStyles.caption(context)),
             ),
       actions: <Widget>[
@@ -529,14 +530,14 @@ class _FavouriteGridState extends State<FavouriteGrid> {
           backgroundColor: Theme.of(context).colorScheme.primary,
           offset: const Offset(-8, 8),
           child: PrismIconButton(
-            icon: Icons.tune_rounded,
+            icon: PrismIcons.tune,
             tooltip: l10n.wallpaperFavouriteSortAndFilter,
             onPressed: () => unawaited(_openViewSheet()),
           ),
         ),
         PopupMenuButton<_FavouritesMenuAction>(
           tooltip: l10n.wallpaperFavouriteMoreActions,
-          icon: const Icon(Icons.more_vert_rounded),
+          icon: const Icon(PrismIcons.moreVert),
           onSelected: (action) => switch (action) {
             _FavouritesMenuAction.select => _enterSelection(),
             _FavouritesMenuAction.export => unawaited(_export(state.items)),
@@ -675,7 +676,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                             ),
                             child: Padding(
                               padding: const EdgeInsets.all(PrismSpace.xxs + 1),
-                              child: Icon(Icons.push_pin_rounded, size: 14, color: cs.onSurface),
+                              child: Icon(PrismIcons.pushPin, size: 14, color: cs.onSurface),
                             ),
                           ),
                         ),
@@ -705,7 +706,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                             child: CircleAvatar(
                               radius: 12,
                               backgroundColor: cs.primary,
-                              child: Icon(Icons.check_rounded, size: 16, color: cs.onPrimary),
+                              child: Icon(PrismIcons.check, size: 16, color: cs.onPrimary),
                             ),
                           ),
                         ),
@@ -902,7 +903,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                           label: context.l10n.wallpaperFavouriteRemoveAction,
                           isLoading: false,
                           onTap: () => unawaited(_removeSelected(state.items)),
-                          child: const Icon(Icons.delete_outline_rounded),
+                          child: const Icon(PrismIcons.delete),
                         ),
                         if (!hideSetWallpaperUi && canSet)
                           SetWallpaperButton(
@@ -919,7 +920,7 @@ class _FavouriteGridState extends State<FavouriteGrid> {
                           label: context.l10n.wallpaperShare,
                           isLoading: false,
                           onTap: () => unawaited(_shareSelected(state.items)),
-                          child: const Icon(Icons.ios_share_rounded),
+                          child: const Icon(PrismIcons.iosShare),
                         ),
                       ],
                     );

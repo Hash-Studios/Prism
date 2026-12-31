@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/core/cache/prism_image_cache.dart';
-import 'package:Prism/core/widgets/prism_sheet/device_corner_radius.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
 import 'package:Prism/features/ai_wallpaper/views/widgets/ai_pickers.dart';
 import 'package:Prism/features/ai_wallpaper/views/widgets/ai_style_sheet.dart';
@@ -372,7 +371,6 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final SemanticsHandle handle = tester.ensureSemantics();
-      PrismDeviceCornerRadius.setValueForTesting(48);
       stubCache((_) => const Stream<FileResponse>.empty());
 
       await tester.pumpWidget(_host(home: const _SheetHost()));

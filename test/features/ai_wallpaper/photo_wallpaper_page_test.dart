@@ -259,6 +259,8 @@ Future<void> _pumpPage(
 
 /// Drags from the top part of the frame, which stays clear of the bottom bar, far up the screen.
 Future<void> _dragFrameUp(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(_placementKey));
+  await _settle(tester);
   final Rect frame = tester.getRect(find.byKey(_placementKey));
   await tester.dragFrom(Offset(frame.center.dx, frame.top + frame.height * 0.2), const Offset(0, -2000));
   await _settle(tester);

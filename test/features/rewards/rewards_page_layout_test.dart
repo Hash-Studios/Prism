@@ -38,6 +38,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/coins_test_backend.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/favourite_test_scope.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _BadgesBloc extends MockBloc<BadgesEvent, BadgesState> implements BadgesBloc {}
 
@@ -124,8 +125,8 @@ void main() {
     expect(earned.dx, lessThan(firstLocked.dx));
     // Locked badges keep their own glyph and add a small lock; the earned one has no lock.
     expect(find.byIcon(badgeCatalog.first.icon), findsWidgets);
-    expect(find.byIcon(Icons.lock_rounded), findsNWidgets(badgeCatalog.length - 1));
-    expect(find.byIcon(Icons.lock_outline_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.lock), findsNWidgets(badgeCatalog.length - 1));
+    expect(find.byIcon(PrismIcons.lockFilled), findsNothing);
     // Every badge card carries bundled wallpaper art; locked ones are greyed.
     expect(find.byType(Image), findsNWidgets(badgeCatalog.length));
     expect(find.byType(ColorFiltered), findsNWidgets(badgeCatalog.length));

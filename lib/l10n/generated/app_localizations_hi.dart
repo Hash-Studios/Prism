@@ -14073,7 +14073,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get promoAdminAmountHelpCoins => '1 से 1,000 सिक्के';
 
   @override
-  String get promoAdminAmountHelpPro => '1 से 90 दिन। केवल Android।';
+  String get promoAdminAmountHelpPro => '1 से 366 दिन। केवल Android।';
 
   @override
   String get promoAdminMaxRedemptions => 'अधिकतम रिडेम्पशन';

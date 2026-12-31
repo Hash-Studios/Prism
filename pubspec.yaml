@@ -74,11 +74,12 @@ dependencies:
   path: ^1.8.3
   path_provider: ^2.1.6
   photo_view: ^0.15.0
+  prism_design:
+    path: packages/prism_design
   purchases_flutter: ^10.14.0
   purchases_ui_flutter: ^10.14.0
   quick_actions: ^1.1.1
   rxdart: ^0.28.0
-  screen_corner_radius: ^3.0.0
   sentry_flutter: ^9.30.1
   share_plus: ^13.3.0
   shared_preferences: ^2.5.5
@@ -164,36 +165,10 @@ flutter:
   # list giving the asset and other descriptors for the font. For
   # example:
   fonts:
-    - family: Proxima Nova
-      fonts:
-        - asset: assets/fonts/ProximaNova-Regular.otf
-          weight: 500
-        - asset: assets/fonts/Proxima Nova Thin.otf
-          weight: 300
-        - asset: assets/fonts/Proxima Nova Thin.otf
-          weight: 400
-        - asset: assets/fonts/Proxima Nova Bold.otf
-          weight: 600
-        - asset: assets/fonts/Proxima Nova Extrabold.otf
-          weight: 700
-        - asset: assets/fonts/Proxima Nova Black.otf
-          weight: 800
-        - asset: assets/fonts/Proxima Nova Black.otf
-          weight: 900
-
     - family: Fraunces
       fonts:
         - asset: assets/fonts/Fraunces-Variable.ttf
           weight: 400
-
-    - family: Satoshi
-      fonts:
-        - asset: assets/fonts/Satoshi-Regular.otf
-          weight: 400
-        - asset: assets/fonts/Satoshi-Medium.otf
-          weight: 500
-        - asset: assets/fonts/Satoshi-Bold.otf
-          weight: 700
 
     - family: JamIcons
       fonts:

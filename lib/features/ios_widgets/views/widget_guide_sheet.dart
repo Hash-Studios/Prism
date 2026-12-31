@@ -158,8 +158,8 @@ class _HomeScreen extends StatelessWidget {
                 child: Padding(
                   padding: EdgeInsets.all(inset),
                   child: DecoratedBox(
-                    decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(10)),
-                    child: Icon(Icons.wallpaper_rounded, color: cs.onPrimary, size: cell * 0.9),
+                    decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(PrismRadius.xs)),
+                    child: Icon(PrismIcons.wallpaper, color: cs.onPrimary, size: cell * 0.9),
                   ),
                 ),
               ),
@@ -198,7 +198,7 @@ class _LockScreen extends StatelessWidget {
     return Column(
       children: <Widget>[
         const SizedBox(height: 22),
-        Text('9:41', style: PrismTextStyles.cardTitle(context).copyWith(fontSize: 22, color: cs.onSurface)),
+        Text('9:41', style: PrismTextStyles.cardTitle(context).copyWith(fontSize: 22, color: cs.onPrimaryContainer)),
         const SizedBox(height: 14),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,

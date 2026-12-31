@@ -1,57 +1,13 @@
 import 'package:Prism/features/onboarding_v2/src/theme/onboarding_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
-class OnboardingTypography {
-  const OnboardingTypography._();
-
-  static const String serif = 'Fraunces';
-  static const String sans = 'Satoshi';
-
-  static const TextStyle logo = TextStyle(
-    fontFamily: serif,
-    fontSize: 18,
-    height: 1.233,
-    fontWeight: FontWeight.w900,
-    color: OnboardingColors.textPrimary,
-  );
-
-  static const TextStyle headline = TextStyle(
-    fontFamily: serif,
-    fontSize: 40,
-    height: 1.233,
-    fontWeight: FontWeight.w400,
-    color: OnboardingColors.textPrimary,
-  );
-
-  static const TextStyle body = TextStyle(
-    fontFamily: sans,
-    fontSize: 16,
-    height: 1.35,
-    fontWeight: FontWeight.w400,
-    color: OnboardingColors.textPrimary,
-  );
-
-  static const TextStyle cta = TextStyle(
-    fontFamily: sans,
-    fontSize: 17,
-    height: 1.233,
-    fontWeight: FontWeight.w700,
-    color: OnboardingColors.buttonText,
-  );
-
-  static const TextStyle helper = TextStyle(
-    fontFamily: sans,
-    fontSize: 13,
-    height: 1.35,
-    fontWeight: FontWeight.w500,
-    color: OnboardingColors.textOnDark,
-  );
-
-  static const TextStyle skip = TextStyle(
-    fontFamily: sans,
-    fontSize: 16,
-    height: 1.233,
-    fontWeight: FontWeight.w600,
-    color: OnboardingColors.textPrimary,
-  );
+/// The design system's text styles in the fixed colours of onboarding, which does not follow the theme.
+abstract final class OnboardingTypography {
+  static final TextStyle logo = PrismTextStyles.brandName.copyWith(fontSize: 18, color: OnboardingColors.textPrimary);
+  static final TextStyle headline = PrismType.display.copyWith(color: OnboardingColors.textPrimary);
+  static final TextStyle body = PrismType.body.copyWith(fontSize: 16, color: OnboardingColors.textPrimary);
+  static final TextStyle cta = PrismType.button.copyWith(fontSize: 17, color: OnboardingColors.buttonText);
+  static final TextStyle helper = PrismType.caption.copyWith(color: OnboardingColors.textOnDark);
+  static final TextStyle skip = PrismType.button.copyWith(color: OnboardingColors.textPrimary);
 }

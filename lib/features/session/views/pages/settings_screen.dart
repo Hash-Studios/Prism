@@ -9,7 +9,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/authenticated_user.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/cache_maintenance_service.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
@@ -308,13 +307,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _accountRows() => <Widget>[
     PrismRow(
-      icon: Icons.fact_check_rounded,
+      icon: PrismIcons.factCheck,
       title: context.l10n.accountReviewStatus,
       subtitle: context.l10n.accountTrackSubmittedWallpapers,
       onTap: _tap(() => context.router.push(ReviewRoute())),
     ),
     PrismRow(
-      icon: Icons.person_off_rounded,
+      icon: PrismIcons.personOff,
       title: context.l10n.accountBlockedAccounts,
       subtitle: context.l10n.accountManageBlockedPeople,
       onTap: _tap(() => context.router.push(const BlockedAccountsRoute())),
@@ -322,7 +321,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     const CreatorDirectoryOptOutRow(),
     if (app_state.prismUser.premium) const ShowProBadgeRow(),
     PrismRow(
-      icon: Icons.ios_share_rounded,
+      icon: PrismIcons.iosShare,
       title: context.l10n.accountShareYourProfile,
       subtitle: context.l10n.accountSendProfileLink,
       onTap: _tap(_shareProfile),
@@ -363,13 +362,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _appearanceRows() => <Widget>[
     PrismRow(
-      icon: Icons.palette_rounded,
+      icon: PrismIcons.palette,
       title: context.l10n.accountThemes,
       subtitle: context.l10n.accountLightDarkAccentColour,
       onTap: _tap(() => context.router.push(const ThemeViewRoute())),
     ),
     PrismRow(
-      icon: Icons.dashboard_customize_rounded,
+      icon: PrismIcons.dashboardCustomize,
       title: context.l10n.layoutTitle,
       subtitle: context.l10n.layoutRowSubtitle,
       onTap: _tap(() {
@@ -378,7 +377,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }),
     ),
     PrismRow(
-      icon: Icons.storefront_rounded,
+      icon: PrismIcons.storefront,
       title: context.l10n.accountShop,
       subtitle: context.l10n.accountThemesIconsFrames,
       onTap: _tap(() {
@@ -389,7 +388,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // Not a PrismSwitchRow: turning haptics off must stay silent, and turning them on plays one selection.
     MergeSemantics(
       child: PrismRow(
-        icon: Icons.vibration_rounded,
+        icon: PrismIcons.vibration,
         title: context.l10n.accountHapticFeedback,
         subtitle: context.l10n.accountVibrateOnTapsAndActions,
         onTap: () => _setHaptics(!_haptics),
@@ -412,21 +411,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<Widget> _personaliseRows() => <Widget>[
     if (_iosWidgets)
       PrismRow(
-        icon: Icons.widgets_rounded,
+        icon: PrismIcons.widgets,
         title: context.l10n.widgetsSettingsTitle,
         subtitle: context.l10n.widgetsSettingsSubtitle,
         onTap: _tap(() => showWidgetGuideSheet(context, source: WidgetGuideSourceValue.settings)),
       ),
     if (_iosShortcuts)
       PrismRow(
-        icon: Icons.autorenew_rounded,
+        icon: PrismIcons.autorenew,
         title: context.l10n.accountChangeAutomatically,
         subtitle: context.l10n.accountUseShortcutsAutomation,
         onTap: _tap(() => context.router.push(IosShortcutsGuideRoute())),
       ),
     if (_dayNight)
       PrismRow(
-        icon: Icons.contrast_rounded,
+        icon: PrismIcons.contrast,
         title: context.l10n.dayNightTitle,
         subtitle: context.l10n.dayNightSettingsSubtitle,
         onTap: _tap(() => openDayNightScreen(context)),
@@ -436,31 +435,31 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _androidPersonaliseRows() => <Widget>[
     PrismRow(
-      icon: Icons.autorenew_rounded,
+      icon: PrismIcons.autorenew,
       title: context.l10n.accountAutoRotateWallpapers,
       subtitle: context.l10n.accountChangeWallpaperOnTimer,
       onTap: _tap(() => context.router.push(AutoRotateRoute())),
     ),
     PrismRow(
-      icon: Icons.motion_photos_on_outlined,
+      icon: PrismIcons.motionPhotosOn,
       title: context.l10n.accountLiveWallpapers,
       subtitle: context.l10n.accountMovingGradientsMotionVideo,
       onTap: _tap(() => context.router.push(LiveWallpaperRoute())),
     ),
     PrismRow(
-      icon: Icons.grid_view_rounded,
+      icon: PrismIcons.gridView,
       title: context.l10n.accountQuickTiles,
       subtitle: context.l10n.accountSetUpQuickTiles,
       onTap: _tap(() => context.router.push(const QuickTileSettingsRoute())),
     ),
     PrismRow(
-      icon: Icons.history_rounded,
+      icon: PrismIcons.history,
       title: context.l10n.accountWallpaperHistory,
       subtitle: context.l10n.accountWallpapersSetBefore,
       onTap: _tap(() => context.router.push(LibraryRoute(initialTab: LibraryTab.history))),
     ),
     PrismRow(
-      icon: Icons.wallpaper_rounded,
+      icon: PrismIcons.wallpaper,
       title: context.l10n.accountDefaultActionForSet,
       value: _applyTargetLabels(context.l10n)[_defaultApplyTarget],
       onTap: _tap(_showDefaultApplyTargetSheet),
@@ -482,7 +481,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   title: option.value,
                   padding: const EdgeInsets.symmetric(vertical: PrismSpace.sm),
                   showChevron: false,
-                  trailing: option.key == _defaultApplyTarget ? Icon(Icons.check_rounded, color: cs.primary) : null,
+                  trailing: option.key == _defaultApplyTarget ? Icon(PrismIcons.check, color: cs.primary) : null,
                   onTap: () {
                     PrismHaptics.selection();
                     setState(() => _defaultApplyTarget = option.key);
@@ -508,7 +507,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _contentRows() => <Widget>[
     PrismSwitchRow(
-      icon: Icons.animation_rounded,
+      icon: PrismIcons.animation,
       title: context.l10n.accountShowAnimeWallpapers,
       value: _showAnime,
       onChanged: (value) {
@@ -518,7 +517,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       },
     ),
     PrismSwitchRow(
-      icon: Icons.auto_awesome_rounded,
+      icon: PrismIcons.autoAwesome,
       title: context.l10n.accountShowAiWallpapers,
       subtitle: context.l10n.accountShowAiWallpapersSubtitle,
       value: _showAi,
@@ -543,7 +542,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     // App Store review: no sketchy content toggle on iOS, purity is forced SFW-only.
     if (!Platform.isIOS)
       PrismSwitchRow(
-        icon: Icons.visibility_rounded,
+        icon: PrismIcons.visibility,
         title: context.l10n.accountShowSketchyWallpapers,
         value: _showSketchy,
         onChanged: (value) {
@@ -566,7 +565,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _notificationRows() => <Widget>[
     PrismRow(
-      icon: Icons.notifications_none_rounded,
+      icon: PrismIcons.notifications,
       title: context.l10n.accountNotificationPreferences,
       subtitle: context.l10n.accountNotificationTypes,
       onTap: _tap(() => showNotificationSettingsSheet(context, source: 'settings')),
@@ -576,7 +575,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _storageRows() => <Widget>[
     PrismSwitchRow(
-      icon: Icons.data_saver_on_rounded,
+      icon: PrismIcons.dataSaverOn,
       title: context.l10n.accountDataSaver,
       subtitle: context.l10n.accountDataSaverDescription,
       value: _lowData,
@@ -587,14 +586,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
       },
     ),
     PrismSwitchRow(
-      icon: Icons.manage_history_rounded,
+      icon: PrismIcons.manageHistory,
       title: context.l10n.settingsSaveViewingHistory,
       subtitle: context.l10n.settingsSaveViewingHistoryBody,
       value: _saveViewingHistory,
       onChanged: _savingViewingHistory ? null : _setViewingHistory,
     ),
     PrismRow(
-      icon: Icons.cleaning_services_rounded,
+      icon: PrismIcons.cleaningServices,
       title: context.l10n.accountClearCacheTitle,
       subtitle: _imageCacheSize == null
           ? context.l10n.accountClearCachedImages
@@ -603,7 +602,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       onTap: _tap(_clearCache),
     ),
     PrismRow(
-      icon: Icons.download_done_rounded,
+      icon: PrismIcons.downloadDone,
       title: context.l10n.accountClearAllDownloads,
       subtitle: _downloads == null
           ? context.l10n.accountRemoveFilesDownloadsOfflineStay
@@ -612,7 +611,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       onTap: _tap(_confirmClearDownloads),
     ),
     PrismRow(
-      icon: Icons.offline_pin_rounded,
+      icon: PrismIcons.offlinePin,
       title: context.l10n.accountSavedOffline,
       subtitle: _savedOfflineSize == null
           ? context.l10n.accountSavedOfflineStorageUnavailable(_savedOfflineLimitBytes ~/ (1024 * 1024))
@@ -625,7 +624,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
     if (app_state.prismUser.loggedIn)
       PrismRow(
-        icon: Icons.favorite_border_rounded,
+        icon: PrismIcons.favorite,
         title: context.l10n.accountClearFavouriteWallpapers,
         subtitle: context.l10n.accountRemoveAllFavouriteWallpapers,
         showChevron: false,
@@ -841,13 +840,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final bool ios = defaultTargetPlatform == TargetPlatform.iOS;
     return <Widget>[
       PrismRow(
-        icon: Icons.redeem_rounded,
+        icon: PrismIcons.redeem,
         title: context.l10n.promoSettingsRedeemTitle,
         subtitle: ios ? context.l10n.promoSettingsRedeemSubtitleIos : context.l10n.promoSettingsRedeemSubtitle,
         onTap: _tap(() => showRedeemCodeSheet(context, source: RedeemSheetSource.settings)),
       ),
       PrismRow(
-        icon: ios ? Icons.apple_rounded : Icons.shop_rounded,
+        icon: ios ? Icons.apple_rounded : PrismIcons.shop,
         title: ios ? context.l10n.promoAppStoreCodeTitle : context.l10n.promoPlayCodeTitle,
         subtitle: ios ? context.l10n.promoAppStoreCodeSubtitle : context.l10n.promoPlayCodeSubtitle,
         onTap: _tap(() => openStoreCodeRedemption(context)),
@@ -858,7 +857,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   List<Widget> _purchaseRows() => <Widget>[
     if (!app_state.prismUser.premium)
       PrismRow(
-        icon: Icons.workspace_premium_rounded,
+        icon: PrismIcons.workspacePremium,
         title: context.l10n.accountBuyPremium,
         subtitle: context.l10n.accountUnlimitedUploadsFilters,
         onTap: _tap(() {
@@ -871,7 +870,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         }),
       ),
     PrismRow(
-      icon: Icons.restore_rounded,
+      icon: PrismIcons.restore,
       title: context.l10n.accountRestorePurchases,
       subtitle: context.l10n.accountBringBackSubscription,
       showChevron: false,
@@ -880,11 +879,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
     if (app_state.prismUser.premium)
       PrismRow(
-        icon: Icons.card_membership_rounded,
+        icon: PrismIcons.cardMembership,
         title: context.l10n.accountManageSubscription,
         subtitle: context.l10n.accountChangeOrCancelStore,
         trailing: Icon(
-          Icons.open_in_new_rounded,
+          PrismIcons.openInNew,
           size: 18,
           color: Theme.of(context).colorScheme.onSurface.withValues(alpha: PrismInk.iconAlpha),
         ),
@@ -957,27 +956,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Icon _external(BuildContext context) => Icon(
-    Icons.open_in_new_rounded,
+    PrismIcons.openInNew,
     size: 18,
     color: Theme.of(context).colorScheme.onSurface.withValues(alpha: PrismInk.iconAlpha),
   );
 
   List<Widget> _privacyRows() => <Widget>[
     PrismRow(
-      icon: Icons.privacy_tip_outlined,
+      icon: PrismIcons.privacyTip,
       title: context.l10n.accountPrivacyPolicy,
       trailing: _external(context),
       onTap: _tap(() => _openLink(_privacyUrl, 'privacy_policy')),
     ),
     PrismRow(
-      icon: Icons.description_outlined,
+      icon: PrismIcons.description,
       title: context.l10n.accountTermsOfUse,
       trailing: _external(context),
       onTap: _tap(() => _openLink(_termsUrl, 'terms')),
     ),
     if (_adPrivacyChoices)
       PrismRow(
-        icon: Icons.tune_rounded,
+        icon: PrismIcons.tune,
         title: context.l10n.accountAdPrivacyChoices,
         subtitle: context.l10n.accountReviewOrChangeAdConsent,
         onTap: _tap(() {
@@ -986,14 +985,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
         }),
       ),
     PrismRow(
-      icon: Icons.auto_awesome_outlined,
+      icon: PrismIcons.autoAwesome,
       title: context.l10n.accountClearLearnedTaste,
       subtitle: context.l10n.accountForgetFeedLearned,
       showChevron: true,
       onTap: _tap(_clearLearnedTaste),
     ),
     PrismRow(
-      icon: Icons.file_download_outlined,
+      icon: PrismIcons.fileDownload,
       title: context.l10n.accountExportFavourites,
       subtitle: context.l10n.accountSaveFavouritesAsFile,
       showChevron: false,
@@ -1087,19 +1086,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _adminRows() => <Widget>[
     PrismRow(
-      icon: Icons.bug_report_rounded,
+      icon: PrismIcons.bugReport,
       title: context.l10n.accountDebugPanel,
       subtitle: context.l10n.accountLogsNetworkToolsStorage,
       onTap: _tap(() => context.router.pushPath('/debug-panel')),
     ),
     PrismRow(
-      icon: Icons.shield_rounded,
+      icon: PrismIcons.shield,
       title: context.l10n.accountAdminModeration,
       subtitle: context.l10n.accountReviewSubmittedContent,
       onTap: _tap(() => context.router.push(AdminReviewRoute())),
     ),
     PrismRow(
-      icon: Icons.analytics_rounded,
+      icon: PrismIcons.analytics,
       title: context.l10n.accountFirestoreTelemetry,
       subtitle: context.l10n.accountDatabaseUsageStats,
       onTap: _tap(() => context.router.push(const FirestoreTelemetryRoute())),
@@ -1108,7 +1107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _helpRows() => <Widget>[
     PrismRow(
-      icon: Icons.report_problem_outlined,
+      icon: PrismIcons.reportProblem,
       title: context.l10n.accountReportAProblem,
       subtitle: context.l10n.accountReportProblemSubtitle,
       onTap: _tap(() {
@@ -1117,7 +1116,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }),
     ),
     PrismSwitchRow(
-      icon: Icons.vibration_rounded,
+      icon: PrismIcons.vibration,
       title: context.l10n.reportShakeToReport,
       subtitle: context.l10n.reportShakeToReportSubtitle,
       value: _shakeToReport,
@@ -1128,7 +1127,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       },
     ),
     PrismRow(
-      icon: Icons.info_rounded,
+      icon: PrismIcons.info,
       title: context.l10n.accountAboutPrism,
       onTap: _tap(() => context.router.push(AboutRoute())),
     ),
@@ -1136,14 +1135,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   List<Widget> _sessionRows() => <Widget>[
     PrismRow(
-      icon: Icons.logout_rounded,
+      icon: PrismIcons.logout,
       title: context.l10n.accountLogOut,
       showChevron: false,
       onTap: _tap(_confirmLogOut),
     ),
     if (authenticatedUserId != null)
       PrismRow(
-        icon: Icons.delete_forever_rounded,
+        icon: PrismIcons.deleteForever,
         title: context.l10n.accountDeleteAccount,
         destructive: true,
         showChevron: false,

@@ -10,6 +10,7 @@ import 'package:Prism/features/auto_rotate/domain/entities/auto_rotate_config.da
 import 'package:Prism/features/day_night/biz/bloc/day_night_bloc.j.dart';
 import 'package:Prism/features/day_night/domain/entities/day_night_pair.dart';
 import 'package:Prism/features/day_night/views/pages/day_night_screen.dart';
+import 'package:Prism/features/day_night/views/widgets/day_night_phone_preview.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
@@ -148,12 +149,16 @@ void main() {
     addTearDown(states.close);
     whenListen(bloc, states.stream, initialState: DayNightState(pair: DayNightPair(), isPro: true, loaded: true));
     await _pump(tester, bloc, autoRotateBloc, disableAnimations: true);
-    expect(find.byIcon(Icons.light_mode_rounded), findsOneWidget);
+    final Finder emptyDayIcon = find.descendant(
+      of: find.byType(DayNightPhonePreview),
+      matching: find.byIcon(PrismIcons.lightMode),
+    );
+    expect(emptyDayIcon, findsOneWidget);
 
     states.add(DayNightState(pair: _completePair, isPro: true, loaded: true));
     await tester.pump();
 
-    expect(find.byIcon(Icons.light_mode_rounded), findsNothing);
+    expect(emptyDayIcon, findsNothing);
   });
 
   testWidgets('Android shows the Android intro, Around times, and the timing note without Shortcuts', (tester) async {
