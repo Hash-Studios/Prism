@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/features/wall_comments/data/wall_comments_repository.dart';
 import 'package:Prism/features/wall_comments/domain/wall_comment.dart';
@@ -102,7 +103,7 @@ class WallCommentsCubit extends Cubit<WallCommentsState> {
     if (state.comments.where((c) => !c.pending).isEmpty) {
       final ({List<WallComment> items, bool hasMore})? cached = await _repository.readCachedFirstPage(wallId);
       if (isClosed || loadVersion != _loadVersion) return;
-      if (cached != null) {
+      if (cached != null && mutationVersion == _mutationVersion) {
         paintedCached = true;
         emit(
           state.copyWith(
@@ -131,12 +132,24 @@ class WallCommentsCubit extends Cubit<WallCommentsState> {
           hasMore: page.hasMore,
         ),
       );
-    } catch (_) {
-      if (!isClosed && loadVersion == _loadVersion && !paintedCached) {
+    } catch (error) {
+      if (isClosed || loadVersion != _loadVersion) return;
+      if (mapFirestoreError(error).code == 'permission-denied') {
+        _discardServerComments();
+      } else if (!paintedCached || !WallCommentsRepository.isTransientReadError(error)) {
         emit(state.copyWith(status: CommentsStatus.failed));
       }
     }
   }
+
+  void _discardServerComments() => emit(
+    state.copyWith(
+      status: CommentsStatus.failed,
+      comments: state.comments.where((comment) => comment.pending).toList(growable: false),
+      hasMore: false,
+      loadingMore: false,
+    ),
+  );
 
   Future<void> loadMore() async {
     final WallComment? after = state.comments.where((c) => !c.pending).lastOrNull;
@@ -159,8 +172,13 @@ class WallCommentsCubit extends Cubit<WallCommentsState> {
           loadingMore: false,
         ),
       );
-    } catch (_) {
-      if (!isClosed && loadVersion == _loadVersion) emit(state.copyWith(loadingMore: false));
+    } catch (error) {
+      if (isClosed || loadVersion != _loadVersion) return;
+      if (mapFirestoreError(error).code == 'permission-denied') {
+        _discardServerComments();
+      } else {
+        emit(state.copyWith(loadingMore: false));
+      }
     }
   }
 

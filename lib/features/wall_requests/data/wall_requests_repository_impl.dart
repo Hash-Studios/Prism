@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/constants/app_functions.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/user_blocks/blocked_creators.dart';
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:Prism/features/wall_requests/domain/repositories/wall_requests_repository.dart';
 import 'package:cloud_functions/cloud_functions.dart' as cf;
@@ -32,55 +35,89 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
 
   String get _viewerUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
 
-  int _generation = 0;
+  UserBlockRepository? get _blocks => getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
 
-  /// A list read that started before a write must neither fill the cache nor be joined by a later read.
-  void _invalidateAll() {
-    _generation++;
-    _cache.clear();
-    _inFlight.clear();
-    final DurableJsonStore? store = _store;
-    if (store != null) {
-      final String viewer = _viewerUid;
-      for (final WallRequestTab tab in WallRequestTab.values) {
-        unawaited(store.delete('tab:$viewer|${tab.wire}').catchError((Object _) {}));
-      }
-    }
-  }
-
-  /// Patches a single voted request across all cached tabs (memory + disk) without wiping every tab cache.
-  void _patchVoteInCache(String requestId, {required bool vote, required int voteCount}) {
-    _generation++;
-    _inFlight.clear();
+  static final KnownBlockedCreators _guestBlocks = KnownBlockedCreators(const <String>[]);
+  ({String viewer, BlockedCreators blocked}) get cacheScope {
     final String viewer = _viewerUid;
-    final String prefix = '$viewer|';
-    final List<String> keys = _cache.keys.where((String k) => k.startsWith(prefix)).toList(growable: false);
-    for (final String key in keys) {
-      final _CachedWallRequests? existing = _cache[key];
-      if (existing == null) continue;
-      bool changed = false;
-      final List<WallRequest> patched = existing.requests
-          .map((WallRequest r) {
-            if (r.id != requestId) return r;
-            changed = true;
-            return r.copyWith(voted: vote, voteCount: voteCount);
-          })
-          .toList(growable: false);
-      if (!changed) continue;
-      final List<WallRequest> ordered = key.endsWith('|${WallRequestTab.top.wire}')
-          ? (List<WallRequest>.of(patched)..sort((WallRequest a, WallRequest b) => b.voteCount.compareTo(a.voteCount)))
-          : patched;
-      // Clear hash so the next TTL expiry revalidates cleanly against server ordering.
-      _cache[key] = _CachedWallRequests(requests: ordered, cachedAt: existing.cachedAt);
-      unawaited(_writeDiskTab(key, ordered, hash: null));
-    }
+    return (
+      viewer: viewer,
+      blocked: viewer.isEmpty ? _guestBlocks : _blocks?.blockedCreators ?? const UnknownBlockedCreators(),
+    );
   }
+
+  Stream<BlockedCreators>? watchBlockedCreators() => _blocks?.watchBlockedCreators();
+
+  // Request rows intentionally omit requester UIDs. They cannot be safely filtered against local blocks.
+  static bool _canUseCachedRows(BlockedCreators blocked) => blocked is KnownBlockedCreators && blocked.uids.isEmpty;
+
+  final Map<String, int> _generations = <String, int>{};
+  final Map<String, Future<void>> _cacheWrites = <String, Future<void>>{};
+
+  int _generation(String viewer) => _generations[viewer] ?? 0;
+
+  Future<void> _mutateCache(String viewer, Future<void> Function() update) {
+    // Older reads may finish for their callers but cannot write over this mutation.
+    _generations[viewer] = _generation(viewer) + 1;
+    for (final WallRequestTab tab in WallRequestTab.values) {
+      _inFlight.remove('$viewer|${tab.wire}');
+    }
+    late final Future<void> write;
+    write = (_cacheWrites[viewer] ?? Future<void>.value()).then((_) => update()).whenComplete(() {
+      if (identical(_cacheWrites[viewer], write)) _cacheWrites.remove(viewer);
+    });
+    _cacheWrites[viewer] = write;
+    return write;
+  }
+
+  Future<void> _invalidateAll(String viewer) => _mutateCache(viewer, () async {
+    final List<String> keys = [for (final WallRequestTab tab in WallRequestTab.values) '$viewer|${tab.wire}'];
+    for (final String key in keys) {
+      _cache.remove(key);
+    }
+    try {
+      await _store?.deleteBatch(keys.map((key) => 'tab:$key'));
+    } on Object {
+      // The server mutation succeeded even if local storage is unavailable.
+    }
+  });
+
+  Future<void> _patchVoteInCache(String viewer, String requestId, {required bool vote, required int voteCount}) =>
+      _mutateCache(
+        viewer,
+        () => Future.wait<void>(
+          WallRequestTab.values.map((tab) async {
+            final String key = '$viewer|${tab.wire}';
+            final _CachedWallRequests? mem = _cache[key];
+            final List<WallRequest>? rows = mem?.requests ?? (await _readDiskTab(key))?.requests;
+            if (rows == null || !rows.any((request) => request.id == requestId)) return;
+            final List<WallRequest> patched = [
+              for (final WallRequest row in rows)
+                if (row.id == requestId) row.copyWith(voted: vote, voteCount: voteCount) else row,
+            ];
+            if (tab == WallRequestTab.top) {
+              patched.sort((a, b) => b.voteCount.compareTo(a.voteCount));
+            }
+            // Clear the hash so the next refresh revalidates the server's ordering.
+            if (mem != null) {
+              _cache[key] = _CachedWallRequests(requests: patched, cachedAt: mem.cachedAt);
+            }
+            await _writeDiskTab(key, patched);
+          }),
+        ),
+      );
 
   Future<List<WallRequest>?> readCached(WallRequestTab tab) async {
-    final String key = '$_viewerUid|${tab.wire}';
-    final _CachedWallRequests? mem = _cache[key];
-    if (mem != null) return mem.requests;
-    return (await _readDiskTab(key))?.requests;
+    final scope = cacheScope;
+    if (!_canUseCachedRows(scope.blocked)) return null;
+    final String viewer = scope.viewer;
+    final Future<void>? pendingWrite = _cacheWrites[viewer];
+    if (pendingWrite != null) await pendingWrite;
+    if (cacheScope != scope || _cacheWrites.containsKey(viewer)) return null;
+    final String key = '$viewer|${tab.wire}';
+    final int generation = _generation(viewer);
+    final List<WallRequest>? rows = _cache[key]?.requests ?? (await _readDiskTab(key))?.requests;
+    return cacheScope == scope && _generation(viewer) == generation ? rows : null;
   }
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async {
@@ -92,10 +129,18 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
 
   @override
   Future<List<WallRequest>> list(WallRequestTab tab, {bool forceRefresh = false}) {
-    final String viewer = _viewerUid;
+    final scope = cacheScope;
+    final String viewer = scope.viewer;
+    final Future<void>? pendingWrite = _cacheWrites[viewer];
+    if (pendingWrite != null) {
+      return pendingWrite.then((_) {
+        if (_viewerUid != viewer) throw const WallRequestException(WallRequestError.signedOut);
+        return list(tab, forceRefresh: forceRefresh);
+      });
+    }
     final String key = '$viewer|${tab.wire}';
     final DateTime now = _clock();
-    if (!forceRefresh) {
+    if (!forceRefresh && _canUseCachedRows(scope.blocked)) {
       final _CachedWallRequests? cached = _cache[key];
       if (cached != null && now.difference(cached.cachedAt) <= cacheTtl) {
         return Future<List<WallRequest>>.value(cached.requests);
@@ -105,7 +150,7 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     if (existing != null) return existing;
 
     late final Future<List<WallRequest>> request;
-    request = _listRemote(tab: tab, viewer: viewer, key: key, generation: _generation).whenComplete(() {
+    request = _listRemote(tab: tab, scope: scope, key: key, generation: _generation(viewer)).whenComplete(() {
       if (identical(_inFlight[key], request)) {
         _inFlight.remove(key);
       }
@@ -116,12 +161,15 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
 
   Future<List<WallRequest>> _listRemote({
     required WallRequestTab tab,
-    required String viewer,
+    required ({String viewer, BlockedCreators blocked}) scope,
     required String key,
     required int generation,
   }) async {
-    final _CachedWallRequests? priorMem = _cache[key];
-    final _DiskWallRequests? priorDisk = priorMem == null ? await _readDiskTab(key) : null;
+    final String viewer = scope.viewer;
+    final bool canUseCache = _canUseCachedRows(scope.blocked);
+    final _CachedWallRequests? priorMem = canUseCache ? _cache[key] : null;
+    final _DiskWallRequests? priorDisk = canUseCache && priorMem == null ? await _readDiskTab(key) : null;
+    if (cacheScope != scope) throw const WallRequestException(WallRequestError.unknown);
     final List<WallRequest>? priorRequests = priorMem?.requests ?? priorDisk?.requests;
     final String? priorHash = priorMem?.hash ?? priorDisk?.hash;
 
@@ -134,15 +182,15 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
         }),
       );
     } on cf.FirebaseFunctionsException catch (e) {
-      if (_isTransientFunctionsCode(e.code) && priorRequests != null) {
+      if (_isTransientFunctionsCode(e.code) && priorRequests != null && cacheScope == scope) {
         return priorRequests;
       }
       throw WallRequestException(_errorFor(e));
     } on TimeoutException {
-      if (priorRequests != null) return priorRequests;
+      if (priorRequests != null && cacheScope == scope) return priorRequests;
       throw const WallRequestException(WallRequestError.unknown);
     } on SocketException {
-      if (priorRequests != null) return priorRequests;
+      if (priorRequests != null && cacheScope == scope) return priorRequests;
       throw const WallRequestException(WallRequestError.unknown);
     } on WallRequestException {
       rethrow;
@@ -150,9 +198,10 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
       throw const WallRequestException(WallRequestError.unknown);
     }
 
+    if (cacheScope != scope) throw const WallRequestException(WallRequestError.unknown);
     final String? responseHash = body['hash'] as String?;
     if (body['notModified'] == true && priorRequests != null) {
-      if (_viewerUid == viewer && _generation == generation) {
+      if (canUseCache && _generation(viewer) == generation) {
         _cache[key] = _CachedWallRequests(requests: priorRequests, cachedAt: _clock(), hash: responseHash ?? priorHash);
       }
       return priorRequests;
@@ -163,7 +212,7 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
     final List<WallRequest> parsed = requests
         .map((Object? item) => WallRequest.fromMap(_asMap(item)))
         .toList(growable: false);
-    if (_viewerUid == viewer && _generation == generation) {
+    if (canUseCache && _generation(viewer) == generation) {
       _cache[key] = _CachedWallRequests(requests: parsed, cachedAt: _clock(), hash: responseHash);
       unawaited(_writeDiskTab(key, parsed, hash: responseHash));
     }
@@ -172,6 +221,7 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
 
   @override
   Future<CreateWallRequestResult> create({required String text, required List<String> tags, bool force = false}) async {
+    final String viewer = _viewerUid;
     final Map<String, Object?> body = _asMap(
       await _invoke('createWallRequest', <String, Object?>{'text': text, 'tags': tags, 'force': force}),
     );
@@ -182,27 +232,29 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
       _ => throw const WallRequestException(WallRequestError.unknown),
     };
     if (result is WallRequestCreated) {
-      _invalidateAll();
+      await _invalidateAll(viewer);
     }
     return result;
   }
 
   @override
   Future<int> setVote(String requestId, {required bool vote}) async {
+    final String viewer = _viewerUid;
     final Map<String, Object?> body = _asMap(
       await _invoke('setWallRequestVote', <String, Object?>{'requestId': requestId, 'vote': vote}),
     );
     final Object? count = body['voteCount'];
     if (count is! num) throw const WallRequestException(WallRequestError.unknown);
     final int nextCount = count.toInt();
-    _patchVoteInCache(requestId, vote: vote, voteCount: nextCount);
+    await _patchVoteInCache(viewer, requestId, vote: vote, voteCount: nextCount);
     return nextCount;
   }
 
   @override
   Future<void> setHidden(String requestId, {required bool hidden}) async {
+    final String viewer = _viewerUid;
     await _invoke('setWallRequestHidden', <String, Object?>{'requestId': requestId, 'hidden': hidden});
-    _invalidateAll();
+    await _invalidateAll(viewer);
   }
 
   Future<Object?> _invoke(String name, Map<String, Object?> data) async {

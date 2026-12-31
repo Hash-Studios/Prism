@@ -1,10 +1,22 @@
 import 'dart:async';
+import 'dart:io';
+
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/features/wall_remix/data/wall_remix_repository.dart';
+import 'package:Prism/features/weekly_challenges/biz/challenge_admission_tracker.dart';
 import 'package:Prism/features/weekly_challenges/biz/weekly_challenges_cubit.dart';
+import 'package:Prism/features/weekly_challenges/data/weekly_challenges_repository_impl.dart';
 import 'package:Prism/features/weekly_challenges/domain/entities/weekly_challenge.dart';
 import 'package:Prism/features/weekly_challenges/domain/repositories/weekly_challenges_repository.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../../support/fake_app_analytics.dart';
+import '../../support/fake_firestore_client.dart';
+import '../../support/fake_user_block_repository.dart';
+import '../../support/in_memory_local_store.dart';
+import 'weekly_challenges_repository_test.dart' show challengeMap, row;
 
 WeeklyChallenge challenge({ChallengeState state = ChallengeState.open}) => WeeklyChallenge(
   id: '2026-10-26',
@@ -66,6 +78,56 @@ void main() {
     await cubit.close();
     AnalyticsRuntime.reset();
   });
+  for (final openChip in [false, true]) {
+    test('a block change after cached paint hides rows even when refresh fails (openChip=$openChip)', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-challenges-painted');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('challenges', directory: dir);
+      final blocks = FakeUserBlockRepository.pending()..completeInitial({});
+      final started = Completer<void>();
+      final remote = Completer<Object?>();
+      final repo = WeeklyChallengesRepositoryImpl.withCaller(
+        WallRemixRepository(FakeFirestoreClient(), blocks),
+        ChallengeAdmissionTracker(InMemoryLocalStore()),
+        (_, _) {
+          if (!started.isCompleted) started.complete();
+          return remote.future;
+        },
+        store: store,
+      );
+      final saved = challengeMap(winner: row('wall'));
+      await store.write('detail:|2026-10-26|top', {
+        'challenge': saved,
+        'entries': [row('wall')],
+      });
+      await store.write('list:|past', {
+        'challenges': [saved],
+      });
+      await store.write('list:|open', {
+        'challenges': [saved],
+      });
+      final cubit = WeeklyChallengesCubit(repo);
+      addTearDown(cubit.close);
+      final load = openChip ? cubit.loadOpen() : cubit.load('2026-10-26');
+      await started.future;
+      expect(openChip ? cubit.state.current?.winner : cubit.state.detail?.challenge.winner, isNotNull);
+
+      blocks.completeInitial({'creator'});
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.current?.winner, isNull);
+      expect(cubit.state.detail?.challenge.winner, isNull);
+      expect(cubit.state.detail?.entries ?? [], isEmpty);
+      expect(cubit.state.past.every((challenge) => challenge.winner == null), isTrue);
+      remote.completeError(FirebaseFunctionsException(code: 'unavailable', message: 'offline'));
+      await load;
+      expect(cubit.state.current?.winner, isNull);
+      expect(cubit.state.detail?.challenge.winner, isNull);
+      expect(cubit.state.detail?.entries ?? [], isEmpty);
+      expect(cubit.state.past.every((challenge) => challenge.winner == null), isTrue);
+      expect(cubit.state.loading, isFalse);
+    });
+  }
+
   for (final fail in [false, true]) {
     test('a previous challenge vote cannot change the replacement (failure=$fail)', () async {
       await cubit.load('2026-10-26');

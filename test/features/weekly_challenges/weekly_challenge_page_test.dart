@@ -13,7 +13,11 @@ import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/core/widgets/prism_refresh.dart';
+import 'package:Prism/features/wall_remix/data/wall_remix_repository.dart';
+import 'package:Prism/features/weekly_challenges/biz/challenge_admission_tracker.dart';
 import 'package:Prism/features/weekly_challenges/biz/weekly_challenges_cubit.dart';
+import 'package:Prism/features/weekly_challenges/data/weekly_challenges_repository_impl.dart';
 import 'package:Prism/features/weekly_challenges/domain/entities/weekly_challenge.dart';
 import 'package:Prism/features/weekly_challenges/views/pages/weekly_challenge_page.dart';
 import 'package:Prism/features/weekly_challenges/views/widgets/weekly_challenge_card.dart';
@@ -21,13 +25,18 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
 import '../../support/fake_app_analytics.dart';
+import '../../support/fake_firestore_client.dart';
+import '../../support/fake_user_block_repository.dart';
 import '../../support/in_memory_local_store.dart';
 import 'weekly_challenges_cubit_test.dart' show Repository, challenge, entry;
+import 'weekly_challenges_repository_test.dart' show challengeMap;
 
 class MockStackRouter extends Mock implements StackRouter {}
 
@@ -128,6 +137,50 @@ void main() {
       });
     }
   }
+
+  testWidgets('pull to refresh bypasses TTL and finishes on unchanged and offline responses', (tester) async {
+    AnalyticsRuntime.instance = FakeAppAnalytics();
+    final previous = app_state.prismUser;
+    app_state.prismUser = app_constants.createGuestPrismUser()..premium = true;
+    addTearDown(() {
+      app_state.prismUser = previous;
+      AnalyticsRuntime.reset();
+    });
+
+    final requests = <Map<String, Object?>>[];
+    bool offline = false;
+    final repo = WeeklyChallengesRepositoryImpl.withCaller(
+      WallRemixRepository(FakeFirestoreClient(), FakeUserBlockRepository.pending()..completeInitial({})),
+      ChallengeAdmissionTracker(InMemoryLocalStore()),
+      (name, args) async {
+        requests.add(args);
+        if (offline) throw FirebaseFunctionsException(code: 'unavailable', message: 'offline');
+        if (args['ifRevision'] == 'rev-1') return {'notModified': true, 'revision': 'rev-1'};
+        return name == 'listWeeklyChallenges'
+            ? {'challenges': <Object?>[], 'revision': 'rev-1'}
+            : {'challenge': challengeMap(), 'entries': <Object?>[], 'myEntryCount': 0, 'revision': 'rev-1'};
+      },
+      clock: () => DateTime.utc(2026, 12, 31),
+    );
+    final cubit = WeeklyChallengesCubit(repo);
+    addTearDown(cubit.close);
+    await cubit.load('2026-10-26');
+    await tester.pumpWidget(app(WeeklyChallengePage(challengeId: '2026-10-26', cubit: cubit)));
+    await tester.pump();
+    expect(requests, hasLength(2));
+    final refresh = tester.widget<PrismRefresh>(find.byType(PrismRefresh)).onRefresh;
+
+    await refresh();
+    expect(requests, hasLength(4));
+    expect(requests.skip(2).map((args) => args['ifRevision']), everyElement('rev-1'));
+    expect(cubit.state.loading, isFalse);
+    offline = true;
+    await refresh();
+    expect(requests, hasLength(6));
+    expect(cubit.state.loading, isFalse);
+    expect(cubit.state.detail?.challenge.id, '2026-10-26');
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('the open link pushes a new page without changing Home, in RTL with reduced motion', (tester) async {
     AnalyticsRuntime.instance = FakeAppAnalytics();

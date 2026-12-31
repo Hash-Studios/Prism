@@ -74,13 +74,24 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
 
   String get _viewerUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
 
-  void _invalidateChallenge(String challengeId) {
-    _detailCache.removeWhere((String key, _) => key.contains('|$challengeId|'));
+  ({String viewer, BlockedCreators blocked}) get cacheScope => (viewer: _viewerUid, blocked: _walls.blockedCreators);
+
+  Stream<BlockedCreators> watchBlockedCreators() => _walls.watchBlockedCreators();
+
+  final Map<String, int> _detailGenerations = <String, int>{};
+
+  int _detailGeneration(String key) => _detailGenerations[key] ?? 0;
+
+  void _invalidateChallenge(String challengeId) => _invalidateViewerDetail(_viewerUid, challengeId);
+
+  void _invalidateViewerDetail(String viewer, String challengeId) {
     final DurableJsonStore? store = _store;
-    if (store != null) {
-      final String viewer = _viewerUid;
-      unawaited(store.delete('detail:$viewer|$challengeId|top').catchError((Object _) {}));
-      unawaited(store.delete('detail:$viewer|$challengeId|new').catchError((Object _) {}));
+    for (final String sort in ['top', 'new']) {
+      final String key = '$viewer|$challengeId|$sort';
+      _detailGenerations[key] = _detailGeneration(key) + 1;
+      _detailCache.remove(key);
+      _inFlightDetails.remove(key);
+      if (store != null) unawaited(store.delete('detail:$key').catchError((Object _) {}));
     }
   }
 
@@ -92,30 +103,33 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
   }
 
   Future<List<WeeklyChallenge>?> readCachedList({required bool past}) async {
-    final BlockedCreators blocked = _walls.blockedCreators;
+    final scope = cacheScope;
+    final BlockedCreators blocked = scope.blocked;
     if (blocked is! KnownBlockedCreators) return null;
-    final String key = '$_viewerUid|${past ? 'past' : 'open'}';
+    final String key = '${scope.viewer}|${past ? 'past' : 'open'}';
     final _CachedEntry<List<WeeklyChallenge>>? mem = _listCache[key];
     if (mem != null) {
-      return _filterChallenges(mem.value, blocked);
+      return filterChallenges(mem.value, blocked);
     }
     final _DiskSnapshot<List<WeeklyChallenge>>? disk = await _readDiskList(key);
-    if (disk == null) return null;
-    return _filterChallenges(disk.value, blocked);
+    if (disk == null || cacheScope != scope) return null;
+    return filterChallenges(disk.value, blocked);
   }
 
   Future<ChallengeDetail?> readCachedDetail(String challengeId, ChallengeSort sort) async {
-    final BlockedCreators blocked = _walls.blockedCreators;
+    final scope = cacheScope;
+    final BlockedCreators blocked = scope.blocked;
     if (blocked is! KnownBlockedCreators) return null;
     final String sortKey = sort == ChallengeSort.top ? 'top' : 'new';
-    final String key = '$_viewerUid|$challengeId|$sortKey';
+    final String key = '${scope.viewer}|$challengeId|$sortKey';
     final _CachedEntry<ChallengeDetail>? mem = _detailCache[key];
     if (mem != null) {
-      return _filterDetail(mem.value, blocked);
+      return filterDetail(mem.value, blocked);
     }
+    final int generation = _detailGeneration(key);
     final _DiskSnapshot<ChallengeDetail>? disk = await _readDiskDetail(key);
-    if (disk == null) return null;
-    return _filterDetail(disk.value, blocked);
+    if (disk == null || cacheScope != scope || _detailGeneration(key) != generation) return null;
+    return filterDetail(disk.value, blocked);
   }
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
@@ -145,7 +159,10 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
 
   static Map<String, Object?> _map(Object? value) => Map<String, Object?>.from(value! as Map);
 
-  Future<Map<String, PrismWallpaper>> _fetchApprovedWallsCached(Iterable<String> wallIds) async {
+  Future<Map<String, PrismWallpaper>> _fetchApprovedWallsCached(
+    Iterable<String> wallIds, {
+    required bool revalidate,
+  }) async {
     final DateTime now = _clock();
     final Map<String, PrismWallpaper> resolved = <String, PrismWallpaper>{};
     final List<String> missing = <String>[];
@@ -155,15 +172,16 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
       final String wallId = rawId.trim();
       if (wallId.isEmpty || !seen.add(wallId)) continue;
       final _CachedWall? cached = _approvedWallCache[wallId];
-      if (cached != null && now.difference(cached.cachedAt) <= cacheTtl) {
+      if (!revalidate && cached != null && now.difference(cached.cachedAt) <= cacheTtl) {
         resolved[wallId] = cached.wall;
         continue;
       }
       final Future<PrismWallpaper?>? existing = _inFlightWalls[wallId];
-      if (existing != null) {
+      if (!revalidate && existing != null) {
         awaiting.add(MapEntry<String, Future<PrismWallpaper?>>(wallId, existing));
         continue;
       }
+      _approvedWallCache.remove(wallId);
       missing.add(wallId);
     }
     if (missing.isNotEmpty) {
@@ -173,7 +191,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
         entryFuture = batchRequest
             .then((Map<String, PrismWallpaper> map) {
               final PrismWallpaper? wall = map[wallId];
-              if (wall != null) {
+              if (wall != null && identical(_inFlightWalls[wallId], entryFuture)) {
                 _approvedWallCache[wallId] = _CachedWall(wall: wall, cachedAt: _clock());
               }
               return wall;
@@ -218,7 +236,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
                   const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
                 ],
                 limit: batch.length,
-                cachePolicy: FirestoreCachePolicy.memoryFirst,
+                cachePolicy: FirestoreCachePolicy.serverOnly,
               ),
               (data, id) => PrismWallDocDto.fromJson(data).toDomain(docId: id),
             )
@@ -257,7 +275,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     if (!forceRefresh) {
       final _CachedEntry<List<WeeklyChallenge>>? cached = _listCache[key];
       if (cached != null && now.difference(cached.cachedAt) <= cacheTtl && _walls.blockedCreators == cached.blocked) {
-        return Future<List<WeeklyChallenge>>.value(cached.value);
+        return Future<List<WeeklyChallenge>>.value(filterChallenges(cached.value, cached.blocked));
       }
     }
     final Future<List<WeeklyChallenge>>? existing = _inFlightLists[key];
@@ -291,6 +309,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     bool notModified = false;
     try {
       do {
+        if (_viewerUid != viewer) throw const ChallengeException(ChallengeError.signedOut);
         final body = await _invoke('listWeeklyChallenges', <String, Object?>{
           'kind': past ? 'past' : 'open',
           if (cursor != null) 'cursor': cursor,
@@ -310,7 +329,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
         final ({BlockedCreators? blocked, Object? error}) blockedOutcome = await blockedFuture;
         final BlockedCreators? blocked = blockedOutcome.blocked;
         if (blocked is KnownBlockedCreators && _walls.blockedCreators == blocked && _viewerUid == viewer) {
-          return _filterChallenges(priorList, blocked);
+          return filterChallenges(priorList, blocked);
         }
       }
       rethrow;
@@ -320,11 +339,11 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     if (blockedOutcome.error != null) throw const ChallengeException(ChallengeError.unknown);
     final BlockedCreators blocked = blockedOutcome.blocked!;
     if (notModified && priorList != null) {
-      if (_walls.blockedCreators != blocked) throw const ChallengeException(ChallengeError.unknown);
-      final List<WeeklyChallenge> filtered = _filterChallenges(priorList, blocked);
+      _checkVisibility(viewer, blocked);
+      final List<WeeklyChallenge> filtered = filterChallenges(priorList, blocked);
       if (blocked is KnownBlockedCreators && _viewerUid == viewer) {
         _listCache[cacheKey] = _CachedEntry<List<WeeklyChallenge>>(
-          value: filtered,
+          value: priorList,
           blocked: blocked,
           cachedAt: _clock(),
           revision: responseRevision ?? priorRevision,
@@ -342,7 +361,10 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     };
     final Map<String, PrismWallpaper> wallsById = winnerWallIds.isEmpty
         ? const <String, PrismWallpaper>{}
-        : await _fetchApprovedWallsCached(winnerWallIds);
+        : await _fetchApprovedWallsCached(
+            winnerWallIds,
+            revalidate: priorRevision != null && priorRevision != responseRevision,
+          );
     final List<WeeklyChallenge> challenges = rawChallenges
         .map(
           (WeeklyChallenge challenge) => challenge.withWinner(
@@ -350,15 +372,19 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
           ),
         )
         .toList(growable: false);
-    if (_walls.blockedCreators != blocked) throw const ChallengeException(ChallengeError.unknown);
-    if (blocked is KnownBlockedCreators && _viewerUid == viewer) {
+    _checkVisibility(viewer, blocked);
+    final bool complete = !rawChallenges.indexed.any(
+      (pair) => pair.$2.winner != null && challenges[pair.$1].winner == null,
+    );
+    final String? revision = complete ? responseRevision : null;
+    if (blocked is KnownBlockedCreators) {
       _listCache[cacheKey] = _CachedEntry<List<WeeklyChallenge>>(
         value: challenges,
         blocked: blocked,
         cachedAt: _clock(),
-        revision: responseRevision,
+        revision: revision,
       );
-      unawaited(_writeDiskList(cacheKey, challenges, revision: responseRevision));
+      unawaited(_writeDiskList(cacheKey, challenges, revision: revision));
     }
     return challenges;
   }
@@ -372,18 +398,25 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     if (!forceRefresh) {
       final _CachedEntry<ChallengeDetail>? cached = _detailCache[key];
       if (cached != null && now.difference(cached.cachedAt) <= cacheTtl && _walls.blockedCreators == cached.blocked) {
-        return Future<ChallengeDetail>.value(cached.value);
+        return Future<ChallengeDetail>.value(filterDetail(cached.value, cached.blocked));
       }
     }
     final Future<ChallengeDetail>? existing = _inFlightDetails[key];
     if (existing != null) return existing;
 
     late final Future<ChallengeDetail> request;
-    request = _loadDetail(challengeId: challengeId, sort: sort, viewer: viewer, cacheKey: key).whenComplete(() {
-      if (identical(_inFlightDetails[key], request)) {
-        _inFlightDetails.remove(key);
-      }
-    });
+    request =
+        _loadDetail(
+          challengeId: challengeId,
+          sort: sort,
+          viewer: viewer,
+          cacheKey: key,
+          generation: _detailGeneration(key),
+        ).whenComplete(() {
+          if (identical(_inFlightDetails[key], request)) {
+            _inFlightDetails.remove(key);
+          }
+        });
     _inFlightDetails[key] = request;
     return request;
   }
@@ -393,6 +426,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     required ChallengeSort sort,
     required String viewer,
     required String cacheKey,
+    required int generation,
   }) async {
     // Overlap block-list hydration with the Cloud Function callable to eliminate a sequential round-trip.
     final Future<({BlockedCreators? blocked, Object? error})> blockedFuture = _startBlockedCreatorsLoad();
@@ -409,6 +443,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     bool notModified = false;
     try {
       do {
+        if (_viewerUid != viewer) throw const ChallengeException(ChallengeError.signedOut);
         body = await _invoke('getWeeklyChallenge', <String, Object?>{
           'challengeId': challengeId,
           'sort': sort == ChallengeSort.top ? 'top' : 'new',
@@ -429,7 +464,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
         final ({BlockedCreators? blocked, Object? error}) blockedOutcome = await blockedFuture;
         final BlockedCreators? blocked = blockedOutcome.blocked;
         if (blocked is KnownBlockedCreators && _walls.blockedCreators == blocked && _viewerUid == viewer) {
-          return _filterDetail(priorDetail, blocked);
+          return filterDetail(priorDetail, blocked);
         }
       }
       rethrow;
@@ -439,11 +474,11 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
       final ({BlockedCreators? blocked, Object? error}) blockedOutcome = await blockedFuture;
       if (blockedOutcome.error != null) throw const ChallengeException(ChallengeError.unknown);
       final BlockedCreators blocked = blockedOutcome.blocked!;
-      if (_walls.blockedCreators != blocked) throw const ChallengeException(ChallengeError.unknown);
-      final ChallengeDetail filtered = _filterDetail(priorDetail, blocked);
-      if (blocked is KnownBlockedCreators && _viewerUid == viewer) {
+      _checkVisibility(viewer, blocked);
+      final ChallengeDetail filtered = filterDetail(priorDetail, blocked);
+      if (blocked is KnownBlockedCreators && _detailGeneration(cacheKey) == generation) {
         _detailCache[cacheKey] = _CachedEntry<ChallengeDetail>(
-          value: filtered,
+          value: priorDetail,
           blocked: blocked,
           cachedAt: _clock(),
           revision: responseRevision ?? priorRevision,
@@ -471,7 +506,10 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     };
     final Map<String, PrismWallpaper> wallsById = wallIds.isEmpty
         ? const <String, PrismWallpaper>{}
-        : await _fetchApprovedWallsCached(wallIds);
+        : await _fetchApprovedWallsCached(
+            wallIds,
+            revalidate: priorRevision != null && priorRevision != responseRevision,
+          );
     final List<ChallengeEntry> hydratedEntries = <ChallengeEntry>[
       for (final ChallengeEntry entry in rawEntries)
         if (_hydrateWithWall(entry, wallsById, blocked) case final ChallengeEntry hydrated) hydrated,
@@ -480,53 +518,67 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
       rawChallenge.winner == null ? null : _hydrateWithWall(rawChallenge.winner!, wallsById, blocked),
     );
     await admissionFuture;
-    if (_walls.blockedCreators != blocked) throw const ChallengeException(ChallengeError.unknown);
+    _checkVisibility(viewer, blocked);
     final ChallengeDetail detail = ChallengeDetail(
       challenge: challenge,
       entries: {for (final entry in hydratedEntries) entry.id: entry}.values.toList(growable: false),
       myEntryCount: (body['myEntryCount']! as num).toInt(),
       myAdmittedWallIds: admitted,
     );
-    if (blocked is KnownBlockedCreators && _viewerUid == viewer) {
+    final bool complete =
+        hydratedEntries.length == rawEntries.length && (rawChallenge.winner == null || challenge.winner != null);
+    final String? revision = complete && cursors.isEmpty ? responseRevision : null;
+    if (blocked is KnownBlockedCreators && _detailGeneration(cacheKey) == generation) {
       _detailCache[cacheKey] = _CachedEntry<ChallengeDetail>(
         value: detail,
         blocked: blocked,
         cachedAt: _clock(),
-        revision: responseRevision,
+        revision: revision,
       );
-      unawaited(_writeDiskDetail(cacheKey, detail, revision: responseRevision));
+      unawaited(_writeDiskDetail(cacheKey, detail, revision: revision));
     }
     return detail;
   }
 
   @override
   Future<({bool voted, int voteCount})> setVote(String challengeId, String entryId, {required bool vote}) async {
+    final String viewer = _viewerUid;
     final body = await _invoke('setChallengeVote', <String, Object?>{
       'challengeId': challengeId,
       'entryId': entryId,
       'vote': vote,
     });
-    _invalidateChallenge(challengeId);
+    _invalidateViewerDetail(viewer, challengeId);
     return (voted: body['voted']! as bool, voteCount: (body['voteCount']! as num).toInt());
   }
 
-  static List<WeeklyChallenge> _filterChallenges(List<WeeklyChallenge> list, BlockedCreators blocked) => list
-      .map((WeeklyChallenge c) {
-        final ChallengeEntry? winner = c.winner;
-        if (winner == null) return c;
-        if (BlockedCreatorsFilter.hidesCreatorUid(winner.creatorUid, blocked) ||
-            BlockedCreatorsFilter.hidesCreatorUid(winner.wall?.core.authorUid, blocked)) {
-          return c.withWinner(null);
-        }
-        return c;
-      })
-      .toList(growable: false);
+  void _checkVisibility(String viewer, BlockedCreators blocked) {
+    if (_viewerUid != viewer) throw const ChallengeException(ChallengeError.signedOut);
+    if (_walls.blockedCreators != blocked) throw const ChallengeException(ChallengeError.unknown);
+  }
 
-  static ChallengeDetail _filterDetail(ChallengeDetail detail, BlockedCreators blocked) {
-    final WeeklyChallenge challenge = _filterChallenges(<WeeklyChallenge>[detail.challenge], blocked).single;
+  static WeeklyChallenge filterChallenge(WeeklyChallenge challenge, BlockedCreators blocked) {
+    final ChallengeEntry? winner = challenge.winner;
+    if (winner == null) return challenge;
+    return blocked is UnknownBlockedCreators ||
+            BlockedCreatorsFilter.hidesCreatorUid(winner.creatorUid, blocked) ||
+            BlockedCreatorsFilter.hidesCreatorUid(winner.wall?.core.authorUid, blocked)
+        ? challenge.withWinner(null)
+        : challenge;
+  }
+
+  static List<WeeklyChallenge> filterChallenges(List<WeeklyChallenge> list, BlockedCreators blocked) =>
+      blocked is KnownBlockedCreators && blocked.uids.isEmpty
+      ? list
+      : list.map((challenge) => filterChallenge(challenge, blocked)).toList(growable: false);
+
+  static ChallengeDetail filterDetail(ChallengeDetail detail, BlockedCreators blocked) {
+    if (blocked is KnownBlockedCreators && blocked.uids.isEmpty) return detail;
+    final WeeklyChallenge challenge = filterChallenge(detail.challenge, blocked);
     final List<ChallengeEntry> entries = detail.entries
         .where(
           (ChallengeEntry entry) =>
+              blocked is KnownBlockedCreators &&
               !BlockedCreatorsFilter.hidesCreatorUid(entry.creatorUid, blocked) &&
               !BlockedCreatorsFilter.hidesCreatorUid(entry.wall?.core.authorUid, blocked),
         )

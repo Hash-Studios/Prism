@@ -35,6 +35,9 @@ class WallCommentsRepository {
   final FirestoreClient _client;
   final CommentCaller _call;
   final DurableJsonStore? _store;
+  final Map<String, int> _generations = <String, int>{};
+
+  int _generation(String wallId) => _generations[wallId] ?? 0;
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
       (await appFunctions
@@ -45,14 +48,15 @@ class WallCommentsRepository {
   Future<({List<WallComment> items, bool hasMore})?> readCachedFirstPage(String wallId) async {
     final DurableJsonStore? store = _store;
     if (store == null || wallId.trim().isEmpty) return null;
+    final int generation = _generation(wallId);
     try {
       final Map<String, Object?>? saved = await store.read('wall:$wallId');
+      if (generation != _generation(wallId)) return null;
       final Object? raw = saved?['items'];
       if (raw is! List) return null;
       final List<WallComment> items = <WallComment>[
         for (final Object? entry in raw)
-          if (entry is Map)
-            WallComment.fromMap(Map<String, dynamic>.from(entry), entry['id'] is String ? entry['id'] as String : ''),
+          if (entry is Map<String, Object?>) _decodeComment(entry),
       ];
       return (items: items, hasMore: saved?['hasMore'] == true);
     } on Object {
@@ -60,8 +64,14 @@ class WallCommentsRepository {
     }
   }
 
+  static WallComment _decodeComment(Map<String, Object?> data) {
+    final Object? id = data['id'];
+    return WallComment.fromMap(data, id is String ? id : '');
+  }
+
   /// Newest first. [after] is the last comment of the previous page.
   Future<({List<WallComment> items, bool hasMore})> fetchPage(String wallId, {WallComment? after}) async {
+    final int generation = _generation(wallId);
     try {
       final List<WallComment> items = await _client.query<WallComment>(
         FirestoreQuerySpec(
@@ -81,12 +91,14 @@ class WallCommentsRepository {
         WallComment.fromMap,
       );
       final ({List<WallComment> items, bool hasMore}) page = (items: items, hasMore: items.length == pageSize);
-      if (after == null) {
+      if (after == null && generation == _generation(wallId)) {
         unawaited(_saveFirstPage(wallId, page));
       }
       return page;
     } catch (error) {
-      if (after == null && _isTransient(error)) {
+      if (mapFirestoreError(error).code == 'permission-denied') {
+        _invalidateWallCache(wallId);
+      } else if (after == null && isTransientReadError(error)) {
         final ({List<WallComment> items, bool hasMore})? cached = await readCachedFirstPage(wallId);
         if (cached != null) return cached;
       }
@@ -104,12 +116,12 @@ class WallCommentsRepository {
     } catch (_) {
       throw const CommentRefusedException(CommentRefusal.failed);
     }
-    if (raw is! Map) throw const CommentRefusedException(CommentRefusal.failed);
+    if (raw is! Map<Object?, Object?>) throw const CommentRefusedException(CommentRefusal.failed);
     final Object? comment = raw['comment'];
-    if (raw['ok'] == true && comment is Map) {
-      final Map<String, dynamic> data = Map<String, dynamic>.from(comment);
+    if (raw['ok'] == true && comment is Map<Object?, Object?>) {
+      final Map<String, Object?> data = Map<String, Object?>.from(comment);
       _invalidateWallCache(wallId);
-      return WallComment.fromMap(data, data['id'] is String ? data['id'] as String : '');
+      return _decodeComment(data);
     }
     throw CommentRefusedException(CommentRefusal.fromWire(raw['reason']));
   }
@@ -127,6 +139,7 @@ class WallCommentsRepository {
   }
 
   void _invalidateWallCache(String wallId) {
+    _generations[wallId] = _generation(wallId) + 1;
     _client.invalidateQueryCache();
     final DurableJsonStore? store = _store;
     if (store != null && wallId.trim().isNotEmpty) {
@@ -156,7 +169,7 @@ class WallCommentsRepository {
     } on Object {}
   }
 
-  static bool _isTransient(Object error) =>
+  static bool isTransientReadError(Object error) =>
       error is TimeoutException ||
       const <String>{
         'unavailable',

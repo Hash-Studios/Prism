@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/generated/analytics_events.g.dart';
+import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/features/wall_requests/data/wall_requests_repository_impl.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:Prism/features/wall_requests/domain/repositories/wall_requests_repository.dart';
@@ -46,7 +49,34 @@ class WallRequestsState {
 /// The three tabs of the requests page. Votes change the row at once and go back when the server refuses them.
 @injectable
 class WallRequestsCubit extends Cubit<WallRequestsState> {
-  WallRequestsCubit(this._repository) : super(WallRequestsState.initial());
+  WallRequestsCubit(this._repository) : super(WallRequestsState.initial()) {
+    if (_repository case final WallRequestsRepositoryImpl repository) {
+      var scope = repository.cacheScope;
+      _blocks = repository.watchBlockedCreators()?.listen((_) {
+        final next = repository.cacheScope;
+        if (isClosed || scope == next) return;
+        scope = next;
+        if (state.tabs.values.any((tab) => tab is WallRequestsTabLoaded)) {
+          emit(
+            WallRequestsState(
+              tabs: {
+                for (final entry in state.tabs.entries)
+                  entry.key: entry.value is WallRequestsTabLoaded ? const WallRequestsTabFailed() : entry.value,
+              },
+            ),
+          );
+        }
+      });
+    }
+  }
+
+  StreamSubscription<BlockedCreators>? _blocks;
+
+  @override
+  Future<void> close() async {
+    await _blocks?.cancel();
+    return super.close();
+  }
 
   final WallRequestsRepository _repository;
   final Map<WallRequestTab, int> _loads = <WallRequestTab, int>{};
@@ -68,9 +98,10 @@ class WallRequestsCubit extends Cubit<WallRequestsState> {
     _loads[tab] = version;
     bool paintedCached = state.tab(tab) is WallRequestsTabLoaded;
     if (!paintedCached && _repository is WallRequestsRepositoryImpl) {
+      final scope = _repository.cacheScope;
       final List<WallRequest>? cached = await _repository.readCached(tab);
       if (isClosed || _loads[tab] != version) return;
-      if (cached != null) {
+      if (cached != null && _repository.cacheScope == scope) {
         paintedCached = true;
         _setTab(
           tab,
@@ -81,11 +112,17 @@ class WallRequestsCubit extends Cubit<WallRequestsState> {
       }
     }
     if (!paintedCached) _setTab(tab, const WallRequestsTabLoading());
+    final repository = _repository;
+    final scope = repository is WallRequestsRepositoryImpl ? repository.cacheScope : null;
     try {
       final List<WallRequest> requests = forceRefresh
           ? await _repository.list(tab, forceRefresh: true)
           : await _repository.list(tab);
       if (_loads[tab] == version) {
+        if (repository is WallRequestsRepositoryImpl && repository.cacheScope != scope) {
+          _setTab(tab, const WallRequestsTabFailed());
+          return;
+        }
         _setTab(
           tab,
           WallRequestsTabLoaded(

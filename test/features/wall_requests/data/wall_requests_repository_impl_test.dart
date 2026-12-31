@@ -1,11 +1,17 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/wall_requests/data/wall_requests_repository_impl.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../support/fake_user_block_repository.dart';
 
 Map<Object?, Object?> _requestMap({String id = 'r1', String text = 'Neon tokyo street'}) => <Object?, Object?>{
   'id': id,
@@ -294,6 +300,116 @@ void main() {
       expect((await offlineRepo.readCached(WallRequestTab.top))?.single.id, 'r1');
       expect((await offlineRepo.list(WallRequestTab.top)).single.id, 'r1');
     });
+
+    test('anonymous cached rows are unsafe after the viewer blocks someone or blocks are unknown', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-requests-blocks');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('requests', directory: dir);
+      final previous = app_state.prismUser;
+      addTearDown(() => app_state.prismUser = previous);
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'viewer'
+        ..loggedIn = true;
+      final blocks = FakeUserBlockRepository.pending()..completeInitial({});
+      getIt.registerSingleton<UserBlockRepository>(blocks);
+      addTearDown(() => getIt.unregister<UserBlockRepository>());
+      await store.write('tab:viewer|top', {
+        'requests': [_requestMap()],
+        'hash': 'old',
+      });
+      final repo = WallRequestsRepositoryImpl.withCaller(
+        (_, _) async => throw FirebaseFunctionsException(code: 'unavailable', message: 'offline'),
+        store: store,
+      );
+      expect(await repo.readCached(WallRequestTab.top), isNotNull);
+      blocks.completeInitial({'creator'});
+      expect(await repo.readCached(WallRequestTab.top), isNull);
+      await expectLater(repo.list(WallRequestTab.top), throwsA(isA<WallRequestException>()));
+      blocks.emitUnknown();
+      expect(await repo.readCached(WallRequestTab.top), isNull);
+      await expectLater(repo.list(WallRequestTab.top), throwsA(isA<WallRequestException>()));
+    });
+
+    test('a confirmed vote patches disk-only tabs and clears their validators', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-requests-tabs');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('requests', directory: dir);
+      getIt.registerSingleton<UserBlockRepository>(FakeUserBlockRepository.pending()..completeInitial({}));
+      addTearDown(() => getIt.unregister<UserBlockRepository>());
+      final previous = app_state.prismUser;
+      addTearDown(() => app_state.prismUser = previous);
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'viewer'
+        ..loggedIn = true;
+      final rows = <Object?>[
+        {..._requestMap(), 'voted': false},
+      ];
+      for (final tab in [WallRequestTab.top, WallRequestTab.newest]) {
+        await store.write('tab:viewer|${tab.wire}', {'requests': rows, 'hash': 'old'});
+      }
+      final repo = WallRequestsRepositoryImpl.withCaller((name, args) async {
+        if (name == 'setWallRequestVote') return {'voteCount': 8};
+        if (args['tab'] == 'top') return {'notModified': true, 'hash': 'old'};
+        expect(args.containsKey('ifHash'), isFalse);
+        throw FirebaseFunctionsException(code: 'unavailable', message: 'offline');
+      }, store: store);
+
+      await repo.list(WallRequestTab.top);
+      await repo.setVote('r1', vote: true);
+      expect((await repo.readCached(WallRequestTab.newest))?.single.voted, isTrue);
+      final offline = (await repo.list(WallRequestTab.newest)).single;
+      expect(offline.voted, isTrue);
+      expect(offline.voteCount, 8);
+    });
+
+    for (final mutation in ['vote', 'create', 'hide']) {
+      test('a late $mutation changes only the originating viewer cache', () async {
+        final dir = Directory.systemTemp.createTempSync('prism-requests-viewers');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        final store = DurableJsonStore('requests', directory: dir);
+        getIt.registerSingleton<UserBlockRepository>(FakeUserBlockRepository.pending()..completeInitial({}));
+        addTearDown(() => getIt.unregister<UserBlockRepository>());
+        final previous = app_state.prismUser;
+        addTearDown(() => app_state.prismUser = previous);
+        final viewer = app_constants.createGuestPrismUser()
+          ..id = 'viewer'
+          ..loggedIn = true;
+        final guest = app_constants.createGuestPrismUser();
+        app_state.prismUser = viewer;
+        final rows = <Object?>[
+          {..._requestMap(), 'voted': false},
+        ];
+        final result = Completer<Object?>();
+        final repo = WallRequestsRepositoryImpl.withCaller((name, _) async {
+          if (name == 'listWallRequests') return {'requests': rows};
+          return result.future;
+        }, store: store);
+
+        await repo.list(WallRequestTab.top);
+        final write = switch (mutation) {
+          'vote' => repo.setVote('r1', vote: true),
+          'create' => repo.create(text: 'Hello', tags: []),
+          _ => repo.setHidden('r1', hidden: true),
+        };
+        app_state.prismUser = guest;
+        await repo.list(WallRequestTab.top);
+        result.complete(switch (mutation) {
+          'vote' => {'voteCount': 8},
+          'create' => {'status': 'created', 'request': _requestMap()},
+          _ => null,
+        });
+        await write;
+
+        expect((await repo.readCached(WallRequestTab.top))?.single.voted, isFalse);
+        expect(await store.read('tab:|top'), isNotNull);
+        app_state.prismUser = viewer;
+        if (mutation == 'vote') {
+          expect((await repo.readCached(WallRequestTab.top))?.single.voteCount, 8);
+        } else {
+          expect(await repo.readCached(WallRequestTab.top), isNull);
+        }
+      });
+    }
 
     test('a list read from before create can neither fill the cache nor be joined after it', () async {
       final Completer<Object?> staleList = Completer<Object?>();

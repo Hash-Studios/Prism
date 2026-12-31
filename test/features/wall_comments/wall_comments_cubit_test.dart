@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/features/wall_comments/biz/wall_comments_cubit.dart';
 import 'package:Prism/features/wall_comments/data/wall_comments_repository.dart';
@@ -79,6 +80,48 @@ void main() {
       expect(cubit.state.comments, isEmpty);
     });
   });
+
+  test('a completed post stays visible while a delayed cached page and offline fetch finish', () async {
+    final cache = Completer<CommentPage?>();
+    final querying = Completer<void>();
+    final fetch = Completer<CommentPage>();
+    final repo = FakeWallCommentsRepository()
+      ..onReadCached = (() => cache.future)
+      ..onFetch = (_, _) {
+        querying.complete();
+        return fetch.future;
+      };
+    final cubit = _cubit(repo);
+    final load = cubit.load();
+    final send = cubit.send('Hello');
+    repo.adds.single.result.complete(commentFor('posted', uid: _me.uid));
+    expect(await send, isNull);
+
+    cache.complete(pageOf([commentFor('cached')]));
+    await querying.future;
+    expect(cubit.state.comments.map((c) => c.id), contains('posted'));
+    fetch.completeError(FirestoreError(code: 'unavailable', message: 'offline'));
+    await load;
+    expect(cubit.state.comments.map((c) => c.id), contains('posted'));
+  });
+
+  for (final paginating in [false, true]) {
+    test('permission denial clears cached server rows (paginating=$paginating)', () async {
+      final repo = FakeWallCommentsRepository()
+        ..onReadCached = (() async => pageOf(_twenty()))
+        ..onFetch = (_, after) async {
+          if (paginating && after == null) return pageOf(_twenty());
+          throw FirestoreError(code: 'permission-denied', message: 'wall no longer approved');
+        };
+      final cubit = _cubit(repo);
+      await cubit.load();
+      if (paginating) await cubit.loadMore();
+      expect(cubit.state.status, CommentsStatus.failed);
+      expect(cubit.state.comments, isEmpty);
+      expect(cubit.state.hasMore, isFalse);
+      expect(cubit.state.loadingMore, isFalse);
+    });
+  }
 
   test('an old next page cannot repopulate comments after a fresh empty load', () async {
     final Completer<({List<WallComment> items, bool hasMore})> next = Completer();

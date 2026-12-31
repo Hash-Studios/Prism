@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/wall_remix/data/wall_remix_repository.dart';
 import 'package:Prism/features/weekly_challenges/biz/challenge_admission_tracker.dart';
 import 'package:Prism/features/weekly_challenges/data/weekly_challenges_repository_impl.dart';
@@ -37,7 +41,7 @@ Map<String, Object?> challengeMap({Object? winner}) => {
   'noWinner': false,
 };
 void main() {
-  test('uses batched memoryFirst wall reads, drops missing and blocked entries and winners', () async {
+  test('uses batched server-only wall reads, drops missing and blocked entries and winners', () async {
     final blocks = FakeUserBlockRepository.pending()..completeInitial({'blocked'});
     final firestore = FakeFirestoreClient(
       onQuery: (spec) {
@@ -83,7 +87,7 @@ void main() {
     expect(calls, ['getWeeklyChallenge']);
     expect(firestore.querySpecs, hasLength(1));
     expect(firestore.querySpecs.single.filters.first.op, FirestoreFilterOp.whereIn);
-    expect(firestore.querySpecs.every((spec) => spec.cachePolicy == FirestoreCachePolicy.memoryFirst), isTrue);
+    expect(firestore.querySpecs.every((spec) => spec.cachePolicy == FirestoreCachePolicy.serverOnly), isTrue);
     expect(firestore.querySpecs.every((spec) => spec.sourceTag.isNotEmpty), isTrue);
   });
   test('unknown block state hides entries and winners until the block list loads', () async {
@@ -374,6 +378,130 @@ void main() {
     final ChallengeDetail offline = await restarted.get('2026-10-26', ChallengeSort.top);
     expect(offline.entries.single.id, 'w1');
   });
+  for (final history in [false, true]) {
+    test('a disk read cannot paint entries after the block list changes (history=$history)', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-challenges-block-race');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final reading = Completer<void>();
+      final unblockRead = Completer<void>();
+      final store = DurableJsonStore(
+        'challenges',
+        directory: dir,
+        beforeReadContents: (_) {
+          reading.complete();
+          return unblockRead.future;
+        },
+      );
+      final key = history ? 'list:|past' : 'detail:|2026-10-26|top';
+      await store.write(key, {
+        'challenges': [challengeMap(winner: row('wall'))],
+        'challenge': challengeMap(winner: row('wall')),
+        'entries': [row('wall')],
+      });
+      final blocks = FakeUserBlockRepository.pending()..completeInitial({});
+      final repo = WeeklyChallengesRepositoryImpl.withCaller(
+        WallRemixRepository(FakeFirestoreClient(), blocks),
+        ChallengeAdmissionTracker(InMemoryLocalStore()),
+        (_, _) async => throw StateError('cache only'),
+        store: store,
+      );
+      final read = history ? repo.readCachedList(past: true) : repo.readCachedDetail('2026-10-26', ChallengeSort.top);
+      await reading.future;
+      blocks.completeInitial({'creator'});
+      unblockRead.complete();
+      expect(await read, isNull);
+    });
+
+    test('offline wall hydration cannot save a partial snapshot (history=$history)', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-challenges-hydration');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('challenges', directory: dir);
+      final blocks = FakeUserBlockRepository.pending()..completeInitial({});
+      bool offline = true;
+      final fs = FakeFirestoreClient(
+        onQuery: (spec) {
+          if (offline) {
+            if (spec.cachePolicy == FirestoreCachePolicy.serverOnly) {
+              throw FirestoreError(code: 'unavailable', message: 'lost connection after callable');
+            }
+            return [];
+          }
+          return [
+            (id: 'wall', data: {'id': 'logical-wall', 'creatorUid': 'creator', 'review': true}),
+          ];
+        },
+      );
+      final repo = WeeklyChallengesRepositoryImpl.withCaller(
+        WallRemixRepository(fs, blocks),
+        ChallengeAdmissionTracker(InMemoryLocalStore()),
+        (_, args) async => args['ifRevision'] == 'rev-1'
+            ? {'notModified': true, 'revision': 'rev-1'}
+            : {
+                'challenges': [challengeMap(winner: row('wall'))],
+                'challenge': challengeMap(winner: row('wall')),
+                'entries': [row('wall')],
+                'myEntryCount': 0,
+                'revision': 'rev-1',
+              },
+        store: store,
+        firestoreClient: fs,
+      );
+      if (history) {
+        await expectLater(repo.list(past: true), throwsA(isA<FirestoreError>()));
+        expect(await repo.readCachedList(past: true), isNull);
+        offline = false;
+        expect((await repo.list(past: true)).single.winner?.wallId, 'wall');
+      } else {
+        await expectLater(repo.get('2026-10-26', ChallengeSort.top), throwsA(isA<FirestoreError>()));
+        expect(await repo.readCachedDetail('2026-10-26', ChallengeSort.top), isNull);
+        offline = false;
+        expect((await repo.get('2026-10-26', ChallengeSort.top)).entries.single.wallId, 'wall');
+      }
+    });
+  }
+
+  test('late vote invalidates only the originating viewer and fences stale detail writes', () async {
+    final dir = Directory.systemTemp.createTempSync('prism-challenges-vote');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = DurableJsonStore('challenges', directory: dir);
+    final previous = app_state.prismUser;
+    addTearDown(() => app_state.prismUser = previous);
+    final viewer = app_constants.createGuestPrismUser()
+      ..id = 'viewer'
+      ..loggedIn = true;
+    final guest = app_constants.createGuestPrismUser();
+    app_state.prismUser = viewer;
+    final cached = {'challenge': challengeMap(), 'entries': <Object?>[], 'myEntryCount': 0};
+    await store.write('detail:viewer|2026-10-26|top', cached);
+    await store.write('detail:|2026-10-26|top', cached);
+    final blocks = FakeUserBlockRepository.pending()..completeInitial({});
+    final stale = Completer<Object?>();
+    final querying = Completer<void>();
+    final voteResponse = Completer<Object?>();
+    final repo = WeeklyChallengesRepositoryImpl.withCaller(
+      WallRemixRepository(FakeFirestoreClient(), blocks),
+      ChallengeAdmissionTracker(InMemoryLocalStore()),
+      (name, args) {
+        if (name == 'setChallengeVote') return voteResponse.future;
+        querying.complete();
+        return stale.future;
+      },
+      store: store,
+    );
+    final oldRead = repo.get('2026-10-26', ChallengeSort.top);
+    await querying.future;
+    final voting = repo.setVote('2026-10-26', 'entry', vote: true);
+    app_state.prismUser = guest;
+    voteResponse.complete({'voted': true, 'voteCount': 3});
+    await voting;
+    expect(await repo.readCachedDetail('2026-10-26', ChallengeSort.top), isNotNull);
+    app_state.prismUser = viewer;
+    expect(await repo.readCachedDetail('2026-10-26', ChallengeSort.top), isNull);
+    stale.complete(cached);
+    await oldRead;
+    expect(await repo.readCachedDetail('2026-10-26', ChallengeSort.top), isNull);
+  });
+
   test('an entry submission drops the cached detail of that challenge', () async {
     final blocks = FakeUserBlockRepository.pending()..completeInitial({});
     final tracker = ChallengeAdmissionTracker(InMemoryLocalStore());
