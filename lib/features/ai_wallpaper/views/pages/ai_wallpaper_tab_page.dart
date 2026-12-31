@@ -2391,7 +2391,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
                                 ),
                                 child: Row(
                                   children: <Widget>[
-                                    const Icon(Icons.schedule_rounded, size: 20, color: PrismColors.warning),
+                                    const Icon(PrismIcons.schedule, size: 20, color: PrismColors.warning),
                                     const SizedBox(width: PrismSpace.sm),
                                     Expanded(
                                       child: Column(
