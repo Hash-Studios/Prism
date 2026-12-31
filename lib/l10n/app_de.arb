@@ -13244,10 +13244,10 @@
   "promoAdminTypePro": "Pro-Tage",
   "promoAdminAmount": "Betrag",
   "@promoAdminAmount": {
-    "description": "Field: coins (1 to 1000) or Pro days (1 to 90)."
+    "description": "Field: coins (1 to 1000) or Pro days (1 to 366)."
   },
   "promoAdminAmountHelpCoins": "1 bis 1.000 Münzen",
-  "promoAdminAmountHelpPro": "1 bis 90 Tage. Nur Android.",
+  "promoAdminAmountHelpPro": "1 bis 366 Tage. Nur Android.",
   "promoAdminMaxRedemptions": "Max. Einlösungen",
   "promoAdminExpiresInDays": "Läuft ab in (Tagen)",
   "promoAdminMinAccountAge": "Mindestalter des Kontos (Tage)",

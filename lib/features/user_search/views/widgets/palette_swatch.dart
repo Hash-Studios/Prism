@@ -3,6 +3,7 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// A round swatch for one [PrismPaletteColor]. A selected swatch gets a ring in the accent colour.
 class PaletteSwatch extends StatelessWidget {
@@ -50,7 +51,7 @@ class PaletteSwatch extends StatelessWidget {
                 ),
                 child: selected
                     ? Icon(
-                        Icons.check_rounded,
+                        PrismIcons.check,
                         size: 20,
                         color: color.color.computeLuminance() > 0.5 ? Colors.black : Colors.white,
                       )

@@ -36,7 +36,7 @@ class AiRemixChip extends StatelessWidget {
                   child: seed.thumbnailUrl.isEmpty
                       ? ColoredBox(
                           color: cs.surfaceContainerHighest,
-                          child: Icon(Icons.image_rounded, size: 18, color: cs.onSurface.withValues(alpha: 0.3)),
+                          child: Icon(PrismIcons.image, size: 18, color: cs.onSurface.withValues(alpha: 0.3)),
                         )
                       : AiDecodedImage(url: seed.thumbnailUrl, logicalWidth: 32, logicalHeight: 32),
                 ),
@@ -51,8 +51,9 @@ class AiRemixChip extends StatelessWidget {
                 ),
               ),
               PrismIconButton(
-                icon: Icons.close_rounded,
+                icon: PrismIcons.close,
                 tooltip: l10n.wallRemixDropLinkTooltip,
+                filled: false,
                 iconSize: 18,
                 onPressed: onDrop == null
                     ? null

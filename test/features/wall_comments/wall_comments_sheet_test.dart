@@ -5,7 +5,6 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
-import 'package:Prism/core/widgets/prism_sheet/device_corner_radius.dart';
 import 'package:Prism/features/favourite_walls/biz/favourite_counts_cubit.dart';
 import 'package:Prism/features/wall_comments/biz/wall_comments_cubit.dart';
 import 'package:Prism/features/wall_comments/data/wall_comments_repository.dart';
@@ -89,7 +88,6 @@ void main() {
   });
 
   setUp(() {
-    PrismDeviceCornerRadius.setValueForTesting(48);
     AnalyticsRuntime.instance = FakeAppAnalytics();
     app_state.prismUser = profileUser(id: 'me');
     getIt.registerSingleton<FavouriteCountsCubit>(

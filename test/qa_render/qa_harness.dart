@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../support/app_fonts.dart';
 import '../support/coins_test_backend.dart';
 import 'qa_images.dart';
 
@@ -59,13 +60,7 @@ void resetUser() {
 }
 
 Future<void> loadFonts() async {
-  await (FontLoader('Proxima Nova')
-        ..addFont(rootBundle.load('assets/fonts/ProximaNova-Regular.otf'))
-        ..addFont(rootBundle.load('assets/fonts/Proxima Nova Bold.otf'))
-        ..addFont(rootBundle.load('assets/fonts/Proxima Nova Extrabold.otf')))
-      .load();
-  await (FontLoader('Fraunces')..addFont(rootBundle.load('assets/fonts/Fraunces-Variable.ttf'))).load();
-  await (FontLoader('JamIcons')..addFont(rootBundle.load('assets/fonts/JamIcons.ttf'))).load();
+  await loadAppFontsForTest();
   final String flutterRoot =
       Platform.environment['FLUTTER_ROOT'] ?? '${Platform.environment['HOME']}/fvm/versions/3.47.8';
   final Uint8List materialIcons = File(

@@ -118,7 +118,7 @@ class WallpaperDetailHero extends StatelessWidget {
           animation: animation,
           child: picture(),
           builder: (_, child) => ClipRRect(
-            borderRadius: BorderRadius.circular(lerpDouble(PrismRadius.sm, radius, animation.value)!),
+            borderRadius: BorderRadius.circular(lerpDouble(PrismRadius.tile, radius, animation.value)!),
             child: child,
           ),
         );
@@ -406,7 +406,7 @@ class _DetailTransition extends AnimatedWidget {
         ClipRRect(
           clipper: zoom == null
               ? null
-              : _WindowClipper(RRect.fromRectAndRadius(window!, Radius.circular(lerpDouble(PrismRadius.sm, 0, t)!))),
+              : _WindowClipper(RRect.fromRectAndRadius(window!, Radius.circular(lerpDouble(PrismRadius.tile, 0, t)!))),
           clipBehavior: zoom == null ? Clip.none : Clip.antiAlias,
           child: Transform.translate(
             offset: zoom == null ? Offset.zero : card!.topLeft - zoom.target.topLeft * scale,

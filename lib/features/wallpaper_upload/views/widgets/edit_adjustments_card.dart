@@ -1,12 +1,9 @@
 import 'package:Prism/core/haptics/prism_haptics.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_card.dart';
-import 'package:Prism/core/widgets/prism/prism_chip.dart';
-import 'package:Prism/core/widgets/prism/prism_slider.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// The crop shapes the editor offers. [ratio] is width over height.
 enum EditCropRatio {
@@ -69,15 +66,16 @@ class EditAdjustmentsCard extends StatelessWidget {
           const SizedBox(height: PrismSpace.xs),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
+            spacing: PrismSpace.xs,
             children: <Widget>[
-              PrismIconButton(icon: Icons.flip_rounded, tooltip: context.l10n.wallpaperUploadFlip, onPressed: onFlip),
+              PrismIconButton(icon: PrismIcons.flip, tooltip: context.l10n.wallpaperUploadFlip, onPressed: onFlip),
               PrismIconButton(
-                icon: Icons.rotate_left_rounded,
+                icon: PrismIcons.rotateLeft,
                 tooltip: context.l10n.wallpaperUploadRotateLeft,
                 onPressed: () => onRotate(false),
               ),
               PrismIconButton(
-                icon: Icons.rotate_right_rounded,
+                icon: PrismIcons.rotateRight,
                 tooltip: context.l10n.wallpaperUploadRotateRight,
                 onPressed: () => onRotate(true),
               ),

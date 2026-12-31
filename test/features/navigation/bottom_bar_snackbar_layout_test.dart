@@ -9,8 +9,9 @@ import 'package:Prism/theme/theme.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/app_fonts.dart';
 
 class _FakeTabsRouter extends ChangeNotifier implements TabsRouter {
   @override
@@ -37,11 +38,7 @@ void main() {
   late _FakeTabsRouter tabs;
   late BuildContext tabContext;
 
-  setUpAll(() async {
-    for (final asset in <String>['assets/fonts/ProximaNova-Regular.otf', 'assets/fonts/Proxima Nova Bold.otf']) {
-      await (FontLoader('Proxima Nova')..addFont(rootBundle.load(asset))).load();
-    }
-  });
+  setUpAll(loadAppFontsForTest);
 
   setUp(() {
     messenger = GlobalKey<ScaffoldMessengerState>();
@@ -207,19 +204,11 @@ void main() {
     expect(find.ancestor(of: fade, matching: find.byType(IgnorePointer)), findsWidgets);
   });
 
-  testWidgets('the pill and the create button are glass that share one backdrop read', (tester) async {
+  testWidgets('the pill and the create button are solid with no backdrop blur', (tester) async {
     await pumpBar(tester);
-    final List<RenderBackdropFilter> glass = tester
-        .renderObjectList<RenderBackdropFilter>(
-          find.descendant(
-            of: find.byWidgetPredicate((widget) => widget is PrismBottomNav || widget is PrismFab),
-            matching: find.byType(BackdropFilter),
-          ),
-        )
-        .toList();
-    expect(glass, hasLength(2));
-    expect(glass.first.backdropKey, isNotNull);
-    expect(glass.last.backdropKey, same(glass.first.backdropKey));
+    final Finder barControls = find.byWidgetPredicate((widget) => widget is PrismBottomNav || widget is PrismFab);
+    expect(find.descendant(of: barControls, matching: find.byType(BackdropFilter)), findsNothing);
+    expect(find.descendant(of: barControls, matching: find.byType(BackdropGroup)), findsNothing);
   });
 
   testWidgets('a hidden pill leaves feedback above the scroll-to-top action', (tester) async {

@@ -29,8 +29,6 @@ import 'package:Prism/core/widgets/menu_button/edit_button.dart';
 import 'package:Prism/core/widgets/menu_button/fav_wallpaper_button.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
 import 'package:Prism/core/widgets/menu_button/share_button.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_chip.dart';
 import 'package:Prism/features/ads/views/widgets/download_button.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
@@ -60,6 +58,7 @@ import 'package:Prism/features/wallpaper_detail/views/widgets/wallpaper_action_b
 import 'package:Prism/features/watch_set/views/watch_set_row.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/theme/app_tokens.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
@@ -70,6 +69,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../../../features/live_wallpaper/fake_live_wallpaper_repository.dart';
 import '../../../../support/coins_test_backend.dart';
@@ -643,7 +643,9 @@ void main() {
     verify(() => bloc.add(const SelectAccentColor(color: Colors.teal))).called(1);
   }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
 
-  testWidgets('every button in the bar shrinks to 0.96 under the finger, not twice over', (tester) async {
+  testWidgets('every button in the bar shrinks to PrismLook.pressScale under the finger, not twice over', (
+    tester,
+  ) async {
     await pumpDetail(
       tester,
       WallpaperDetailLoaded(
@@ -671,7 +673,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      expect(shown / width, closeTo(0.96, 0.002), reason: button.key);
+      expect(shown / width, closeTo(PrismLook.pressScale, 0.002), reason: button.key);
     }
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
@@ -1847,7 +1849,7 @@ void main() {
 
     expect(tester.getRect(find.byType(SetWallpaperButton)).right, width - 16);
     final Finder toggle = find
-        .descendant(of: find.widgetWithIcon(IconButton, Icons.expand_more_rounded), matching: find.byType(Material))
+        .descendant(of: find.widgetWithIcon(IconButton, PrismIcons.expandMore), matching: find.byType(Material))
         .first;
     expect(tester.getRect(toggle).right, width - 16);
   });

@@ -4,7 +4,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/followed_topics/data/followed_topics_store.dart';
@@ -46,7 +45,7 @@ class _SettingsRowState extends State<_SettingsRow> {
     return ListenableBuilder(
       listenable: _store,
       builder: (context, _) => PrismRow(
-        icon: Icons.interests_rounded,
+        icon: PrismIcons.interests,
         title: context.l10n.followedTopicsTitle,
         subtitle: context.l10n.followedTopicsCount(_store.topics.length),
         onTap: () {

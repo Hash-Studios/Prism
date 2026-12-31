@@ -12,11 +12,11 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../support/app_fonts.dart';
 import '../../support/fake_app_analytics.dart';
 
 class _MockStatsBloc extends MockBloc<CreatorStatsEvent, CreatorStatsState> implements CreatorStatsBloc {}
@@ -25,12 +25,6 @@ class _OffFund implements CreatorFundRepository {
   @override
   Future<CreatorFundStatus> load() async => const CreatorFundOff(week: '2026-W46');
 }
-
-const Map<String, List<String>> _fonts = <String, List<String>>{
-  'Proxima Nova': <String>['assets/fonts/ProximaNova-Regular.otf', 'assets/fonts/Proxima Nova Bold.otf'],
-  'Fraunces': <String>['assets/fonts/Fraunces-Variable.ttf'],
-  'MaterialIcons': <String>['fonts/MaterialIcons-Regular.otf'],
-};
 
 /// Goldens are drawn on Linux, the CI host. Font rendering differs on macOS, so they are skipped there.
 final bool _linuxOnly = !Platform.isLinux;
@@ -96,15 +90,7 @@ CreatorStats _stats({bool zero = false}) {
 }
 
 void main() {
-  setUpAll(() async {
-    for (final font in _fonts.entries) {
-      final loader = FontLoader(font.key);
-      for (final asset in font.value) {
-        loader.addFont(rootBundle.load(asset));
-      }
-      await loader.load();
-    }
-  });
+  setUpAll(loadAppFontsForTest);
   setUp(() => AnalyticsRuntime.instance = FakeAppAnalytics());
   tearDown(AnalyticsRuntime.reset);
 

@@ -65,7 +65,7 @@ Future<FolderEntity?> pickFolder(BuildContext context, String? current) async {
                   title: folder.name,
                   subtitle: l10n.foldersItemCount(folder.itemCount),
                   showChevron: false,
-                  trailing: folder.id == current ? const Icon(Icons.check_rounded, size: 20) : null,
+                  trailing: folder.id == current ? const Icon(PrismIcons.check, size: 20) : null,
                   onTap: () => Navigator.of(sheetContext).pop(folder),
                 ),
             ],

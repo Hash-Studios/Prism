@@ -123,7 +123,7 @@ void main() {
     expect(find.text('Always in the bar'), findsOneWidget);
     // Home has a lock, not a dead switch.
     expect(
-      find.descendant(of: find.byType(ReorderableListView), matching: find.byIcon(Icons.lock_rounded)),
+      find.descendant(of: find.byType(ReorderableListView), matching: find.byIcon(PrismIcons.lock)),
       findsOneWidget,
     );
     expect(tester.widget<Switch>(_switchFor('Search')).onChanged, isNotNull);

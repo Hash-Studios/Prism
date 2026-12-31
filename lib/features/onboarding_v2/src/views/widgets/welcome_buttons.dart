@@ -1,9 +1,9 @@
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/widgets/animated/press_scale.dart';
-import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// How an [WelcomePrimaryButton] sits on the welcome art.
 enum WelcomeButtonStyle {

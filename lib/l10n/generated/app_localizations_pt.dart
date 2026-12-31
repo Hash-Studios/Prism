@@ -14294,7 +14294,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get promoAdminAmountHelpCoins => 'De 1 a 1.000 moedas';
 
   @override
-  String get promoAdminAmountHelpPro => 'De 1 a 90 dias. Só Android.';
+  String get promoAdminAmountHelpPro => 'De 1 a 366 dias. Só Android.';
 
   @override
   String get promoAdminMaxRedemptions => 'Resgates máximos';
@@ -31468,7 +31468,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get promoAdminAmountHelpCoins => 'De 1 a 1.000 moedas';
 
   @override
-  String get promoAdminAmountHelpPro => 'De 1 a 90 dias. Só Android.';
+  String get promoAdminAmountHelpPro => 'De 1 a 366 dias. Só Android.';
 
   @override
   String get promoAdminMaxRedemptions => 'Resgates máximos';

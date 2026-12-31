@@ -1,12 +1,12 @@
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/widgets/glint/glint_state.dart';
 import 'package:Prism/core/widgets/home/wallpapers/loading.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/features/public_profile/biz/bloc/public_profile_bloc.j.dart';
 import 'package:Prism/features/public_profile/views/widgets/user_profile_grid.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Starts loading the wallpapers of [userId] and shows a skeleton, then the grid. It is a sliver.
 class UserProfileLoader extends StatefulWidget {

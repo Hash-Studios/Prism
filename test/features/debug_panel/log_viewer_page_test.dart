@@ -44,7 +44,7 @@ void main() {
           .color!;
 
       for (final String level in <String>['DBG', 'INF', 'WRN', 'ERR']) {
-        expect(labelOf(level), theme.colorScheme.surface, reason: level);
+        expect(labelOf(level), theme.colorScheme.onPrimaryContainer, reason: level);
         expect(contrastRatio(labelOf(level), fillOf(level)), greaterThanOrEqualTo(4.5), reason: level);
       }
 
@@ -55,7 +55,7 @@ void main() {
 
       expect(labelOf('ERR'), theme.colorScheme.onSurface);
       expect(contrastRatio(labelOf('ERR'), fillOf('ERR')), greaterThanOrEqualTo(4.5));
-      expect(labelOf('WRN'), theme.colorScheme.surface);
+      expect(labelOf('WRN'), theme.colorScheme.onPrimaryContainer);
     });
   }
 }

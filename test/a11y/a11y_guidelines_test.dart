@@ -1,7 +1,7 @@
-import 'package:Prism/core/widgets/prism/prism_chip.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../support/a11y_guidelines.dart';
 

@@ -4,7 +4,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/content_report/content_report_sheet.dart';
 import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
@@ -122,30 +121,10 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
-    final ColorScheme cs = Theme.of(context).colorScheme;
-    final TextStyle label = PrismTextStyles.rowTitle(context).copyWith(fontSize: 15);
     final bool isAdmin = app_state.isAdminUser();
-    final Widget tabBar = TabBar(
+    final Widget tabBar = PrismTabBar(
       controller: _tabs,
-      isScrollable: true,
-      tabAlignment: TabAlignment.start,
-      padding: const EdgeInsets.symmetric(horizontal: PrismSpace.xs),
-      labelPadding: const EdgeInsets.symmetric(horizontal: PrismSpace.sm),
-      labelColor: cs.primary,
-      unselectedLabelColor: cs.onSurfaceVariant,
-      labelStyle: label,
-      unselectedLabelStyle: label,
-      indicator: UnderlineTabIndicator(
-        borderSide: BorderSide(color: cs.primary, width: 3),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(3)),
-      ),
-      indicatorSize: TabBarIndicatorSize.label,
-      dividerColor: Colors.transparent,
-      tabs: <Widget>[
-        Tab(text: l10n.wallRequestsTabTop),
-        Tab(text: l10n.wallRequestsTabNew),
-        Tab(text: l10n.wallRequestsTabFilled),
-      ],
+      tabs: <Widget>[Text(l10n.wallRequestsTabTop), Text(l10n.wallRequestsTabNew), Text(l10n.wallRequestsTabFilled)],
     );
     final Widget tabView = TabBarView(
       controller: _tabs,
@@ -190,7 +169,7 @@ class _WallRequestsViewState extends State<_WallRequestsView> with SingleTickerP
                 ? null
                 : PrismButton(
                     label: l10n.wallRequestsAsk,
-                    icon: Icons.add_rounded,
+                    icon: PrismIcons.add,
                     expand: true,
                     onPressed: () => unawaited(_ask()),
                   ),
@@ -342,7 +321,7 @@ class _TabBody extends StatelessWidget {
                         const SizedBox(height: PrismSpace.sm),
                         PrismButton(
                           label: l10n.wallRequestsAsk,
-                          icon: Icons.add_rounded,
+                          icon: PrismIcons.add,
                           size: PrismButtonSize.compact,
                           onPressed: onAsk,
                         ),

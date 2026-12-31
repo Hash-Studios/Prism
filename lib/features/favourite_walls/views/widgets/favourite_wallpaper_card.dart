@@ -17,6 +17,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:prism_design/prism_design.dart';
 
 class FavouriteWallpaperCard extends StatelessWidget {
   const FavouriteWallpaperCard({
@@ -117,7 +118,7 @@ class _FavouriteWallpaperFooterState extends State<FavouriteWallpaperFooter> {
   Widget _row(bool saved) => WallpaperStatsRow(
     favouriteActionLabel: saved ? context.l10n.wallpaperUnfavourite : context.l10n.wallpaperFavourite,
     favouriteSaved: saved,
-    favouriteIcon: saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+    favouriteIcon: saved ? PrismIcons.favoriteFilled : PrismIcons.favorite,
     onFavouriteTap: () => unawaited(_toggle(saved)),
   );
 }

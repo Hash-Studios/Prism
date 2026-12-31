@@ -2,12 +2,12 @@ import 'dart:math' as math;
 
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/glint/glint.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism_sheet/prism_sheet_route.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:prism_design/prism_design.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
 
 /// A text action in the header's trailing slot, opposite the close button. Use it for an action that does not commit
@@ -88,9 +88,15 @@ class PrismSheetBody extends StatelessWidget {
       ],
     ];
     final bool hasHead = head.isNotEmpty;
+    // The sheet reaches the bottom edge, so its last part clears the home indicator or the navigation bar. While the
+    // keyboard is up, the sheet sits on the keyboard instead.
+    final double safe = math.max(0, MediaQuery.viewPaddingOf(context).bottom - MediaQuery.viewInsetsOf(context).bottom);
     // In a short window with the keyboard up, pinned actions would leave no room for the body. There they scroll
-    // with it instead.
-    final double room = MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom;
+    // with it instead. SheetViewport consumes viewInsets into its viewportPadding, so read its layout spec when present.
+    final double room = context.findAncestorWidgetOfExactType<SheetMediaQuery>() != null
+        ? SheetMediaQuery.layoutSpecOf(context).viewportSize.height -
+              SheetMediaQuery.layoutSpecOf(context).viewportPadding.bottom
+        : MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom;
     final bool pinActions = childScrolls || room >= _minRoomToPinActions;
     final Widget? actionStack = actions.isEmpty
         ? null
@@ -104,6 +110,7 @@ class PrismSheetBody extends StatelessWidget {
               ],
             ],
           );
+    final Widget scrollChild = child ?? const SizedBox.shrink();
     final Widget body = childScrolls
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -113,11 +120,19 @@ class PrismSheetBody extends StatelessWidget {
                   padding: PrismBottomSheet.bodyPadding.copyWith(bottom: PrismSpace.md),
                   child: Column(crossAxisAlignment: align, children: head),
                 ),
-              Expanded(child: child ?? const SizedBox.shrink()),
+              Expanded(
+                child: actionStack == null && safe > 0
+                    ? Padding(
+                        padding: EdgeInsets.only(bottom: safe),
+                        child: MediaQuery.removePadding(context: context, removeBottom: true, child: scrollChild),
+                      )
+                    : scrollChild,
+              ),
             ],
           )
         : SingleChildScrollView(
-            padding: PrismBottomSheet.bodyPadding,
+            padding:
+                PrismBottomSheet.bodyPadding + EdgeInsets.only(bottom: pinActions && actionStack != null ? 0 : safe),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -142,7 +157,10 @@ class PrismSheetBody extends StatelessWidget {
           ? null
           : Material(
               type: MaterialType.transparency,
-              child: Padding(padding: PrismBottomSheet.actionsPadding, child: actionStack),
+              child: Padding(
+                padding: PrismBottomSheet.actionsPadding + EdgeInsets.only(bottom: safe),
+                child: actionStack,
+              ),
             ),
       body: Material(type: MaterialType.transparency, child: body),
     );
@@ -172,9 +190,8 @@ class _PrismSheetHeader extends StatelessWidget {
         ? Semantics(
             sortKey: const OrdinalSortKey(0),
             child: PrismIconButton(
-              icon: Icons.close_rounded,
+              icon: PrismIcons.close,
               tooltip: context.l10n.actionClose,
-              filled: true,
               size: PrismBottomSheet.closeButtonSize,
               iconSize: 20,
               onPressed: () {

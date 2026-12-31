@@ -1,5 +1,5 @@
-import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -17,6 +17,7 @@ import 'package:Prism/features/personalized_feed/views/widgets/feed_wall_tile.da
 import 'package:Prism/features/personalized_feed/views/widgets/paged_chip_sliver.dart';
 import 'package:Prism/features/prism_feed/biz/bloc/paged_feed_bloc.j.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/theme/app_tokens.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -128,7 +129,7 @@ void main() {
     expect(tiles[2].left - tiles[1].right, closeTo(8, 0.01));
     expect(tiles[3].top - tiles[0].bottom, closeTo(8, 0.01));
     for (final Element tile in find.byType(PrismWallTile).evaluate()) {
-      expect((tile.widget as PrismWallTile).borderRadius, BorderRadius.circular(12));
+      expect((tile.widget as PrismWallTile).borderRadius, BorderRadius.circular(PrismRadius.tile));
     }
   });
 

@@ -1,9 +1,9 @@
 import 'package:Prism/core/widgets/home/wallpapers/see_more_button.dart';
-import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   Future<void> pumpButton(WidgetTester tester, VoidCallback func, {bool isDark = false, bool loading = false}) {

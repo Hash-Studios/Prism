@@ -1,8 +1,8 @@
-import 'package:Prism/core/widgets/prism/prism_max_width.dart';
 import 'package:Prism/core/widgets/prism/prism_page.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 Future<Rect> _boxRect(WidgetTester tester, double width) async {
   tester.view.physicalSize = Size(width, 900);

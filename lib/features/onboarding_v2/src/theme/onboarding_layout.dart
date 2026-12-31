@@ -8,7 +8,7 @@ class OnboardingLayout {
   static const double maxContentWidth = 480;
 
   /// Below this frame height at 1x text the fixed layout would overlap, so the page scrolls instead.
-  static const double minFrameHeight = 760;
+  static const double minFrameHeight = 700;
 
   /// The layout is built and checked up to this text scale; larger system scales are held here.
   static const double maxTextScale = 1.3;
@@ -44,8 +44,6 @@ class OnboardingLayout {
   static const double creatorsY = 163;
   static const double creatorHeight = 164;
   static const double creatorGap = 12;
-
-  static const double helperY = 811;
 
   static const double progressDotSize = 8;
   static const double progressActiveWidth = 24;

@@ -193,7 +193,7 @@ void main() {
       await tester.pump();
 
       expect(rowGap(), moreOrLessEquals(bare, epsilon: 0.01));
-      final Finder heart = find.byIcon(Icons.favorite_border_rounded);
+      final Finder heart = find.byIcon(PrismIcons.favorite);
       expect(find.descendant(of: find.byKey(const ValueKey<String>('A')), matching: heart), findsOneWidget);
       expect(heart, findsOneWidget);
       // The heart sits on the image's bottom-start corner.
@@ -226,7 +226,7 @@ void main() {
       expect(find.byKey(const ValueKey('owned')), findsOneWidget);
       expect(find.text('Owned'), findsOneWidget);
       expect(find.byKey(const ValueKey('locked')), findsNWidgets(3));
-      expect(find.byIcon(Icons.lock_rounded), findsNWidgets(3));
+      expect(find.byIcon(PrismIcons.lock), findsNWidgets(3));
       expect(find.text('30'), findsNWidgets(3));
       expect(find.byType(DropTileBadge), findsNWidgets(4));
     });
@@ -455,7 +455,7 @@ void main() {
       );
       await tester.pumpWidget(tile(unlocked: false));
       expect(find.byKey(const ValueKey('locked')), findsOneWidget);
-      expect(find.byIcon(Icons.lock_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.lock), findsOneWidget);
       expect(find.text('30'), findsOneWidget);
       expect(find.text('Owned'), findsNothing);
 

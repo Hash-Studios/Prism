@@ -4,7 +4,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/platform/system_accent_channel.dart';
 import 'package:Prism/core/utils/theme_utils.dart';
@@ -18,7 +17,6 @@ import 'package:Prism/features/theme_mode/views/pages/theme_view_widgets.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
 import 'package:Prism/features/theme_mode/views/widgets/custom_accent_sheet.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/prism_color_scheme.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
@@ -176,9 +174,9 @@ class _ThemeViewState extends State<ThemeView> {
                 selected: themeMode,
                 labelOf: _modeLabel,
                 iconOf: (mode) => switch (mode) {
-                  ThemeMode.system => Icons.brightness_auto_rounded,
-                  ThemeMode.light => Icons.light_mode_rounded,
-                  ThemeMode.dark => Icons.dark_mode_rounded,
+                  ThemeMode.system => PrismIcons.brightnessAuto,
+                  ThemeMode.light => PrismIcons.lightMode,
+                  ThemeMode.dark => PrismIcons.darkMode,
                 },
                 onChanged: (ThemeMode nextMode) {
                   if (nextMode != themeMode) {
@@ -216,7 +214,7 @@ class _ThemeViewState extends State<ThemeView> {
                 PrismGroup(
                   children: <Widget>[
                     PrismSwitchRow(
-                      icon: Icons.palette_rounded,
+                      icon: PrismIcons.palette,
                       title: l10n.wallpaperMatchSystemColour,
                       subtitle: l10n.wallpaperUsePhoneAccent,
                       value: _matchSystemAccent,
@@ -404,7 +402,7 @@ class _ThemeTile extends StatelessWidget {
                         width: 20,
                         height: 20,
                         decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
-                        child: Icon(Icons.check_rounded, size: 14, color: cs.onPrimary),
+                        child: Icon(PrismIcons.check, size: 14, color: cs.onPrimary),
                       ),
                     ),
                   // A locked theme is never the selected one, so this never meets the check badge.
@@ -456,7 +454,7 @@ class _LockedTag extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            const Icon(Icons.lock_rounded, size: 12, color: Colors.white),
+            const Icon(PrismIcons.lock, size: 12, color: Colors.white),
             const SizedBox(width: PrismSpace.xxs),
             Flexible(
               child: Text(
@@ -569,9 +567,9 @@ class _Swatch extends StatelessWidget {
         border: Border.all(color: cs.onSurface.withValues(alpha: 0.08)),
       ),
       child: color == null
-          ? Icon(Icons.colorize_rounded, size: 18, color: cs.onSurface)
+          ? Icon(PrismIcons.colorize, size: 18, color: cs.onSurface)
           : selected
-          ? Icon(Icons.check_rounded, size: 20, color: prismOnColor(color))
+          ? Icon(PrismIcons.check, size: 20, color: prismOnColor(color))
           : null,
     );
     return Semantics(

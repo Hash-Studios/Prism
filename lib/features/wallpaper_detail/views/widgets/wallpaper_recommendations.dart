@@ -2,7 +2,6 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/wallpaper/placeholder_color.dart';
 import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
 import 'package:Prism/core/widgets/prism_image_tile.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
@@ -15,6 +14,7 @@ import 'package:Prism/features/wallpaper_detail/views/wallpaper_feed.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 class WallpaperRecommendations extends StatelessWidget {
   const WallpaperRecommendations({
@@ -55,7 +55,7 @@ class WallpaperRecommendations extends StatelessWidget {
             padding: PrismWallGrid.padding,
             sliver: PulsePlaceholder(
               builder: (context, _) => SliverGrid(
-                gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight),
+                gridDelegate: PrismWallGrid.delegate(context),
                 delegate: SliverChildBuilderDelegate(
                   (context, index) => const PulseFill(borderRadius: PrismWallGrid.tileRadius),
                   childCount: PrismWallGrid.columns(context) * 2,
@@ -66,7 +66,7 @@ class WallpaperRecommendations extends StatelessWidget {
         SliverPadding(
           padding: PrismWallGrid.padding,
           sliver: SliverGrid(
-            gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight),
+            gridDelegate: PrismWallGrid.delegate(context),
             delegate: SliverChildBuilderDelegate((context, index) {
               final item = state.items[index];
               final hero = _heroTag(index, item);
@@ -111,7 +111,7 @@ class WallpaperRecommendations extends StatelessWidget {
                   : state.failed
                   ? PrismButton(
                       label: context.l10n.wallpaperFeedLoadMoreError,
-                      icon: Icons.refresh_rounded,
+                      icon: PrismIcons.refresh,
                       variant: PrismButtonVariant.ghost,
                       size: PrismButtonSize.compact,
                       maxLines: 2,

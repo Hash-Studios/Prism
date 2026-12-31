@@ -77,7 +77,7 @@ class _WallMetadataHistoryPageState extends State<WallMetadataHistoryPage> {
         onBack: _leave,
         actions: <Widget>[
           PrismIconButton(
-            icon: Icons.refresh_rounded,
+            icon: PrismIcons.refresh,
             tooltip: context.l10n.wallMetadataReload,
             onPressed: state.busy ? null : () => _cubit.load(),
           ),

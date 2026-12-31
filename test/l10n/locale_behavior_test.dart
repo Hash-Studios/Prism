@@ -1,10 +1,10 @@
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _TestMessages extends AppLocalizationsEn {
   _TestMessages(super.locale);
@@ -46,7 +46,7 @@ void main() {
               builder: (BuildContext context) => Center(
                 child: SizedBox(
                   width: 280,
-                  child: PrismButton(label: context.l10n.actionRetry, icon: Icons.refresh, onPressed: () {}),
+                  child: PrismButton(label: context.l10n.actionRetry, icon: PrismIcons.refresh, onPressed: () {}),
                 ),
               ),
             ),
@@ -56,7 +56,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Try again'), findsOneWidget);
-    expect(tester.getCenter(find.byIcon(Icons.refresh)).dx, lessThan(tester.getCenter(find.text('Try again')).dx));
+    expect(tester.getCenter(find.byIcon(PrismIcons.refresh)).dx, lessThan(tester.getCenter(find.text('Try again')).dx));
 
     locale.value = const Locale('ar');
     await tester.pumpAndSettle();
@@ -64,7 +64,7 @@ void main() {
     expect(label, findsOneWidget);
     expect(find.text('Try again'), findsNothing);
     expect(Directionality.of(tester.element(label)), TextDirection.rtl);
-    expect(tester.getCenter(find.byIcon(Icons.refresh)).dx, greaterThan(tester.getCenter(label).dx));
+    expect(tester.getCenter(find.byIcon(PrismIcons.refresh)).dx, greaterThan(tester.getCenter(label).dx));
     expect(tester.takeException(), isNull);
   });
 

@@ -24,7 +24,7 @@ class RewardsLinksSection extends StatelessWidget {
         child: PrismGroup(
           children: <Widget>[
             PrismRow(
-              icon: Icons.leaderboard_rounded,
+              icon: PrismIcons.leaderboard,
               title: context.l10n.economyLeaderboardTitle,
               subtitle: context.l10n.economyWeeklyXpFriendsEveryone,
               onTap: () {
@@ -35,7 +35,7 @@ class RewardsLinksSection extends StatelessWidget {
             ),
             if (config.flags.drawEnabled)
               PrismRow(
-                icon: Icons.confirmation_number_rounded,
+                icon: PrismIcons.confirmationNumber,
                 title: context.l10n.economyWeeklyDraw,
                 subtitle: context.l10n.economyDrawTicketCost(CoinPolicy.drawTicket),
                 onTap: () {

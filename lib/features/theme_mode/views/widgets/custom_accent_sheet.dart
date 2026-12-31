@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/utils/theme_utils.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/theme_mode/domain/custom_accent.dart';
@@ -194,7 +193,7 @@ class _CustomAccentSheetState extends State<_CustomAccentSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   if (lowContrast) ...<Widget>[
-                    Icon(Icons.error_outline_rounded, size: 18, color: cs.error),
+                    Icon(PrismIcons.error, size: 18, color: cs.error),
                     const SizedBox(width: PrismSpace.xs),
                   ],
                   Expanded(child: Text(statusText, style: statusStyle)),

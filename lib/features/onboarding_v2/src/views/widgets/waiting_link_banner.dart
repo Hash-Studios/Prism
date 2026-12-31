@@ -105,10 +105,10 @@ class WaitingLinkBanner extends StatelessWidget {
                                   ExcludeSemantics(
                                     child: Icon(
                                       switch (link.kind) {
-                                        WaitingLinkKind.wallpaper => Icons.wallpaper_rounded,
-                                        WaitingLinkKind.profile => Icons.person_rounded,
-                                        WaitingLinkKind.folder || WaitingLinkKind.folderInvite => Icons.folder_rounded,
-                                        WaitingLinkKind.invite => Icons.card_giftcard_rounded,
+                                        WaitingLinkKind.wallpaper => PrismIcons.wallpaper,
+                                        WaitingLinkKind.profile => PrismIcons.person,
+                                        WaitingLinkKind.folder || WaitingLinkKind.folderInvite => PrismIcons.folder,
+                                        WaitingLinkKind.invite => PrismIcons.cardGiftcard,
                                       },
                                       size: _iconSize,
                                       color: OnboardingColors.textOnDark,

@@ -600,7 +600,7 @@ void main() {
 
     await tester.pump(FeatureHint.settle);
     expect(hints.record(HintId.livePhoto).views, 1);
-    final Rect widgetRowIcon = tester.getRect(find.byIcon(Icons.directions_walk_rounded));
+    final Rect widgetRowIcon = tester.getRect(find.byIcon(PrismIcons.directionsWalk));
     final Rect chip = tester.getRect(find.byKey(_clockChipKey));
     expect(
       chip.top,

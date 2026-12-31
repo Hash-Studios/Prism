@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/wallpaper/placeholder_color.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -464,7 +463,7 @@ class _SectionStrip extends StatelessWidget {
                           else
                             SizedBox.square(
                               dimension: 32,
-                              child: Icon(Icons.inbox_rounded, size: 18, color: cs.onSurfaceVariant),
+                              child: Icon(PrismIcons.inbox, size: 18, color: cs.onSurfaceVariant),
                             ),
                           const SizedBox(width: PrismSpace.xs),
                           Text(name, maxLines: 1, style: PrismTextStyles.rowTitle(context)),
@@ -546,7 +545,7 @@ class _SectionHeader extends StatelessWidget {
                                 borderRadius: BorderRadius.circular(PrismRadius.xs),
                               ),
                               child: Icon(
-                                section == null ? Icons.inbox_rounded : Icons.folder_outlined,
+                                section == null ? PrismIcons.inbox : PrismIcons.folder,
                                 size: 20,
                                 color: cs.onSurfaceVariant,
                               ),
@@ -571,7 +570,7 @@ class _SectionHeader extends StatelessWidget {
                             curve: PrismCurves.move,
                             child: SizedBox.square(
                               dimension: 44,
-                              child: Icon(Icons.expand_more_rounded, color: cs.onSurfaceVariant),
+                              child: Icon(PrismIcons.expandMore, color: cs.onSurfaceVariant),
                             ),
                           ),
                         ],
@@ -583,7 +582,7 @@ class _SectionHeader extends StatelessWidget {
               if (canOrganize && section != null)
                 PopupMenuButton<_SectionAction>(
                   tooltip: l10n.foldersSectionOptions(name),
-                  icon: Icon(Icons.more_horiz_rounded, color: cs.onSurfaceVariant),
+                  icon: Icon(PrismIcons.moreHoriz, color: cs.onSurfaceVariant),
                   onSelected: onAction,
                   itemBuilder: (context) => <PopupMenuEntry<_SectionAction>>[
                     PopupMenuItem<_SectionAction>(value: _SectionAction.rename, child: Text(l10n.foldersRename)),
@@ -594,7 +593,7 @@ class _SectionHeader extends StatelessWidget {
                       ),
                     PopupMenuItem<_SectionAction>(
                       value: _SectionAction.delete,
-                      child: Text(l10n.foldersSectionDelete, style: TextStyle(color: cs.error)),
+                      child: Text(l10n.foldersSectionDelete, style: PrismTextStyles.button.copyWith(color: cs.error)),
                     ),
                   ],
                 ),
@@ -645,7 +644,7 @@ class _SelectMark extends StatelessWidget {
             ),
             child: Padding(
               padding: const EdgeInsets.all(2),
-              child: Icon(Icons.check_rounded, size: 18, color: selected ? cs.onPrimary : Colors.transparent),
+              child: Icon(PrismIcons.check, size: 18, color: selected ? cs.onPrimary : Colors.transparent),
             ),
           ),
         ),
@@ -678,7 +677,7 @@ class _SelectionBar extends StatelessWidget {
             children: <Widget>[
               Row(
                 children: <Widget>[
-                  PrismIconButton(icon: Icons.close_rounded, tooltip: l10n.coreCancel, onPressed: onDone),
+                  PrismIconButton(icon: PrismIcons.close, tooltip: l10n.coreCancel, onPressed: onDone),
                   const SizedBox(width: PrismSpace.xs),
                   Expanded(
                     child: Semantics(

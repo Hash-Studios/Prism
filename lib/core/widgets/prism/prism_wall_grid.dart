@@ -1,4 +1,3 @@
-import 'package:Prism/core/widgets/animated/press_scale.dart';
 import 'package:Prism/core/widgets/prism_image_tile.dart';
 import 'package:Prism/features/layout_prefs/views/layout_prefs_scope.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -17,7 +16,7 @@ abstract final class PrismWallGrid {
   static const double margin = PrismSpace.page;
 
   /// Corner radius of a tile.
-  static const double radius = PrismRadius.sm;
+  static const double radius = PrismRadius.tile;
 
   static const BorderRadius tileRadius = BorderRadius.all(Radius.circular(radius));
 

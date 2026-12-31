@@ -161,11 +161,12 @@ void main() {
     await pumpPage(tester, fake);
 
     await tapText(tester, 'Pro days');
-    await enter(tester, amountField, '7');
+    expect(find.text('1 to 366 days. Android only.'), findsOneWidget);
+    await enter(tester, amountField, '365');
     await tapText(tester, 'Create code');
 
     expect(fake.dataFor('createPromoCode')['type'], 'premiumDays');
-    expect(fake.dataFor('createPromoCode')['amount'], 7);
+    expect(fake.dataFor('createPromoCode')['amount'], 365);
   });
 
   testWidgets('on iOS the admin form offers only coin codes', (WidgetTester tester) async {

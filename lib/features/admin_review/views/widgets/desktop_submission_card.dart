@@ -147,7 +147,7 @@ class _DesktopSubmissionCardState extends State<DesktopSubmissionCard> {
     final ColorScheme cs = Theme.of(context).colorScheme;
     Widget missing() => ColoredBox(
       color: cs.surfaceContainerHighest,
-      child: Center(child: Icon(Icons.image_not_supported_outlined, color: cs.onSurface.withValues(alpha: 0.5))),
+      child: Center(child: Icon(PrismIcons.imageNotSupported, color: cs.onSurface.withValues(alpha: 0.5))),
     );
     return ClipRRect(
       borderRadius: BorderRadius.circular(PrismRadius.sm),

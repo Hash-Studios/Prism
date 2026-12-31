@@ -41,8 +41,8 @@ void main() {
       final ColorFilter logo = tester.widget<SvgPicture>(find.byType(SvgPicture)).colorFilter!;
 
       expect(contrastRatio(wordmark, bar), greaterThanOrEqualTo(3), reason: 'wordmark');
-      expect(find.byIcon(PrismIcons.dropdownCaret), findsNothing);
-      expect(find.byIcon(Icons.notifications_none_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.expandMore), findsNothing);
+      expect(find.byIcon(PrismIcons.notifications), findsOneWidget);
       expect(logo, ColorFilter.mode(ink, BlendMode.srcIn), reason: 'logo');
       expect(contrastRatio(ink, bar), greaterThanOrEqualTo(4.5), reason: 'bell and logo ink');
     });

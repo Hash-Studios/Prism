@@ -45,7 +45,7 @@ class StreakPill extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Icon(
-                Icons.local_fire_department_rounded,
+                PrismIcons.localFireDepartmentFilled,
                 size: compact ? 16 : 18,
                 color: active ? PrismColors.warning : cs.onSurfaceVariant,
               ),

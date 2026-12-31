@@ -6,7 +6,6 @@ import 'package:Prism/core/widgets/prism_image_tile.dart';
 import 'package:Prism/core/widgets/pulse_placeholder.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -52,7 +51,7 @@ class FavouriteTileImage extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(JamIcons.picture, color: theme.hintColor, size: 24),
+            Icon(PrismIcons.image, color: theme.hintColor, size: 24),
             const SizedBox(height: 4),
             Text(
               context.l10n.wallpaperUnavailable,

@@ -55,7 +55,7 @@ class UploadPreviewRow extends StatelessWidget {
                   cacheWidth: (_previewWidth * dpr).round(),
                   errorBuilder: (_, _, _) => ColoredBox(
                     color: cs.surfaceContainerHighest,
-                    child: Center(child: Icon(Icons.broken_image_rounded, color: cs.onSurface.withValues(alpha: 0.3))),
+                    child: Center(child: Icon(PrismIcons.brokenImage, color: cs.onSurface.withValues(alpha: 0.3))),
                   ),
                 ),
               ),

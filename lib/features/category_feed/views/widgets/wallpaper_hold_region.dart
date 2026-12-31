@@ -6,6 +6,7 @@ import 'package:Prism/core/widgets/gesture_hint.dart';
 import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 enum WallpaperQuickAction { favourite, share, showLess, resetOriginal, saveToFolder, pin, dayNight }
 
@@ -503,7 +504,7 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
                                 key: const ValueKey<String>('wallpaper-hold-label'),
                                 decoration: BoxDecoration(
                                   color: cs.surfaceContainerHighest,
-                                  borderRadius: BorderRadius.circular(24),
+                                  borderRadius: BorderRadius.circular(PrismRadius.card),
                                 ),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
@@ -559,13 +560,13 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
                     customBorder: const CircleBorder(),
                     onTap: () => _close(action: action),
                     child: Icon(switch (action) {
-                      WallpaperQuickAction.favourite => _saved ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                      WallpaperQuickAction.share => Icons.ios_share_rounded,
-                      WallpaperQuickAction.showLess => Icons.visibility_off_outlined,
-                      WallpaperQuickAction.resetOriginal => Icons.restart_alt_rounded,
-                      WallpaperQuickAction.saveToFolder => Icons.create_new_folder_rounded,
-                      WallpaperQuickAction.pin => _pinned == true ? Icons.push_pin_rounded : Icons.push_pin_outlined,
-                      WallpaperQuickAction.dayNight => Icons.contrast_rounded,
+                      WallpaperQuickAction.favourite => _saved ? PrismIcons.favoriteFilled : PrismIcons.favorite,
+                      WallpaperQuickAction.share => PrismIcons.iosShare,
+                      WallpaperQuickAction.showLess => PrismIcons.visibilityOff,
+                      WallpaperQuickAction.resetOriginal => PrismIcons.restartAlt,
+                      WallpaperQuickAction.saveToFolder => PrismIcons.createNewFolder,
+                      WallpaperQuickAction.pin => _pinned == true ? PrismIcons.pushPinFilled : PrismIcons.pushPin,
+                      WallpaperQuickAction.dayNight => PrismIcons.contrast,
                     }, color: action == _hovered ? cs.onPrimary : cs.onSurface),
                   ),
                 ),

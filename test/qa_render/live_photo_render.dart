@@ -5,9 +5,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/router/app_router.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
-import 'package:Prism/core/widgets/prism_sheet/device_corner_radius.dart';
 import 'package:Prism/features/live_photo/biz/bloc/live_photo_bloc.j.dart';
 import 'package:Prism/features/live_photo/domain/entities/live_export.dart';
 import 'package:Prism/features/live_photo/views/live_photo_sheet.dart';
@@ -17,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../features/live_photo/fake_live_photo_repository.dart';
 import 'qa_harness.dart';
@@ -24,7 +23,6 @@ import 'qa_harness.dart';
 final File _wall = File('assets/images/prism.webp').absolute;
 
 Future<BuildContext> _home(QaShot shot) async {
-  PrismDeviceCornerRadius.setValueForTesting(55);
   await shot.pump(
     Scaffold(
       body: SizedBox.expand(child: Image.file(_wall, fit: BoxFit.cover)),

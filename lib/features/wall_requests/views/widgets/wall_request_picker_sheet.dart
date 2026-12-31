@@ -4,7 +4,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:Prism/features/wall_requests/domain/repositories/wall_requests_repository.dart';
@@ -106,7 +105,7 @@ class _WallRequestPickerBodyState extends State<WallRequestPickerBody> {
             child: PrismTextField(
               controller: _search,
               hint: l10n.requestPickerSearch,
-              prefixIcon: Icons.search_rounded,
+              prefixIcon: PrismIcons.search,
               textInputAction: TextInputAction.search,
               onChanged: (String value) => setState(() => _query = value.trim().toLowerCase()),
             ),

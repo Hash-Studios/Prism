@@ -23,7 +23,7 @@ Future<ProfileLinkKind?> showLinkKindSheet(
               title: profileLinkTypeLabel(context.l10n, kind.type),
               subtitle: (values[kind.name] ?? '').isEmpty ? null : values[kind.name],
               showChevron: false,
-              trailing: kind.name == selected.name ? Icon(Icons.check_rounded, size: 22, color: cs.primary) : null,
+              trailing: kind.name == selected.name ? Icon(PrismIcons.check, size: 22, color: cs.primary) : null,
               onTap: () => Navigator.of(sheetContext).pop(kind),
             ),
         ],
@@ -82,14 +82,14 @@ class EditProfileLinkField extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(horizontal: PrismSpace.sm),
                     decoration: BoxDecoration(
                       color: cs.onSurface.withValues(alpha: 0.08),
-                      borderRadius: PrismRadius.field,
+                      borderRadius: BorderRadius.circular(PrismRadius.field),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
                         Icon(kind.icon, size: 20, color: cs.onSurface),
                         const SizedBox(width: PrismSpace.xxs),
-                        Icon(Icons.expand_more_rounded, size: 18, color: cs.onSurfaceVariant),
+                        Icon(PrismIcons.expandMore, size: 18, color: cs.onSurfaceVariant),
                       ],
                     ),
                   ),
@@ -108,7 +108,8 @@ class EditProfileLinkField extends StatelessWidget {
                 suffix: controller.text.isEmpty
                     ? null
                     : PrismIconButton(
-                        icon: Icons.close_rounded,
+                        filled: false,
+                        icon: PrismIcons.close,
                         tooltip: context.l10n.accountRemoveLink,
                         iconSize: 20,
                         onPressed: onRemove,

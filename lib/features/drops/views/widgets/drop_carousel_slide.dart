@@ -35,7 +35,7 @@ class DropCarouselSlide extends StatelessWidget {
           child: PrismTag(
             label: lastCall ? l10n.economyDropLastCallLabel : l10n.economyWeeklyDrop,
             tone: lastCall ? PrismTone.warning : PrismTone.neutral,
-            icon: Icons.lock_rounded,
+            icon: PrismIcons.lock,
           ),
         ),
       ),

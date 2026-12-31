@@ -1,9 +1,6 @@
 import 'package:Prism/core/color/prism_palette.dart';
 import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_chip.dart';
-import 'package:Prism/core/widgets/prism/prism_row.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/user_search/data/search_filters.dart';
@@ -11,6 +8,7 @@ import 'package:Prism/features/user_search/views/widgets/palette_swatch.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Shortest side, in pixels, offered by the "Min resolution" choices. `null` is "Any".
 const List<int?> searchResolutionChoices = <int?>[null, 1080, 1440, 2160];

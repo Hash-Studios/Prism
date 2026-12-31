@@ -17,7 +17,7 @@ class DepthEffectRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PrismRow(
-      icon: Icons.layers_rounded,
+      icon: PrismIcons.layers,
       title: context.l10n.wallpaperDepthEffect,
       subtitle: _subtitleFor(tier, context),
       padding: EdgeInsets.zero,

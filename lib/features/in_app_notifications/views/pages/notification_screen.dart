@@ -3,10 +3,8 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
-import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notifications_bloc.j.dart';
 import 'package:Prism/features/in_app_notifications/domain/entities/in_app_notification_entity.dart';
@@ -164,11 +162,11 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
         return PrismPage(
           title: l10n.notifTitle,
           actions: <Widget>[
-            PrismIconButton(icon: Icons.tune_rounded, tooltip: l10n.notifPreferences, onPressed: _openPreferences),
+            PrismIconButton(icon: PrismIcons.tune, tooltip: l10n.notifPreferences, onPressed: _openPreferences),
             if (!initialLoading && notifications.isNotEmpty)
               PopupMenuButton<_InboxAction>(
                 tooltip: l10n.accountMoreOptions,
-                icon: const Icon(Icons.more_vert_rounded),
+                icon: const Icon(PrismIcons.moreVert),
                 onSelected: (_InboxAction action) {
                   switch (action) {
                     case _InboxAction.markAllRead:
@@ -304,7 +302,7 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
         alignment: alignment,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: PrismSpace.page),
-          child: Icon(Icons.delete_rounded, color: cs.onError),
+          child: Icon(PrismIcons.delete, color: cs.onError),
         ),
       ),
     );
@@ -432,7 +430,7 @@ class _NotificationScreenBodyState extends State<_NotificationScreenBody> {
                                   turns: expanded ? 0.5 : 0,
                                   duration: context.motion(PrismDurations.fast),
                                   curve: PrismCurves.move,
-                                  child: Icon(Icons.expand_more_rounded, size: 20, color: cs.onSurfaceVariant),
+                                  child: Icon(PrismIcons.expandMore, size: 20, color: cs.onSurfaceVariant),
                                 ),
                               ),
                               const SizedBox(height: 2),

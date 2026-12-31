@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 const bool homeRender = bool.fromEnvironment('QA_RENDER') || int.fromEnvironment('QA_RENDER') == 1;
 
@@ -175,7 +176,7 @@ class _PhotoResponseHeaders extends Fake implements HttpHeaders {
 }
 
 /// Loads the families declared in pubspec.yaml with the weights the manifest gives them, because the app maps weights
-/// to files in pubspec (for example w700 to Proxima Nova Extrabold) while the engine reads the weight from the file.
+/// to files in pubspec while the engine reads the weight from the file.
 Future<void> loadAppFonts() async {
   final Map<String, Object?> manifestEntry = <String, Object?>{};
   final List<Object?> manifest = json.decode(await rootBundle.loadString('FontManifest.json')) as List<Object?>;
@@ -370,9 +371,9 @@ class _StatusIcons extends StatelessWidget {
           const Spacer(),
           Icon(Icons.signal_cellular_alt_rounded, color: ink, size: 16),
           const SizedBox(width: 4),
-          Icon(Icons.wifi_rounded, color: ink, size: 16),
+          Icon(PrismIcons.wifi, color: ink, size: 16),
           const SizedBox(width: 4),
-          Icon(Icons.battery_full_rounded, color: ink, size: 18),
+          Icon(PrismIcons.batteryFull, color: ink, size: 18),
         ],
       ),
     );

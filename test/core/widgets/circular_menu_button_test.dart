@@ -1,8 +1,8 @@
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
-import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   testWidgets('icon-only action buttons are labelled tappable buttons', (WidgetTester tester) async {
@@ -39,7 +39,12 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
 
         home: Center(
-          child: CircularMenuButton(label: 'Favourite', isLoading: false, selected: true, child: Icon(Icons.favorite)),
+          child: CircularMenuButton(
+            label: 'Favourite',
+            isLoading: false,
+            selected: true,
+            child: Icon(PrismIcons.favoriteFilled),
+          ),
         ),
       ),
     );
@@ -62,7 +67,7 @@ void main() {
             caption: 'Report',
             isLoading: false,
             onTap: () {},
-            child: const Icon(Icons.flag),
+            child: const Icon(PrismIcons.flag),
           ),
         ),
       ),
@@ -83,14 +88,14 @@ void main() {
         supportedLocales: AppLocalizations.supportedLocales,
 
         home: Center(
-          child: CircularMenuButton(label: 'Edit', isLoading: true, child: Icon(Icons.edit)),
+          child: CircularMenuButton(label: 'Edit', isLoading: true, child: Icon(PrismIcons.edit)),
         ),
       ),
     );
     await tester.pump(const Duration(milliseconds: 200));
 
     expect(find.byType(PrismSpinner), findsOneWidget);
-    expect(find.byIcon(Icons.edit), findsOneWidget);
+    expect(find.byIcon(PrismIcons.edit), findsOneWidget);
   });
 
   testWidgets('a flat button takes a tap on its padding, not only on the glyph', (WidgetTester tester) async {
@@ -136,13 +141,13 @@ void main() {
         theme: theme,
         home: const Center(
           child: FlatMenuButtons(
-            child: CircularMenuButton(label: 'Edit', isLoading: false, child: Icon(Icons.edit)),
+            child: CircularMenuButton(label: 'Edit', isLoading: false, child: Icon(PrismIcons.edit)),
           ),
         ),
       ),
     );
 
-    final IconThemeData icon = IconTheme.of(tester.element(find.byIcon(Icons.edit)));
+    final IconThemeData icon = IconTheme.of(tester.element(find.byIcon(PrismIcons.edit)));
     expect(icon.size, 20);
     expect(icon.color, const Color(0xFFABCDEF));
     expect(

@@ -5,7 +5,6 @@ import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
@@ -167,7 +166,7 @@ class _PublicFolderViewState extends State<PublicFolderView> with WidgetsBinding
             if (ready && state.following && state.walls.isNotEmpty)
               PrismIconButton(
                 key: const ValueKey<String>('folder-save-open'),
-                icon: Icons.download_rounded,
+                icon: PrismIcons.download,
                 tooltip: l10n.foldersSaveAll,
                 onPressed: () => unawaited(
                   openFolderSave(
@@ -181,7 +180,7 @@ class _PublicFolderViewState extends State<PublicFolderView> with WidgetsBinding
             if (ready)
               PopupMenuButton<_PublicFolderMenuAction>(
                 tooltip: l10n.foldersMoreOptions,
-                icon: const Icon(Icons.more_vert_rounded),
+                icon: const Icon(PrismIcons.moreVert),
                 onSelected: (_) => unawaited(
                   showContentReportSheet(
                     context,
@@ -372,7 +371,7 @@ class PublicFolderHeader extends StatelessWidget {
                 spacing: PrismSpace.xs,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: <Widget>[
-                  if (markPublic) PrismTag(label: l10n.foldersPublic, icon: Icons.public_rounded),
+                  if (markPublic) PrismTag(label: l10n.foldersPublic, icon: PrismIcons.public),
                   Text(
                     '${l10n.foldersItemCount(folder.itemCount)} · ${l10n.foldersFollowerCount(folder.followerCount)}',
                     style: PrismTextStyles.caption(context),
@@ -388,7 +387,7 @@ class PublicFolderHeader extends StatelessWidget {
                       child: PrismButton(
                         key: ValueKey<bool>(following),
                         label: following ? l10n.foldersFollowing : l10n.foldersFollow,
-                        icon: following ? Icons.check_rounded : Icons.add_rounded,
+                        icon: following ? PrismIcons.check : PrismIcons.add,
                         variant: following ? PrismButtonVariant.tonal : PrismButtonVariant.primary,
                         size: PrismButtonSize.compact,
                         onPressed: followBusy ? null : onFollow,
@@ -397,9 +396,8 @@ class PublicFolderHeader extends StatelessWidget {
                     const SizedBox(width: PrismSpace.xs),
                   ],
                   PrismIconButton(
-                    icon: Icons.ios_share_rounded,
+                    icon: PrismIcons.iosShare,
                     tooltip: l10n.foldersShare,
-                    filled: true,
                     size: 40,
                     iconSize: 20,
                     onPressed: () => unawaited(shareFolder(context, folder, ownerName: ownerName, source: source)),
@@ -444,8 +442,8 @@ class _SectionedWalls extends StatelessWidget {
       gridDelegate: (context) => PrismWallGrid.delegate(
         context,
         footerHeight: favouriteFooterHeight,
-        columns: columns,
         spacing: PrismFeedLayout.gridSpacing,
+        columns: columns,
       ),
       tileBuilder: (grid, order, index) {
         if (!identical(order, feedOrder)) {

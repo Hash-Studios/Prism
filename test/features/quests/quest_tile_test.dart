@@ -18,7 +18,7 @@ QuestTileModel _daily({
   QuestReward reward = const QuestReward(coins: 2, xp: 25),
 }) => QuestTileModel(
   id: 'quest',
-  info: QuestInfo(title: title ?? AppLocalizationsEn().economyQuestFav3, icon: Icons.favorite_border_rounded),
+  info: QuestInfo(title: title ?? AppLocalizationsEn().economyQuestFav3, icon: PrismIcons.favorite),
   scope: QuestScope.daily,
   progress: progress,
   target: target,
@@ -28,7 +28,7 @@ QuestTileModel _daily({
 
 QuestTileModel _weekly({bool done = false}) => QuestTileModel(
   id: 'weekly',
-  info: QuestInfo(title: AppLocalizationsEn().economyQuestWeeklySet5, icon: Icons.event_available_outlined),
+  info: QuestInfo(title: AppLocalizationsEn().economyQuestWeeklySet5, icon: PrismIcons.eventAvailable),
   scope: QuestScope.weekly,
   progress: done ? 5 : 2,
   target: 5,
@@ -233,7 +233,7 @@ void main() {
       expect(find.text(l10n.economyCoinReward(7)), findsOneWidget);
       expect(find.text(l10n.economyXp(40)), findsOneWidget);
       expect(find.byType(PrismCoinIcon), findsOneWidget);
-      expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.favorite), findsOneWidget);
     });
 
     testWidgets('puts the coin after the amount', (WidgetTester tester) async {
@@ -247,8 +247,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(AppLocalizationsEn().actionDone), findsOneWidget);
       expect(find.text('3/3'), findsNothing);
-      expect(find.byIcon(Icons.check_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.favorite_border_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.check), findsOneWidget);
+      expect(find.byIcon(PrismIcons.favorite), findsNothing);
     });
 
     testWidgets('hides a reward that pays nothing', (WidgetTester tester) async {

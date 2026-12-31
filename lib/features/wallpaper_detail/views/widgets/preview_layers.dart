@@ -1,10 +1,11 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:Prism/l10n/l10n.dart';
 import 'package:intl/intl.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// How the app icons look on the home screen preview. iOS and Android offer different sets.
 enum PreviewIconStyle {
@@ -27,23 +28,23 @@ final ColorScheme _neutralScheme = ColorScheme.fromSeed(
 
 /// Generic glyphs and the colour each placeholder app has in the Default style. None is a real app's icon.
 const List<(IconData, Color)> _apps = <(IconData, Color)>[
-  (Icons.phone_rounded, Color(0xFF34C759)),
-  (Icons.explore_rounded, Color(0xFF2F7CF6)),
-  (Icons.chat_bubble_rounded, Color(0xFF30D158)),
-  (Icons.music_note_rounded, Color(0xFFFF2D55)),
-  (Icons.mail_rounded, Color(0xFF0A84FF)),
-  (Icons.calendar_today_rounded, Color(0xFFFF3B30)),
-  (Icons.photo_rounded, Color(0xFFFF9500)),
-  (Icons.camera_alt_rounded, Color(0xFF8E8E93)),
-  (Icons.map_rounded, Color(0xFF30B0C7)),
-  (Icons.wb_sunny_rounded, Color(0xFF5AC8FA)),
-  (Icons.sticky_note_2_rounded, Color(0xFFFFCC00)),
-  (Icons.schedule_rounded, Color(0xFF5856D6)),
-  (Icons.settings_rounded, Color(0xFF636366)),
-  (Icons.calculate_rounded, Color(0xFFFF9F0A)),
-  (Icons.videocam_rounded, Color(0xFFAF52DE)),
-  (Icons.podcasts_rounded, Color(0xFFBF5AF2)),
-  (Icons.shopping_bag_rounded, Color(0xFF00C7BE)),
+  (PrismIcons.phone, Color(0xFF34C759)),
+  (PrismIcons.explore, Color(0xFF2F7CF6)),
+  (PrismIcons.chatBubble, Color(0xFF30D158)),
+  (PrismIcons.musicNote, Color(0xFFFF2D55)),
+  (PrismIcons.mail, Color(0xFF0A84FF)),
+  (PrismIcons.calendarToday, Color(0xFFFF3B30)),
+  (PrismIcons.photo, Color(0xFFFF9500)),
+  (PrismIcons.cameraAlt, Color(0xFF8E8E93)),
+  (PrismIcons.map, Color(0xFF30B0C7)),
+  (PrismIcons.wbSunny, Color(0xFF5AC8FA)),
+  (PrismIcons.stickyNote2, Color(0xFFFFCC00)),
+  (PrismIcons.schedule, Color(0xFF5856D6)),
+  (PrismIcons.settings, Color(0xFF636366)),
+  (PrismIcons.calculate, Color(0xFFFF9F0A)),
+  (PrismIcons.videocam, Color(0xFFAF52DE)),
+  (PrismIcons.podcasts, Color(0xFFBF5AF2)),
+  (PrismIcons.shoppingBag, Color(0xFF00C7BE)),
 ];
 
 const List<int> _iosDock = <int>[0, 1, 2, 3];
@@ -255,9 +256,9 @@ class LockPreviewLayer extends StatelessWidget {
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
                             for (final IconData icon in const <IconData>[
-                              Icons.wb_sunny_rounded,
-                              Icons.directions_walk_rounded,
-                              Icons.battery_full_rounded,
+                              PrismIcons.wbSunny,
+                              PrismIcons.directionsWalk,
+                              PrismIcons.batteryFull,
                             ])
                               Padding(
                                 padding: EdgeInsets.symmetric(horizontal: 6 * scale),
@@ -280,8 +281,8 @@ class LockPreviewLayer extends StatelessWidget {
                     ),
                   ),
                 ),
-                Positioned(left: buttonSide, bottom: buttonBottom, child: lockButton(Icons.flashlight_on_rounded)),
-                Positioned(right: buttonSide, bottom: buttonBottom, child: lockButton(Icons.camera_alt_rounded)),
+                Positioned(left: buttonSide, bottom: buttonBottom, child: lockButton(PrismIcons.flashlightOn)),
+                Positioned(right: buttonSide, bottom: buttonBottom, child: lockButton(PrismIcons.cameraAlt)),
               ],
             ),
           );
@@ -521,8 +522,8 @@ class HomePreviewLayer extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: <Widget>[
-                  Icon(Icons.search_rounded, size: pillHeight * 0.44 * s, color: pillGlyph),
-                  Icon(Icons.mic_rounded, size: pillHeight * 0.4 * s, color: pillGlyph),
+                  Icon(PrismIcons.search, size: pillHeight * 0.44 * s, color: pillGlyph),
+                  Icon(PrismIcons.mic, size: pillHeight * 0.4 * s, color: pillGlyph),
                 ],
               ),
             ),
