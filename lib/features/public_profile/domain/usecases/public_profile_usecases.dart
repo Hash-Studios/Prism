@@ -90,11 +90,12 @@ class UnfollowUserUseCase implements UseCase<void, UnfollowUserParams> {
 }
 
 class FetchRelationPageParams {
-  const FetchRelationPageParams({required this.profileUid, required this.kind, this.cursor});
+  const FetchRelationPageParams({required this.profileUid, required this.kind, this.cursor, this.refresh = false});
 
   final String profileUid;
   final UserRelationKind kind;
   final RelationCursor? cursor;
+  final bool refresh;
 }
 
 @lazySingleton
@@ -105,7 +106,12 @@ class FetchRelationPageUseCase implements UseCase<RelationPage, FetchRelationPag
 
   @override
   Future<Result<RelationPage>> call(FetchRelationPageParams params) {
-    return _repository.fetchRelationPage(profileUid: params.profileUid, kind: params.kind, cursor: params.cursor);
+    return _repository.fetchRelationPage(
+      profileUid: params.profileUid,
+      kind: params.kind,
+      cursor: params.cursor,
+      refresh: params.refresh,
+    );
   }
 }
 

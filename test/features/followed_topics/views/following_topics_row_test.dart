@@ -52,12 +52,14 @@ void main() {
   late _CountingFirestore firestore;
   late SettingsLocalDataSource settings;
   late LayoutPrefsStore layout;
+  late DateTime now;
 
   setUp(() {
     firestore = _CountingFirestore();
     settings = SettingsLocalDataSource(InMemoryLocalStore());
     layout = LayoutPrefsStore(settings, firestore, pushDebounce: Duration.zero);
-    getIt.registerSingleton<FollowedTopicsStore>(FollowedTopicsStore(settings, firestore));
+    now = DateTime.utc(2026, 12, 1, 12);
+    getIt.registerSingleton<FollowedTopicsStore>(FollowedTopicsStore(settings, firestore, clock: () => now));
     getIt.registerSingleton<LayoutPrefsStore>(layout);
   });
 
@@ -135,14 +137,23 @@ void main() {
     expect(tester.getTopLeft(find.text('Pastel')).dx, lessThan(tester.getTopLeft(find.text('Dreamy')).dx));
   });
 
-  testWidgets('resume refreshes mounted rows once and disposed rows stop observing', (tester) async {
+  testWidgets('resume refreshes mounted rows once after cooldown and disposed rows stop observing', (tester) async {
     app_state.prismUser = profileUser();
     followPastelAndDreamy();
     await tester.pumpWidget(_app(const FollowingTopicsRow()));
     await tester.pumpAndSettle();
     expect(firestore.sessionReads, 1);
 
+    // Rapid resume within 30-minute cooldown does not trigger redundant Firestore reads.
     firestore.docs['usersv2/u1/private']!['session']!['followedTopics'] = <String>['mood:dreamy'];
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(firestore.sessionReads, 1);
+
+    // Resume after 30-minute cooldown refreshes mounted rows once.
+    now = now.add(const Duration(minutes: 31));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     await tester.pumpAndSettle();
     expect(firestore.sessionReads, 1);
@@ -152,6 +163,7 @@ void main() {
     expect(find.text('Pastel'), findsNothing);
     expect(find.text('Dreamy'), findsOneWidget);
 
+    now = now.add(const Duration(minutes: 31));
     await tester.pumpWidget(_app(const SizedBox.shrink()));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
@@ -160,6 +172,7 @@ void main() {
 
     await tester.pumpWidget(_app(const FollowingTopicsRow()));
     await tester.pumpAndSettle();
+    now = now.add(const Duration(minutes: 31));
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();

@@ -36,6 +36,12 @@ class _FakeRepo implements PlaceRepository {
     return canvas;
   }
 
+  /// What the server has when it differs from the saved [canvas].
+  PlaceCanvas? serverCanvas;
+
+  @override
+  Future<PlaceCanvas?> latestFromServer() async => serverCanvas ?? canvas;
+
   @override
   Future<PlaceCanvas?> canvasForWeek(String weekKey) async => canvas?.weekKey == weekKey ? canvas : null;
 
@@ -135,6 +141,24 @@ void main() {
     expect(cubit.state.status, LoadStatus.success);
     expect(cubit.state.canvas, isNull);
     expect(repo.watches, 0);
+    await cubit.close();
+  });
+
+  test('an open canvas from the saved copy leaves the page when the server took it down', () async {
+    final _FakeRepo repo = _FakeRepo(openCanvas())
+      ..serverCanvas = PlaceCanvas(
+        weekKey: '2027-W01',
+        status: PlaceStatus.removed,
+        startsAt: DateTime(2027, 1, 4),
+        endsAt: DateTime(2027, 1, 11),
+      );
+    final PlaceCubit cubit = PlaceCubit(repo, uid: 'u1', clock: () => now);
+    await cubit.load();
+    await pumpEventQueue();
+    expect(cubit.state.status, LoadStatus.success);
+    expect(cubit.state.canvas, isNull);
+    expect(repo.cancelled, 1);
+    expect(repo.latestCalls, 1);
     await cubit.close();
   });
 

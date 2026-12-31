@@ -2,6 +2,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
+import 'package:Prism/features/wallpaper_upload/data/upload_limits.dart';
 import 'package:Prism/features/wallpaper_upload/views/pages/review_screen.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -135,6 +136,13 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    int limitReads = 0;
+    UploadLimits.callForTesting = (_) async => <String, Object?>{'weeklyUsed': ++limitReads};
+    addTearDown(() => UploadLimits.callForTesting = null);
+    await UploadLimits.load();
+    await UploadLimits.load();
+    expect(limitReads, 1);
+
     await confirmDelete();
     expect(roles, <String>['wallpaper', 'thumb']);
     expect(firestore.deleted, isEmpty);
@@ -142,6 +150,8 @@ void main() {
     await confirmDelete();
     expect(roles, <String>['wallpaper', 'thumb', 'wallpaper', 'thumb']);
     expect(firestore.deleted, <String>['walls/S1']);
+    await UploadLimits.load();
+    expect(limitReads, 2, reason: 'A withdrawn wall gives an upload back, so the old count is dropped.');
     await tester.pump(const Duration(seconds: 2));
     expect(
       requests.every(

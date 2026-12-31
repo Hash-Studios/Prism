@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
+import 'package:Prism/core/coins/coin_transaction_entry.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/economy_snapshot_store.dart';
@@ -14,6 +15,7 @@ import 'package:Prism/core/persistence/data_sources/settings_local_data_source.d
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_quality_tier.dart';
+import 'package:Prism/features/rewards/data/coin_history_repository.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -40,6 +42,13 @@ class _FailingWritesStore extends InMemoryLocalStore {
     _check(key);
     await super.delete(key);
   }
+}
+
+class _UnclearableEconomyStore extends EconomySnapshotStore {
+  _UnclearableEconomyStore({required super.store});
+
+  @override
+  Future<void> clearForUser(String ownerId) async => throw StateError('disk');
 }
 
 void main() {
@@ -73,6 +82,24 @@ void main() {
     service.resetSession();
     await getIt.reset();
     await directory.delete(recursive: true);
+  });
+
+  test('account clean-up removes the coin history when the economy clean-up fails', () async {
+    service.setEconomySnapshotStoreForTest(
+      _UnclearableEconomyStore(store: DurableJsonStore('integration', directory: directory)),
+    );
+    CoinHistoryRepository.cacheRecent(
+      <CoinTransactionEntry>[
+        CoinTransactionEntry.fromJson(const <String, dynamic>{'delta': 5}, fallbackId: 'tx-1'),
+      ],
+      user: app_state.prismUser,
+      balance: 5,
+    );
+    expect(CoinHistoryRepository.cachedRecent(user: app_state.prismUser, balance: 5), isNotNull);
+
+    await expectLater(service.clearForUser(backend.userId), throwsStateError);
+
+    expect(CoinHistoryRepository.cachedRecent(user: app_state.prismUser, balance: 5), isNull);
   });
 
   test('an acknowledged shop purchase is durable across store instances', () async {

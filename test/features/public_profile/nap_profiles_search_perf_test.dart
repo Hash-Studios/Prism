@@ -252,13 +252,33 @@ void main() {
       };
 
       final Future<PublicProfileEntity?> pending = repo.watchProfile('OldHandle').first;
-      await pumpEventQueue();
+      // The saved profile is read from disk first. The gate holds a sequential second query back, so it never reaches 2.
+      final Stopwatch waited = Stopwatch()..start();
+      while (client.maxConcurrentQueries < 2 && waited.elapsed < const Duration(seconds: 5)) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
       expect(client.maxConcurrentQueries, 2);
       gate.complete();
 
       final PublicProfileEntity? profile = await pending.timeout(const Duration(seconds: 2));
       expect(profile?.id, 'legacy-1');
       expect(profile?.username, 'OldHandle');
+    });
+
+    test('a profile still loads when the saved copy cannot be read', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.flutter.io/path_provider'),
+        (_) async => throw PlatformException(code: 'unavailable'),
+      );
+      client.docs[FirebaseCollections.profiles] = <String, Map<String, dynamic>>{
+        'creator-1': <String, dynamic>{'name': 'Maya', 'username': 'maya'},
+      };
+
+      final PublicProfileEntity? profile = await repo
+          .watchProfile('creator-1')
+          .first
+          .timeout(const Duration(seconds: 2));
+      expect(profile?.name, 'Maya');
     });
 
     test('searchUsersByUsername caches resolved scope so subsequent keystrokes fire 0 Firestore queries', () async {

@@ -144,7 +144,8 @@ class PlaceCubit extends Cubit<PlaceState> {
   }
 
   /// Loads the newest canvas. Also runs when the open week ends, so the screen moves to the final wall or the next week.
-  Future<void> load({bool quiet = false}) async {
+  /// [known] is an answer that is already here, so it is not read again.
+  Future<void> load({bool quiet = false, ({PlaceCanvas? canvas})? known}) async {
     final int run = ++_loadRun;
     _weekEnd?.cancel();
     _weekEnd = null;
@@ -159,7 +160,11 @@ class PlaceCubit extends Cubit<PlaceState> {
       emit(state.copyWith(status: LoadStatus.loading));
     }
     try {
-      final PlaceCanvas? canvas = frozenOnly ? await _repo.latestFrozen() : await _repo.latest();
+      final PlaceCanvas? canvas = known != null
+          ? known.canvas
+          : frozenOnly
+          ? await _repo.latestFrozen()
+          : await _repo.latest();
       if (isClosed || run != _loadRun) return;
       if (canvas == null || canvas.status == PlaceStatus.removed) {
         await _cancelChunks();
@@ -212,6 +217,7 @@ class PlaceCubit extends Cubit<PlaceState> {
       emit(state.copyWith(canvas: canvas, pixels: state.pixels ?? Uint8List(placePixelCount)));
       _chunks = _repo.watchChunks(canvas.weekKey).listen(_onChunks, onError: _onChunksError);
       _scheduleWeekEnd(canvas);
+      if (known == null) unawaited(_checkStillOpen(canvas.weekKey, run));
       if (uid.isNotEmpty) await _readCooldown(canvas.weekKey, run);
     } catch (error, stackTrace) {
       logger.e('[PlaceCubit] load failed', error: error, stackTrace: stackTrace);
@@ -224,6 +230,18 @@ class PlaceCubit extends Cubit<PlaceState> {
           emit(state.copyWith(status: LoadStatus.failure));
         }
       }
+    }
+  }
+
+  /// The open canvas on screen can be a saved copy, so a week that was taken down must leave the page.
+  Future<void> _checkStillOpen(String week, int run) async {
+    try {
+      final PlaceCanvas? now = await _repo.latestFromServer();
+      if (isClosed || run != _loadRun) return;
+      if (now?.weekKey == week && now?.status == PlaceStatus.open) return;
+      await load(known: (canvas: now));
+    } catch (_) {
+      // Offline: the saved canvas stays.
     }
   }
 

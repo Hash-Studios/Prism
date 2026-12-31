@@ -15,6 +15,7 @@ import 'package:Prism/features/public_profile/views/widgets/edit_profile_header.
 import 'package:Prism/features/session/domain/entities/session_entity.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -542,6 +543,10 @@ void main() {
       await backend.install();
       app_state.prismUser = user;
       backend.onCall = (name, _) async {
+        // A server without direct uploads, so each photo takes the githubPutFile fallback.
+        if (name == 'requestOwnedUploadUrl') {
+          throw FirebaseFunctionsException(code: 'unimplemented', message: 'Not deployed');
+        }
         if (name != 'githubPutFile') return <String, dynamic>{};
         started.add('upload');
         if (heldStage == 'upload') await gate.future;

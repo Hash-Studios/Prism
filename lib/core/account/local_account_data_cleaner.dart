@@ -16,6 +16,8 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/data/notifications/notification_tombstones.dart';
 import 'package:Prism/features/ai_wallpaper/data/repositories/ai_generation_repository_impl.dart';
 import 'package:Prism/features/auto_rotate/data/repositories/auto_rotate_repository_impl.dart';
+import 'package:Prism/features/creator_directory/data/creator_directory_repository_impl.dart';
+import 'package:Prism/features/creator_directory/domain/creator_directory_repository.dart';
 import 'package:Prism/features/draw/data/repositories/draw_repository_impl.dart';
 import 'package:Prism/features/favourite_walls/data/guest_favourites_store.dart';
 import 'package:Prism/features/ios_shortcuts/data/native_asset_paths_store.dart';
@@ -133,6 +135,14 @@ class LocalAccountDataCleaner {
         } else {
           await _clearOwnerRecords('public_profiles', userId);
         }
+      },
+    ),
+    (
+      name: 'creator directory snapshots',
+      run: (String userId) async {
+        if (!getIt.isRegistered<CreatorDirectoryRepository>()) return;
+        final CreatorDirectoryRepository directory = getIt<CreatorDirectoryRepository>();
+        if (directory is CreatorDirectoryRepositoryImpl) await directory.clearForUser(userId);
       },
     ),
     (name: 'notification inbox', run: (String userId) => getIt<NotificationsLocalDataSource>().clearForUser(userId)),

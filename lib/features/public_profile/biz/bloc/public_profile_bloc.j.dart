@@ -267,7 +267,7 @@ class PublicProfileBloc extends Bloc<PublicProfileEvent, PublicProfileState> {
       ),
     );
     final result = await _fetchRelationPageUseCase(
-      FetchRelationPageParams(profileUid: profileUid, kind: kind, cursor: cursor),
+      FetchRelationPageParams(profileUid: profileUid, kind: kind, cursor: cursor, refresh: refresh),
     );
     if (_isClosing || isClosed || emit.isDone || generation != (_relationGeneration[kind] ?? 0)) return;
     final RelationPage? page = result.data;
