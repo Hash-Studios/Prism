@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { APP_NAME, OG_IMAGE, SITE_URL } from "@/lib/site-config";
 
 export type TopicPage = {
-  slug: "4k-wallpapers" | "amoled-wallpapers" | "open-source-android-wallpaper-app" | "collections";
+  slug: "4k-wallpapers" | "amoled-wallpapers" | "open-source-android-wallpaper-app" | "collections" | "why-prism";
   navLabel: string;
   title: string;
   description: string;
@@ -72,9 +72,17 @@ export const topicPages: Record<TopicPage["slug"], TopicPage> = {
     description:
       "Prism is a wallpaper app for Android with its code on GitHub under the BSD 3-Clause licence. Free on Google Play and the App Store, with optional Pro.",
   },
+  "why-prism": {
+    slug: "why-prism",
+    navLabel: "Why Prism",
+    title: "Why Prism: A Wallpaper App Built for People Who Hate Wallpaper Apps",
+    description:
+      "No banner ads, no forced pop-ups, 1 free save every day, and BSD 3-Clause open-source code. See how Prism compares to ad-heavy and AI apps on iOS and Android.",
+  },
 };
 
 export const seoRouteOrder: TopicPage["slug"][] = [
+  "why-prism",
   "4k-wallpapers",
   "amoled-wallpapers",
   "open-source-android-wallpaper-app",
