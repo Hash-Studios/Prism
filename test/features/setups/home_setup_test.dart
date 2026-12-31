@@ -65,6 +65,19 @@ void main() {
     // What textWords in functions/src/textSafety.ts gives for the same text.
     expect(setupWords('KWGT™'), <String>['kwgttm']);
     expect(setupWords('ΝΥΧΤΕΣ ΣΑΣ Σ'), <String>['νυχτες', 'σας', 'σ']);
+    expect(setupWords('カΣ ΑΣカ'), <String>['カσ', 'αςカ'], reason: 'カ has no case');
+    expect(setupWords('ΜΑΣ΄ΑΡΕΣΕΙ ΑΣ.Α'), <String>[
+      'μας',
+      'αρεσει',
+      'ασ',
+      'α',
+    ], reason: '΄ ends a word, a dot does not');
+  });
+
+  test('words of a long text come at once', () {
+    final Stopwatch watch = Stopwatch()..start();
+    expect(setupWords('${'.' * 8000}Σ'), <String>['σ']);
+    expect(watch.elapsedMilliseconds, lessThan(1000));
   });
 
   test('words in Korean, Japanese, Arabic and Bengali are the ones the server stores', () {

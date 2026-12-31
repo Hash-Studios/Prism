@@ -792,51 +792,58 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
-  testWidgets('taking a setup down closes its report after the card left the list', (tester) async {
-    mockToasts(tester);
-    final Completer<void> gate = Completer<void>();
-    final _FakeSetupsRepository setups = _FakeSetupsRepository()..gate = gate.future;
-    getIt.registerSingleton<SetupsRepository>(setups);
-    addTearDown(() => getIt.unregister<SetupsRepository>());
-    final _FakeAdminReviewRepository repository = _FakeAdminReviewRepository();
-    final ValueNotifier<bool> listed = ValueNotifier<bool>(true);
-    addTearDown(listed.dispose);
-    await tester.pumpWidget(
-      app(
-        Scaffold(
-          body: ValueListenableBuilder<bool>(
-            valueListenable: listed,
-            builder: (_, bool show, _) => show
-                ? GenericReportCard(
-                    report: const FirestoreDocument('report-s', <String, dynamic>{}),
-                    contentType: 'homeSetup',
-                    targetDocId: 's1',
-                    reason: 'Spam',
-                    reporterUid: 'reporter-1',
-                    timeStr: '',
-                    repository: repository,
-                  )
-                : const SizedBox(),
+  for (final bool fails in <bool>[false, true])
+    testWidgets(
+      'taking a setup down ${fails ? 'says that its report did not close' : 'closes its report'} after the card left the list',
+      (tester) async {
+        final List<String> messages = mockToasts(tester);
+        final Completer<void> gate = Completer<void>();
+        final _FakeSetupsRepository setups = _FakeSetupsRepository()..gate = gate.future;
+        getIt.registerSingleton<SetupsRepository>(setups);
+        addTearDown(() => getIt.unregister<SetupsRepository>());
+        final _FakeAdminReviewRepository repository = _FakeAdminReviewRepository();
+        if (fails) repository.markReviewedAction = () async => throw StateError('offline');
+        final ValueNotifier<bool> listed = ValueNotifier<bool>(true);
+        addTearDown(listed.dispose);
+        await tester.pumpWidget(
+          app(
+            Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: listed,
+                builder: (_, bool show, _) => show
+                    ? GenericReportCard(
+                        report: const FirestoreDocument('report-s', <String, dynamic>{}),
+                        contentType: 'homeSetup',
+                        targetDocId: 's1',
+                        reason: 'Spam',
+                        reporterUid: 'reporter-1',
+                        timeStr: '',
+                        repository: repository,
+                      )
+                    : const SizedBox(),
+              ),
+            ),
           ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('Take down'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Blur your calendar.');
-    await tester.pump();
-    await tester.tap(find.text('Take down').last);
-    await tester.pump();
-    expect(setups.reviews, <(String, String?)>[('s1', 'Blur your calendar.')]);
+        );
+        await tester.tap(find.text('Take down'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Blur your calendar.');
+        await tester.pump();
+        await tester.tap(find.text('Take down').last);
+        await tester.pump();
+        expect(setups.reviews, <(String, String?)>[('s1', 'Blur your calendar.')]);
 
-    listed.value = false;
-    await tester.pump();
-    gate.complete();
-    await tester.pumpAndSettle();
-    expect(repository.reviewedReports, <String>['report-s']);
-    expect(find.byType(TextField), findsNothing, reason: 'the sheet closed, so it did not show a failure');
-    expect(tester.takeException(), isNull);
-  });
+        listed.value = false;
+        await tester.pump();
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(repository.reviewedReports, fails ? isEmpty : <String>['report-s']);
+        expect(messages, fails ? hasLength(1) : isEmpty);
+        expect(find.byType(TextField), findsNothing, reason: 'the sheet closed, so it did not show a failure');
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 2));
+      },
+    );
 
   testWidgets('optimistic approval keeps the right wall hidden when an earlier row is removed', (
     WidgetTester tester,

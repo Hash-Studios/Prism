@@ -26,6 +26,9 @@ class LayoutPrefsStore extends ValueNotifier<LayoutPrefs> {
   static const String _feedTabKey = 'layout.feed_tab';
   static const String _changedAtKey = 'layout.changed_at';
 
+  /// The account that the device copy was last saved for. A guest's change leaves it.
+  static const String _accountKey = 'layout.account';
+
   final SettingsLocalDataSource _settings;
   final FirestoreClient _firestore;
   final Duration _pushDebounce;
@@ -71,6 +74,7 @@ class LayoutPrefsStore extends ValueNotifier<LayoutPrefs> {
     return _serializeLocal(() async {
       await _settings.set(_layoutKey, jsonEncode(layout.toDeviceMap()));
       await _settings.set(_changedAtKey, changedAt);
+      if (userId != null) await _settings.set(_accountKey, userId);
     });
   }
 
@@ -112,13 +116,18 @@ class LayoutPrefsStore extends ValueNotifier<LayoutPrefs> {
       // The account copy is this device's own upload, which leaves out a tab that is switched off now.
       if (accountChangedAt != null && accountChangedAt == localChangedAt) return null;
       if (raw is Map && accountChangedAt != null && (localChangedAt == null || accountChangedAt > localChangedAt)) {
-        final LayoutPrefs account = LayoutPrefs.fromMap(raw, feedTab: value.feedTab);
+        final LayoutPrefs copy = LayoutPrefs.fromMap(raw, feedTab: value.feedTab);
+        // Another account's Setups choice must not reach this one.
+        final String? savedFor = _settings.get<String?>(_accountKey);
+        final LayoutPrefs account = savedFor == null || savedFor == userId ? copy.withSetupsOf(value) : copy;
         value = account;
         await _settings.set(_layoutKey, jsonEncode(account.toDeviceMap()));
         await _settings.set(_changedAtKey, accountChangedAt);
+        await _settings.set(_accountKey, userId);
         return null;
       }
       if (localChangedAt != null) {
+        await _settings.set(_accountKey, userId);
         return (layout: value, changedAt: localChangedAt);
       }
       return null;

@@ -276,8 +276,17 @@ const String _plain =
 final Map<String, String> _baseLetters = Map<String, String>.fromIterables(_accented.split(''), _plain.split(''));
 final RegExp _marks = RegExp(r'\p{M}', unicode: true);
 
-/// JavaScript lowercases a last capital sigma to ς, and Dart to σ.
-final RegExp _finalSigma = RegExp(r'(?<=\p{L})Σ(?!\p{L})', unicode: true);
+/// JavaScript lowercases a last capital sigma to ς, and Dart to σ. Only letters with a case count as neighbours.
+/// Σ comes first in the pattern, so a long text without one costs nothing.
+final RegExp _finalSigma = RegExp(
+  r'Σ(?<=\p{Cased}\p{Case_Ignorable}*Σ)(?!\p{Case_Ignorable}*\p{Cased})',
+  unicode: true,
+);
+
+/// Accents that stand alone, such as ΄ and ´. NFKD makes a space of each, so they end a word.
+final RegExp _loneAccents = RegExp(
+  '[\u00A8\u00AF\u00B4\u00B8\u02D8-\u02DD\u0384\u0385\u1FBD\u1FBF-\u1FC1\u1FCD-\u1FCF\u1FDD-\u1FDF\u1FED\u1FEE\u1FFD\u1FFE\u309B\u309C\uFFE3]',
+);
 final RegExp _hangul = RegExp('[\uAC00-\uD7A3]');
 
 /// The letters of a Korean syllable, which is how NFKD writes it.
@@ -290,6 +299,7 @@ String _hangulLetters(Match syllable) {
 List<String> setupWords(String text) {
   return text
       .replaceAll('™', 'TM')
+      .replaceAll(_loneAccents, ' ')
       .replaceAll(_finalSigma, 'ς')
       .toLowerCase()
       .split('')

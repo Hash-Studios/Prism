@@ -233,6 +233,71 @@ void _setupsTabTests() {
       expect(newStore().value, restarted.value);
     });
 
+    test('a newer account copy written while it is off keeps its place and hidden state on this device', () async {
+      app_state.prismUser = profileUser();
+      addTearDown(() => app_state.prismUser = profileUser(id: '', loggedIn: false));
+      final FakeFirestoreClient firestore = FakeFirestoreClient();
+      final LayoutPrefsStore layout = LayoutPrefsStore(SettingsLocalDataSource(InMemoryLocalStore()), firestore);
+      SetupsConfig.debugOverride = true;
+      await layout.update(layout.value.withTabMoved(1, 4).withTabVisible(NavTab.setups, visible: false));
+      SetupsConfig.debugOverride = false;
+      firestore.docs[FirebaseCollections.usersV2] = <String, Map<String, dynamic>>{
+        'u1': <String, dynamic>{
+          'layoutPrefs': <String, Object>{
+            ...const LayoutPrefs(density: WallGridDensity.large).toLayoutMap(),
+            'changedAt': DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch,
+          },
+        },
+      };
+      await layout.syncWithAccount('u1');
+      SetupsConfig.debugOverride = true;
+      expect(layout.value.density, WallGridDensity.large);
+      expect(layout.value.availableTabs.last, NavTab.setups);
+      expect(layout.value.hiddenInOrder, <NavTab>[NavTab.setups]);
+    });
+
+    test('another account does not get the place and hidden state from the account before it', () async {
+      app_state.prismUser = profileUser();
+      addTearDown(() => app_state.prismUser = profileUser(id: '', loggedIn: false));
+      final FakeFirestoreClient firestore = FakeFirestoreClient();
+      final LayoutPrefsStore layout = LayoutPrefsStore(SettingsLocalDataSource(InMemoryLocalStore()), firestore);
+      SetupsConfig.debugOverride = true;
+      await layout.update(layout.value.withTabMoved(1, 4).withTabVisible(NavTab.setups, visible: false));
+      await layout.flushPendingPush();
+      SetupsConfig.debugOverride = false;
+      final Map<String, Object> copy = const LayoutPrefs(density: WallGridDensity.large).toLayoutMap();
+      SetupsConfig.debugOverride = true;
+      firestore.docs[FirebaseCollections.usersV2] = <String, Map<String, dynamic>>{
+        'u2': <String, dynamic>{
+          'layoutPrefs': <String, Object>{
+            ...copy,
+            'changedAt': DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch,
+          },
+        },
+      };
+      app_state.prismUser = profileUser(id: 'u2');
+      await layout.syncWithAccount('u2');
+      expect(layout.value.density, WallGridDensity.large);
+      expect(layout.value.availableTabs.take(2), <NavTab>[NavTab.home, NavTab.setups]);
+      expect(layout.value.hiddenInOrder, isEmpty);
+    });
+
+    test('off shows the same tab whatever was hidden first, and the account keeps both choices', () {
+      for (final List<NavTab> order in <List<NavTab>>[
+        <NavTab>[NavTab.search, NavTab.rewards],
+        <NavTab>[NavTab.rewards, NavTab.search],
+      ]) {
+        SetupsConfig.debugOverride = true;
+        final LayoutPrefs two = order.fold(
+          const LayoutPrefs(),
+          (LayoutPrefs prefs, NavTab tab) => prefs.withTabVisible(tab, visible: false),
+        );
+        SetupsConfig.debugOverride = false;
+        expect(two.hiddenInOrder, <NavTab>[NavTab.search]);
+        expect(two.toLayoutMap()['hidden'], <String>['search', 'rewards']);
+      }
+    });
+
     test('showing a tab while it is off does not hide another one', () {
       SetupsConfig.debugOverride = true;
       final LayoutPrefs two = const LayoutPrefs()

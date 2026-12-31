@@ -6,6 +6,7 @@ import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/setups/data/setups_repository.dart';
 import 'package:Prism/features/setups/domain/home_setup.dart';
@@ -16,6 +17,7 @@ import 'package:Prism/features/wallpaper_upload/views/widgets/rejection_feedback
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/theme.dart';
+import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -58,6 +60,11 @@ class _ReviewFirestoreClient extends FakeFirestoreClient {
         : pendingRows;
     return Stream<List<T>>.value(documents.map((document) => map(document.data(), document.id)).toList());
   }
+}
+
+class _ReviewRouter extends RootStackRouter {
+  @override
+  List<AutoRoute> get routes => <AutoRoute>[AutoRoute(path: '/', page: ReviewRoute.page)];
 }
 
 class _NoSetups extends Fake implements SetupsRepository {
@@ -129,6 +136,33 @@ void main() {
     await tester.pump();
     expect(DefaultTabController.of(tester.element(find.byType(TabBarView))).index, 1);
     expect(find.byType(MySetupsList), findsOneWidget);
+  });
+
+  testWidgets('a second link to the setups opens their tab again', (tester) async {
+    SetupsConfig.debugOverride = true;
+    addTearDown(() => SetupsConfig.debugOverride = null);
+    getIt.registerSingleton<SetupsRepository>(_NoSetups());
+    addTearDown(() => getIt.unregister<SetupsRepository>());
+    final _ReviewRouter router = _ReviewRouter();
+    await tester.pumpWidget(
+      MaterialApp.router(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        routerConfig: router.config(),
+      ),
+    );
+    await tester.pump();
+    int tab() => DefaultTabController.of(tester.element(find.byType(TabBarView))).index;
+    for (int link = 0; link < 2; link++) {
+      unawaited(router.navigate(ReviewRoute(showSetups: true)));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(router.stack, hasLength(1));
+      expect(tab(), 1, reason: 'link ${link + 1}');
+      DefaultTabController.of(tester.element(find.byType(TabBarView))).index = 0;
+      await tester.pump(const Duration(seconds: 1));
+      expect(tab(), 0);
+    }
   });
 
   for (final double width in <double>[360, 390, 440]) {

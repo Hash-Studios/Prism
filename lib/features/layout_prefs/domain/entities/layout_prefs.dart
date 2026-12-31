@@ -87,9 +87,9 @@ class LayoutPrefs {
     return availableTabs.where((tab) => !hidden.contains(tab)).toList(growable: false);
   }
 
-  /// [hiddenTabs], less the last ones when a tab that was switched off for everyone leaves too few in the bar.
+  /// [hiddenTabs] in bar order, less the last ones when a tab that was switched off for everyone leaves too few in the bar.
   Set<NavTab> get _hiddenNow {
-    final Set<NavTab> hidden = hiddenTabs.where((tab) => tab.isAvailable).toSet();
+    final Set<NavTab> hidden = availableTabs.where(hiddenTabs.contains).toSet();
     while (hidden.isNotEmpty && availableTabs.length - hidden.length < minVisibleTabs) {
       hidden.remove(hidden.last);
     }
@@ -132,6 +132,17 @@ class LayoutPrefs {
     return copyWith(tabOrder: order);
   }
 
+  /// This account copy with the place and hidden state of Setups from the [device] copy, when it does not name Setups. A
+  /// device writes such a copy while Setups is switched off, so it says nothing about that tab.
+  LayoutPrefs withSetupsOf(LayoutPrefs device) {
+    if (tabOrder.contains(NavTab.setups)) return this;
+    final int at = device.tabOrder.indexOf(NavTab.setups);
+    return copyWith(
+      tabOrder: at < 0 ? null : ([...tabOrder]..insert(at.clamp(0, tabOrder.length), NavTab.setups)),
+      hiddenTabs: device.hiddenTabs.contains(NavTab.setups) ? {...hiddenTabs, NavTab.setups} : null,
+    );
+  }
+
   /// The bar, grid and controls back to the defaults. The feed tab stays.
   LayoutPrefs resetLayout() => LayoutPrefs(feedTab: feedTab);
 
@@ -162,7 +173,11 @@ class LayoutPrefs {
   Map<String, Object> toLayoutMap() => <String, Object>{
     // Only the available tabs, so the account copy names Setups only once it is on, after the rules accept it.
     'tabs': [for (final NavTab tab in availableTabs) tab.name],
-    'hidden': [for (final NavTab tab in hiddenInOrder) tab.name],
+    // The user's choices, also one that shows now because too few tabs are left.
+    'hidden': [
+      for (final NavTab tab in availableTabs)
+        if (hiddenTabs.contains(tab)) tab.name,
+    ],
     'density': density.name,
     // Written only when on, so builds without the rules change still accept an off copy.
     if (oneHanded) 'oneHanded': true,

@@ -288,6 +288,7 @@ class _GenericReportCardState extends State<GenericReportCard> {
   /// Rejects a setup that is live, with a reason for its creator, then closes the report.
   Future<void> _takeSetupDown() {
     final GenericReportCard target = widget;
+    final String closeFailed = context.l10n.adminMarkReviewedFailed;
     return showRejectReasonSheet(
       context,
       title: context.l10n.setupsAdminTakeDown,
@@ -300,6 +301,7 @@ class _GenericReportCardState extends State<GenericReportCard> {
           await target.repository.markContentReportReviewed(target.report.id);
         } catch (e, st) {
           logger.e('mark report failed', tag: 'AdminReview', error: e, stackTrace: st);
+          toasts.error(closeFailed);
         }
       },
     );
