@@ -466,6 +466,16 @@ void main() {
       }
     });
     expect(find.byType(SetupShotView), findsOneWidget);
+    // Both screens name their squares the same, so a screen reader needs to hear which screen it is on.
+    expect(
+      find.ancestor(
+        of: find.byType(SetupShotView),
+        matching: find.byWidgetPredicate(
+          (Widget w) => w is Semantics && w.container && w.properties.label == 'Home Screen',
+        ),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Next'));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.text("What's in it?"), findsOneWidget);

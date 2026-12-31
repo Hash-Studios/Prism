@@ -54,6 +54,7 @@ class SetupShotView extends StatelessWidget {
                   // Only for screen readers. A finger goes through to the picture.
                   child: Semantics(
                     button: true,
+                    enabled: true,
                     toggled: hidden,
                     label: context.l10n.setupsHideSquare(row, column),
                     onTap: () => onToggle(area.center),
@@ -146,6 +147,7 @@ class _WidgetMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
+    enabled: true,
     toggled: hidden,
     label: context.l10n.setupsHideWidget(number),
     onTap: onTap,

@@ -187,6 +187,17 @@ void main() {
     );
     await tester.pump();
     expect(find.bySemanticsLabel(RegExp('^Blur row')), findsNWidgets(shot.squares.length));
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Blur row 9, column 2')),
+      matchesSemantics(
+        label: 'Blur row 9, column 2',
+        isButton: true,
+        hasToggledState: true,
+        hasEnabledState: true,
+        isEnabled: true,
+        hasTapAction: true,
+      ),
+    );
     tester.semantics.tap(find.semantics.byLabel('Blur row 9, column 2'));
     expect(shot.hidden, hasLength(1));
     expect(shot.squareRect(shot.hidden.single).bottom, 1);

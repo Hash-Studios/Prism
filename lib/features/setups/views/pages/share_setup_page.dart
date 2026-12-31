@@ -534,9 +534,15 @@ class _ShareSetupPageState extends State<ShareSetupPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (shot != null)
-          SetupShotView(
-            shot: shot,
-            onToggle: (Offset point) => _toggle(shot, point, isHome: isHome),
+          // Both screens have squares with the same names, so a screen reader goes through one screen at a time.
+          Semantics(
+            container: true,
+            explicitChildNodes: true,
+            label: label,
+            child: SetupShotView(
+              shot: shot,
+              onToggle: (Offset point) => _toggle(shot, point, isHome: isHome),
+            ),
           )
         else
           AspectRatio(
