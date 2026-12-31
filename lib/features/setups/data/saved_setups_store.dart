@@ -14,7 +14,9 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
   SavedSetupsStore(this._repository) : super(const <String>[]);
 
   final SetupsRepository _repository;
+  String _activeUid = '';
   String _loadedFor = '';
+  int _generation = 0;
   Future<void>? _loading;
 
   /// What the user wants for each setup with a call in flight.
@@ -22,21 +24,34 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
 
   static String get _uid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
 
+  void _syncAccount(String uid) {
+    if (uid == _activeUid) return;
+    _generation++;
+    _activeUid = uid;
+    _loadedFor = '';
+    _loading = null;
+    _wanted.clear();
+    if (value.isNotEmpty) value = const <String>[];
+  }
+
   /// Loads the list once for each account. A guest has none.
   Future<void> ensureLoaded({bool force = false}) {
     final String uid = _uid;
-    if (uid != _loadedFor) {
-      _loadedFor = '';
-      _loading = null;
-      if (value.isNotEmpty) value = const <String>[];
-    }
+    _syncAccount(uid);
     if (uid.isEmpty || (_loadedFor == uid && !force)) return Future<void>.value();
-    return _loading ??= _load(uid).whenComplete(() => _loading = null);
+    final Future<void>? active = _loading;
+    if (active != null) return active;
+    final int gen = _generation;
+    late final Future<void> load;
+    load = _load(uid, gen).whenComplete(() {
+      if (identical(_loading, load)) _loading = null;
+    });
+    return _loading = load;
   }
 
-  Future<void> _load(String uid) async {
+  Future<void> _load(String uid, int gen) async {
     final List<String> ids = await _repository.savedIds(uid);
-    if (_uid != uid) return;
+    if (gen != _generation || _uid != uid) return;
     _loadedFor = uid;
     // A tap made while the list loaded wins over it.
     value = <String>[
@@ -52,7 +67,9 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
   /// False when the server refused; the heart then goes back.
   Future<bool> setSaved(String id, {required bool saved, required String surface}) async {
     final String uid = _uid;
+    _syncAccount(uid);
     if (uid.isEmpty) return false;
+    final int gen = _generation;
     final bool before = value.contains(id);
     if (before == saved && !_wanted.containsKey(id)) return true;
     _set(id, saved);
@@ -62,7 +79,7 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
     unawaited(analytics.track(SetupSavedEvent(setupId: id, saved: saved, surface: surface)));
     bool? sent;
     try {
-      while (_wanted[id] != sent) {
+      while (gen == _generation && _uid == uid && _wanted[id] != sent) {
         final bool next = _wanted[id]!;
         await _repository.setSaved(id, saved: next);
         sent = next;
@@ -70,10 +87,10 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
       return true;
     } catch (error, stackTrace) {
       logger.w('[Setups] save failed', error: error, stackTrace: stackTrace);
-      if (_uid == uid) _set(id, sent ?? before);
+      if (gen == _generation && _uid == uid) _set(id, sent ?? before);
       return false;
     } finally {
-      _wanted.remove(id);
+      if (gen == _generation) _wanted.remove(id);
     }
   }
 }

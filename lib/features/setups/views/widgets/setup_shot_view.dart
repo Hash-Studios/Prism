@@ -35,7 +35,7 @@ class SetupShotView extends StatelessWidget {
                     onToggle(Offset(tap.localPosition.dx / size.width, tap.localPosition.dy / size.height)),
                 child: picture,
               ),
-              for (final (int i, Rect area) in shot.widgetAreas.indexed)
+              for (final (int i, (:Rect area, :Offset target, :bool hidden)) in shot.widgetMarks.indexed)
                 Positioned.fromRect(
                   rect: Rect.fromLTRB(
                     area.left * size.width,
@@ -43,7 +43,7 @@ class SetupShotView extends StatelessWidget {
                     area.right * size.width,
                     area.bottom * size.height,
                   ).deflate(2),
-                  child: _WidgetMark(number: i + 1, hidden: shot.isHidden(area), onTap: () => onToggle(area.center)),
+                  child: _WidgetMark(number: i + 1, hidden: hidden, onTap: () => onToggle(target)),
                 ),
             ],
           );

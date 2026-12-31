@@ -1,5 +1,5 @@
 import * as admin from "firebase-admin";
-import {createHash} from "node:crypto";
+import {createHash, randomUUID} from "node:crypto";
 import {logger} from "firebase-functions/v2";
 import {HttpsError, onCall, type CallableRequest} from "firebase-functions/v2/https";
 import {isAdminCaller} from "./adminConfig";
@@ -109,7 +109,7 @@ export function parseSubmitInput(raw: unknown): SetupInput {
   if (!Array.isArray(input.widgets) || input.widgets.length > MAX_SETUP_WIDGETS) throw bad("setup-part-invalid");
   const launcher = input.launcher === undefined ? "" : boundedText(input.launcher, MAX_SETUP_PART);
   // An iPhone has one launcher, so a name there is a mistake or a spoofed request.
-  if (platform === "ios" && launcher) throw bad("setup-part-invalid");
+  if (launcher && (platform === "ios" || !partSlug(launcher))) throw bad("setup-part-invalid");
   const setupId = input.setupId === undefined ? "" : wallDocumentId(input.setupId);
   if (input.homeBase64 === undefined && !setupId) throw bad("setup-image-required");
   return {
@@ -248,13 +248,19 @@ export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now())
     ...(lock && lockScreen ? [[lockScreen.full.object, lock.full], [lockScreen.thumb.object, lock.thumb]] as Array<[string, Buffer]> : []),
   ];
   const colors = home ? await dominantPaletteColors(home.thumb).catch(() => [] as string[]) : null;
+  const uploadedObjects = uploads.map(([object]) => object);
+  const fixToken = input.setupId ? randomUUID() : null;
   const lease = {leaseUntil: admin.firestore.Timestamp.fromMillis(nowMs + SETUP_UPLOAD_LEASE_MS),
-    pendingObjects: uploads.map(([object]) => object)};
+    pendingObjects: uploadedObjects, ...(fixToken ? {fixToken} : {})};
+  const waitingQuery = db.collection(HOME_SETUPS).where("creatorUid", "==", uid)
+    .where("state", "in", ["uploading", "pending"]);
 
   // The doc names every file before it is stored, so a crash or an account deletion can still find them.
   await db.runTransaction(async (tx) => {
     await openAccount(tx, uid);
     if (!input.setupId) {
+      const liveWaiting = (await tx.get(waitingQuery)).docs.filter((doc) => !isStale(doc.data(), nowMs));
+      if (liveWaiting.length >= MAX_WAITING_SETUPS) throw new HttpsError("resource-exhausted", "setup-too-many-waiting");
       tx.create(ref, {creatorUid: uid, state: "uploading", ...lease, createdAt: now(), updatedAt: now()});
       return;
     }
@@ -262,7 +268,7 @@ export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now())
     if (current?.state !== "rejected" || current.creatorUid !== uid) throw new HttpsError("failed-precondition", "setup-not-editable");
     // An earlier fix that crashed left its files in this list. They stay named until this one replaces them.
     tx.update(ref, {...lease, pendingObjects: [...new Set([...setupObjects({pendingObjects: current.pendingObjects}),
-      ...lease.pendingObjects])], updatedAt: now()});
+      ...uploadedObjects])], updatedAt: now()});
   });
 
   let replaced: string[] = [];
@@ -272,8 +278,13 @@ export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now())
     replaced = await db.runTransaction(async (tx) => {
       const user = await openAccount(tx, uid);
       const current = (await tx.get(ref)).data();
-      if (!current || current.state !== (input.setupId ? "rejected" : "uploading")) {
+      if (!current || current.creatorUid !== uid || current.state !== (input.setupId ? "rejected" : "uploading") ||
+        (fixToken && current.fixToken !== fixToken)) {
         throw new HttpsError("aborted", "setup-withdrawn");
+      }
+      if (input.setupId) {
+        const liveWaiting = (await tx.get(waitingQuery)).docs.filter((doc) => !isStale(doc.data(), nowMs));
+        if (liveWaiting.length >= MAX_WAITING_SETUPS) throw new HttpsError("resource-exhausted", "setup-too-many-waiting");
       }
       const creatorName = str(profile?.name) || str(user.name);
       const setup = {
@@ -285,12 +296,13 @@ export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now())
         creatorName, creatorPhoto: str(profile?.profilePhoto) || str(user.profilePhoto),
       };
       const kept = new Set(setupObjects(setup));
-      tx.set(ref, {...setup, facets: setupFacets(setup), creatorUid: uid, state: "pending", saveCount: 0,
+      const saveCount = typeof current.saveCount === "number" ? current.saveCount : 0;
+      tx.set(ref, {...setup, facets: setupFacets(setup), creatorUid: uid, state: "pending", saveCount,
         createdAt: current.createdAt ?? now(), submittedAt: now(), updatedAt: now()});
       return setupObjects(current).filter((object) => !kept.has(object));
     });
   } catch (error) {
-    await cleanFailedUpload(ref, input.setupId !== "").catch((err) =>
+    await cleanFailedUpload(ref, input.setupId !== "", uploadedObjects, fixToken).catch((err) =>
       logger.warn("homeSetups: could not clean a failed upload.", {id: ref.id, err}));
     throw error instanceof HttpsError ? error : new HttpsError("unavailable", "setup-store-failed");
   }
@@ -299,13 +311,35 @@ export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now())
 }
 
 /** A failed new setup goes away. A failed fix goes back to the rejected setup with its old screenshots. */
-async function cleanFailedUpload(ref: admin.firestore.DocumentReference, fixing: boolean): Promise<void> {
-  if (!fixing) return removeSetup(ref);
+async function cleanFailedUpload(
+  ref: admin.firestore.DocumentReference,
+  fixing: boolean,
+  uploadedObjects: string[],
+  fixToken: string | null,
+): Promise<void> {
   const data = (await ref.get()).data();
-  if (!data) return;
+  if (!data) {
+    await deleteObjects(uploadedObjects);
+    return;
+  }
+  if (!fixing) {
+    await deleteObjects([...new Set([...setupObjects(data), ...uploadedObjects])]);
+    await ref.delete();
+    return;
+  }
+  if (fixToken && data.fixToken !== fixToken) {
+    const referenced = new Set(setupObjects(data));
+    await deleteObjects(uploadedObjects.filter((object) => !referenced.has(object)));
+    return;
+  }
   const kept = new Set(setupObjects({...data, pendingObjects: []}));
-  await deleteObjects(setupObjects(data).filter((object) => !kept.has(object)));
-  await ref.update({pendingObjects: admin.firestore.FieldValue.delete(), leaseUntil: admin.firestore.FieldValue.delete()});
+  await deleteObjects([...new Set([...setupObjects(data), ...uploadedObjects])].filter((object) => !kept.has(object)));
+  await db.runTransaction(async (tx) => {
+    const current = (await tx.get(ref)).data();
+    if (!current || (fixToken && current.fixToken !== fixToken)) return;
+    tx.update(ref, {pendingObjects: admin.firestore.FieldValue.delete(), leaseUntil: admin.firestore.FieldValue.delete(),
+      fixToken: admin.firestore.FieldValue.delete()});
+  });
 }
 
 export const submitHomeSetup = onCall({region: CALLABLE_REGIONS, cors: true, secrets: r2Secrets, memory: "1GiB",
@@ -402,13 +436,14 @@ export const reviewHomeSetup = onCall({...ADMIN_CALLABLE, region: CALLABLE_REGIO
       if (!setup || !(setup.state === "pending" || setup.state === "approved" && !input.approve)) {
         throw new HttpsError("failed-precondition", "setup-not-pending");
       }
-      const decided = {state: target, decidedBy: adminUid, decidedAt: now(), updatedAt: now(),
-        heldForReview: admin.firestore.FieldValue.delete()};
-      tx.update(ref, input.approve ? {...decided, approvedAt: now()} :
+      const decided = {state: target, decidedAt: now(), updatedAt: now(),
+        decidedBy: admin.firestore.FieldValue.delete(), heldForReview: admin.firestore.FieldValue.delete()};
+      tx.update(ref, input.approve ? {...decided, approvedAt: now(), reason: admin.firestore.FieldValue.delete()} :
         {...decided, reason: input.reason, approvedAt: admin.firestore.FieldValue.delete()});
       return {setup, changed: true};
     });
     if (changed) {
+      logger.info("homeSetups: reviewed.", {id: ref.id, state: target, adminUid});
       await notifyCreator(setup, ref.id, input.approve ? null : input.reason).catch((err) =>
         logger.warn("homeSetups: creator notification failed.", {id: ref.id, err}));
     }

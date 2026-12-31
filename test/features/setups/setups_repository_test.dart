@@ -8,6 +8,7 @@ import 'package:Prism/features/setups/biz/setups_list_cubit.dart';
 import 'package:Prism/features/setups/data/saved_setups_store.dart';
 import 'package:Prism/features/setups/data/setups_repository.dart';
 import 'package:Prism/features/setups/domain/home_setup.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:cloud_functions/cloud_functions.dart' as cf;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -85,6 +86,13 @@ void main() {
     };
     final List<HomeSetup> saved = await repository.byIds(<String>['c', 'gone', 'b', 'a']);
     expect(saved.map((HomeSetup s) => s.id), <String>['c', 'a']);
+  });
+
+  test('byId and byIds treat permission-denied on a held or rejected setup as missing', () async {
+    final _DeniedDocFirestore denied = _DeniedDocFirestore();
+    final SetupsRepository repo = SetupsRepository.withCaller(denied, blocks, answer);
+    expect(await repo.byId('held'), isNull);
+    expect(await repo.byIds(<String>['held']), isEmpty);
   });
 
   group('submit', () {
@@ -192,11 +200,35 @@ void main() {
       expect((cubit.state.setups, cubit.state.failed), (null, true));
       firestore
         ..queryError = null
-        ..onQuery = (_) => rows(0, 1);
+        ..onQuery = (_) => rows(0, SetupsRepository.pageSize);
       await cubit.load();
+      expect(cubit.state.hasMore, isTrue);
       firestore.queryError = StateError('offline');
       await cubit.refresh();
-      expect(cubit.state.setups, hasLength(1));
+      expect(cubit.state.setups, hasLength(SetupsRepository.pageSize));
+      expect(cubit.state.hasMore, isTrue, reason: 'a failed refresh must not break paging');
+      await cubit.close();
+    });
+
+    test('switching filter mid-skip does not query the new filter with an old cursor', () async {
+      blocks.completeInitial(<String>{'bad'});
+      final Completer<void> gate = Completer<void>();
+      final _PausedSkipFirestore client = _PausedSkipFirestore(gate.future);
+      final SetupsListCubit cubit = SetupsListCubit(
+        SetupsRepository.withCaller(client, blocks, answer),
+        platform: SetupPlatform.android,
+      );
+      final Future<void> first = cubit.load();
+      await client.firstReturned.future;
+      await cubit.setPlatform(SetupPlatform.ios);
+      gate.complete();
+      await first;
+      expect(
+        client.specs.where(
+          (FirestoreQuerySpec s) => s.filters.first.value == 'platform:ios' && s.startAfterDocId != null,
+        ),
+        isEmpty,
+      );
       await cubit.close();
     });
   });
@@ -241,7 +273,68 @@ void main() {
       await store.ensureLoaded();
       expect(store.value, isEmpty);
     });
+
+    test('switching accounts clears in-flight taps and never leaks them to the new account', () async {
+      await store.ensureLoaded();
+      final Completer<Object?> inflight = Completer<Object?>();
+      answer = (_, _) => inflight.future;
+      final Future<bool> saving = store.setSaved('from-user-1', saved: true, surface: 'test');
+
+      app_state.prismUser = profileUser(id: 'user-2');
+      firestore.onQuery = (_) => <FakeDocRow>[(id: 'user-2-save', data: <String, dynamic>{})];
+      await store.ensureLoaded();
+      expect(store.value, <String>['user-2-save']);
+
+      inflight.complete(null);
+      await saving;
+      expect(store.value, <String>['user-2-save']);
+    });
+
+    test('signing out clears saves even if the initial load never finished', () async {
+      final Completer<Object?> inflight = Completer<Object?>();
+      answer = (_, _) => inflight.future;
+      final Future<bool> saving = store.setSaved('unsynced', saved: true, surface: 'test');
+      expect(store.value, <String>['unsynced']);
+
+      app_state.prismUser = profileUser(id: '', loggedIn: false);
+      await store.ensureLoaded();
+      expect(store.value, isEmpty);
+
+      inflight.complete(null);
+      await saving;
+      expect(store.value, isEmpty);
+    });
   });
+}
+
+class _DeniedDocFirestore extends FakeFirestoreClient {
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic> data, String docId) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+  }) async => throw FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied');
+}
+
+class _PausedSkipFirestore extends FakeFirestoreClient {
+  _PausedSkipFirestore(this._gate);
+
+  final Future<void> _gate;
+  final Completer<void> firstReturned = Completer<void>();
+  final List<FirestoreQuerySpec> specs = <FirestoreQuerySpec>[];
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    specs.add(spec);
+    if (specs.length == 1) {
+      firstReturned.complete();
+      await _gate;
+      return <T>[for (int i = 0; i < SetupsRepository.pageSize; i++) map(setupDoc(creatorUid: 'bad'), 'bad$i')];
+    }
+    return <T>[map(setupDoc(), 'ok')];
+  }
 }
 
 /// The first query waits for [_gate]. Each answer is one setup named after the filter.

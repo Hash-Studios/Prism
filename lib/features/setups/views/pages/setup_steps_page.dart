@@ -94,6 +94,15 @@ class _SetupStepsPageState extends State<SetupStepsPage> {
   Widget _checklist(BuildContext context, HomeSetup setup) {
     final AppLocalizations l10n = context.l10n;
     final List<SetupStep> steps = setupSteps(setup, SetupPlatform.device);
+    if (steps.isEmpty) {
+      final bool otherPhone = setup.platform != SetupPlatform.device;
+      final String theirs = setup.platform.label(l10n);
+      return GlintState(
+        kind: GlintStateKind.empty,
+        title: otherPhone ? l10n.setupsMadeFor(theirs) : l10n.setupsGoneTitle,
+        body: otherPhone ? l10n.setupsOtherPhoneNothing(theirs) : l10n.setupsGoneBody,
+      );
+    }
     final Set<String> done = _progress.doneOf(setup.id);
     final SetupStep? next = steps.where((SetupStep step) => !done.contains(step.key)).firstOrNull;
     final int count = steps.where((SetupStep step) => done.contains(step.key)).length;

@@ -1,8 +1,12 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:Prism/features/home_fit/domain/home_fit.dart';
 import 'package:Prism/features/setups/data/setup_shot.dart';
 import 'package:Prism/features/setups/domain/home_setup.dart';
+import 'package:Prism/features/setups/views/widgets/setup_shot_view.dart';
+import 'package:Prism/l10n/l10n.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../home_fit/home_fit_fixtures.dart';
@@ -122,5 +126,70 @@ void main() {
       );
       await expectLater(decode(Uint8List.fromList(<int>[1, 2, 3])), throwsA(isNot(isA<SetupShotProblem>())));
     });
+  });
+
+  testWidgets('hiding an L-shaped widget via its mark blurs all of its cells, not the empty corner', (tester) async {
+    late SetupShot shot;
+    late ui.Rect cell0;
+    await tester.runAsync(() async {
+      const int w = 780;
+      const int h = 1690;
+      const HomeLayout layout = HomeLayout.iosPhone;
+      final ui.PictureRecorder recorder = ui.PictureRecorder();
+      final ui.Canvas canvas = ui.Canvas(recorder);
+      // Dark wallpaper.
+      canvas.drawColor(const ui.Color(0xFF101820), ui.BlendMode.src);
+      // Draw a bright L-shaped widget spanning cells 0, 1, and 4 (leaving cell 5 empty).
+      ui.Rect px(ui.Rect r) => ui.Rect.fromLTRB(r.left * w, r.top * h, r.right * w, r.bottom * h);
+      final ui.Rect b0 = layout.iconRect(0, h / w);
+      final ui.Rect b1 = layout.iconRect(1, h / w);
+      final ui.Rect b4 = layout.iconRect(4, h / w);
+      final ui.Paint fill = ui.Paint()..color = const ui.Color(0xFFE8EEF5);
+      canvas.drawRect(px(b0.expandToInclude(b1)), fill);
+      canvas.drawRect(px(b0.expandToInclude(b4)), fill);
+      // Thin high-contrast stripes in cell 0 (standing in for private widget text) that keep cell 0's mean close to
+      // cells 1 and 4 so union-find joins {0, 1, 4} into one L-shaped widget block.
+      cell0 = ui.Rect.fromLTRB(b0.left + 0.01, b0.top + 0.008, b0.right - 0.01, b0.top + 0.026);
+      for (double x = b0.left * w + 8; x < b0.right * w - 8; x += 12) {
+        canvas.drawRect(
+          ui.Rect.fromLTRB(x, b0.top * h + 12, x + 1.5, b0.top * h + 44),
+          ui.Paint()..color = const ui.Color(0xFF405060),
+        );
+      }
+      final ui.Image img = await recorder.endRecording().toImage(w, h);
+      final Uint8List png = (await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+      img.dispose();
+      shot = await SetupShot.decode(png, platform: SetupPlatform.ios, isHome: true);
+    });
+    addTearDown(shot.dispose);
+    expect(shot.widgetAreas, hasLength(1));
+    final double before = (await tester.runAsync(() => _detail(shot, cell0)))!;
+    expect(before, greaterThan(5));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            child: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setState) =>
+                  SetupShotView(shot: shot, onToggle: (Offset point) => setState(() => shot.toggleAt(point))),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.bySemanticsLabel('Blur widget 1'));
+    await tester.pump();
+
+    expect(shot.hidden, containsAll(<int>[0, 1, 4]));
+    expect(shot.hidden, isNot(contains(5)));
+    final double after = (await tester.runAsync(() => _detail(shot, cell0)))!;
+    expect(after, lessThan(2), reason: 'every cell of the L-shaped widget must be blurred');
+    expect(after, lessThan(before / 4));
   });
 }

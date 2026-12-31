@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
@@ -115,6 +114,7 @@ void main() {
     Widget page, {
     Size size = const Size(390, 844),
     double text = 1,
+    Locale? locale,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -124,6 +124,7 @@ void main() {
     final _TestRouter router = _TestRouter(page);
     await tester.pumpWidget(
       MaterialApp.router(
+        locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         routerConfig: router.config(),
@@ -318,8 +319,89 @@ void main() {
     expect(repository.sent.single.$1, 'withdrawHomeSetup');
   });
 
-  for (final (Size size, double text) in <(Size, double)>[(const Size(320, 568), 1), (const Size(360, 740), 2)]) {
-    test('nothing overflows at ${size.width.round()} points and ${text}x text', (tester) async {
+  test('SetupStepsPage does not celebrate completion when there are no steps for this phone', (tester) async {
+    final HomeSetup iosOtherWall = setupOf(
+      'ios-other',
+      setupDoc(platform: 'ios', launcher: '', wallpaper: <String, dynamic>{'kind': 'other', 'label': 'My photo'}),
+    );
+    await pump(tester, SetupStepsPage(setupId: 'ios-other', setup: iosOtherWall));
+    expect(find.text("That's the look"), findsNothing);
+    expect(find.text('All steps are done.'), findsNothing);
+  });
+
+  test('ShareSetupPage fix flow asks before leaving after editing note or style', (tester) async {
+    final HomeSetup rejected = setupOf('r', setupDoc(state: 'rejected', reason: 'Update style'));
+    await pump(tester, ShareSetupPage(fix: rejected));
+    await tester.tap(find.text('Next'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Next'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.widgetWithText(PrismChip, 'Soft'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Leave without sending?'), findsOneWidget);
+  });
+
+  test('ShareSetupPage ignores a second tap while the photo picker is still open', (tester) async {
+    final Completer<Uint8List?> picker = Completer<Uint8List?>();
+    int calls = 0;
+    await pump(
+      tester,
+      ShareSetupPage(
+        pickShot: () {
+          calls++;
+          return picker.future;
+        },
+      ),
+    );
+    await tester.tap(find.byType(PrismCard).first);
+    await tester.pump();
+    await tester.tap(find.byType(PrismCard).first);
+    await tester.tap(find.byType(PrismCard).last);
+    await tester.pump();
+    expect(calls, 1);
+    picker.complete(null);
+    await tester.pump();
+  });
+
+  test('ShareSetupPage does not submit a second time after a successful send', (tester) async {
+    final HomeSetup rejected = setupOf('r', setupDoc(state: 'rejected', reason: 'Fix name'));
+    await pump(tester, ShareSetupPage(fix: rejected));
+    await tester.tap(find.text('Next'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.text('Next'));
+    await tester.pump(const Duration(milliseconds: 400));
+
+    await tester.tap(find.text('Send for review'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(repository.sent, hasLength(1));
+
+    await tester.tap(find.text('Done'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final Finder send = find.widgetWithText(PrismButton, 'Send for review');
+    if (send.evaluate().isNotEmpty) {
+      expect(tester.widget<PrismButton>(send).onPressed, isNull);
+    }
+    expect(repository.sent, hasLength(1));
+  });
+
+  for (final (Size size, double text, Locale? locale) in <(Size, double, Locale?)>[
+    (const Size(320, 568), 1, null),
+    (const Size(320, 568), 2, null),
+    (const Size(320, 568), 2, const Locale('de')),
+    (const Size(360, 740), 2, null),
+  ]) {
+    test('nothing overflows at ${size.width.round()} points, ${text}x text (${locale?.languageCode ?? 'en'})', (
+      tester,
+    ) async {
       firestore.onQuery = (_) => rows(5);
       final HomeSetup setup = setupOf('s', setupDoc(name: 'A rather long name for one setup here'));
       for (final Widget page in <Widget>[
@@ -328,8 +410,9 @@ void main() {
         HomeSetupPage(setupId: 's', setup: setup),
         SetupStepsPage(setupId: 's', setup: setup),
         const ShareSetupPage(),
+        ShareSetupPage(fix: setup),
       ]) {
-        await pump(tester, page, size: size, text: text);
+        await pump(tester, page, size: size, text: text, locale: locale);
         expect(tester.takeException(), isNull, reason: '$page');
       }
     });

@@ -257,3 +257,125 @@ test("a deleted account keeps no setup, no screenshot and no save", async (t) =>
   assert.equal(store.get("homeSetups/other")?.saveCount, 0);
   assert.equal(store.has("usersv2/maker/savedSetups/other"), false);
 });
+
+test("punctuation-only launcher is refused instead of creating an empty app facet", async (t) => {
+  const {store} = setup(t);
+  await assert.rejects(submit({launcher: "!!!"}), refused("invalid-argument", "setup-part-invalid"));
+  assert.equal(setupIds(store).length, 0);
+});
+
+test("an approved setup does not expose the reviewing admin uid on public reads", async (t) => {
+  const {store} = setup(t);
+  const {setupId} = await submit();
+  await review({setupId, decision: "approve"});
+  const doc = store.get(`homeSetups/${setupId}`)!;
+  assert.equal(doc.state, "approved");
+  assert.equal("decidedBy" in doc, false);
+});
+
+test("fixing a taken-down setup keeps its saveCount in sync with existing saves", async (t) => {
+  const {store} = setup(t);
+  const {setupId} = await submit();
+  await review({setupId, decision: "approve"});
+  assert.deepEqual(await save(setupId, true), {saved: true, saveCount: 1});
+  await review({setupId, decision: "reject", reason: "Blur your calendar."});
+  await submit({setupId, name: "Night Harvest Fixed"});
+  assert.equal(store.get(`homeSetups/${setupId}`)?.saveCount, 1);
+  await review({setupId, decision: "approve"});
+  assert.deepEqual(await save(setupId, false), {saved: false, saveCount: 0});
+});
+
+test("withdrawing a setup while screenshots are still uploading leaves no orphan R2 objects", async (t) => {
+  const {store, objects} = setup(t);
+  let releasePut!: () => void;
+  let putEntered!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    putEntered = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    releasePut = resolve;
+  });
+  let putCount = 0;
+  t.mock.method(R2Storage.prototype, "put", async (_kind: string, object: string) => {
+    if (++putCount === 1) {
+      putEntered();
+      await gate;
+    }
+    objects.add(object);
+    return true;
+  });
+
+  const pendingSubmit = submit();
+  await entered;
+  const [path] = setupIds(store);
+  assert.ok(path);
+  await withdraw(path.replace("homeSetups/", ""));
+  releasePut();
+  await assert.rejects(pendingSubmit, refused("aborted", "setup-withdrawn"));
+  assert.deepEqual([setupIds(store).length, objects.size], [0, 0]);
+});
+
+test("concurrent fixes do not delete the winning fix's R2 objects when the older fix fails", async (t) => {
+  const {store, objects} = setup(t);
+  const {setupId} = await submit();
+  await review({setupId, decision: "reject", reason: "Blur your calendar."});
+
+  let releaseFirstFail!: () => void;
+  let releaseSecondPut!: () => void;
+  let firstInPut!: () => void;
+  let secondInPut!: () => void;
+  const firstEntered = new Promise<void>((resolve) => {
+    firstInPut = resolve;
+  });
+  const secondEntered = new Promise<void>((resolve) => {
+    secondInPut = resolve;
+  });
+  const firstGate = new Promise<void>((resolve) => {
+    releaseFirstFail = resolve;
+  });
+  const secondGate = new Promise<void>((resolve) => {
+    releaseSecondPut = resolve;
+  });
+  const greenShot = await shot(1179, 2556, "#669900");
+  const blueShot = await shot(1179, 2556, "#0066cc");
+
+  let call = 0;
+  t.mock.method(R2Storage.prototype, "put", async (_kind: string, object: string) => {
+    const idx = ++call;
+    if (idx <= 2) {
+      if (idx === 1) firstInPut();
+      await firstGate;
+      throw new Error("R2 PUT failed (500)");
+    }
+    objects.add(object);
+    if (idx === 3) {
+      secondInPut();
+      await secondGate;
+    }
+    return true;
+  });
+
+  const firstFix = submit({setupId, homeBase64: greenShot});
+  await firstEntered;
+  const secondFix = submit({setupId, homeBase64: blueShot});
+  await secondEntered;
+  releaseFirstFail();
+  await assert.rejects(firstFix, refused("unavailable", "setup-store-failed"));
+  releaseSecondPut();
+  await secondFix;
+
+  const doc = store.get(`homeSetups/${setupId}`)!;
+  assert.equal(doc.state, "pending");
+  assert.deepEqual(setupObjects(doc).sort(), [...objects].sort());
+});
+
+test("concurrent submits cannot bypass the waiting setups limit", async (t) => {
+  const row = (state: string) => ({creatorUid: "maker", state});
+  const {store} = setup(t, Object.fromEntries(
+    Array.from({length: MAX_WAITING_SETUPS - 1}, (_, i) => [`homeSetups/p${i}`, row("pending")]),
+  ));
+  const results = await Promise.allSettled([submit(), submit()]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(results.filter((r) => r.status === "rejected").length, 1);
+  assert.equal(setupIds(store).length, MAX_WAITING_SETUPS);
+});

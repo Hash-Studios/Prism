@@ -49,7 +49,8 @@ class _ShareSetupPageState extends State<ShareSetupPage> {
   late final List<SetupPart> _widgets = <SetupPart>[...?widget.fix?.widgets];
   late String _launcher = widget.fix?.launcher ?? '';
   late SetupPart? _icons = widget.fix?.icons;
-  late SetupWallpaper _wallpaper = widget.fix?.wallpaper ?? _lastWallpaper();
+  late final SetupWallpaper _initialWallpaper = widget.fix?.wallpaper ?? _lastWallpaper();
+  late SetupWallpaper _wallpaper = _initialWallpaper;
 
   /// Null until the user picks one, or while the stored one of a fix loads.
   SetupShot? _home;
@@ -107,7 +108,15 @@ class _ShareSetupPageState extends State<ShareSetupPage> {
   }
 
   bool get _dirty =>
-      _homeChanged || _lockChanged || _name.text.trim().isNotEmpty && _name.text.trim() != widget.fix?.name;
+      _homeChanged ||
+      _lockChanged ||
+      _name.text.trim() != (widget.fix?.name ?? '') ||
+      _note.text.trim() != (widget.fix?.note ?? '') ||
+      !setEquals(_styles, <SetupStyle>{...?widget.fix?.styles}) ||
+      _launcher != (widget.fix?.launcher ?? '') ||
+      _icons != widget.fix?.icons ||
+      !listEquals(_widgets, widget.fix?.widgets ?? const <SetupPart>[]) ||
+      _wallpaper != _initialWallpaper;
 
   bool get _hasHome => _home != null || (widget.fix != null && !_homeChanged);
 
@@ -141,11 +150,11 @@ class _ShareSetupPageState extends State<ShareSetupPage> {
   Future<void> _pick({required bool isHome}) async {
     if (_opening != null) return;
     final AppLocalizations l10n = context.l10n;
+    setState(() => _opening = isHome);
     SetupShot? shot;
     try {
       final Uint8List? bytes = await (widget.pickShot ?? pickHomeShot)();
       if (bytes == null || !mounted) return;
-      setState(() => _opening = isHome);
       shot = await SetupShot.decode(bytes, platform: _platform, isHome: isHome);
       if (!mounted) return;
       setState(() {
@@ -216,7 +225,7 @@ class _ShareSetupPageState extends State<ShareSetupPage> {
   }
 
   Future<void> _send() async {
-    if (_sending) return;
+    if (_sending || _sent) return;
     FocusScope.of(context).unfocus();
     final AppLocalizations l10n = context.l10n;
     setState(() => _sending = true);
@@ -431,7 +440,7 @@ class _ShareSetupPageState extends State<ShareSetupPage> {
                 expand: true,
                 loading: _sending,
                 haptic: false,
-                onPressed: ready ? _send : null,
+                onPressed: ready && !_sent ? _send : null,
               )
             : PrismButton(label: l10n.setupsNext, expand: true, onPressed: _hasHome && _opening == null ? _next : null),
         body: ListView(

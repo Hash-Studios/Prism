@@ -9,6 +9,7 @@ import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/user_blocks/blocked_creators_filter.dart';
 import 'package:Prism/features/setups/domain/home_setup.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:cloud_functions/cloud_functions.dart' as cf;
 import 'package:injectable/injectable.dart';
 
@@ -164,12 +165,18 @@ class SetupsRepository {
 
   /// The setup, or null when it is gone, not public, or by a creator the user blocked.
   Future<HomeSetup?> byId(String id) async {
-    final HomeSetup? setup = await _client.getById<HomeSetup?>(
-      FirebaseCollections.homeSetups,
-      id,
-      (Map<String, dynamic> data, String docId) => HomeSetup.fromData(docId, data),
-      sourceTag: 'setups.by_id',
-    );
+    final HomeSetup? setup;
+    try {
+      setup = await _client.getById<HomeSetup?>(
+        FirebaseCollections.homeSetups,
+        id,
+        (Map<String, dynamic> data, String docId) => HomeSetup.fromData(docId, data),
+        sourceTag: 'setups.by_id',
+      );
+    } on FirebaseException catch (error) {
+      if (error.code == 'permission-denied') return null;
+      rethrow;
+    }
     return setup == null ? null : (await _visible(<HomeSetup?>[setup])).firstOrNull;
   }
 

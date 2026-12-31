@@ -122,6 +122,13 @@ class SetupShot {
   /// The part of the screen around each widget, as fractions of the screen.
   List<ui.Rect> get widgetAreas => <ui.Rect>[for (final Set<int> block in _widgetBlocks()) _areaOf(block)];
 
+  /// Each detected widget: its outline on the screen, a point inside its cells, and whether every cell is hidden.
+  List<({ui.Rect area, ui.Offset target, bool hidden})> get widgetMarks =>
+      <({ui.Rect area, ui.Offset target, bool hidden})>[
+        for (final Set<int> block in _widgetBlocks())
+          (area: _areaOf(block), target: _layout.cellRect(block.first).center, hidden: hidden.containsAll(block)),
+      ];
+
   ui.Rect _areaOf(Set<int> cells) =>
       cells.map(_layout.cellRect).reduce((ui.Rect a, ui.Rect b) => a.expandToInclude(b)).intersect(_screen);
 
@@ -144,7 +151,11 @@ class SetupShot {
     return true;
   }
 
-  bool isHidden(ui.Rect area) => hidden.any((int cell) => area.contains(_layout.cellRect(cell).center));
+  bool isHidden(ui.Rect area) {
+    final Set<int>? block = _widgetBlocks().where((Set<int> b) => _areaOf(b) == area).firstOrNull;
+    if (block != null) return hidden.containsAll(block);
+    return hidden.any((int cell) => area.contains(_layout.cellRect(cell).center));
+  }
 
   /// Draws the screenshot into [size] with the hidden parts covered. The preview and the sent file both use this, so
   /// what the user sees is what leaves the phone.
@@ -173,8 +184,12 @@ class SetupShot {
     final ui.PictureRecorder recorder = ui.PictureRecorder();
     paint(ui.Canvas(recorder), ui.Size(image.width.toDouble(), image.height.toDouble()));
     final ui.Picture picture = recorder.endRecording();
-    final ui.Image flat = await picture.toImage(image.width, image.height);
-    picture.dispose();
+    final ui.Image flat;
+    try {
+      flat = await picture.toImage(image.width, image.height);
+    } finally {
+      picture.dispose();
+    }
     try {
       final ByteData? png = await flat.toByteData(format: ui.ImageByteFormat.png);
       if (png == null) throw StateError('The screenshot could not be drawn');

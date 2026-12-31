@@ -45,7 +45,8 @@ class SetupsListCubit extends Cubit<SetupsListState> {
   Future<void> load() => _restart(state.platform, state.facet, state.sort);
 
   /// Pull to refresh: the old list stays on screen until the new one is there.
-  Future<void> refresh() => _restart(state.platform, state.facet, state.sort, keep: state.setups);
+  Future<void> refresh() =>
+      _restart(state.platform, state.facet, state.sort, keep: state.setups, keepCursor: state.cursor);
 
   Future<void> setPlatform(SetupPlatform? platform) => _restart(platform, state.facet, state.sort);
 
@@ -53,17 +54,25 @@ class SetupsListCubit extends Cubit<SetupsListState> {
 
   Future<void> setSort(SetupSort sort) => _restart(state.platform, state.facet, sort);
 
-  Future<void> _restart(SetupPlatform? platform, SetupFacet? facet, SetupSort sort, {List<HomeSetup>? keep}) async {
+  Future<void> _restart(
+    SetupPlatform? platform,
+    SetupFacet? facet,
+    SetupSort sort, {
+    List<HomeSetup>? keep,
+    String? keepCursor,
+  }) async {
     final int run = ++_run;
     emit(SetupsListState(platform: platform, facet: facet, sort: sort, setups: keep));
     try {
-      final SetupsPage page = await _page(null);
+      final SetupsPage page = await _page(null, run: run, platform: platform, facet: facet, sort: sort);
       if (isClosed || run != _run) return;
       emit(SetupsListState(platform: platform, facet: facet, sort: sort, setups: page.setups, cursor: page.cursor));
     } catch (error, stackTrace) {
       logger.w('[Setups] list failed', error: error, stackTrace: stackTrace);
       if (isClosed || run != _run) return;
-      emit(SetupsListState(platform: platform, facet: facet, sort: sort, setups: keep, failed: true));
+      emit(
+        SetupsListState(platform: platform, facet: facet, sort: sort, setups: keep, cursor: keepCursor, failed: true),
+      );
     }
   }
 
@@ -82,7 +91,7 @@ class SetupsListCubit extends Cubit<SetupsListState> {
     );
     emit(next(shown, at.cursor, loadingMore: true));
     try {
-      final SetupsPage page = await _page(at.cursor);
+      final SetupsPage page = await _page(at.cursor, run: run, platform: at.platform, facet: at.facet, sort: at.sort);
       if (isClosed || run != _run) return;
       final Set<String> ids = <String>{for (final HomeSetup setup in shown) setup.id};
       emit(next(<HomeSetup>[...shown, ...page.setups.where((HomeSetup s) => ids.add(s.id))], page.cursor));
@@ -93,14 +102,21 @@ class SetupsListCubit extends Cubit<SetupsListState> {
     }
   }
 
-  Future<SetupsPage> _page(String? cursor) async {
+  Future<SetupsPage> _page(
+    String? cursor, {
+    required int run,
+    required SetupPlatform? platform,
+    required SetupFacet? facet,
+    required SetupSort sort,
+  }) async {
     SetupsPage page = (setups: const <HomeSetup>[], cursor: cursor);
     for (int i = 0; i < _maxEmptyPages; i++) {
+      if (isClosed || run != _run) return page;
       page = await _repository.list(
-        facet: state.facet,
-        platform: state.platform,
+        facet: facet,
+        platform: platform,
         creatorUid: _creatorUid,
-        sort: state.sort,
+        sort: sort,
         cursor: page.cursor,
       );
       if (page.setups.isNotEmpty || page.cursor == null) break;

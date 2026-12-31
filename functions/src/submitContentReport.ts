@@ -139,8 +139,9 @@ export const submitContentReport = onCall(
     const targetSnap = await (comment ?
       db.collection("walls").doc(comment.wallId).collection(collection).doc(comment.commentId) :
       db.collection(collection).doc(targetFirestoreDocId)).get();
-    // Someone else's private AI output reads as missing, so a report cannot probe which ids exist.
-    if (!targetSnap.exists || (OWNER_ONLY_CONTENT_TYPES.has(contentType) && targetSnap.data()?.userId !== uid)) {
+    // Someone else's private AI output or a non-public setup reads as missing, so a report cannot probe which ids exist.
+    if (!targetSnap.exists || (OWNER_ONLY_CONTENT_TYPES.has(contentType) && targetSnap.data()?.userId !== uid) ||
+      (contentType === "homeSetup" && targetSnap.data()?.state !== "approved")) {
       throw new HttpsError("not-found", "Content was not found.");
     }
 
