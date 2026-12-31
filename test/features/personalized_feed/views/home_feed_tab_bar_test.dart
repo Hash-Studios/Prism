@@ -184,13 +184,11 @@ void main() {
     expect(lefts.toSet(), hasLength(5));
   });
 
-  testWidgets('the bar is 44 high and the first label starts 14 px from the edge, under the profile picture', (
-    tester,
-  ) async {
+  testWidgets('the bar is 44 high and the first label starts after the page margin and tab padding', (tester) async {
     await pumpBar(tester);
 
-    expect(tester.getSize(find.byType(HomeFeedTabBar)).height, 44);
-    expect(tester.getTopLeft(find.text('For you')).dx, 14);
+    expect(tester.getSize(find.byType(HomeFeedTabBar)).height, HomeFeedTabBar.height);
+    expect(tester.getTopLeft(find.text('For you')).dx, PrismSpace.page + 14);
   });
 
   FontWeight? weightOf(WidgetTester tester, String label) => tester
@@ -199,7 +197,9 @@ void main() {
       .style!
       .fontWeight;
 
-  testWidgets('every label is 15 pt, the chosen one bold in full ink and the others medium in 60% ink', (tester) async {
+  testWidgets('every label uses PrismType.button, chosen onPrimaryContainer and others onSurfaceVariant', (
+    tester,
+  ) async {
     await pumpBar(tester, initial: HomeFeedChip.latest);
 
     for (final String label in <String>['For you', 'Following', 'Trending', 'Latest', 'Popular']) {
@@ -207,57 +207,46 @@ void main() {
           .widget<RichText>(find.descendant(of: tab(label), matching: find.byType(RichText)).first)
           .text
           .style!;
-      expect(style.fontSize, 15, reason: label);
+      expect(style.fontSize, PrismType.button.fontSize, reason: label);
+      expect(weightOf(tester, label), PrismType.button.fontWeight, reason: label);
     }
-    expect(weightOf(tester, 'Latest'), FontWeight.w700);
-    expect(inkOf(tester, 'Latest'), cs.onSurface);
+    expect(inkOf(tester, 'Latest'), cs.onPrimaryContainer);
     for (final String label in <String>['For you', 'Following', 'Trending', 'Popular']) {
-      expect(weightOf(tester, label), FontWeight.w500, reason: label);
-      expect(inkOf(tester, label), cs.onSurface.withValues(alpha: 0.6), reason: label);
+      expect(inkOf(tester, label), cs.onSurfaceVariant, reason: label);
     }
   });
 
-  testWidgets('a new choice eases its weight and ink in over 160 ms', (tester) async {
+  testWidgets('the arrow in For you has the colour of its label, chosen or not', (tester) async {
+    await pumpBar(tester, onTuneTap: () {});
+    Color? arrow() => IconTheme.of(tester.element(find.byIcon(PrismIcons.expandMore))).color;
+    expect(tester.widget<Icon>(find.byIcon(PrismIcons.expandMore)).color, isNull);
+    expect(arrow(), cs.onPrimaryContainer);
+
+    await tester.tap(tab('Latest'));
+    await tester.pumpAndSettle();
+    expect(arrow(), cs.onSurfaceVariant);
+  });
+
+  testWidgets('a new choice updates the selected and unselected label colours', (tester) async {
     await pumpBar(tester);
 
     await tester.tap(tab('Latest'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
 
-    final double midAlpha = inkOf(tester, 'Latest').a;
-    expect(midAlpha, greaterThan(0.6));
-    expect(midAlpha, lessThan(1));
-    expect(weightOf(tester, 'Latest')!.value, inExclusiveRange(500, 700));
-
-    await tester.pump(const Duration(milliseconds: 110));
-    expect(inkOf(tester, 'Latest'), cs.onSurface);
-    expect(weightOf(tester, 'Latest'), FontWeight.w700);
-    expect(weightOf(tester, 'For you'), FontWeight.w500);
+    expect(inkOf(tester, 'Latest'), cs.onPrimaryContainer);
+    expect(inkOf(tester, 'For you'), cs.onSurfaceVariant);
+    expect(weightOf(tester, 'Latest'), PrismType.button.fontWeight);
+    expect(weightOf(tester, 'For you'), PrismType.button.fontWeight);
   });
 
-  testWidgets('the underline is a 2 px ink line as wide as the chosen label, over a hairline at 10% ink', (
-    tester,
-  ) async {
+  testWidgets('the indicator is a soft accent pill', (tester) async {
     await pumpBar(tester, initial: HomeFeedChip.latest);
 
-    final Finder indicator = find.byWidgetPredicate(
-      (widget) => widget is CustomPaint && widget.painter.runtimeType.toString() == '_IndicatorPainter',
-    );
-    final double labelWidth = tester.getSize(find.text('Latest')).width;
-    expect(
-      tester.renderObject<RenderBox>(indicator),
-      paints..something(
-        (Symbol method, List<Object?> arguments) =>
-            method == #drawRRect &&
-            (arguments[0]! as RRect).height == 2 &&
-            ((arguments[0]! as RRect).width - labelWidth).abs() < 0.01 &&
-            (arguments[1]! as Paint).color.toARGB32() == cs.onSurface.toARGB32(),
-      ),
-    );
-    final Finder hairline = find.byWidgetPredicate(
-      (widget) => widget is ColoredBox && widget.color == cs.onSurface.withValues(alpha: 0.1),
-    );
-    expect(tester.getRect(hairline), const Rect.fromLTWH(0, 43, 800, 1));
+    final TabBar tabBar = tester.widget<TabBar>(find.byType(TabBar));
+    final BoxDecoration indicator = tabBar.indicator! as BoxDecoration;
+    expect(indicator.color, cs.primaryContainer);
+    expect(indicator.borderRadius, BorderRadius.circular(PrismRadius.pill));
+    expect(tabBar.dividerColor, Colors.transparent);
   });
 
   testWidgets('tapping another tab selects it, moves the underline and plays the selection haptic', (tester) async {
@@ -308,21 +297,18 @@ void main() {
     expect(tuned, 0);
   });
 
-  testWidgets('For you shows a secondary ink caret while the feed settings can open, and none without them', (
-    tester,
-  ) async {
+  testWidgets('For you shows a caret while the feed settings can open, and none without them', (tester) async {
     await pumpBar(tester, onTuneTap: () {});
 
     final Icon caret = tester.widget<Icon>(find.descendant(of: tab('For you'), matching: find.byType(Icon)));
-    expect(caret.icon, PrismIcons.dropdownCaret);
+    expect(caret.icon, PrismIcons.expandMore);
     expect(caret.size, 18);
-    expect(caret.color, cs.onSurfaceVariant);
-    expect(find.byIcon(PrismIcons.dropdownCaret), findsOneWidget);
+    expect(find.byIcon(PrismIcons.expandMore), findsOneWidget);
 
     await pumpBar(tester);
     await tester.pump();
 
-    expect(find.byIcon(PrismIcons.dropdownCaret), findsNothing);
+    expect(find.byIcon(PrismIcons.expandMore), findsNothing);
   });
 
   testWidgets('without a feed settings action, a tap on the chosen For you tab does nothing', (tester) async {
@@ -402,7 +388,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.pump();
 
-    expect(tester.getTopRight(find.text('Popular')).dx, 300 - 8);
+    expect(tester.getTopRight(find.text('Popular')).dx, 300 - PrismSpace.page - 14);
     final ByteData pixels = (await tester.runAsync(() async {
       final RenderRepaintBoundary render = boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       return (await (await render.toImage()).toByteData())!;
@@ -413,7 +399,7 @@ void main() {
       'Latest',
     ].map((label) => tester.getRect(find.text(label))).firstWhere((rect) => rect.left >= 0 && rect.right <= 276);
     expect(
-      strongestInk(pixels, 300, 287, 292),
+      strongestInk(pixels, 300, 265, 270),
       greaterThan(strongestInk(pixels, 300, reference.left.ceil(), reference.right.floor()) * 0.7),
       reason: 'the end of the last label is as dark as another label that is not chosen',
     );
@@ -431,16 +417,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('with the app font, all five tabs fit a 390 pt screen and the last one is whole', (tester) async {
+  testWidgets('with the app font, a 390 pt screen shows four whole tabs and the last one a swipe away', (tester) async {
     await tester.runAsync(loadAppFonts);
     setWidth(tester, 390);
     await pumpBar(tester, onTuneTap: () {});
     await tester.pump();
     await tester.pump();
 
-    expect(tester.getTopLeft(find.text('For you')).dx, 14);
-    expect(tester.getTopRight(find.text('Popular')).dx, lessThanOrEqualTo(390 - 8));
-    final ScrollableState scrollable = tester.state<ScrollableState>(find.byType(Scrollable));
-    expect(scrollable.position.maxScrollExtent, 0, reason: 'nothing waits off screen, so nothing fades');
+    expect(tester.getTopLeft(find.text('For you')).dx, PrismSpace.page + 14);
+    expect(tester.getTopRight(find.text('Latest')).dx, lessThanOrEqualTo(390));
+    await tester.drag(find.text('Trending'), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(tester.getTopRight(find.text('Popular')).dx, lessThanOrEqualTo(390 - PrismSpace.page));
   });
 }

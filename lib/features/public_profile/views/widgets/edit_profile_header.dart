@@ -79,7 +79,7 @@ class EditProfileHeader extends StatelessWidget {
                         top: PrismSpace.xxs,
                         right: PrismSpace.xxs,
                         child: PrismIconButton(
-                          icon: Icons.delete_outline_rounded,
+                          icon: PrismIcons.delete,
                           tooltip: context.l10n.accountRemoveCoverPhoto,
                           glass: true,
                           onPressed: onRemoveCover,
@@ -135,7 +135,7 @@ class EditProfileHeader extends StatelessWidget {
                           shape: BoxShape.circle,
                           border: Border.all(color: cs.surface, width: 2),
                         ),
-                        child: Icon(Icons.photo_camera_rounded, size: 16, color: cs.onPrimary),
+                        child: Icon(PrismIcons.photoCamera, size: 16, color: cs.onPrimary),
                       ),
                     ),
                   ],
@@ -150,7 +150,7 @@ class EditProfileHeader extends StatelessWidget {
             bottom: 0,
             child: PrismButton(
               label: context.l10n.accountRemovePhoto,
-              icon: Icons.delete_outline_rounded,
+              icon: PrismIcons.delete,
               variant: PrismButtonVariant.ghost,
               size: PrismButtonSize.compact,
               onPressed: onRemovePhoto,
@@ -184,7 +184,7 @@ class _EditCoverHint extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Icon(Icons.photo_camera_rounded, color: cs.onSurface, size: 16),
+                Icon(PrismIcons.photoCamera, color: cs.onSurface, size: 16),
                 const SizedBox(width: 6),
                 Text(
                   context.l10n.accountEditCover,

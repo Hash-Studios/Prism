@@ -1,8 +1,8 @@
 import 'dart:math' show max;
 
 import 'package:Prism/core/motion/prism_motion.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 class FavoriteIcon extends StatefulWidget {
   const FavoriteIcon({
@@ -82,7 +82,7 @@ class _FavoriteIconState extends State<FavoriteIcon> with SingleTickerProviderSt
           child: ScaleTransition(
             scale: _scale,
             child: Icon(
-              widget.isFavorite ? JamIcons.heart_f : JamIcons.heart,
+              widget.isFavorite ? PrismIcons.favoriteFilled : PrismIcons.favorite,
               color: widget.iconColor ?? Theme.of(context).colorScheme.error,
               // Rests at 70% of iconSize; the pop grows it from there.
               size: _maxIconSize * 0.7,

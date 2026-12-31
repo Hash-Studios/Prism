@@ -6,7 +6,6 @@ import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/utils/side_safe_column.dart';
 import 'package:Prism/features/layout_prefs/domain/entities/layout_prefs.dart';
 import 'package:Prism/features/navigation/views/widgets/bottom_nav_bar.dart';
-import 'package:Prism/features/navigation/views/widgets/nav_glass.dart';
 import 'package:Prism/features/navigation/views/widgets/prism_bottom_nav.dart';
 import 'package:Prism/features/theme_mode/views/theme_mode_bloc_utils.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
@@ -153,23 +152,23 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('the tabs use the current app icons, the same glyph whether active or not', (tester) async {
+  testWidgets('the tabs use the current app icons, filled only when active', (tester) async {
     final router = _FakeTabsRouter();
     await tester.pumpWidget(_host(router, const Center(child: PrismBottomNav())));
 
     IconData iconOf(String label) =>
         tester.widget<Icon>(find.descendant(of: find.byTooltip(label), matching: find.byType(Icon))).icon!;
 
-    expect(iconOf('Home'), Icons.home_rounded);
-    expect(iconOf('Search'), Icons.search_rounded);
-    expect(iconOf('Rewards'), Icons.card_giftcard_rounded);
-    expect(iconOf('Collections'), Icons.grid_view_rounded);
+    expect(iconOf('Home'), PrismIcons.homeFilled);
+    expect(iconOf('Search'), PrismIcons.search);
+    expect(iconOf('Rewards'), PrismIcons.redeem);
+    expect(iconOf('Collections'), PrismIcons.gridView);
 
     router.setActiveIndex(1);
     await tester.pumpAndSettle();
 
-    expect(iconOf('Home'), Icons.home_rounded);
-    expect(iconOf('Search'), Icons.search_rounded);
+    expect(iconOf('Home'), PrismIcons.home);
+    expect(iconOf('Search'), PrismIcons.searchFilled);
   });
 
   testWidgets('tapping a tab switches to it and tapping the active tab does nothing', (tester) async {
@@ -221,67 +220,55 @@ void main() {
     expect(tester.getSize(find.byTooltip('Home')).shortestSide, greaterThanOrEqualTo(48));
   });
 
-  testWidgets('the row shows a label under each icon on a pill, the rail and a narrow row show icons only', (
+  testWidgets('the bar shows icons only, and every tab keeps its name as a tooltip and a screen reader label', (
     tester,
   ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
     final router = _FakeTabsRouter();
-    await tester.pumpWidget(
-      MediaQuery(
-        data: const MediaQueryData(textScaler: TextScaler.linear(3)),
-        child: _host(router, const Center(child: PrismBottomNav())),
-      ),
-    );
-    expect(tester.takeException(), isNull);
-    expect(tester.getSize(find.byType(PrismBottomNav)), Size(PrismBottomNav.maxLength(labels: true), 56));
-    expect(tester.getSize(find.byTooltip('Home')), const Size(64, 48));
-    final Text home = tester.widget<Text>(find.text('Home'));
-    expect(home.style!.fontSize, 10.5);
-    expect(home.maxLines, 1);
-    expect(
-      MediaQuery.textScalerOf(tester.element(find.text('Home'))).scale(10),
-      12,
-      reason: 'text scale capped at 1.2',
-    );
-    expect(
-      tester.getTopLeft(find.text('Home')).dy,
-      greaterThan(tester.getBottomLeft(find.byIcon(Icons.home_rounded)).dy),
-    );
-    final BoxDecoration active =
-        tester
-                .widget<AnimatedContainer>(
-                  find.ancestor(of: find.text('Home'), matching: find.byType(AnimatedContainer)),
-                )
-                .decoration!
-            as BoxDecoration;
-    expect(active.shape, BoxShape.rectangle);
-    expect(active.borderRadius, BorderRadius.circular(PrismRadius.pill));
-
-    for (final Widget nav in const <Widget>[PrismBottomNav(axis: Axis.vertical), PrismBottomNav(labels: false)]) {
-      await tester.pumpWidget(_host(router, Center(child: nav)));
-      expect(find.text('Home'), findsNothing);
-      expect(tester.getSize(find.byTooltip('Home')), const Size(48, 48));
+    for (final Axis axis in Axis.values) {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(3)),
+          child: _host(router, Center(child: PrismBottomNav(axis: axis))),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.descendant(of: find.byType(PrismBottomNav), matching: find.byType(Text)), findsNothing);
+      final Size bar = tester.getSize(find.byType(PrismBottomNav));
+      expect(axis == Axis.horizontal ? bar : bar.flipped, Size(PrismBottomNav.maxLength(), 56));
+      for (final String name in <String>['Home', 'Search', 'Rewards', 'Collections']) {
+        expect(find.bySemanticsLabel(name), findsOneWidget);
+        expect(tester.getSize(find.byTooltip(name)).shortestSide, greaterThanOrEqualTo(48));
+      }
     }
+    handle.dispose();
   });
 
-  testWidgets('a filled shape sits behind the active tab only and follows the selection', (tester) async {
+  testWidgets('the open tab has a filled icon on a soft accent pill, and both follow the selection', (tester) async {
     final router = _FakeTabsRouter();
     await tester.pumpWidget(_host(router, const Center(child: PrismBottomNav())));
+    final ColorScheme cs = Theme.of(tester.element(find.byType(PrismBottomNav))).colorScheme;
 
-    Color? circleBehind(IconData icon) {
-      final container = tester.widget<AnimatedContainer>(
-        find.ancestor(of: find.byIcon(icon), matching: find.byType(AnimatedContainer)),
-      );
-      return (container.decoration! as BoxDecoration).color;
+    (IconData?, double) tab(String name) {
+      final Finder button = find.byTooltip(name);
+      final BoxDecoration pill =
+          tester
+                  .widget<AnimatedContainer>(find.descendant(of: button, matching: find.byType(AnimatedContainer)))
+                  .decoration!
+              as BoxDecoration;
+      expect(pill.color!.withValues(alpha: 1), cs.primaryContainer);
+      expect(pill.borderRadius, BorderRadius.circular(PrismRadius.pill));
+      return (tester.widget<Icon>(find.descendant(of: button, matching: find.byType(Icon))).icon, pill.color!.a);
     }
 
-    expect(circleBehind(Icons.home_rounded), isNot(Colors.transparent));
-    expect(circleBehind(Icons.search_rounded), Colors.transparent);
+    expect(tab('Home'), (PrismIcons.homeFilled, 1.0));
+    expect(tab('Search'), (PrismIcons.search, 0.0));
 
     router.setActiveIndex(1);
     await tester.pumpAndSettle();
 
-    expect(circleBehind(Icons.home_rounded), Colors.transparent);
-    expect(circleBehind(Icons.search_rounded), isNot(Colors.transparent));
+    expect(tab('Home'), (PrismIcons.home, 0.0));
+    expect(tab('Search'), (PrismIcons.searchFilled, 1.0));
   });
 
   testWidgets('scrolling down hides the bar and shows a scroll to top button that scrolls up', (tester) async {
@@ -315,7 +302,7 @@ void main() {
     expect(controller.offset, greaterThan(1200));
     expect(toTop, findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.tap(find.byIcon(PrismIcons.arrowUpward));
     await tester.pumpAndSettle();
     expect(controller.offset, 0);
     handle.dispose();
@@ -338,7 +325,7 @@ void main() {
     );
     await _dragList(tester, const Offset(0, -1500));
     await _dragList(tester, const Offset(0, -1500));
-    expect(find.byIcon(Icons.arrow_upward_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.arrowUpward), findsNothing);
     handle.dispose();
   });
 
@@ -412,7 +399,7 @@ void main() {
     await tester.pump();
     expect(_scrollToTopExcluded(tester), isFalse);
 
-    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.tap(find.byIcon(PrismIcons.arrowUpward));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 800));
     expect(tester.takeException(), isNull);
@@ -448,7 +435,7 @@ void main() {
     await _dragList(tester, const Offset(0, -1500));
     expect(_scrollToTopExcluded(tester), isFalse);
 
-    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.tap(find.byIcon(PrismIcons.arrowUpward));
     await tester.pump();
     await pumpBody(showList: false);
     await tester.pump(const Duration(milliseconds: 800));
@@ -593,38 +580,28 @@ void main() {
   });
 
   for (final PrismThemeOption option in <PrismThemeOption>[...prismLightThemes, ...prismDarkThemes]) {
-    testWidgets(
-      '${prismThemeDisplayName(option, AppLocalizationsEn())}: icons stay readable on the glass over dark and light walls',
-      (tester) async {
-        final ThemeData theme = withPrismAccent(option.theme, option.defaultAccentValue);
-        await tester.pumpWidget(
-          MaterialApp.router(
-            localizationsDelegates: AppLocalizations.localizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            theme: theme,
-            routerConfig: _TestRouter().config(),
-          ),
-        );
-        await tester.pumpAndSettle();
+    testWidgets('${prismThemeDisplayName(option, AppLocalizationsEn())}: icons stay readable on the bar', (
+      tester,
+    ) async {
+      final ThemeData theme = withPrismAccent(option.theme, option.defaultAccentValue);
+      await tester.pumpWidget(
+        MaterialApp.router(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          theme: theme,
+          routerConfig: _TestRouter().config(),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-        final Icon active = tester.widget<Icon>(
-          find.descendant(of: find.byTooltip('Home'), matching: find.byType(Icon)),
-        );
-        final Icon inactive = tester.widget<Icon>(
-          find.descendant(of: find.byTooltip('Search'), matching: find.byType(Icon)),
-        );
+      final Icon active = tester.widget<Icon>(find.descendant(of: find.byTooltip('Home'), matching: find.byType(Icon)));
+      final Icon inactive = tester.widget<Icon>(
+        find.descendant(of: find.byTooltip('Search'), matching: find.byType(Icon)),
+      );
 
-        // The glass tints whatever is behind it, so check the darkest and lightest walls it can blur.
-        for (final Color wall in const <Color>[Colors.black, Colors.white]) {
-          final Color pill = Color.alphaBlend(theme.primaryColor.withValues(alpha: NavGlass.tintOf(theme)), wall);
-          expect(contrastRatio(active.color!, pill), greaterThanOrEqualTo(4.5), reason: 'over $wall');
-          expect(
-            contrastRatio(Color.alphaBlend(inactive.color!, pill), pill),
-            greaterThanOrEqualTo(3),
-            reason: '$wall',
-          );
-        }
-      },
-    );
+      final ColorScheme cs = theme.colorScheme;
+      expect(contrastRatio(active.color!, cs.primaryContainer), greaterThanOrEqualTo(4.5));
+      expect(contrastRatio(inactive.color!, cs.surface), greaterThanOrEqualTo(4.5));
+    });
   }
 }

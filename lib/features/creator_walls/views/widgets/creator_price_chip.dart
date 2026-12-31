@@ -31,10 +31,7 @@ class CreatorPriceChip extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              if (unlocked)
-                Icon(Icons.check_rounded, size: 14, color: scheme.primary)
-              else
-                const PrismCoinIcon(size: 14),
+              if (unlocked) Icon(PrismIcons.check, size: 14, color: scheme.primary) else const PrismCoinIcon(size: 14),
               const SizedBox(width: PrismSpace.xxs),
               Text(unlocked ? l10n.creatorWallUnlockedBadge : '$price', style: style),
             ],

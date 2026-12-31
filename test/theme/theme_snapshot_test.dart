@@ -1,6 +1,7 @@
 import 'package:Prism/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   final Map<String, ThemeData> themes = <String, ThemeData>{
@@ -21,10 +22,10 @@ void main() {
   test('all themes preserve Prism display and body type roles', () {
     for (final MapEntry<String, ThemeData> entry in themes.entries) {
       final TextTheme text = entry.value.textTheme;
-      expect(text.displaySmall?.fontFamily, 'Fraunces', reason: entry.key);
-      expect(text.displayMedium?.fontFamily, 'Fraunces', reason: entry.key);
-      expect(text.displayLarge?.fontFamily, 'Fraunces', reason: entry.key);
-      expect(text.bodyLarge?.fontFamily, 'Proxima Nova', reason: entry.key);
+      expect(text.displaySmall?.fontFamily, PrismFonts.sans, reason: entry.key);
+      expect(text.displayMedium?.fontFamily, PrismFonts.sans, reason: entry.key);
+      expect(text.displayLarge?.fontFamily, PrismFonts.sans, reason: entry.key);
+      expect(text.bodyLarge?.fontFamily, PrismFonts.sans, reason: entry.key);
       expect(text.displaySmall!.fontSize! < text.displayMedium!.fontSize!, isTrue, reason: entry.key);
       expect(text.displayMedium!.fontSize! < text.displayLarge!.fontSize!, isTrue, reason: entry.key);
       expect(text.displaySmall!.fontSize! > text.bodyLarge!.fontSize!, isTrue, reason: entry.key);

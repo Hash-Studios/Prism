@@ -28,12 +28,12 @@ class UploadBatchStepper extends StatelessWidget {
   }
 
   Widget _mark(ColorScheme colors, int i) {
-    if (i == batch.index) return Icon(Icons.radio_button_checked, size: 16, color: colors.primary);
+    if (i == batch.index) return Icon(PrismIcons.radioButtonChecked, size: 16, color: colors.primary);
     return switch (batch.outcomes[i]) {
-      UploadItemOutcome.submitted => Icon(Icons.check_circle, size: 16, color: colors.primary),
-      UploadItemOutcome.skipped => Icon(Icons.remove_circle_outline, size: 16, color: colors.onSurfaceVariant),
-      UploadItemOutcome.failed => Icon(Icons.error_outline, size: 16, color: colors.error),
-      UploadItemOutcome.pending => Icon(Icons.radio_button_unchecked, size: 16, color: colors.onSurfaceVariant),
+      UploadItemOutcome.submitted => Icon(PrismIcons.checkCircleFilled, size: 16, color: colors.primary),
+      UploadItemOutcome.skipped => Icon(PrismIcons.removeCircle, size: 16, color: colors.onSurfaceVariant),
+      UploadItemOutcome.failed => Icon(PrismIcons.error, size: 16, color: colors.error),
+      UploadItemOutcome.pending => Icon(PrismIcons.radioButtonUnchecked, size: 16, color: colors.onSurfaceVariant),
     };
   }
 }

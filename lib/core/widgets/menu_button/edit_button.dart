@@ -11,11 +11,11 @@ import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/original_access_prompt.dart';
 import 'package:Prism/core/widgets/menu_button/prepare_source.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:prism_design/prism_design.dart';
 
 class EditButton extends StatefulWidget {
   final String? url;
@@ -92,7 +92,7 @@ class _EditButtonState extends State<EditButton> {
             }
           },
           isLoading: isLoading,
-          child: const Icon(JamIcons.pencil),
+          child: const Icon(PrismIcons.edit),
         );
       },
     );

@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/edge_to_edge_overlay_style.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -149,7 +148,7 @@ class _Failed extends StatelessWidget {
           top: PrismSpace.sm,
           end: PrismSpace.sm,
           child: PrismIconButton(
-            icon: Icons.close_rounded,
+            icon: PrismIcons.close,
             tooltip: context.l10n.wrappedClose,
             onImage: true,
             onPressed: () {
@@ -525,7 +524,7 @@ class _WrappedStoryState extends State<WrappedStory> with TickerProviderStateMix
                 bottom: safe.bottom + PrismSpace.lg,
                 child: PrismButton(
                   label: l10n.wrappedShare,
-                  icon: Icons.ios_share_rounded,
+                  icon: PrismIcons.iosShare,
                   expand: true,
                   onPressed: () => _share(copy),
                 ),
@@ -592,16 +591,17 @@ class _Chrome extends StatelessWidget {
         ),
         const SizedBox(height: PrismSpace.xs),
         Row(
+          spacing: PrismSpace.xs,
           children: <Widget>[
             if (still) ...<Widget>[
               PrismIconButton(
-                icon: Icons.chevron_left_rounded,
+                icon: PrismIcons.chevronLeft,
                 tooltip: l10n.wrappedPreviousCard,
                 onImage: true,
                 onPressed: index == 0 ? null : onPrevious,
               ),
               PrismIconButton(
-                icon: Icons.chevron_right_rounded,
+                icon: PrismIcons.chevronRight,
                 tooltip: l10n.wrappedNextCard,
                 onImage: true,
                 onPressed: index == count - 1 ? null : onNext,
@@ -610,21 +610,21 @@ class _Chrome extends StatelessWidget {
             const Spacer(),
             if (onPause != null)
               PrismIconButton(
-                icon: paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                icon: paused ? PrismIcons.playArrowFilled : PrismIcons.pauseFilled,
                 tooltip: paused ? l10n.wrappedPlay : l10n.wrappedPause,
                 onImage: true,
                 onPressed: onPause,
               ),
             const SizedBox(width: PrismSpace.xs),
             PrismIconButton(
-              icon: Icons.ios_share_rounded,
+              icon: PrismIcons.iosShare,
               tooltip: l10n.wrappedShareCard,
               onImage: true,
               onPressed: onShare,
             ),
             const SizedBox(width: PrismSpace.xs),
             PrismIconButton(
-              icon: Icons.close_rounded,
+              icon: PrismIcons.close,
               tooltip: l10n.wrappedClose,
               onImage: true,
               onPressed: () {

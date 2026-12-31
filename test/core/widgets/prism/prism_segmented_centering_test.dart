@@ -41,7 +41,7 @@ void main() {
   for (final TargetPlatform platform in <TargetPlatform>[TargetPlatform.android, TargetPlatform.iOS]) {
     for (final TextDirection direction in <TextDirection>[TextDirection.ltr, TextDirection.rtl]) {
       for (final int selected in <int>[0, 2]) {
-        testWidgets('thumb centers on selected segment for $direction, $platform, index $selected at 2x text', (
+        testWidgets('selected segment fill aligns with label for $direction, $platform, index $selected at 2x text', (
           tester,
         ) async {
           await tester.pumpWidget(
@@ -58,13 +58,23 @@ void main() {
           );
           await tester.pump(const Duration(milliseconds: 300));
 
+          final ColorScheme cs = Theme.of(tester.element(find.byType(PrismSegmented<int>))).colorScheme;
           final String selectedLabel = <String>['Home', 'Lock', 'Both'][selected];
           final Finder selectedSegment = find.ancestor(
             of: find.text(selectedLabel),
             matching: find.byType(GestureDetector),
           );
-          final Finder thumb = find.descendant(of: find.byType(AnimatedAlign), matching: find.byType(DecoratedBox));
-          expect(tester.getCenter(thumb).dx, closeTo(tester.getCenter(selectedSegment).dx, 0.5));
+          final Finder selectedFill = find.byWidgetPredicate(
+            (widget) =>
+                widget is AnimatedContainer && (widget.decoration as BoxDecoration?)?.color == cs.primaryContainer,
+          );
+          expect(selectedFill, findsOneWidget);
+          expect(tester.getCenter(selectedFill).dx, closeTo(tester.getCenter(selectedSegment).dx, 0.5));
+          expect(tester.getSize(selectedFill).height, closeTo(tester.getSize(selectedSegment).height, 0.5));
+          expect(
+            tester.getSize(selectedFill).height,
+            greaterThanOrEqualTo(platform == TargetPlatform.android ? 48 : 44),
+          );
         });
       }
     }
@@ -80,7 +90,7 @@ void main() {
             values: const <int>[0, 1, 2],
             selected: 1,
             labelOf: (v) => <String>['Home', 'Lock', 'Both'][v],
-            iconOf: (v) => <IconData>[Icons.home_rounded, Icons.lock_rounded, Icons.layers_rounded][v],
+            iconOf: (v) => <IconData>[PrismIcons.home, PrismIcons.lock, PrismIcons.layers][v],
             onChanged: (_) {},
           ),
           scale: scale,
@@ -91,7 +101,7 @@ void main() {
       for (final String label in <String>['Home', 'Lock', 'Both']) {
         expect(_dy(tester, find.text(label)), closeTo(middle, 0.5), reason: label);
       }
-      for (final IconData icon in <IconData>[Icons.home_rounded, Icons.lock_rounded, Icons.layers_rounded]) {
+      for (final IconData icon in <IconData>[PrismIcons.home, PrismIcons.lock, PrismIcons.layers]) {
         expect(_dy(tester, find.byIcon(icon)), closeTo(middle, 0.5), reason: '$icon');
       }
     });

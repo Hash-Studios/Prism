@@ -2,6 +2,7 @@ import 'package:Prism/features/wallpaper_upload/views/widgets/release_time_row.d
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 final DateTime _now = DateTime(2026, 11, 14, 10, 3);
 
@@ -49,7 +50,7 @@ void main() {
           now: () => _now,
         ),
       );
-      await tester.tap(find.byIcon(Icons.calendar_today_outlined));
+      await tester.tap(find.byIcon(PrismIcons.calendarToday));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byType(DatePickerDialog), findsOneWidget);

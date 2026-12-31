@@ -5,7 +5,6 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/deep_link_dispatcher.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -218,9 +217,8 @@ class _WallContentReportCardState extends State<WallContentReportCard> {
           Row(
             children: <Widget>[
               PrismIconButton(
-                icon: Icons.open_in_new_rounded,
+                icon: PrismIcons.openInNew,
                 tooltip: context.l10n.adminOpenWallpaper,
-                filled: true,
                 onPressed: () {
                   PrismHaptics.tap();
                   unawaited(_openWallpaperDetail(context));

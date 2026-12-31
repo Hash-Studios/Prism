@@ -7,11 +7,7 @@ import 'dart:io';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/widgets/glint/glint.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_field.dart';
-import 'package:Prism/core/widgets/prism/prism_row.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
-import 'package:Prism/core/widgets/prism_sheet/device_corner_radius.dart';
 import 'package:Prism/features/badges/domain/repositories/badge_repository.dart';
 import 'package:Prism/features/badges/views/widgets/badge_celebrate_sheet.dart';
 import 'package:Prism/features/user_search/data/search_filters.dart';
@@ -24,6 +20,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import 'qa_harness.dart';
 
@@ -58,9 +55,6 @@ class _AllTargetsClient implements WallpaperClient {
   Future<aw.WallpaperOperationResult> applyOpenGlWallpaper(aw.OpenGlLiveWallpaperRequest request) =>
       throw UnimplementedError();
 }
-
-/// The bottom corner radius of an iPhone 15 Pro screen.
-const double _iphoneCornerRadius = 55;
 
 Future<void> _open(BuildContext context, WidgetBuilder builder, {bool large = false}) =>
     showPrismSheet<void>(context, builder: builder, initialDetent: large ? PrismSheetDetent.large : null);
@@ -106,7 +100,6 @@ class _Backdrop extends StatelessWidget {
 }
 
 Future<BuildContext> _home(QaShot shot) async {
-  PrismDeviceCornerRadius.setValueForTesting(_iphoneCornerRadius);
   await shot.pump(const _Backdrop());
   return shot.tester.element(find.byType(GridView));
 }
@@ -116,9 +109,9 @@ Widget _picker(BuildContext _) => PrismSheetBody(
   child: Column(
     mainAxisSize: MainAxisSize.min,
     children: <Widget>[
-      PrismRow(icon: Icons.home_rounded, title: 'Home screen', onTap: () {}),
-      PrismRow(icon: Icons.lock_rounded, title: 'Lock screen', onTap: () {}),
-      PrismRow(icon: Icons.smartphone_rounded, title: 'Both screens', onTap: () {}),
+      PrismRow(icon: PrismIcons.home, title: 'Home screen', onTap: () {}),
+      PrismRow(icon: PrismIcons.lock, title: 'Lock screen', onTap: () {}),
+      PrismRow(icon: PrismIcons.smartphone, title: 'Both screens', onTap: () {}),
     ],
   ),
 );

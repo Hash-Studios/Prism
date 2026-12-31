@@ -6,7 +6,7 @@ import 'package:Prism/core/utils/side_safe_column.dart';
 import 'package:Prism/features/layout_prefs/domain/entities/layout_prefs.dart';
 import 'package:Prism/features/layout_prefs/views/layout_prefs_scope.dart';
 import 'package:Prism/features/navigation/views/widgets/account_controls.dart';
-import 'package:Prism/features/navigation/views/widgets/nav_glass.dart';
+import 'package:Prism/features/navigation/views/widgets/nav_surface.dart';
 import 'package:Prism/features/navigation/views/widgets/prism_bottom_nav.dart';
 import 'package:Prism/features/navigation/views/widgets/prism_fab.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -27,7 +27,7 @@ const double _barInset = 10;
 
 const double _compactRow = _controlSize + PrismSpace.xxs + _createGap + _createSize;
 
-/// Height of the fade under the floating row, above the bottom safe area. Short and light, so the glass row, not the
+/// Height of the fade under the floating row, above the bottom safe area. Short and light, so the row, not the
 /// fade, separates the content from the controls.
 const double _fadeHeight = 64;
 
@@ -37,25 +37,15 @@ const double _scrollTopSize = 44;
 double _oneHandedRowSpace(BuildContext context) =>
     MediaQuery.sizeOf(context).width - MediaQuery.paddingOf(context).horizontal - 2 * _barInset;
 
-/// The one-handed row keeps tab labels only where they fit next to both the avatar and the bell.
-bool _oneHandedLabelsFit(BuildContext context) =>
-    _oneHandedRowSpace(context) >= _compactRow + PrismBottomNav.maxLength(labels: true) + PrismSpace.xxs + _controlSize;
-
-double _oneHandedPill(BuildContext context) => PrismBottomNav.maxLength(labels: _oneHandedLabelsFit(context));
-
-/// Tab labels make the pill wider. They show only where the whole bottom row still fits with them. Else the tabs are
-/// icons only, at the size they had before labels.
-bool navLabelsFit(BuildContext context) => LayoutPrefsScope.oneHandedOf(context)
-    ? _oneHandedLabelsFit(context)
-    : _oneHandedRowSpace(context) >= PrismBottomNav.maxLength(labels: true) + _createGap + _createSize;
-
 /// With one-handed controls on, the bottom row has room for both the avatar and the bell. Else the avatar alone holds
 /// both, in a sheet.
 bool oneHandedRowHasRoom(BuildContext context) =>
-    _oneHandedRowSpace(context) >= _compactRow + _oneHandedPill(context) + PrismSpace.xxs + _controlSize;
+    _oneHandedRowSpace(context) >=
+    _compactRow + PrismBottomNav.maxLength(compact: true) + PrismSpace.xxs + _controlSize;
 
 /// Too narrow for the avatar in the row: it stands above the create button instead.
-bool oneHandedAvatarAbove(BuildContext context) => _oneHandedRowSpace(context) < _compactRow + _oneHandedPill(context);
+bool oneHandedAvatarAbove(BuildContext context) =>
+    _oneHandedRowSpace(context) < _compactRow + PrismBottomNav.maxLength(compact: true);
 
 /// Hosts the tab content with the floating pill and create button above it. The bar hides while the user scrolls
 /// down. The package's scroll-to-top button takes its place only after the user is more than two screens down and the
@@ -66,8 +56,8 @@ bool oneHandedAvatarAbove(BuildContext context) => _oneHandedRowSpace(context) <
 ///
 /// With one-handed controls on, the profile and the notifications join the row, so they hide and show with it.
 ///
-/// The pill, the create button and the floating controls are glass ([NavGlass]) that share one backdrop read. A light
-/// fade to the page colour sits under the row, so content that scrolls under it does not fight the pill. While the
+/// The pill, the create button and the floating controls are solid ([NavSurface]). A light fade to the page colour sits
+/// under the row, so content that scrolls under it does not fight the pill. While the
 /// keyboard is up, the row stays at the bottom, so the keyboard covers it as it fades out and stops taking taps.
 class BottomBar extends StatefulWidget {
   final Widget? child;
@@ -84,9 +74,6 @@ class _BottomBarState extends State<BottomBar> {
   final floating.BottomBarController _barController = floating.BottomBarController();
   TabsRouter? _tabsRouter;
   int? _activeTabIndex;
-
-  /// One key for the life of the bar, so the glass controls keep sharing the same backdrop layer across rebuilds.
-  final BackdropKey _backdropKey = BackdropKey();
 
   void _syncActiveTab() {
     final int activeTabIndex = _tabsRouter?.activeIndex ?? 0;
@@ -137,154 +124,144 @@ class _BottomBarState extends State<BottomBar> {
     final bool oneHanded = LayoutPrefsScope.oneHandedOf(context);
     final bool avatarAbove = oneHanded && oneHandedAvatarAbove(context);
     if (railWidth > 0) {
-      return BackdropGroup(
-        backdropKey: _backdropKey,
-        child: ColoredBox(
-          color: theme.scaffoldBackgroundColor,
-          child: Row(
-            textDirection: oneHanded ? TextDirection.ltr : null,
-            children: [
-              Expanded(
-                child: SideSafeColumnScope(
-                  nativeWidth: railWidth,
-                  child: MediaQuery.removePadding(
-                    context: context,
-                    removeRight: true,
-                    child: child ?? const SizedBox(),
-                  ),
-                ),
+      return ColoredBox(
+        color: theme.scaffoldBackgroundColor,
+        child: Row(
+          textDirection: oneHanded ? TextDirection.ltr : null,
+          children: [
+            Expanded(
+              child: SideSafeColumnScope(
+                nativeWidth: railWidth,
+                child: MediaQuery.removePadding(context: context, removeRight: true, child: child ?? const SizedBox()),
               ),
-              SizedBox(
-                width: railWidth,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final double bottomPadding = MediaQuery.viewPaddingOf(context).bottom + 12;
-                    return SingleChildScrollView(
-                      primary: false,
-                      reverse: true,
-                      child: Padding(
-                        padding: EdgeInsets.only(bottom: bottomPadding),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            minHeight: (constraints.maxHeight - bottomPadding).clamp(0.0, double.infinity),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              if (oneHanded) ...const [
-                                ProfileAvatarButton(floating: true),
-                                SizedBox(height: PrismSpace.xxs),
-                                NotificationBell(source: NotificationsEntrySourceValue.bottom),
-                                SizedBox(height: 12),
-                              ],
-                              const PrismBottomNav(axis: Axis.vertical),
-                              const SizedBox(height: 12),
-                              const PrismFab(),
-                            ],
-                          ),
+            ),
+            SizedBox(
+              width: railWidth,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final double bottomPadding = MediaQuery.viewPaddingOf(context).bottom + 12;
+                  return SingleChildScrollView(
+                    primary: false,
+                    reverse: true,
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: bottomPadding),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: (constraints.maxHeight - bottomPadding).clamp(0.0, double.infinity),
                         ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-    return BackdropGroup(
-      backdropKey: _backdropKey,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          floating.BottomBar(
-            controller: _barController,
-            layout: floating.BottomBarLayout(
-              width: MediaQuery.sizeOf(context).width,
-              borderRadius: BorderRadius.circular(500),
-              fit: StackFit.expand,
-              // The package lifts the row over the keyboard by default. It rode up with the keyboard while it faded.
-              avoidKeyboard: false,
-            ),
-            theme: floating.BottomBarThemeData(
-              barDecoration: BoxDecoration(color: Colors.transparent, borderRadius: BorderRadius.circular(500)),
-              iconDecoration: const BoxDecoration(),
-              iconWidth: _scrollTopSize,
-              iconHeight: _scrollTopSize,
-            ),
-            // Rendered by [_ScrollToTopButton] below so crossing the scroll-to-top threshold never rebuilds
-            // [floating.BottomBar] or diffs the tab subtree.
-            showIcon: false,
-            // The tab Scaffolds do not know about the pill, so lift their floating snackbars above it. The keyboard hides
-            // the pill, so then they sit on the keyboard.
-            body: Theme(
-              data: keyboardUp
-                  ? theme
-                  : theme.copyWith(
-                      snackBarTheme: theme.snackBarTheme.copyWith(
-                        insetPadding: (theme.snackBarTheme.insetPadding ?? const EdgeInsets.fromLTRB(15, 5, 15, 10))
-                            .copyWith(bottom: _snackBarBottomInset + (avatarAbove ? _controlSize + PrismSpace.xs : 0)),
-                      ),
-                    ),
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: NotificationListener<ScrollNotification>(
-                      onNotification: _onScroll,
-                      child: child ?? const SizedBox.shrink(),
-                    ),
-                  ),
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height: MediaQuery.viewPaddingOf(context).bottom + _fadeHeight,
-                    child: IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [cs.surface.withValues(alpha: 0), cs.surface.withValues(alpha: 0.6)],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            child: IgnorePointer(
-              ignoring: keyboardUp,
-              child: AnimatedOpacity(
-                opacity: keyboardUp ? 0 : 1,
-                duration: context.motion(PrismDurations.fast),
-                child: Align(
-                  heightFactor: 1.0,
-                  child: oneHanded
-                      ? _OneHandedRow(avatarAbove: avatarAbove, roomy: oneHandedRowHasRoom(context))
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            PrismBottomNav(labels: navLabelsFit(context)),
-                            const SizedBox(width: _createGap),
+                            if (oneHanded) ...const [
+                              ProfileAvatarButton(floating: true),
+                              SizedBox(height: PrismSpace.xxs),
+                              NotificationBell(source: NotificationsEntrySourceValue.bottom),
+                              SizedBox(height: 12),
+                            ],
+                            const PrismBottomNav(axis: Axis.vertical),
+                            const SizedBox(height: 12),
                             const PrismFab(),
                           ],
                         ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        floating.BottomBar(
+          controller: _barController,
+          layout: floating.BottomBarLayout(
+            width: MediaQuery.sizeOf(context).width,
+            borderRadius: BorderRadius.circular(500),
+            fit: StackFit.expand,
+            // The package lifts the row over the keyboard by default. It rode up with the keyboard while it faded.
+            avoidKeyboard: false,
+          ),
+          theme: floating.BottomBarThemeData(
+            barDecoration: BoxDecoration(color: Colors.transparent, borderRadius: BorderRadius.circular(500)),
+            iconDecoration: const BoxDecoration(),
+            iconWidth: _scrollTopSize,
+            iconHeight: _scrollTopSize,
+          ),
+          // Rendered by [_ScrollToTopButton] below so crossing the scroll-to-top threshold never rebuilds
+          // [floating.BottomBar] or diffs the tab subtree.
+          showIcon: false,
+          // The tab Scaffolds do not know about the pill, so lift their floating snackbars above it. The keyboard hides
+          // the pill, so then they sit on the keyboard.
+          body: Theme(
+            data: keyboardUp
+                ? theme
+                : theme.copyWith(
+                    snackBarTheme: theme.snackBarTheme.copyWith(
+                      insetPadding: (theme.snackBarTheme.insetPadding ?? const EdgeInsets.fromLTRB(15, 5, 15, 10))
+                          .copyWith(bottom: _snackBarBottomInset + (avatarAbove ? _controlSize + PrismSpace.xs : 0)),
+                    ),
+                  ),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _onScroll,
+                    child: child ?? const SizedBox.shrink(),
+                  ),
                 ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: MediaQuery.viewPaddingOf(context).bottom + _fadeHeight,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [cs.surface.withValues(alpha: 0), cs.surface.withValues(alpha: 0.6)],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          child: IgnorePointer(
+            ignoring: keyboardUp,
+            child: AnimatedOpacity(
+              opacity: keyboardUp ? 0 : 1,
+              duration: context.motion(PrismDurations.fast),
+              child: Align(
+                heightFactor: 1.0,
+                child: oneHanded
+                    ? _OneHandedRow(avatarAbove: avatarAbove, roomy: oneHandedRowHasRoom(context))
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const PrismBottomNav(),
+                          const SizedBox(width: _createGap),
+                          const PrismFab(),
+                        ],
+                      ),
               ),
             ),
           ),
-          _ScrollToTopButton(
-            deep: _deep,
-            isRewardsTab: _isRewardsTab,
-            barController: _barController,
-            keyboardUp: keyboardUp,
-            iconColor: cs.onSurface,
-          ),
-        ],
-      ),
+        ),
+        _ScrollToTopButton(
+          deep: _deep,
+          isRewardsTab: _isRewardsTab,
+          barController: _barController,
+          keyboardUp: keyboardUp,
+          iconColor: cs.onSurface,
+        ),
+      ],
     );
   }
 }
@@ -302,7 +279,7 @@ class _OneHandedRow extends StatelessWidget {
     final Widget tabsAndCreate = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        PrismBottomNav(labels: _oneHandedLabelsFit(context)),
+        const PrismBottomNav(compact: true),
         const SizedBox(width: _createGap),
         const PrismFab(),
       ],
@@ -397,9 +374,9 @@ class _ScrollToTopButton extends StatelessWidget {
                                   opacity: t,
                                   child: Transform.scale(scale: 0.95 + 0.05 * t, child: child),
                                 ),
-                                child: NavGlass(
+                                child: NavSurface(
                                   circle: true,
-                                  child: Center(child: Icon(Icons.arrow_upward_rounded, color: iconColor, size: 20)),
+                                  child: Center(child: Icon(PrismIcons.arrowUpward, color: iconColor, size: 20)),
                                 ),
                               ),
                             ),

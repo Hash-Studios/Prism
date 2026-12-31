@@ -9,6 +9,7 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _MockNotificationsBloc extends MockBloc<InAppNotificationsEvent, InAppNotificationsState>
     implements InAppNotificationsBloc {}
@@ -44,7 +45,7 @@ void main() {
       of: find.descendant(of: find.byType(NotificationBell), matching: find.byType(Positioned)),
       matching: find.byType(Container),
     );
-    expect(tester.getCenter(dot).dx, greaterThan(tester.getCenter(find.byIcon(Icons.notifications_none_rounded)).dx));
+    expect(tester.getCenter(dot).dx, greaterThan(tester.getCenter(find.byIcon(PrismIcons.notifications)).dx));
 
     states.add(InAppNotificationsState.initial().copyWith(unreadCount: 0));
     await tester.pumpAndSettle();
@@ -76,6 +77,7 @@ void main() {
       findsNothing,
     );
     expect(tester.getSize(find.byTooltip('Notifications')), const Size(44, 44));
+    expect(tester.widget<PrismIconButton>(find.byType(PrismIconButton)).filled, isFalse);
     states.add(InAppNotificationsState.initial().copyWith(unreadCount: 1));
     await tester.pump();
     expect(
@@ -86,7 +88,7 @@ void main() {
       of: find.descendant(of: find.byType(NotificationBell), matching: find.byType(PositionedDirectional)),
       matching: find.byType(Container),
     );
-    expect(tester.getCenter(dot).dx, lessThan(tester.getCenter(find.byIcon(Icons.notifications_none_rounded)).dx));
+    expect(tester.getCenter(dot).dx, lessThan(tester.getCenter(find.byIcon(PrismIcons.notifications)).dx));
 
     states.add(InAppNotificationsState.initial().copyWith(unreadCount: 0));
     await tester.pumpAndSettle();

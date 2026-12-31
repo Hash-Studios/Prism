@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/promo_codes/data/promo_code_repository.dart';
@@ -302,7 +301,8 @@ class _RedeemCodeBodyState extends State<RedeemCodeBody> {
         },
         onSubmitted: (_) => _redeem(),
         suffix: PrismIconButton(
-          icon: Icons.content_paste_rounded,
+          filled: false,
+          icon: PrismIcons.contentPaste,
           tooltip: l10n.promoPasteCode,
           onPressed: busy ? null : _paste,
         ),

@@ -15,10 +15,10 @@ import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/data/share/create_dynamic_link.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 class ShareButton extends StatefulWidget {
   final String? id;
@@ -92,7 +92,7 @@ class _ShareButtonState extends State<ShareButton> {
         onShare();
       },
       isLoading: false,
-      child: const Icon(JamIcons.share_alt),
+      child: const Icon(PrismIcons.iosShare),
     );
   }
 

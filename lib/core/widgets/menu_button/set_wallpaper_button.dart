@@ -31,7 +31,6 @@ import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/contrast.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -1246,7 +1245,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
             caption: widget.labelled ? context.l10n.coreSet : null,
             cost: cost,
             isLoading: isLoading,
-            child: const Icon(JamIcons.picture),
+            child: const Icon(PrismIcons.image),
           )
         : PrimaryActionPill(
             label: label,
@@ -1286,7 +1285,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
                 child: CircleAvatar(
                   radius: 14,
                   backgroundColor: theme.colorScheme.primary,
-                  child: Icon(Icons.tune, size: 16, color: onColor(theme.colorScheme.primary)),
+                  child: Icon(PrismIcons.tune, size: 16, color: onColor(theme.colorScheme.primary)),
                 ),
               ),
             ),

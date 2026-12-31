@@ -1,14 +1,13 @@
 import 'dart:math' as math;
 
 import 'package:Prism/core/widgets/glint/glint.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
-import 'package:Prism/core/widgets/prism_sheet/device_corner_radius.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
 
 Widget _app(void Function(BuildContext context) open, {ThemeData? theme}) => MaterialApp(
@@ -38,8 +37,6 @@ BorderRadius _surfaceRadius(WidgetTester tester) {
 }
 
 void main() {
-  setUp(() => PrismDeviceCornerRadius.setValueForTesting(48));
-
   testWidgets('shows the title in the header and closes from the close button', (tester) async {
     await tester.pumpWidget(
       _app((context) => showPrismSheet<void>(context, builder: (_) => const PrismSheetBody(title: 'Sort by'))),
@@ -225,20 +222,41 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('floats on an inset with concentric bottom corners', (tester) async {
+  testWidgets('reaches the sides and the bottom, with round corners only at the top', (tester) async {
     await tester.pumpWidget(
       _app((context) => showPrismSheet<void>(context, builder: (_) => const PrismSheetBody(title: 'Sort by'))),
     );
     await _open(tester);
     final Rect sheet = tester.getRect(find.byType(SheetContentScaffold));
     final Size screen = tester.view.physicalSize / tester.view.devicePixelRatio;
-    expect(sheet.left, PrismBottomSheet.inset);
-    expect(sheet.right, screen.width - PrismBottomSheet.inset);
-    expect(sheet.bottom, screen.height - PrismBottomSheet.inset);
-    final BorderRadius radius = _surfaceRadius(tester);
-    expect(radius.topLeft, const Radius.circular(PrismBottomSheet.topRadius));
-    expect(radius.bottomLeft, const Radius.circular(48 - PrismBottomSheet.inset));
+    expect(sheet.left, 0);
+    expect(sheet.right, screen.width);
+    expect(sheet.bottom, screen.height);
+    expect(_surfaceRadius(tester), const BorderRadius.vertical(top: Radius.circular(PrismBottomSheet.topRadius)));
   });
+
+  for (final bool pinned in <bool>[true, false]) {
+    testWidgets('the last part clears the home indicator, ${pinned ? 'pinned actions' : 'body only'}', (tester) async {
+      tester.view.viewPadding = FakeViewPadding(bottom: 34 * tester.view.devicePixelRatio);
+      addTearDown(tester.view.resetViewPadding);
+      await tester.pumpWidget(
+        _app(
+          (context) => showPrismSheet<void>(
+            context,
+            builder: (_) => PrismSheetBody(
+              title: 'Sort by',
+              actions: <Widget>[if (pinned) PrismButton(label: 'Done', onPressed: () {})],
+              child: const Text('Done here'),
+            ),
+          ),
+        ),
+      );
+      await _open(tester);
+      final double screen = tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      final Rect last = tester.getRect(pinned ? find.byType(PrismButton) : find.text('Done here'));
+      expect(last.bottom, lessThanOrEqualTo(screen - 34));
+    });
+  }
 
   testWidgets('goes flush with the screen edges at full height', (tester) async {
     await tester.pumpWidget(
@@ -374,43 +392,6 @@ void main() {
     expect(results, <bool>[true, false, false]);
   });
 
-  testWidgets('a tall sheet at rest still floats, so wrapped text cannot loop the layout', (tester) async {
-    await tester.pumpWidget(
-      _app(
-        (context) => showPrismSheet<void>(
-          context,
-          builder: (_) => PrismSheetBody(
-            title: 'Tall',
-            message: List<String>.filled(8, 'A long line of copy that wraps onto more than one row.').join(' '),
-            child: Column(children: <Widget>[for (int i = 0; i < 10; i++) const SizedBox(height: 40)]),
-          ),
-        ),
-      ),
-    );
-    await _open(tester);
-    final Size screen = tester.view.physicalSize / tester.view.devicePixelRatio;
-    final Rect sheet = tester.getRect(find.byType(SheetContentScaffold));
-    expect(sheet.height, greaterThan(screen.height * 0.6));
-    expect(sheet.left, PrismBottomSheet.inset);
-  });
-
-  testWidgets('a sheet taller than the screen rests floating with round bottom corners', (tester) async {
-    await tester.pumpWidget(
-      _app(
-        (context) => showPrismSheet<void>(
-          context,
-          builder: (_) => PrismSheetBody(
-            title: 'Very tall',
-            child: Column(children: <Widget>[for (int i = 0; i < 40; i++) const SizedBox(height: 40)]),
-          ),
-        ),
-      ),
-    );
-    await _open(tester);
-    expect(tester.getRect(find.byType(SheetContentScaffold)).left, PrismBottomSheet.inset);
-    expect(_surfaceRadius(tester).bottomLeft, const Radius.circular(48 - PrismBottomSheet.inset));
-  });
-
   testWidgets('a sheet the user must answer ignores the barrier', (tester) async {
     await tester.pumpWidget(
       _app(
@@ -488,5 +469,123 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(tester.getRect(find.byKey(bodyKey)).bottom, lessThanOrEqualTo(500));
+  });
+
+  testWidgets('a partial keyboard inset keeps the last action above the home indicator', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 48);
+    tester.view.padding = const FakeViewPadding(bottom: 48);
+    tester.view.viewInsets = FakeViewPadding.zero;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _app(
+        (context) => showPrismSheet<void>(
+          context,
+          builder: (ctx) => PrismSheetBody(
+            title: 'Sort by',
+            actions: <Widget>[PrismButton(label: 'Done', onPressed: () {})],
+            child: const Text('Body'),
+          ),
+        ),
+      ),
+    );
+    await _open(tester);
+    final Rect buttonRest = tester.getRect(find.byType(PrismButton));
+    // Expect single 48px safe area + 12px actionsPadding.bottom = 60px from bottom (740), NOT double 108px (692)!
+    expect(buttonRest.bottom, closeTo(800 - 48 - PrismBottomSheet.actionsPadding.bottom, 2));
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 10);
+    tester.view.padding = const FakeViewPadding(bottom: 38);
+    await tester.pumpAndSettle();
+    final Rect buttonPartial = tester.getRect(find.byType(PrismButton));
+    expect(buttonPartial.bottom, closeTo(800 - 48 - PrismBottomSheet.actionsPadding.bottom, 2));
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    tester.view.padding = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    final Rect buttonWithKb = tester.getRect(find.byType(PrismButton));
+    expect(buttonWithKb.bottom, closeTo(800 - 300 - PrismBottomSheet.actionsPadding.bottom, 2));
+  });
+
+  testWidgets('closing while the keyboard is open slides the sheet completely below the screen', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.viewPadding = const FakeViewPadding(top: 24);
+    tester.view.padding = const FakeViewPadding(top: 24);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _app((context) => showPrismSheet<void>(context, builder: (_) => const PrismSheetBody(title: 'Keyboard close'))),
+    );
+    await _open(tester);
+    Navigator.of(tester.element(find.text('Keyboard close'))).pop();
+    await tester.pump();
+    // Just before the 240 ms close finishes, the sheet top must have reached the bottom of the screen, not stopped
+    // above the keyboard.
+    await tester.pump(const Duration(milliseconds: 235));
+    expect(tester.getTopLeft(find.text('Keyboard close')).dy, greaterThan(780));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a short window with the keyboard up unpins actions so the body stays reachable', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _app(
+        (context) => showPrismSheet<void>(
+          context,
+          builder: (_) => PrismSheetBody(
+            title: 'Short',
+            actions: <Widget>[PrismButton(label: 'Save', expand: true, onPressed: () {})],
+            child: Column(children: <Widget>[for (int i = 0; i < 15; i++) SizedBox(height: 40, child: Text('row $i'))]),
+          ),
+        ),
+      ),
+    );
+    await _open(tester);
+    final SheetContentScaffold scaffold = tester.widget<SheetContentScaffold>(find.byType(SheetContentScaffold));
+    // 640 - 300 = 340 < 400: actions must scroll with the body (bottomBar == null) rather than staying pinned!
+    expect(scaffold.bottomBar, isNull);
+  });
+
+  testWidgets('a childScrolls sheet without actions still clears the home indicator', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+    tester.view.padding = const FakeViewPadding(bottom: 34);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _app(
+        (context) => showPrismSheet<void>(
+          context,
+          initialDetent: PrismSheetDetent.large,
+          builder: (_) => PrismSheetBody(
+            title: 'Pick one',
+            childScrolls: true,
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: PrismSpace.md),
+              children: <Widget>[
+                for (int i = 0; i < 30; i++)
+                  SizedBox(
+                    height: 48,
+                    child: Align(alignment: Alignment.bottomLeft, child: Text('Item $i')),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await _open(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Item 29')).bottom, lessThanOrEqualTo(800 - 34));
   });
 }

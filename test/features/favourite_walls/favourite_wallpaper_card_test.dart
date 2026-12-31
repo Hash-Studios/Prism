@@ -31,6 +31,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
 import '../../support/profile_user_fixture.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _Counts implements FavouriteCountsRepository {
   final values = <String, PrismWallpaperStats>{'WALL': const PrismWallpaperStats(favourites: 8, views: 1234)};
@@ -190,12 +191,12 @@ void main() {
       var opened = 0;
       await pump(tester, _item(WallpaperSource.prism), onImageTap: () => opened++);
       expect(find.text('8'), findsNothing);
-      expect(find.byIcon(Icons.bar_chart_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.barChart), findsNothing);
       expect(counts.fetches, 0, reason: 'tiles do not fetch counts; the detail screen does');
       final favouriteSemantics = tester.getSemantics(find.bySemanticsLabel('Favourite')).getSemanticsData();
       expect(favouriteSemantics.hasAction(SemanticsAction.tap), isTrue);
       expect(favouriteSemantics.flagsCollection.isButton, isTrue);
-      final heart = find.byIcon(Icons.favorite_border_rounded);
+      final heart = find.byIcon(PrismIcons.favorite);
       expect(tester.getSize(heart), const Size.square(18));
       expect(tester.widget<Icon>(heart).color, Colors.white);
       final likeTarget = find.ancestor(of: heart, matching: find.byType(InkWell));
@@ -216,7 +217,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pump(const Duration(milliseconds: 1));
       expect(opened, 0);
-      expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.favoriteFilled), findsOneWidget);
       expect(find.text('8'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('image')));
       expect(opened, 1);
@@ -231,8 +232,8 @@ void main() {
 
     await pump(tester, _item(WallpaperSource.pexels, id: 'shared'));
 
-    expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.favorite_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.favorite), findsOneWidget);
+    expect(find.byIcon(PrismIcons.favoriteFilled), findsNothing);
   });
 
   testWidgets('detail view totals override cached totals and render without fetched favourites', (tester) async {
@@ -300,16 +301,13 @@ void main() {
     final image = tester.widget<PrismWallTile>(find.byType(PrismWallTile));
     expect(image.onTap, isNotNull);
     expect(image.onLongPress, isNull);
-    expect(
-      find.descendant(of: find.byType(PrismWallTile), matching: find.byIcon(Icons.favorite_border_rounded)),
-      findsNothing,
-    );
-    await tester.tap(find.byIcon(Icons.favorite_border_rounded));
+    expect(find.descendant(of: find.byType(PrismWallTile), matching: find.byIcon(PrismIcons.favorite)), findsNothing);
+    await tester.tap(find.byIcon(PrismIcons.favorite));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
-    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.favoriteFilled), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(cubit.close);
@@ -319,7 +317,7 @@ void main() {
     final item = _item(WallpaperSource.prism);
     bloc.add(FavouriteWallsEvent.synced(userId: 'user', items: [FavouriteWallEntity.fromFeedItem(item)]));
     await pump(tester, item);
-    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.favoriteFilled), findsOneWidget);
     bloc.add(
       FavouriteWallsEvent.synced(
         userId: 'user',
@@ -328,12 +326,12 @@ void main() {
     );
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
-    expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.favorite), findsOneWidget);
     app_state.prismUser = profileUser(id: 'different');
     bloc.add(const FavouriteWallsEvent.started(userId: 'different'));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
-    expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.favorite), findsOneWidget);
   });
 
   testWidgets('a guest who taps the heart is asked to sign in to add a favourite', (tester) async {
@@ -351,14 +349,14 @@ void main() {
   testWidgets('a Pexels heart toggles on and off and never shows a count', (tester) async {
     await pump(tester, _item(WallpaperSource.pexels));
     expect(find.text('1'), findsNothing);
-    await tester.tap(find.byIcon(Icons.favorite_border_rounded));
+    await tester.tap(find.byIcon(PrismIcons.favorite));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
-    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.favoriteFilled), findsOneWidget);
     expect(find.text('1'), findsNothing);
-    await tester.tap(find.byIcon(Icons.favorite_rounded));
+    await tester.tap(find.byIcon(PrismIcons.favoriteFilled));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -374,7 +372,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     expect(bloc.state.status, LoadStatus.failure);
     await pump(tester, _item(WallpaperSource.pexels));
-    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.favoriteFilled), findsOneWidget);
   });
 
   testWidgets('optimistic tap flips immediately, ignores repeated pending tap, and rolls back on failure', (
@@ -388,7 +386,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
     // Optimistically flipped to filled heart at 0ms while persistence is still pending.
-    expect(find.byIcon(Icons.favorite_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.favoriteFilled), findsOneWidget);
     await tester.tap(heartButton);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
@@ -398,7 +396,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 1));
-    expect(find.byIcon(Icons.favorite_border_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.favorite), findsOneWidget);
     expect(find.text('123'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(seconds: 1));
@@ -412,7 +410,7 @@ void main() {
       direction: TextDirection.rtl,
     );
     expect(find.text('987.7M'), findsNothing);
-    final heart = find.byIcon(Icons.favorite_border_rounded);
+    final heart = find.byIcon(PrismIcons.favorite);
     final likeTarget = find.ancestor(of: heart, matching: find.byType(InkWell));
     expect(tester.getSize(likeTarget), const Size.square(44));
     expect(tester.getBottomRight(likeTarget), tester.getBottomRight(find.byKey(const ValueKey('image'))));

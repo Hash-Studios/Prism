@@ -5,6 +5,7 @@ import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 class AiDecodedImage extends StatefulWidget {
   const AiDecodedImage({
@@ -99,6 +100,6 @@ class _AiDecodedImageState extends State<AiDecodedImage> {
 
   Widget _error(ColorScheme scheme) => ColoredBox(
     color: scheme.surfaceContainerHighest,
-    child: Center(child: Icon(Icons.broken_image_rounded, color: scheme.onSurface.withValues(alpha: 0.3))),
+    child: Center(child: Icon(PrismIcons.brokenImage, color: scheme.onSurface.withValues(alpha: 0.3))),
   );
 }

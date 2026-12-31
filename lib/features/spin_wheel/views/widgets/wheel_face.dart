@@ -325,7 +325,7 @@ class WheelPrizeLabel extends StatelessWidget {
         Text(context.l10n.economyXpUnit, style: word),
       ],
       CosmeticPrize() => <Widget>[
-        Icon(Icons.auto_awesome_rounded, size: size * 0.78, color: ink),
+        Icon(PrismIcons.autoAwesome, size: size * 0.78, color: ink),
         SizedBox(width: gap),
         Text(context.l10n.economyMystery, style: word.copyWith(fontSize: size * 0.66)),
       ],

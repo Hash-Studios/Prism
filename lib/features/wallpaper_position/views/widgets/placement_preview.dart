@@ -8,6 +8,7 @@ import 'package:Prism/features/wallpaper_position/domain/placement_geometry.dart
 import 'package:Prism/features/wallpaper_position/domain/repositories/wallpaper_position_repository.dart';
 import 'package:Prism/theme/contrast.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Matrix that puts zoomed content at the placement. It matches [PlacementGeometry.translation].
 Matrix4 placementMatrix(WallpaperPlacement placement, Size image, Size frame) {
@@ -101,11 +102,11 @@ class _PlacementPreviewState extends State<PlacementPreview> {
     final Color layerText = onColor(widget.source.dominantColor);
     final MediaQueryData media = MediaQuery.of(context);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: BorderRadius.circular(PrismRadius.tile),
       child: DecoratedBox(
         decoration: BoxDecoration(
           border: Border.all(color: scheme.secondary.withValues(alpha: 0.3)),
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(PrismRadius.tile),
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {

@@ -39,7 +39,7 @@ class OddsPill extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Icon(Icons.info_outline_rounded, size: 16, color: cs.onSurface),
+                      Icon(PrismIcons.info, size: 16, color: cs.onSurface),
                       const SizedBox(width: 6),
                       Text(
                         context.l10n.economySeeOdds,

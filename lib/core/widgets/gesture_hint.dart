@@ -87,7 +87,7 @@ class GestureHintOverlay extends StatefulWidget {
     super.key,
     required this.hint,
     required this.label,
-    this.icon = Icons.touch_app_rounded,
+    this.icon = PrismIcons.touchApp,
     this.delay = const Duration(milliseconds: 600),
     this.scrim = true,
   });

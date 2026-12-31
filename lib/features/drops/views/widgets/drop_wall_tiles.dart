@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:Prism/core/coins/coins_service.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
@@ -141,12 +140,12 @@ class DropWallTile extends StatelessWidget {
         ? l10n.economyDropWallSemantics(state, position)
         : l10n.economyDropWallBySemantics(state, position, wall.by);
     final Widget badge = unlocked
-        ? DropTileBadge(key: const ValueKey<String>('owned'), icon: Icons.check_rounded, label: l10n.economyOwned)
+        ? DropTileBadge(key: const ValueKey<String>('owned'), icon: PrismIcons.check, label: l10n.economyOwned)
         : missed
-        ? DropTileBadge(key: const ValueKey<String>('missed'), icon: Icons.lock_rounded, label: l10n.economyDropMissed)
+        ? DropTileBadge(key: const ValueKey<String>('missed'), icon: PrismIcons.lock, label: l10n.economyDropMissed)
         : DropTileBadge(
             key: const ValueKey<String>('locked'),
-            icon: Icons.lock_rounded,
+            icon: PrismIcons.lock,
             label: formatLocalizedNumber(price, l10n),
             coin: true,
           );

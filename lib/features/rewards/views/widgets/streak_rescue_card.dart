@@ -6,14 +6,13 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_card.dart';
 import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/features/streak/data/streak_rescue_service.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 void trackStreakRescueOffered(StreakRescueOffer offer, {required String surface}) {
   final int balance = CoinsService.instance.balanceNotifier.value;

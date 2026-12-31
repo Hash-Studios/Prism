@@ -8,13 +8,11 @@ import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/url_utils.dart';
 import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
-import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
@@ -492,7 +490,7 @@ class _PhotoSection extends StatelessWidget {
                 )
               : ProgressiveWallpaperImage(
                   display: WallpaperDisplaySource(thumbnail: '', full: imageUrl),
-                  errorBuilder: (_, _) => const Center(child: Icon(Icons.broken_image_outlined)),
+                  errorBuilder: (_, _) => const Center(child: Icon(PrismIcons.brokenImage)),
                 ),
         ),
         const SizedBox(height: 16),
@@ -618,7 +616,7 @@ class _VideoSection extends StatelessWidget {
             color: theme.cardColor,
             child: Center(
               child: Icon(
-                path == null ? Icons.video_library_outlined : Icons.movie_rounded,
+                path == null ? PrismIcons.videoLibrary : PrismIcons.movie,
                 size: 48,
                 color: theme.colorScheme.secondary.withValues(alpha: 0.6),
               ),
@@ -638,7 +636,7 @@ class _VideoSection extends StatelessWidget {
         PrismButton(
           label: path == null ? context.l10n.wallpaperLiveChooseVideo : context.l10n.wallpaperLiveChooseAnotherVideo,
           variant: PrismButtonVariant.tonal,
-          icon: Icons.video_file_outlined,
+          icon: PrismIcons.videoFile,
           onPressed: state.applying ? null : onChoose,
         ),
         const SizedBox(height: 8),

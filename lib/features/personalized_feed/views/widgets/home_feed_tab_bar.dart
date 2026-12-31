@@ -8,11 +8,9 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 
-/// The text tabs of the home feed, in the style of X: `For you`, `Following`, `Trending`, `Latest` and `Popular`.
-/// The chosen tab is bold in full ink over a 2 px ink line, and the others are medium weight at 60% ink, so the row
-/// stays quiet. A hairline runs under the row. The weight and ink move with the controller (160 ms in the feed).
+/// The tabs of the home feed: `For you`, `Following`, `Trending`, `Latest` and `Popular`.
 ///
-/// [selected] is the tab the feed shows, and [controller] only draws the underline. A tap on the chosen `For you` tab
+/// [selected] is the tab the feed shows, and [controller] only moves the pill. A tap on the chosen `For you` tab
 /// opens the feed settings through [onTuneTap]. On a screen too narrow for all tabs, the row scrolls and fades out at
 /// the right edge while more tabs wait there.
 class HomeFeedTabBar extends StatefulWidget implements PreferredSizeWidget {
@@ -27,12 +25,6 @@ class HomeFeedTabBar extends StatefulWidget implements PreferredSizeWidget {
 
   static const double height = 44;
 
-  /// Puts the first label under the profile picture of the top bar: 8 px of bar padding and 6 px around the picture,
-  /// less the 8 px of label padding.
-  static const double _startInset = 6;
-
-  /// Leaves 16 px between labels. At 15 pt in the app font, the five tabs then fit a 390 pt screen.
-  static const double _labelPadding = 8;
   static const double _fadeWidth = 24;
 
   final TabController controller;
@@ -40,7 +32,7 @@ class HomeFeedTabBar extends StatefulWidget implements PreferredSizeWidget {
   final ValueChanged<HomeFeedChip> onSelected;
   final VoidCallback? onTuneTap;
 
-  /// Draws a thin bar on the hairline while cached walls are on screen and the fresh page loads.
+  /// Draws a thin bar under the tabs while cached walls are on screen and the fresh page loads.
   final bool isRefreshing;
 
   @override
@@ -91,47 +83,19 @@ class _HomeFeedTabBarState extends State<HomeFeedTabBar> {
       height: HomeFeedTabBar.height,
       child: Stack(
         children: <Widget>[
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 1,
-            child: ColoredBox(color: cs.onSurface.withValues(alpha: 0.1)),
-          ),
           NotificationListener<Notification>(
             onNotification: _onScrollMetrics,
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.5,
-              child: TabBar(
-                controller: widget.controller,
-                isScrollable: true,
-                tabAlignment: TabAlignment.start,
-                padding: const EdgeInsetsDirectional.only(start: HomeFeedTabBar._startInset),
-                labelPadding: const EdgeInsets.symmetric(horizontal: HomeFeedTabBar._labelPadding),
-                labelStyle: PrismTextStyles.button.copyWith(fontWeight: FontWeight.w700),
-                unselectedLabelStyle: PrismTextStyles.button.copyWith(fontWeight: FontWeight.w500),
-                labelColor: cs.onSurface,
-                unselectedLabelColor: cs.onSurface.withValues(alpha: 0.6),
-                indicator: UnderlineTabIndicator(
-                  borderSide: BorderSide(width: 2, color: cs.onSurface),
-                  borderRadius: BorderRadius.circular(1),
-                ),
-                indicatorSize: TabBarIndicatorSize.label,
-                dividerColor: Colors.transparent,
-                splashFactory: NoSplash.splashFactory,
-                overlayColor: const WidgetStatePropertyAll<Color>(Colors.transparent),
-                onTap: _handleTap,
-                tabs: <Widget>[
-                  for (final HomeFeedChip chip in HomeFeedChip.values)
-                    Tab(height: HomeFeedTabBar.height, child: _label(context, cs, chip)),
-                ],
-              ),
+            child: PrismTabBar(
+              height: HomeFeedTabBar.height,
+              controller: widget.controller,
+              onTap: _handleTap,
+              tabs: <Widget>[for (final HomeFeedChip chip in HomeFeedChip.values) _label(context, chip)],
             ),
           ),
           if (_moreToTheRight)
             Positioned(
               top: 0,
-              bottom: 1,
+              bottom: 0,
               right: 0,
               width: HomeFeedTabBar._fadeWidth,
               child: IgnorePointer(
@@ -160,7 +124,7 @@ class _HomeFeedTabBarState extends State<HomeFeedTabBar> {
     );
   }
 
-  Widget _label(BuildContext context, ColorScheme cs, HomeFeedChip chip) {
+  Widget _label(BuildContext context, HomeFeedChip chip) {
     final String label = switch (chip) {
       HomeFeedChip.forYou => context.l10n.wallpaperFeedTabForYou,
       HomeFeedChip.following => context.l10n.wallpaperFeedTabFollowing,
@@ -177,7 +141,9 @@ class _HomeFeedTabBarState extends State<HomeFeedTabBar> {
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
           Text(label, softWrap: false),
-          Icon(PrismIcons.dropdownCaret, size: 18, color: cs.onSurfaceVariant),
+          const SizedBox(width: PrismSpace.xxs),
+          // The tab gives the colour, so the arrow reads on the pill like the label.
+          const Icon(PrismIcons.expandMore, size: 18),
         ],
       ),
     );

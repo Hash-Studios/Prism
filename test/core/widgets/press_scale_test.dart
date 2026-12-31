@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:Prism/core/widgets/animated/press_scale.dart';
 import 'package:Prism/core/widgets/prism_glass.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -316,14 +317,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 32));
     final double mid = scale();
     expect(mid, lessThan(1));
-    expect(mid, greaterThan(0.96));
+    expect(mid, greaterThan(PrismLook.pressScale));
 
     final TestGesture second = await tester.startGesture(tester.getCenter(find.byType(PressScale)));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
     expect(scale(), lessThan(mid));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(scale(), closeTo(0.96, 0.001), reason: 'the second press is not reset to 1 by the first spring');
+    expect(
+      scale(),
+      closeTo(PrismLook.pressScale, 0.001),
+      reason: 'the second press is not reset to 1 by the first spring',
+    );
     await second.up();
     await tester.pumpAndSettle();
     expect(scale(), 1);
@@ -400,8 +405,13 @@ void main() {
     expect(await stripeContrast(), lessThan(60), reason: 'it still blurs them while pressed');
     await finger.up();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 140));
-    expect(scaleOf(tester), greaterThan(1));
+    double peak = 0;
+    for (int i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final double now = scaleOf(tester);
+      if (now > peak) peak = now;
+    }
+    expect(peak, greaterThan(1));
     expect(await stripeContrast(), lessThan(60), reason: 'the overshoot keeps the backdrop blurred');
     await tester.pumpAndSettle();
     expect(scaleOf(tester), 1);

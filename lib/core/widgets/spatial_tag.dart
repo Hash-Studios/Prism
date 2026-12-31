@@ -46,8 +46,8 @@ class SpatialTag extends StatelessWidget {
             borderRadius: BorderRadius.circular(PrismRadius.pill),
           ),
           child: iconOnly
-              ? SizedBox.square(dimension: 24, child: Icon(Icons.view_in_ar_rounded, size: 14, color: cs.onSurface))
-              : PrismTag(label: context.l10n.coreSpatialBadge, icon: Icons.view_in_ar_rounded),
+              ? SizedBox.square(dimension: 24, child: Icon(PrismIcons.viewInAr, size: 14, color: cs.onSurface))
+              : PrismTag(label: context.l10n.coreSpatialBadge, icon: PrismIcons.viewInAr),
         ),
       ),
     );

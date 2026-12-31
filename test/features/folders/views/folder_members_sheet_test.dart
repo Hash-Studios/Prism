@@ -251,7 +251,7 @@ void main() {
 
       expect(find.byType(PrismBone), findsNWidgets(4));
       expect(find.text('People'), findsOneWidget);
-      final close = find.widgetWithIcon(IconButton, Icons.close_rounded);
+      final close = find.widgetWithIcon(IconButton, PrismIcons.close);
       _expectTapTarget(tester, close, label: 'Close');
       final Rect target = tester.getRect(close);
       await tester.tapAt(Offset(target.center.dx, target.bottom - 1));

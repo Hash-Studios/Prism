@@ -15,7 +15,6 @@ import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_state.
 import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_detail_screen.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/wallpaper_action_bar.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -79,8 +78,8 @@ void main() {
     expect(find.byType(WallpaperActionBar), findsNothing, reason: 'actions wait for the confirmed wall');
     // The pending row draws the real icons muted. Only Save is a bone. A Wallhaven wall has no comments.
     final Finder pending = find.byKey(const ValueKey<String>('detail-pending-actions'));
-    expect(find.descendant(of: pending, matching: find.byIcon(JamIcons.share_alt)), findsOneWidget);
-    expect(find.descendant(of: pending, matching: find.byIcon(Icons.chat_bubble_outline_rounded)), findsNothing);
+    expect(find.descendant(of: pending, matching: find.byIcon(PrismIcons.iosShare)), findsOneWidget);
+    expect(find.descendant(of: pending, matching: find.byIcon(PrismIcons.chatBubble)), findsNothing);
     expect(find.descendant(of: pending, matching: find.byType(PrismBone)), findsOneWidget);
     final double nameTop = tester.getRect(find.text('Ana')).top;
 

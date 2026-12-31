@@ -380,6 +380,15 @@ test("a premium code with no existing pass runs 3 days from now", async (t) => {
   assert.equal(passUntil(store), NOW_MS + 3 * DAY);
 });
 
+test("an admin can create a one-year premium code and it grants 365 days", async (t) => {
+  const store = setup(t);
+  const {code} = await adminCreate({...ADMIN_VALID, type: "premiumDays", amount: 365}) as {code: string};
+  assert.deepEqual(await redeem({code}), {
+    ok: true, reward: {type: "premiumDays", days: 365}, premiumUntil: NOW_MS + 365 * DAY, replayed: false,
+  });
+  assert.equal(passUntil(store), NOW_MS + 365 * DAY);
+});
+
 test("a premium code over an expired pass runs 3 days from now", async (t) => {
   const store = setup(t, {
     [CODE_PATH]: codeDoc(PREMIUM_3),
@@ -550,7 +559,7 @@ test("createPromoCode refuses out-of-range rules", async (t) => {
   const bad: Array<[string, Doc]> = [
     ["zero coins", {amount: 0}],
     ["over 1000 coins", {amount: 1001}],
-    ["over 90 premium days", {type: "premiumDays", amount: 91}],
+    ["over 366 premium days", {type: "premiumDays", amount: 367}],
     ["expiry in the past", {expiresAtMs: NOW_MS - 1}],
     ["new-users window not after the minimum age", {minAccountAgeDays: 5, newUsersOnlyDays: 5}],
   ];

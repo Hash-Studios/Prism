@@ -27,7 +27,7 @@ class _ShowTipsRowState extends State<ShowTipsRow> {
 
   @override
   Widget build(BuildContext context) => PrismSwitchRow(
-    icon: Icons.lightbulb_outline_rounded,
+    icon: PrismIcons.lightbulb,
     title: context.l10n.settingsShowTipsTitle,
     subtitle: context.l10n.settingsShowTipsBody,
     value: _on,
@@ -41,7 +41,7 @@ class ResetTipsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PrismRow(
-    icon: Icons.restart_alt_rounded,
+    icon: PrismIcons.restartAlt,
     title: context.l10n.settingsResetTipsTitle,
     subtitle: context.l10n.settingsResetTipsBody,
     onTap: () async {

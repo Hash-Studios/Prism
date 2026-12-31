@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/purchases/upload_quota.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -279,20 +278,20 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
           PrismGroup(
             children: <Widget>[
               PrismRow(
-                icon: Icons.photo_library_rounded,
+                icon: PrismIcons.photoLibrary,
                 title: context.l10n.uploadKindPhoto,
                 subtitle: context.l10n.uploadKindPhotoBody,
                 onTap: () => _onWallpaperTap(WallKind.still),
               ),
               PrismRow(
-                icon: Icons.motion_photos_on_rounded,
+                icon: PrismIcons.motionPhotosOn,
                 title: context.l10n.uploadKindLive,
                 subtitle: context.l10n.uploadKindLiveBody,
                 onTap: () => _onWallpaperTap(WallKind.live),
               ),
               if (_visibleDraft case final draft?)
                 PrismRow(
-                  icon: Icons.drafts_rounded,
+                  icon: PrismIcons.drafts,
                   title: context.l10n.wallpaperUploadResumeDraft,
                   subtitle: draft.metadata.title.isEmpty
                       ? context.l10n.wallpaperUploadContinueDraft
@@ -301,13 +300,13 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
                 ),
               if (_visibleBatch case final batch when batch.isNotEmpty)
                 PrismRow(
-                  icon: Icons.photo_library_outlined,
+                  icon: PrismIcons.photoLibrary,
                   title: context.l10n.wallpaperUploadResumeBatch,
                   subtitle: context.l10n.wallpaperUploadBatchWaiting(batch.length),
                   onTap: _resumeBatch,
                 ),
               PrismRow(
-                icon: Icons.auto_awesome_rounded,
+                icon: PrismIcons.autoAwesome,
                 title: context.l10n.economyAiWallpaper,
                 subtitle: context.l10n.wallpaperUploadAiSubtitle,
                 onTap: _onAiTap,
@@ -316,7 +315,7 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
                   children: <Widget>[
                     PrismTag(label: context.l10n.wallpaperNew, tone: PrismTone.accent),
                     const SizedBox(width: PrismSpace.xxs),
-                    Icon(Icons.chevron_right_rounded, size: 20, color: chevron),
+                    Icon(PrismIcons.chevronRight, size: 20, color: chevron),
                   ],
                 ),
               ),

@@ -11,9 +11,6 @@ import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
-import 'package:Prism/core/widgets/prism/prism_card.dart';
-import 'package:Prism/core/widgets/prism/prism_row.dart';
-import 'package:Prism/core/widgets/prism/prism_section.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/ads/ads.dart';
@@ -28,6 +25,7 @@ import 'package:Prism/theme/app_tokens.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// "Earn coins": every way to get coins, with the reward for each.
 class RewardsEarnSection extends StatefulWidget {
@@ -129,27 +127,27 @@ class _RewardsEarnSectionState extends State<RewardsEarnSection> {
     final List<Widget> rows = <Widget>[
       if (!DailyMomentConfig.enabled)
         _EarnRow(
-          icon: Icons.local_fire_department_rounded,
+          icon: PrismIcons.localFireDepartmentFilled,
           title: context.l10n.economyDailyStreak,
           subtitle: isPro ? context.l10n.economyOpenDailyPro(proMultiplier) : context.l10n.economyOpenDaily,
           reward: context.l10n.economyCoinsRange(CoinPolicy.streakDay1To2Daily, CoinPolicy.streakDay7Daily),
         ),
       if (!DailyMomentConfig.enabled)
         _EarnRow(
-          icon: Icons.redeem_rounded,
+          icon: PrismIcons.redeem,
           title: context.l10n.economyDay7Chest,
           subtitle: context.l10n.economyFinishStreakWeek,
           reward: context.l10n.economyCoinsRange(CoinPolicy.streakChestMin, CoinPolicy.streakChestMax),
         ),
       if (isPro && !DailyMomentConfig.enabled)
         _EarnRow(
-          icon: Icons.workspace_premium_rounded,
+          icon: PrismIcons.workspacePremium,
           title: context.l10n.economyFreeDailySpin,
           subtitle: context.l10n.economyOnceADay,
           reward: context.l10n.economyUpToCoins(maxWheelCoins(CoinPolicy.spinWheel)),
         ),
       _EarnRow(
-        icon: Icons.play_circle_outline_rounded,
+        icon: PrismIcons.playCircle,
         title: context.l10n.economyAd,
         subtitle: _loadingReward
             ? context.l10n.economyLoadingVideo
@@ -164,7 +162,7 @@ class _RewardsEarnSectionState extends State<RewardsEarnSection> {
         onTap: CoinsService.instance.adsRemainingToday == 0 ? null : _onWatchAdTapped,
       ),
       _EarnRow(
-        icon: Icons.group_add_rounded,
+        icon: PrismIcons.groupAdd,
         title: context.l10n.economyInviteFriend,
         subtitle: context.l10n.economyReferralBothGet(CoinPolicy.referral),
         reward: context.l10n.economyCoinReward(CoinPolicy.referral),
@@ -175,7 +173,7 @@ class _RewardsEarnSectionState extends State<RewardsEarnSection> {
         },
       ),
       _EarnRow(
-        icon: Icons.upload_rounded,
+        icon: PrismIcons.upload,
         title: context.l10n.economyFirstUpload,
         subtitle: flags.firstUploadRewarded ? context.l10n.actionDone : context.l10n.economyShareWallpaper,
         reward: context.l10n.economyCoinReward(CoinPolicy.firstWallpaperUpload),
@@ -184,7 +182,7 @@ class _RewardsEarnSectionState extends State<RewardsEarnSection> {
         onTap: _openUploadSheet,
       ),
       _EarnRow(
-        icon: Icons.person_outline_rounded,
+        icon: PrismIcons.person,
         title: context.l10n.economyCompleteProfile,
         subtitle: flags.profileCompletionRewarded ? context.l10n.actionDone : context.l10n.economyAddPhotoBio,
         reward: context.l10n.economyCoinReward(CoinPolicy.profileCompletion),
@@ -196,7 +194,7 @@ class _RewardsEarnSectionState extends State<RewardsEarnSection> {
         },
       ),
       _EarnRow(
-        icon: Icons.redeem_rounded,
+        icon: PrismIcons.redeem,
         title: context.l10n.promoRewardsRowTitle,
         subtitle: context.l10n.promoRewardsRowSubtitle,
         onTap: () {
@@ -257,7 +255,7 @@ class _EarnRow extends StatelessWidget {
     final bool tappable = onTap != null && !done && !loading;
     final Widget trailing;
     if (done) {
-      trailing = const Icon(Icons.check_rounded, key: ValueKey<String>('done'), size: 22, color: PrismColors.success);
+      trailing = const Icon(PrismIcons.check, key: ValueKey<String>('done'), size: 22, color: PrismColors.success);
     } else if (loading) {
       trailing = const PrismLoader(key: ValueKey<String>('loading'), size: 20);
     } else if (reward == null) {

@@ -1,6 +1,4 @@
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_field.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/ai_wallpaper/data/repositories/ai_generation_repository_impl.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_generation_record.dart';
@@ -10,6 +8,7 @@ import 'package:Prism/features/ai_wallpaper/views/widgets/ai_decoded_image.dart'
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Asks the user to confirm sharing [record]. Resolves with the metadata to submit, or null if they cancel.
 ///
@@ -33,7 +32,7 @@ Future<AiSubmissionMetadata?> showAiSubmitSheet(
       actions: <Widget>[
         PrismButton(
           label: l10n.economyAiSubmitForReview,
-          icon: Icons.upload_rounded,
+          icon: PrismIcons.upload,
           expand: true,
           onPressed: () => Navigator.of(sheetContext).pop(_submissionFrom(metadata, prompt, style)),
         ),

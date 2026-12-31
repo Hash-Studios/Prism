@@ -30,7 +30,6 @@ class LearnedPill extends StatelessWidget {
           padding: PrismBottomSheet.learnedPillPadding,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: <Widget>[
               Text(label, style: PrismTextStyles.rowTitle(context).copyWith(fontSize: 14)),
               const SizedBox(height: PrismSpace.xs),
@@ -158,7 +157,7 @@ class InterestTile extends StatelessWidget {
                         height: PrismBottomSheet.interestCheckBadgeSize,
                         decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
                         child: Icon(
-                          Icons.check_rounded,
+                          PrismIcons.check,
                           size: PrismBottomSheet.interestCheckIconSize,
                           color: cs.onPrimary,
                         ),

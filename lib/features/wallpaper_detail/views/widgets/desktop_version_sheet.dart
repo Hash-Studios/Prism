@@ -130,7 +130,7 @@ class _DesktopVersionChipState extends State<DesktopVersionChip> {
         excludeSemantics: true,
         child: PrismChip(
           label: context.l10n.desktopVersionChip,
-          icon: Icons.desktop_mac_outlined,
+          icon: PrismIcons.desktopMac,
           onTap: () => showDesktopVersionSheet(context, widget.wall, canSendToComputer: widget.canSendToComputer),
         ),
       ),
@@ -167,7 +167,7 @@ class DesktopVersionSheet extends StatelessWidget {
         if (canSendToComputer)
           PrismButton(
             label: l10n.desktopVersionSendToComputer,
-            icon: Icons.send_to_mobile_outlined,
+            icon: PrismIcons.sendToMobile,
             expand: true,
             variant: tablet ? PrismButtonVariant.tonal : PrismButtonVariant.primary,
             onPressed: () {
@@ -184,7 +184,7 @@ class DesktopVersionSheet extends StatelessWidget {
         if (tablet)
           PrismButton(
             label: hideSetWallpaperUi ? l10n.desktopVersionSaveOnTablet : l10n.desktopVersionSetOnTablet,
-            icon: hideSetWallpaperUi ? Icons.download_rounded : Icons.wallpaper_rounded,
+            icon: hideSetWallpaperUi ? PrismIcons.download : PrismIcons.wallpaper,
             expand: true,
             onPressed: () => unawaited(DesktopVersionActions.applyOnTablet(context, wall)),
           ),
@@ -218,7 +218,7 @@ class _MonitorPreview extends StatelessWidget {
           DecoratedBox(
             decoration: BoxDecoration(
               color: scheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(PrismRadius.sm),
               border: Border.all(color: scheme.outlineVariant),
             ),
             child: Padding(

@@ -7,7 +7,6 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
-import 'package:Prism/core/widgets/prism_sheet/device_corner_radius.dart';
 import 'package:Prism/features/live_photo/domain/entities/live_export.dart';
 import 'package:Prism/features/live_photo/domain/repositories/live_photo_repository.dart';
 import 'package:Prism/features/live_photo/views/open_live_photo.dart';
@@ -36,7 +35,6 @@ void main() {
   Completer<String?>? pendingGrant;
 
   setUp(() {
-    PrismDeviceCornerRadius.setValueForTesting(48);
     analytics = FakeAppAnalytics();
     AnalyticsRuntime.instance = analytics;
     repository = FakeLivePhotoRepository();

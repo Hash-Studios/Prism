@@ -192,15 +192,15 @@ class _StorageViewerPageState extends State<StorageViewerPage> with AutomaticKee
         Padding(
           padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.sm, PrismSpace.xs, 0),
           child: Row(
+            spacing: PrismSpace.xs,
             children: [
               Expanded(
                 child: DebugSearchField(controller: _searchCtrl, hintText: context.l10n.debugFilterKeys),
               ),
-              const SizedBox(width: PrismSpace.xxs),
-              PrismIconButton(tooltip: context.l10n.debugRefresh, icon: Icons.refresh_rounded, onPressed: _loadKeys),
+              PrismIconButton(tooltip: context.l10n.debugRefresh, icon: PrismIcons.refresh, onPressed: _loadKeys),
               PrismIconButton(
                 tooltip: context.l10n.debugClearAll,
-                icon: Icons.delete_forever_outlined,
+                icon: PrismIcons.deleteForever,
                 color: cs.error,
                 onPressed: store == null ? null : _clearAll,
               ),
@@ -279,13 +279,15 @@ class _KeyRow extends StatelessWidget {
                 ),
                 PrismIconButton(
                   tooltip: context.l10n.debugCopyValue,
-                  icon: Icons.copy_rounded,
+                  icon: PrismIcons.contentCopy,
+                  filled: false,
                   iconSize: 20,
                   onPressed: onCopy,
                 ),
                 PrismIconButton(
                   tooltip: context.l10n.debugDelete,
-                  icon: Icons.delete_outline_rounded,
+                  icon: PrismIcons.delete,
+                  filled: false,
                   iconSize: 20,
                   color: cs.error,
                   onPressed: onDelete,

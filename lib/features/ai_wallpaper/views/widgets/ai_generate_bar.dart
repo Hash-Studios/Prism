@@ -1,8 +1,8 @@
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// The page's main action. It says why it is off, and sends the user to Rewards when they are short of coins.
 class AiGenerateBar extends StatelessWidget {

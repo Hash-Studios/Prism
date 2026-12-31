@@ -49,7 +49,7 @@ void main() {
     expect(delegate.mainAxisSpacing, 8);
     expect(delegate.crossAxisSpacing, 8);
     expect(grid(tester).padding, const EdgeInsets.symmetric(horizontal: 16));
-    expect(firstBoneRadius(tester), BorderRadius.circular(12));
+    expect(firstBoneRadius(tester), BorderRadius.circular(PrismRadius.tile));
     expect(tester.getTopLeft(find.byType(GridView)).dx, 0);
     expect(tester.getTopLeft(find.byType(PulseFill).first).dx, 16);
   });

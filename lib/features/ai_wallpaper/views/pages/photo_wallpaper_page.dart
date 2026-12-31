@@ -7,7 +7,6 @@ import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/live_activity_channel.dart';
@@ -730,7 +729,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
         values: PhotoTool.values,
         selected: _tool,
         labelOf: (PhotoTool t) => t == PhotoTool.fit ? l10n.photoWallToolFit : l10n.photoWallToolRestyle,
-        iconOf: (PhotoTool t) => t == PhotoTool.fit ? Icons.fit_screen_rounded : Icons.palette_rounded,
+        iconOf: (PhotoTool t) => t == PhotoTool.fit ? PrismIcons.fitScreen : PrismIcons.palette,
         onChanged: (PhotoTool tool) {
           if (canEdit()) _setTool(tool);
         },
@@ -743,8 +742,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
         selected: _target,
         labelOf: (PhotoJobTarget t) =>
             t == PhotoJobTarget.phone ? l10n.photoWallTargetPhone : l10n.photoWallTargetDesktop,
-        iconOf: (PhotoJobTarget t) =>
-            t == PhotoJobTarget.phone ? Icons.smartphone_rounded : Icons.desktop_windows_rounded,
+        iconOf: (PhotoJobTarget t) => t == PhotoJobTarget.phone ? PrismIcons.smartphone : PrismIcons.desktopWindows,
         onChanged: (PhotoJobTarget target) {
           if (canEdit()) _setTarget(target);
         },
@@ -880,7 +878,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
         children: <Widget>[
           PrismButton(
             label: l10n.photoWallSet,
-            icon: Icons.wallpaper_rounded,
+            icon: PrismIcons.wallpaper,
             expand: true,
             loading: _acting,
             onPressed: () => _set(done, mode),
@@ -925,9 +923,8 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
               if (done.jobId.isNotEmpty) ...<Widget>[
                 const SizedBox(width: PrismSpace.xs),
                 PrismIconButton(
-                  icon: Icons.flag_rounded,
+                  icon: PrismIcons.flag,
                   tooltip: l10n.coreReport,
-                  filled: true,
                   onPressed: () {
                     if (!_canUse(done)) return;
                     showContentReportSheet(context, contentType: 'photoJob', targetFirestoreDocId: done.jobId);
@@ -958,7 +955,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
                         PhotoJobMode.upscale => l10n.photoWallRunUpscale(cost),
                         PhotoJobMode.restyle => l10n.photoWallRunRestyle(cost),
                       },
-                icon: short ? Icons.toll_rounded : Icons.auto_awesome_rounded,
+                icon: short ? PrismIcons.toll : PrismIcons.autoAwesome,
                 expand: true,
                 maxLines: 2,
                 onPressed: _picking || _checkingPending

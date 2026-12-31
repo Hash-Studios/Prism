@@ -13,6 +13,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// F3 unique content: AI wallpaper generation step.
 /// Background, headline, progress, CTA button, and helper text are owned by
@@ -91,10 +92,10 @@ class _PromptChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(PrismRadius.sm),
         border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
       ),
       child: Row(
@@ -105,28 +106,11 @@ class _PromptChip extends StatelessWidget {
               color: Colors.white.withValues(alpha: 0.15),
               borderRadius: BorderRadius.circular(6),
             ),
-            child: Text(
-              style,
-              style: const TextStyle(
-                fontFamily: OnboardingTypography.sans,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: OnboardingColors.textOnDark,
-              ),
-            ),
+            child: Text(style, style: OnboardingTypography.helper.copyWith(fontSize: 12, fontWeight: FontWeight.w600)),
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: Text(
-              prompt,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontFamily: OnboardingTypography.sans,
-                fontSize: 13,
-                color: OnboardingColors.textOnDark,
-              ),
-            ),
+            child: Text(prompt, maxLines: 2, overflow: TextOverflow.ellipsis, style: OnboardingTypography.helper),
           ),
         ],
       ),
@@ -169,16 +153,12 @@ class _IdlePlaceholder extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.auto_awesome_rounded, color: OnboardingColors.textOnDark, size: 40),
+            const Icon(PrismIcons.autoAwesome, color: OnboardingColors.textOnDark, size: 40),
             const SizedBox(height: 12),
             Text(
               context.l10n.onboardingAiGeneratePrompt,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontFamily: OnboardingTypography.sans,
-                fontSize: 14,
-                color: OnboardingColors.textOnDark,
-              ),
+              style: OnboardingTypography.helper.copyWith(fontSize: 14),
             ),
           ],
         ),
@@ -199,14 +179,7 @@ class _LoadingView extends StatelessWidget {
           children: [
             const Glint(mood: GlintMood.curious, size: 64),
             const SizedBox(height: 16),
-            Text(
-              context.l10n.onboardingAiGenerating,
-              style: const TextStyle(
-                fontFamily: OnboardingTypography.sans,
-                fontSize: 14,
-                color: OnboardingColors.textOnDark,
-              ),
-            ),
+            Text(context.l10n.onboardingAiGenerating, style: OnboardingTypography.helper.copyWith(fontSize: 14)),
           ],
         ),
       ),
@@ -240,7 +213,7 @@ class _ResultImage extends StatelessWidget {
       final String networkUrl = _isNetworkUrl(fallback) ? fallback : localOrPrimary;
       child = networkUrl.isNotEmpty ? _networkImage(context, networkUrl) : const _FailureView();
     }
-    return ClipRRect(borderRadius: BorderRadius.circular(20), child: child);
+    return ClipRRect(borderRadius: BorderRadius.circular(PrismRadius.tile), child: child);
   }
 
   Widget _networkImage(BuildContext context, String url) => CachedNetworkImage(
@@ -269,11 +242,7 @@ class _FailureView extends StatelessWidget {
             Text(
               context.l10n.onboardingAiGenerateError,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontFamily: OnboardingTypography.sans,
-                fontSize: 14,
-                color: OnboardingColors.textOnDark,
-              ),
+              style: OnboardingTypography.helper.copyWith(fontSize: 14),
             ),
           ],
         ),
@@ -292,7 +261,7 @@ class _AiPreviewShell extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(PrismRadius.tile),
         border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
       ),
       child: child,
