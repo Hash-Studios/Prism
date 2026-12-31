@@ -76,6 +76,17 @@ class _SlowDeleteStore extends InMemoryLocalStore {
   }
 }
 
+/// Writes the value at once, then takes time to finish.
+class _SlowSetStore extends InMemoryLocalStore {
+  Completer<void>? flushed;
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    data[key] = value;
+    await flushed?.future;
+  }
+}
+
 class _FillingStore extends InMemoryLocalStore {
   bool full = false;
 
@@ -672,6 +683,67 @@ void main() {
       drops.gate!.complete();
 
       expect(await replaced, isNull);
+      expect(cubit.state, First48hRitualState.initial());
+      expect(ritualStore.read(), First48hRitualState.initial());
+      await cubit.close();
+    });
+
+    test('a reset while the replaced drop is stored offers no drop', () async {
+      final _SlowSetStore slow = _SlowSetStore();
+      ritualStore = First48hRitualStore(SettingsLocalDataSource(slow));
+      final First48hRitualCubit cubit = await cubitWithoutDrop(_FakeDropProvider());
+      currentClock = DateTime(2026, 12, 2, 10);
+      await cubit.refreshSchedule();
+      slow.flushed = Completer<void>();
+      final RitualDropPreview refused = cubit.state.day1Drop!;
+      final Future<RitualDropPreview?> replaced = cubit.replaceRefusedDrop(refused, fallbackStyleLabel: 'Curated');
+      await pumpEventQueue();
+      await cubit.reset();
+      slow.flushed!.complete();
+
+      expect(await replaced, isNull);
+      expect(cubit.state, First48hRitualState.initial());
+      await cubit.close();
+    });
+
+    test('a refused drop stays when the flag turns off while the next one loads', () async {
+      final _FakeDropProvider drops = _FakeDropProvider();
+      final First48hRitualCubit cubit = await cubitWithoutDrop(drops);
+      currentClock = DateTime(2026, 12, 2, 10);
+      await cubit.refreshSchedule();
+      final First48hRitualState before = cubit.state;
+      drops
+        ..gate = Completer<void>()
+        ..wallpaperId = 'second';
+      final Future<RitualDropPreview?> replaced = cubit.replaceRefusedDrop(
+        before.day1Drop!,
+        fallbackStyleLabel: 'Curated',
+      );
+      await drops.started.future;
+      First48hRitualConfig.enabledOverride = false;
+      drops.gate!.complete();
+
+      expect(await replaced, isNull);
+      expect(cubit.state, before);
+      await cubit.close();
+    });
+
+    test('a reset while the first drop loads does not bring the ritual back', () async {
+      First48hRitualConfig.enabledOverride = true;
+      final _FakeDropProvider drops = _FakeDropProvider()..gate = Completer<void>();
+      final First48hRitualCubit cubit = createCubit(drops: drops);
+      final Future<void> saved = cubit.recordFirstSaveCompleted(
+        timeFromLaunchMs: 25000,
+        matchIndex: 1,
+        applyTarget: 'both',
+        fallbackStyleLabel: 'Curated',
+        savedWallpaperId: 'saved-wall',
+      );
+      await drops.started.future;
+      await cubit.reset();
+      drops.gate!.complete();
+      await saved;
+
       expect(cubit.state, First48hRitualState.initial());
       expect(ritualStore.read(), First48hRitualState.initial());
       await cubit.close();

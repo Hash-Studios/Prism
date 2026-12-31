@@ -51,12 +51,12 @@ class _StubDropProvider extends RitualDropCandidateProvider {
   }
 }
 
-RitualDropPreview _sampleDrop({int ritualDay = 1}) => RitualDropPreview(
+RitualDropPreview _sampleDrop({int ritualDay = 1, String thumbnailUrl = ''}) => RitualDropPreview(
   dropId: 'drop_day_$ritualDay',
   wallpaperId: 'wall_$ritualDay',
   wallpaperSource: WallpaperSource.prism,
   fullUrl: '',
-  thumbnailUrl: '',
+  thumbnailUrl: thumbnailUrl,
   styleLabel: 'Dark Minimal',
   paletteArgb: const <int>[0xFF151922, 0xFF28344A, 0xFF4B6283, 0xFF93A8C7],
   unlockAtUtc: DateTime(2026, 12, 2, 9, 0).toUtc(),
@@ -264,6 +264,20 @@ void main() {
       await tester.pump();
       expect(find.text('Day 2 streak active'), findsOneWidget);
       expect(find.text('Next drop: Tomorrow at 9:00 AM'), findsOneWidget);
+    });
+
+    testWidgets('shows a wallpaper that ships with the app from its file', (WidgetTester tester) async {
+      await tester.pumpWidget(
+        _wrap(
+          RitualRevealCard(
+            drop: _sampleDrop(thumbnailUrl: '/tmp/starter-sunset.jpg'),
+            onClaim: () {},
+            onMoreLikeThis: () {},
+          ),
+        ),
+      );
+      final Image image = tester.widget<Image>(find.byType(Image));
+      expect(image.image, isA<FileImage>().having((FileImage i) => i.file.path, 'path', '/tmp/starter-sunset.jpg'));
     });
   });
 

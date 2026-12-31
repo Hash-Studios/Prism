@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
@@ -13,6 +14,7 @@ import 'package:Prism/features/first_48h_ritual/data/ritual_drop_candidate_provi
 import 'package:Prism/features/first_48h_ritual/domain/ritual_models.dart';
 import 'package:Prism/features/first_48h_ritual/first_48h_ritual_config.dart';
 import 'package:Prism/features/first_48h_ritual/views/first_48h_ritual_coordinator.dart';
+import 'package:Prism/features/first_48h_ritual/views/ritual_reveal_card.dart';
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
 import 'package:Prism/features/wall_of_the_day/domain/entities/wall_of_the_day_entity.dart';
@@ -264,6 +266,104 @@ void main() {
             wallpaperSource: any(named: 'wallpaperSource'),
           ),
         ).called(wallNotFree ? 1 : 2);
+        await tester.pump(const Duration(seconds: 2));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
+
+  /// Holds the next wallpaper back, taps the claim button, then closes the sheet and opens it again.
+  Future<(First48hRitualCubit, Completer<OnboardingWallpaperVm?>)> reopenDuringClaim(
+    WidgetTester tester, {
+    required bool success,
+  }) async {
+    const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (_) async => true);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, null));
+    final Completer<OnboardingWallpaperVm?> next = Completer<OnboardingWallpaperVm?>();
+    when(() => service.recommendForOnboarding(any())).thenAnswer((_) => next.future);
+    final First48hRitualCubit cubit = await claimDrop(tester, success: success, wallNotFree: !success);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(find.byType(RitualRevealCard), findsNothing);
+    await tester.tap(find.text('open'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(cubit.state.stage, RitualStage.day1Unlocked);
+    return (cubit, next);
+  }
+
+  const OnboardingWallpaperVm secondWall = OnboardingWallpaperVm(
+    fullUrl: '',
+    thumbnailUrl: 'https://example.com/2.jpg',
+    sourceCategory: '',
+    wallpaperId: 'wall-2',
+    wallpaperSource: WallpaperSource.prism,
+  );
+
+  Future<void> tapClaim(WidgetTester tester) async {
+    final Finder claim = find.text("Set with today's free save");
+    await tester.ensureVisible(claim);
+    await tester.pump();
+    await tester.tap(claim);
+    await tester.pump();
+  }
+
+  RitualRevealCard card(WidgetTester tester) => tester.widget<RitualRevealCard>(find.byType(RitualRevealCard));
+
+  VerificationResult verifyClaims(String wallpaperId) => verify(
+    () => service.performAction(
+      any(),
+      wallpaperId: wallpaperId,
+      wallpaperSource: any(named: 'wallpaperSource'),
+    ),
+  );
+
+  testWidgets('a reveal that was opened during a swap moves on to the new wallpaper', (WidgetTester tester) async {
+    final (First48hRitualCubit cubit, Completer<OnboardingWallpaperVm?> next) = await reopenDuringClaim(
+      tester,
+      success: false,
+    );
+    next.complete(secondWall);
+    await tester.pump();
+    expect(cubit.state.day1Drop!.wallpaperId, 'wall-2');
+
+    await tapClaim(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(card(tester).drop.wallpaperId, 'wall-2');
+    verifyClaims('wall-1').called(1);
+    verifyNever(
+      () => service.performAction(
+        any(),
+        wallpaperId: 'wall-2',
+        wallpaperSource: any(named: 'wallpaperSource'),
+      ),
+    );
+
+    await tapClaim(tester);
+    await tester.pump(const Duration(seconds: 4));
+    verifyClaims('wall-2').called(1);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  for (final bool tapBeforeEnd in <bool>[true, false]) {
+    testWidgets(
+      'a claim is not sent again from a reveal opened during it, tapped ${tapBeforeEnd ? 'before' : 'after'} its end',
+      (WidgetTester tester) async {
+        final (First48hRitualCubit cubit, Completer<OnboardingWallpaperVm?> next) = await reopenDuringClaim(
+          tester,
+          success: true,
+        );
+        if (tapBeforeEnd) await tapClaim(tester);
+        next.complete(secondWall);
+        await tester.pump();
+        if (!tapBeforeEnd) await tapClaim(tester);
+        await tester.pump(const Duration(seconds: 2));
+
+        expect(cubit.state.stage, RitualStage.day1Claimed);
+        verifyClaims('wall-1').called(1);
+        expect(card(tester).claimed, isTrue);
         await tester.pump(const Duration(seconds: 2));
       },
       variant: TargetPlatformVariant.only(TargetPlatform.android),

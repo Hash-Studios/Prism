@@ -35,6 +35,9 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
 
   bool _preparingDrop = false;
 
+  /// Counts [reset] calls, so work that started before a reset does not write its result after it.
+  int _resets = 0;
+
   /// Walls that the server refused as locked or paid since the app started. No later drop offers them.
   final Set<String> _refusedWallpaperIds = <String>{};
 
@@ -170,6 +173,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
       dropLocalHour: First48hRitualConfig.dropLocalHour,
       minLeadHours: First48hRitualConfig.teaserMinLeadHours,
     );
+    final int resets = _resets;
     final RitualDropPreview? drop =
         preparedDrop ??
         await _dropProvider.prepareDrop(
@@ -179,6 +183,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
           fallbackStyleLabel: fallbackStyleLabel,
           excludeWallpaperIds: savedWallpaperId == null ? const <String>{} : <String>{savedWallpaperId},
         );
+    if (resets != _resets) return;
     unawaited(
       analytics.track(
         RitualFirstSaveCompletedEvent(
@@ -405,7 +410,8 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
       // [refreshSchedule] stores it again.
       logger.w('Could not store the replaced drop.', tag: 'Ritual48h', error: error, stackTrace: stackTrace);
     }
-    return drop;
+    // A sign-out may have reset the ritual during the write.
+    return state.activeDrop == drop ? drop : null;
   }
 
   /// Tracks opening the Day-1 or Day-2 reveal surface.
@@ -482,6 +488,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
   /// Resets stored ritual state (used on account cleanup or tests).
   Future<void> reset() async {
     // The state goes first: a drop that arrives while the store clears then sees the reset and is not written back.
+    _resets++;
     emit(First48hRitualState.initial());
     _refusedWallpaperIds.clear();
     await _store.clear();

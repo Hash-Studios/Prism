@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -139,19 +140,22 @@ class _RevealArtwork extends StatelessWidget {
       ),
     );
     final String trimmed = imageUrl.trim();
-    if (trimmed.isEmpty || (!trimmed.startsWith('http://') && !trimmed.startsWith('https://'))) {
-      return fallback;
-    }
+    // A wallpaper that ships with the app has a file path.
+    final bool isFile = trimmed.startsWith('/');
+    if (!isFile && !trimmed.startsWith('http://') && !trimmed.startsWith('https://')) return fallback;
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
         fallback,
-        CachedNetworkImage(
-          imageUrl: trimmed,
-          fit: BoxFit.cover,
-          errorWidget: (_, _, _) => const SizedBox.shrink(),
-          placeholder: (_, _) => const SizedBox.shrink(),
-        ),
+        if (isFile)
+          Image.file(File(trimmed), fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink())
+        else
+          CachedNetworkImage(
+            imageUrl: trimmed,
+            fit: BoxFit.cover,
+            errorWidget: (_, _, _) => const SizedBox.shrink(),
+            placeholder: (_, _) => const SizedBox.shrink(),
+          ),
       ],
     );
   }

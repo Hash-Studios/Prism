@@ -43,6 +43,9 @@ abstract final class First48hRitualCoordinator {
   @visibleForTesting
   static Future<RitualPushStatus> Function()? requestNotificationPermissionOverride;
 
+  /// The claim that runs now. A reveal that was closed and opened again waits for it and never sends a second one.
+  static final Expando<Future<RitualClaimResult>> _runningClaims = Expando<Future<RitualClaimResult>>();
+
   /// Runs the post-first-save setup card -> 9 AM drop teaser sequence when [First48hRitualConfig.enabled] is true.
   ///
   /// Returns `true` when the ritual handled the post-save flow, or `false` when the flag is off.
@@ -178,7 +181,7 @@ abstract final class First48hRitualCoordinator {
       drop: drop,
       streakDay: streakDays < 2 ? 2 : streakDays,
       onClaim: (RitualDropPreview shown) =>
-          _claimDropViaServerFlow(context, cubit: cubit, drop: shown, streakDays: streakDays, l10n: l10n),
+          _claimOnce(context, cubit: cubit, drop: shown, streakDays: streakDays, l10n: l10n),
       onMoreLikeThis: () {
         if (context.mounted) {
           unawaited(context.router.push(const WotdArchiveRoute()));
@@ -275,6 +278,31 @@ abstract final class First48hRitualCoordinator {
         stackTrace: stackTrace,
       );
     }
+  }
+
+  static Future<RitualClaimResult> _claimOnce(
+    BuildContext context, {
+    required First48hRitualCubit cubit,
+    required RitualDropPreview drop,
+    required int streakDays,
+    required AppLocalizations l10n,
+  }) async {
+    final First48hRitualState state = cubit.state;
+    final RitualDropPreview? active = state.isDropUnlocked ? state.activeDrop : null;
+    if (active != drop) {
+      // An earlier reveal of the same day claimed or swapped this drop after this one opened.
+      final bool claimed = (drop.ritualDay == 1 ? state.day1ClaimedAtUtc : state.day2ClaimedAtUtc) != null;
+      final RitualDropPreview? replacement = active?.ritualDay == drop.ritualDay ? active : null;
+      if (replacement != null) toasts.info(l10n.onboardingFirstWallpaperSwapped);
+      return (claimed: claimed, replacement: replacement);
+    }
+    return _runningClaims[cubit] ??= _claimDropViaServerFlow(
+      context,
+      cubit: cubit,
+      drop: drop,
+      streakDays: streakDays,
+      l10n: l10n,
+    ).whenComplete(() => _runningClaims[cubit] = null);
   }
 
   static Future<RitualClaimResult> _claimDropViaServerFlow(
