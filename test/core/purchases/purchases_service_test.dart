@@ -522,6 +522,183 @@ void main() {
     expect(await tag(isIOS: false, firebase: Completer<bool>()..complete(false)), isEmpty);
   });
 
+  test(
+    'ad attribution persists tagged Firebase App Instance ID per customer and skips cold-start duplicates',
+    () async {
+      final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+      final List<String> setCalls = <String>[];
+      String instanceId = 'firebase-id-1';
+
+      Future<void> runFor(String customer) => PurchasesService.tagAdAttribution(
+        isIOS: false,
+        enableAdServices: () async {},
+        firebaseReady: () async => true,
+        appInstanceId: () async => instanceId,
+        setFirebaseAppInstanceId: (String id) async => setCalls.add('$customer:$id'),
+        settings: settings,
+        customerId: () async => customer,
+      );
+
+      await runFor('u1');
+      await runFor('u1');
+      expect(setCalls, <String>['u1:firebase-id-1']);
+
+      // Switching account tags the new user once.
+      await runFor('u2');
+      await runFor('u2');
+      expect(setCalls, <String>['u1:firebase-id-1', 'u2:firebase-id-1']);
+
+      // A rotated instance id re-tags.
+      instanceId = 'firebase-id-2';
+      await runFor('u1');
+      await runFor('u1');
+      expect(setCalls, <String>['u1:firebase-id-1', 'u2:firebase-id-1', 'u1:firebase-id-2']);
+    },
+  );
+
+  test('ad attribution tags each new anonymous customer and skips the marker when the account switches', () async {
+    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
+    final List<String> tagged = <String>[];
+    String customer = r'$RCAnonymousID:1';
+    String? switchTo;
+
+    Future<void> tag() => PurchasesService.tagAdAttribution(
+      isIOS: false,
+      enableAdServices: () async {},
+      firebaseReady: () async => true,
+      appInstanceId: () async => 'firebase-id',
+      setFirebaseAppInstanceId: (String _) async {
+        customer = switchTo ?? customer;
+        switchTo = null;
+        tagged.add(customer);
+      },
+      settings: settings,
+      customerId: () async => customer,
+    );
+
+    await tag();
+    await tag();
+    customer = r'$RCAnonymousID:2';
+    await tag();
+    expect(tagged, <String>[r'$RCAnonymousID:1', r'$RCAnonymousID:2']);
+
+    // The write lands on B while A is being tagged, so A still needs its own tag later.
+    customer = 'a';
+    switchTo = 'b';
+    await tag();
+    customer = 'a';
+    await tag();
+    expect(tagged.skip(2), <String>['b', 'a']);
+  });
+
+  test('ad attribution still tags when the customer ID cannot be read, and saves no marker', () async {
+    final InMemoryLocalStore store = InMemoryLocalStore();
+    final List<String> tagged = <String>[];
+    await PurchasesService.tagAdAttribution(
+      isIOS: false,
+      enableAdServices: () async {},
+      firebaseReady: () async => true,
+      appInstanceId: () async => 'firebase-id',
+      setFirebaseAppInstanceId: (String id) async => tagged.add(id),
+      settings: SettingsLocalDataSource(store),
+      customerId: () async => throw PlatformException(code: 'unknown'),
+    );
+    expect(tagged, <String>['firebase-id']);
+    expect(store.data, isEmpty);
+  });
+
+  group('the guest entitlement check at startup', () {
+    late CustomerInfo? answer;
+    late int configures;
+
+    setUp(() {
+      getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore()));
+      addTearDown(() => getIt.unregister<SettingsLocalDataSource>());
+      app_state.prismUser = profileUser(id: '', loggedIn: false);
+      answer = _freeCustomer;
+      configures = 0;
+    });
+
+    /// One cold start, with the same condition for the check as main.dart. A null [answer] means offline.
+    Future<PurchasesService> launch() async {
+      final PurchasesService service = buildService(
+        apiKey: () => 'test-key',
+        configurePurchases: (_) async => configures++,
+        getCustomerInfo: () async => answer ?? (throw PlatformException(code: 'offline')),
+      );
+      await service.configureEarly();
+      if (service.guestEntitlementCheckDue()) await service.checkAndPersistPremium();
+      return service;
+    }
+
+    test('runs once for a guest without Pro', () async {
+      await launch();
+      expect(configures, 1);
+      await launch();
+      expect(configures, 1);
+    });
+
+    test('restores a guest who paid on a version that saved no marker, and keeps checking', () async {
+      app_state.prismUser.premium = false;
+      answer = _proCustomer;
+      await launch();
+      expect(app_state.prismUser.premium, isTrue);
+
+      app_state.prismUser.premium = false;
+      await launch();
+      expect(configures, 2);
+      expect(app_state.prismUser.premium, isTrue);
+    });
+
+    test('stays due after a failed check', () async {
+      answer = null;
+      await launch();
+      await launch();
+      expect(configures, 2);
+
+      answer = _freeCustomer;
+      await launch();
+      expect((await launch()).guestEntitlementCheckDue(), isFalse);
+      expect(configures, 3);
+    });
+
+    test('an unchanged answer still clears a check that startup marked as due again', () async {
+      final PurchasesService service = await launch();
+      expect(service.guestEntitlementCheckDue(), isFalse);
+
+      await service.keepCheckingGuestEntitlement();
+      await service.checkAndPersistPremium();
+      expect(service.guestEntitlementCheckDue(), isFalse);
+    });
+
+    test('starts RevenueCat early while the check is due, before anything asks for it', () async {
+      final PurchasesService service = buildService(
+        apiKey: () => 'test-key',
+        configurePurchases: (_) async => configures++,
+      );
+      await service.configureEarly();
+      expect(configures, 1);
+    });
+
+    test('an answer for a signed-in account leaves the guest check due', () async {
+      app_state.prismUser = profileUser();
+      final PurchasesService service = buildService(
+        apiKey: () => 'test-key',
+        getCustomerInfo: () async => _freeCustomer,
+      );
+      expect(await service.checkAndPersistPremium(), isFalse);
+      expect(syncCalls, 1);
+      expect(service.guestEntitlementCheckDue(), isTrue);
+    });
+
+    test('runs again when startup is about to wipe a stored Pro', () async {
+      final PurchasesService service = await launch();
+      expect(service.guestEntitlementCheckDue(), isFalse);
+      await service.keepCheckingGuestEntitlement();
+      expect(service.guestEntitlementCheckDue(), isTrue);
+    });
+  });
+
   test('an account switch clears the prior trial and reminder before waiting for login', () async {
     final Completer<void> loginGate = Completer<void>();
     final PurchasesService service = buildService(logIn: (_) => loginGate.future);
@@ -919,30 +1096,48 @@ void main() {
     });
   });
 
-  test('anonymous RevenueCat configuration preserves the reminder until the account is known', () async {
-    app_state.prismUser = profileUser(id: '', loggedIn: false);
-    ActiveTrial? trialAtConfigure;
-    late PurchasesService service;
-    service = PurchasesService.forTesting(
-      addCustomerInfoListener: listeners.add,
-      configurePurchases: (_) async => trialAtConfigure = service.activeTrial.value,
-      apiKey: () => 'test-key',
-      resetTrialState: ({String? keepUserId}) async {
-        resetTrialStateCalls++;
-        resetTrialKeepUsers.add(keepUserId);
-      },
-    );
-    service.activeTrial.value = ActiveTrial(
-      productId: 'prism_pro_yearly',
-      endsAt: DateTime.utc(2099, 11, 8),
-      willRenew: true,
-    );
+  test(
+    'configureEarly defers anonymous non-Pro guests until paywall/restore and configures known Pro guests',
+    () async {
+      app_state.prismUser = profileUser(id: '', loggedIn: false);
+      int guestConfigures = 0;
+      final PurchasesService deferred = buildService(
+        apiKey: () => 'test-key',
+        configurePurchases: (_) async => guestConfigures++,
+      );
 
-    await service.configureEarly();
+      await deferred.configureEarly();
+      expect(guestConfigures, 0);
 
-    expect(trialAtConfigure, isNotNull);
-    expect(resetTrialStateCalls, 0);
-  });
+      // Tapping paywall/restore explicitly configures on demand.
+      await deferred.ensureConfigured('');
+      expect(guestConfigures, 1);
+
+      // A guest with a stored Pro entitlement still configures early without clearing the trial reminder.
+      app_state.prismUser = profileUser(id: '', loggedIn: false, premium: true);
+      ActiveTrial? trialAtConfigure;
+      late PurchasesService service;
+      service = PurchasesService.forTesting(
+        addCustomerInfoListener: listeners.add,
+        configurePurchases: (_) async => trialAtConfigure = service.activeTrial.value,
+        apiKey: () => 'test-key',
+        resetTrialState: ({String? keepUserId}) async {
+          resetTrialStateCalls++;
+          resetTrialKeepUsers.add(keepUserId);
+        },
+      );
+      service.activeTrial.value = ActiveTrial(
+        productId: 'prism_pro_yearly',
+        endsAt: DateTime.utc(2099, 11, 8),
+        willRenew: true,
+      );
+
+      await service.configureEarly();
+
+      expect(trialAtConfigure, isNotNull);
+      expect(resetTrialStateCalls, 1, reason: 'only the explicit ensureConfigured("") above cleared trial state');
+    },
+  );
 
   test('a confirmed guest setup clears the prior account trial reminder', () async {
     app_state.prismUser = profileUser(id: '', loggedIn: false);
@@ -985,7 +1180,7 @@ void main() {
     );
 
     app_state.prismUser = profileUser(id: '', loggedIn: false);
-    await service.configureEarly();
+    await service.ensureConfigured('');
     app_state.prismUser = profileUser(premium: true)..subscriptionTier = 'pro';
     final Future<void> login = service.ensureConfigured('u1');
     await Future<void>.delayed(Duration.zero);
@@ -1844,7 +2039,7 @@ void main() {
         apiKey: () => 'test-key',
         logIn: (_) async => throw PlatformException(code: 'login_failed'),
       );
-      await service.configureEarly();
+      await service.ensureConfigured('');
       app_state.prismUser = profileUser(premium: true)..subscriptionTier = 'pro';
 
       await expectLater(service.restore(), throwsA(isA<PlatformException>()));

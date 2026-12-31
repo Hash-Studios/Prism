@@ -4,9 +4,11 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:Prism/core/cache/prism_image_cache.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/share/share_card.dart';
+import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
@@ -34,14 +36,24 @@ Future<File> renderShareCardFile(
       } else {
         File? cached = await OfflineAssetStore.instance.lookup(content.imageUrl);
         if (cached == null && content.imageUrl.startsWith('http')) {
-          try {
-            final File? thumbCached = (await PrismImageCache.instance.getFileFromCache(content.imageUrl))?.file;
-            if (thumbCached != null && await thumbCached.exists() && await thumbCached.length() > 0) {
-              cached = thumbCached;
-            }
-          } catch (_) {}
+          cached = await _lookupCachedThumbnail(content.imageUrl);
         }
-        final File source = cached ?? await WallpaperService.resolveToLocalFile(content.imageUrl);
+        final File source;
+        if (cached != null) {
+          source = cached;
+        } else if (isKnownOfflineSync()) {
+          final File? fallback = await _lookupPreviewGridFallback(content.imageUrl);
+          source = fallback ?? await WallpaperService.resolveToLocalFile(content.imageUrl, allowNetwork: false);
+        } else {
+          File? resolved;
+          try {
+            resolved = await WallpaperService.resolveToLocalFile(content.imageUrl);
+          } catch (_) {
+            resolved = await _lookupPreviewGridFallback(content.imageUrl);
+            if (resolved == null) rethrow;
+          }
+          source = resolved;
+        }
         provider = FileImage(source);
       }
       return resolveImage(
@@ -82,6 +94,25 @@ Future<File> renderShareCardFile(
     wallpaper?.dispose();
     logo?.dispose();
   }
+}
+
+Future<File?> _lookupCachedThumbnail(String url) async {
+  try {
+    final File? thumbCached = (await PrismImageCache.instance.getFileFromCache(url))?.file;
+    if (thumbCached != null && await thumbCached.exists() && await thumbCached.length() > 0) {
+      return thumbCached;
+    }
+  } catch (_) {}
+  return null;
+}
+
+/// When a Prism display derivative URL (`wallpaperPreview?id=...&thumb=...`) is not cached (e.g. offline), falls back
+/// to the grid thumbnail already cached in [PrismImageCache].
+Future<File?> _lookupPreviewGridFallback(String imageUrl) async {
+  if (!isPrismWallpaperPreviewUrl(imageUrl)) return null;
+  final String? thumb = Uri.tryParse(imageUrl.trim())?.queryParameters['thumb']?.trim();
+  if (thumb == null || thumb.isEmpty || !thumb.startsWith('http')) return null;
+  return await _lookupCachedThumbnail(thumb) ?? await OfflineAssetStore.instance.lookup(thumb);
 }
 
 /// Decodes [provider] once, failing after 12 seconds.

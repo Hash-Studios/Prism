@@ -58,6 +58,7 @@ import 'package:Prism/features/personalized_feed/views/widgets/home_feed_tab_bar
 import 'package:Prism/features/personalized_feed/views/widgets/paged_chip_sliver.dart';
 import 'package:Prism/features/prism_feed/biz/bloc/latest_feed_bloc.j.dart';
 import 'package:Prism/features/prism_feed/biz/bloc/paged_feed_bloc.j.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/prism_feed/domain/repositories/prism_wallpaper_repository.dart';
 import 'package:Prism/features/public_profile/biz/bloc/public_profile_bloc.j.dart';
 import 'package:Prism/features/session/data/app_session_tracker.dart';
@@ -1654,8 +1655,12 @@ void main() {
     expect(find.byType(WallpaperTile).evaluate().length, before);
   });
 
-  testWidgets('the tiles the screen builds are reported as shown, once, after a second', (tester) async {
+  testWidgets('the tiles the screen builds are reported as shown in one batch, a second after the dwell', (
+    tester,
+  ) async {
     await pumpScreen(tester);
+    // A tile counts after a 1 s dwell, then the bloc batches the seen tiles for another second.
+    await tester.pump(const Duration(seconds: 1));
     verifyNever(() => feedRepository.recordShown(any()));
 
     await tester.pump(const Duration(seconds: 1));
@@ -2076,13 +2081,20 @@ void main() {
     });
   });
 
-  testWidgets('the feed keeps 1.5 screens of tiles ready beyond the viewport', (tester) async {
+  testWidgets('the feed keeps 0.5 screens of tiles ready beyond the viewport (0.2 in LowDataMode)', (tester) async {
     await pumpScreen(tester);
 
-    final CustomScrollView scrollView = tester.widget<CustomScrollView>(find.byType(CustomScrollView));
+    CustomScrollView scrollView = tester.widget<CustomScrollView>(find.byType(CustomScrollView));
 
     expect(scrollView.scrollCacheExtent, isA<ScrollCacheExtent>());
-    expect(scrollView.scrollCacheExtent!.value, 1.5);
+    expect(scrollView.scrollCacheExtent!.value, 0.5);
+
+    LowDataMode.enabled.value = true;
+    addTearDown(() => LowDataMode.enabled.value = false);
+    await tester.pump();
+
+    scrollView = tester.widget<CustomScrollView>(find.byType(CustomScrollView));
+    expect(scrollView.scrollCacheExtent!.value, 0.2);
   });
 
   testWidgets('the first load shows skeletons laid out like the grid', (tester) async {

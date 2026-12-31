@@ -32,6 +32,7 @@ import 'package:Prism/features/favourite_walls/domain/repositories/favourite_cou
 import 'package:Prism/features/pexels_feed/domain/repositories/pexels_wallpaper_repository.dart';
 import 'package:Prism/features/prism_feed/domain/repositories/prism_wallpaper_repository.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/wallhaven_feed/domain/repositories/wallhaven_wallpaper_repository.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_bloc.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_event.dart';
@@ -320,10 +321,11 @@ void main() {
       await pumpEventQueue();
       expect(bloc.state, isA<WallpaperDetailLoaded>());
 
+      // A network failure looks in the offline catalog first, which is real file IO that a fixed number of pumps can miss.
+      final Future<WallpaperDetailState> settled = bloc.stream.first.timeout(const Duration(seconds: 10));
       netGate.complete(Result.error(const NetworkFailure('offline')));
-      await pumpEventQueue();
 
-      expect(bloc.state, isA<WallpaperDetailLoaded>());
+      expect(await settled, isA<WallpaperDetailLoaded>());
       expect((bloc.state as WallpaperDetailLoaded).canonicalRefreshing, isFalse);
       expect(fakeAnalytics.events.whereType<WallOpenFailedEvent>(), hasLength(1));
 
@@ -870,6 +872,41 @@ void main() {
           .toList();
       expect(tickers, hasLength(1));
       expect(tickers.single.enabled, isTrue);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('_FeedBrowser skips neighbour prefetching when LowDataMode is enabled', (tester) async {
+      LowDataMode.enabled.value = true;
+      addTearDown(() => LowDataMode.enabled.value = false);
+      final List<FeedItemEntity> walls = List<FeedItemEntity>.generate(5, (i) => _prismWall('w$i'));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) {
+              final WallpaperFeed feed = WallpaperFeed(
+                grid: context,
+                tiles: List<WallpaperFeedTile>.generate(
+                  walls.length,
+                  (i) => (item: walls[i], index: i, heroTag: 'tile-$i'),
+                ),
+              );
+              return WallpaperDetailScreen(entity: walls[1], feed: feed, heroTag: 'tile-1').wrappedRoute(context);
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(countsCubit.requestedIds, isNot(contains('w0')));
+      expect(countsCubit.requestedIds, isNot(contains('w2')));
+      expect(countsCubit.requestedIds, isNot(contains('w3')));
+      verifyNever(() => paletteRepo.generatePalette(any()));
 
       await tester.pumpWidget(const SizedBox());
     });

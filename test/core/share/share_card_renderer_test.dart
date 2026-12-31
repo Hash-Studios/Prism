@@ -2,12 +2,22 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:Prism/core/cache/prism_image_cache.dart';
+import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
+import 'package:Prism/core/network/network_quality.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/share/share_card.dart';
 import 'package:Prism/core/share/share_card_renderer.dart';
+// ignore: depend_on_referenced_packages
+import 'package:file/local.dart' as local_fs;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
+import 'package:mocktail/mocktail.dart';
 
 const ShareCardContent _content = ShareCardContent(
   imageUrl: 'unused',
@@ -187,7 +197,69 @@ void main() {
     expect(disposed, isTrue);
     expect(boundary?.debugDisposed, isTrue);
   });
+
+  testWidgets('falls back to cached grid thumbnail when prismWallpaperPreviewUrl is not cached offline', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final Directory tempDir = await Directory.systemTemp.createTemp('prism_share_fallback_test_');
+      const MethodChannel channel = MethodChannel('plugins.flutter.io/path_provider');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        (MethodCall call) async => tempDir.path,
+      );
+      final Uint8List thumbBytes = await _encodeTestImage(54, 96);
+      final Uint8List logoBytes = await _encodeTestImage(10, 10);
+      final File cachedThumb = File('${tempDir.path}/grid_thumb.png')..writeAsBytesSync(thumbBytes);
+      const String gridThumbUrl = 'https://cdn.example.test/thumb.jpg';
+      final String previewUrl =
+          'https://us-central1-prism.cloudfunctions.net/wallpaperPreview?id=w1&thumb=${Uri.encodeQueryComponent(gridThumbUrl)}';
+
+      final _MockShareCacheManager thumbCache = _MockShareCacheManager();
+      when(() => thumbCache.getFileFromCache(previewUrl)).thenAnswer((_) async => null);
+      when(() => thumbCache.getFileFromCache(gridThumbUrl)).thenAnswer(
+        (_) async => FileInfo(
+          const local_fs.LocalFileSystem().file(cachedThumb.path),
+          FileSource.Cache,
+          DateTime.now().add(const Duration(days: 1)),
+          gridThumbUrl,
+        ),
+      );
+      PrismImageCache.testOverride = thumbCache;
+      OfflineAssetStore.testOverride = OfflineAssetStore(
+        directory: Directory('${tempDir.path}/assets'),
+        cacheManager: thumbCache,
+      );
+
+      final InternetConnectivityService connectivity = InternetConnectivityService.forTesting(
+        observeLifecycle: false,
+        httpClient: MockClient((_) async => throw const SocketException('offline')),
+      );
+      connectivity.reportOffline();
+      getIt.registerSingleton<ConnectivityService>(connectivity);
+      try {
+        final File rendered = await renderShareCardFile(
+          ShareCardFormat.story,
+          ShareCardContent(imageUrl: previewUrl, link: 'https://prismwalls.com/share?id=w1', brandName: 'Prism'),
+          logoProvider: MemoryImage(logoBytes),
+        );
+        expect(await rendered.exists(), isTrue);
+        expect(await rendered.length(), greaterThan(0));
+        await rendered.delete();
+      } finally {
+        PrismImageCache.testOverride = null;
+        OfflineAssetStore.testOverride = null;
+        connectivity.dispose();
+        NetworkQualityMonitor.instance.reset();
+        await getIt.reset();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      }
+    });
+  });
 }
+
+class _MockShareCacheManager extends Mock implements BaseCacheManager {}
 
 class _DisposeProbe extends StatefulWidget {
   const _DisposeProbe({required this.onDispose, required this.child});

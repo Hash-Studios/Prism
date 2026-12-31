@@ -154,9 +154,26 @@ internal class WotdWidgetProvider : AppWidgetProvider() {
         val projectId = stringResource(context, "project_id") ?: return null
         val apiKey = stringResource(context, "google_api_key") ?: return null
         val headers = mapOf("X-Android-Package" to context.packageName) + signingHeader(context)
-        val pointer = httpText(firestoreDocumentUrl(projectId, "wall_of_the_day", "current", apiKey), headers, deadline)
+        val pointer = httpText(
+            firestoreDocumentUrl(projectId, "wall_of_the_day", "current", apiKey, fieldMask = listOf("wallId")),
+            headers,
+            deadline,
+        )
         val wallId = wotdWallIdFromPointer(pointer) ?: return null
-        return wotdWallFromDocument(wallId, httpText(firestoreDocumentUrl(projectId, "walls", wallId, apiKey), headers, deadline))
+        return wotdWallFromDocument(
+            wallId,
+            httpText(
+                firestoreDocumentUrl(
+                    projectId,
+                    "walls",
+                    wallId,
+                    apiKey,
+                    fieldMask = listOf("wallpaper_url", "wallpaper_thumb"),
+                ),
+                headers,
+                deadline,
+            ),
+        )
     }
 
     private fun stringResource(context: Context, name: String): String? {

@@ -92,8 +92,13 @@ class NativeAssetPathsStore {
 
   /// Each https source in [sources] with a retained offline copy, mapped to its path under the retained root.
   static Future<Map<String, String>> retainedRelativePaths(Iterable<String> sources) async {
-    final Map<String, String> relativePaths = <String, String>{};
     final Map<String, String> paths = await OfflineAssetStore.instance.localPaths();
+    return relativeRetainedPaths(sources, paths);
+  }
+
+  /// Each https source in [sources], mapped to its file in [paths] as a path under the retained root.
+  static Future<Map<String, String>> relativeRetainedPaths(Iterable<String> sources, Map<String, String> paths) async {
+    final Map<String, String> relativePaths = <String, String>{};
     if (paths.isEmpty) return relativePaths;
     final Directory supportDirectory = supportDirectoryOverride ?? await getApplicationSupportDirectory();
     final String retainedRoot = path.join(supportDirectory.path, 'prism', 'offline', 'assets');
@@ -110,9 +115,11 @@ class NativeAssetPathsStore {
     return relativePaths;
   }
 
+  /// [guard] runs the whole replacement once it is its turn, and can hold a lock or fill [paths] around it.
   static Future<void> replaceGroup(
     String group,
     Map<String, String> paths, {
+    Future<void> Function(Future<void> Function() replace)? guard,
     bool Function()? isCurrent,
     Future<void> Function()? beforeReplace,
     Future<void> Function()? afterReplace,
@@ -123,7 +130,7 @@ class NativeAssetPathsStore {
     final bool loggedIn = app_state.prismUser.loggedIn;
     final bool privateGroup = _privateGroups.contains(group);
     final bool privateOwnerWrite = loggedIn && owner.isNotEmpty && privateGroup;
-    return _enqueue(() async {
+    Future<void> replace() async {
       bool current() =>
           generation == _generation &&
           (!privateGroup || (app_state.prismUser.loggedIn == loggedIn && app_state.prismUser.id.trim() == owner)) &&
@@ -174,7 +181,9 @@ class NativeAssetPathsStore {
         }
       }
       if (current()) await afterReplace?.call();
-    });
+    }
+
+    return _enqueue(guard == null ? replace : () => guard(replace));
   }
 
   static Future<void> clearForUser(String userId) async {

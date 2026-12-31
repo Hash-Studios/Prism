@@ -12,13 +12,11 @@ import 'package:Prism/features/wallpaper_position/domain/repositories/wallpaper_
 import 'package:injectable/injectable.dart';
 import 'package:path_provider/path_provider.dart';
 
-const Duration _loadTimeout = Duration(seconds: 30);
-
 @LazySingleton(as: WallpaperPositionRepository)
 class WallpaperPositionRepositoryImpl implements WallpaperPositionRepository {
   @override
   Future<PlacementSource> load(String url) async {
-    final File file = await WallpaperService.resolveToLocalFile(url).timeout(_loadTimeout);
+    final File file = await WallpaperService.resolveToLocalFile(url);
     final ui.Image image = await _decodeCappedFromPath(file.path);
     return PlacementSource(image: image, computeDominantColor: () => dominantColorOf(image));
   }

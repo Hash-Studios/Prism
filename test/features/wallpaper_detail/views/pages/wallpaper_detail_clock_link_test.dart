@@ -70,7 +70,7 @@ class _FixedCopyRepository implements WallpaperPositionRepository {
 }
 
 const String _previewLink =
-    'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=clock-wall&thumb=https%3A%2F%2Fimg.test%2Fthumb.jpg';
+    'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=clock-wall&thumb=https%3A%2F%2Fimg.test%2Fthumb.jpg&fmt=webp&w=2560';
 
 FeedItemEntity _prism() => const FeedItemEntity.prism(
   id: 'clock-wall',
@@ -289,7 +289,7 @@ void main() {
   group('setScreenDisplaySource for the Android Set screen', () {
     const String thumb = 'https://img.test/thumb.jpg';
     const String previewW1 =
-        'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=w1&thumb=https%3A%2F%2Fimg.test%2Fthumb.jpg';
+        'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=w1&thumb=https%3A%2F%2Fimg.test%2Fthumb.jpg&fmt=webp&w=2560';
 
     test('a Prism request with no url previews the display derivative', () {
       expect(

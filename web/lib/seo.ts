@@ -40,7 +40,7 @@ export function getSiteGraphSchema() {
         "@id": organizationId,
         name: APP_NAME,
         url: SITE_URL,
-        logo: `${SITE_URL}/assets/ios.png`,
+        logo: `${SITE_URL}/assets/ios-288.png`,
         sameAs: [GITHUB_URL, TELEGRAM_URL, X_URL, PLAY_STORE_URL, APP_STORE_URL],
         contactPoint: [{ "@type": "ContactPoint", email: CONTACT_EMAIL, contactType: "customer support" }],
       },

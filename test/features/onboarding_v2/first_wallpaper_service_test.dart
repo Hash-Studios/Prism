@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -27,6 +28,21 @@ import '../../support/profile_user_fixture.dart';
 class _MockCategoryFeedRepository extends Mock implements CategoryFeedRepository {}
 
 class _MockWallOfTheDayRepository extends Mock implements WallOfTheDayRepository {}
+
+class _SwitchingStore extends OfflineAssetStore {
+  _SwitchingStore({required super.directory, required this.onLookup});
+
+  final void Function() onLookup;
+
+  @override
+  Future<File?> lookup(String source) async {
+    onLookup();
+    return null;
+  }
+
+  @override
+  Future<File?> lookupRetained(String source) async => null;
+}
 
 void main() {
   late _MockWallOfTheDayRepository wotdRepository;
@@ -419,6 +435,65 @@ void main() {
 
       expect(result.success, isFalse);
       expect(result.errorCode, 'PHOTO_PERMISSION_DENIED');
+    });
+
+    test('iOS reuses cached OfflineAssetStore file with isLocalFile true instead of re-downloading URL', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final Directory tempDir = await Directory.systemTemp.createTemp('prism-first-wall-cache-');
+      final File sourceImage = File('${tempDir.path}/cached.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
+      OfflineAssetStore.testOverride = OfflineAssetStore(directory: Directory('${tempDir.path}/store'));
+      addTearDown(() async {
+        OfflineAssetStore.testOverride = null;
+        if (await tempDir.exists()) await tempDir.delete(recursive: true);
+      });
+      const String remoteUrl = 'https://signed.example/original.jpg';
+      final File retained = await OfflineAssetStore.instance.retain(remoteUrl, file: sourceImage);
+
+      final result = await build(
+        capabilities: bothSupported,
+        originalAccess: OriginalAccessService(
+          owner: () => 'user',
+          call: (_) async => <String, dynamic>{
+            'status': 'granted',
+            'currentBalance': 100,
+            'url': remoteUrl,
+            'expiresAt': DateTime.now().add(const Duration(minutes: 5)).millisecondsSinceEpoch,
+          },
+        ),
+      ).performAction('', wallpaperId: 'wall-cached', wallpaperSource: WallpaperSource.prism);
+
+      expect(result.success, isTrue);
+      expect(savedRequests.single.link, retained.path);
+      expect(savedRequests.single.isLocalFile, isTrue);
+    });
+
+    test('iOS does not save when the account changes during the cache lookup', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      final Directory tempDir = await Directory.systemTemp.createTemp('prism-first-wall-switch-');
+      OfflineAssetStore.testOverride = _SwitchingStore(
+        directory: Directory('${tempDir.path}/store'),
+        onLookup: () => app_state.prismUser = profileUser(id: 'user-2'),
+      );
+      addTearDown(() async {
+        OfflineAssetStore.testOverride = null;
+        await tempDir.delete(recursive: true);
+      });
+
+      final result = await build(
+        capabilities: bothSupported,
+        originalAccess: OriginalAccessService(
+          owner: () => 'user',
+          call: (_) async => <String, dynamic>{
+            'status': 'granted',
+            'currentBalance': 100,
+            'url': 'https://signed.example/original.jpg',
+            'expiresAt': DateTime.now().add(const Duration(minutes: 5)).millisecondsSinceEpoch,
+          },
+        ),
+      ).performAction('', wallpaperId: 'wall', wallpaperSource: WallpaperSource.prism);
+
+      expect(result.errorCode, 'account_changed');
+      expect(savedRequests, isEmpty);
     });
   });
 }

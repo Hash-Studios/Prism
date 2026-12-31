@@ -16,8 +16,9 @@ class WallRemixRepository {
   final FirestoreClient _firestoreClient;
   final UserBlockRepository _userBlockRepository;
 
-  static const int remixLimit = 24;
+  static const int remixLimit = 8;
   static const Duration _timeout = Duration(seconds: 10);
+  static const int _cacheWindowMs = 30000;
 
   /// Approved remixes of the wall with Firestore id [originalDocId], newest first. Pass the last row's Firestore id as
   /// [startAfterDocId] to read the next page.
@@ -35,15 +36,29 @@ class WallRemixRepository {
             orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
             limit: remixLimit,
             startAfterDocId: startAfterDocId,
-            cachePolicy: FirestoreCachePolicy.serverOnly,
+            // Not diskFirst: that can show a remix from the disk long after a reviewer took it down.
+            cachePolicy: FirestoreCachePolicy.memoryFirst,
+            dedupeWindowMs: _cacheWindowMs,
           ),
           (data, docId) => PrismWallDocDto.fromJson(data).toDomain(docId: docId),
         )
         .timeout(_timeout);
   }
 
-  /// The approved wall with Firestore id [docId], or null when it is missing or not approved.
-  Future<PrismWallpaper?> fetchApprovedWall(String docId) async {
+  /// The approved wall with Firestore id [docId], or null when it is missing or not approved. The answer may come from
+  /// the memory cache.
+  Future<PrismWallpaper?> fetchApprovedWall(String docId) =>
+      _fetchApprovedWall(docId, cachePolicy: FirestoreCachePolicy.memoryFirst, dedupeWindowMs: _cacheWindowMs);
+
+  /// Like [fetchApprovedWall], but always asks the server, so a wall that was just withdrawn never comes back.
+  Future<PrismWallpaper?> fetchApprovedWallFromServer(String docId) =>
+      _fetchApprovedWall(docId, cachePolicy: FirestoreCachePolicy.serverOnly);
+
+  Future<PrismWallpaper?> _fetchApprovedWall(
+    String docId, {
+    required FirestoreCachePolicy cachePolicy,
+    int dedupeWindowMs = 0,
+  }) async {
     if (docId.trim().isEmpty) return null;
     final List<PrismWallpaper> rows = await _firestoreClient
         .query<PrismWallpaper>(
@@ -55,7 +70,8 @@ class WallRemixRepository {
               const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
             ],
             limit: 1,
-            cachePolicy: FirestoreCachePolicy.serverOnly,
+            cachePolicy: cachePolicy,
+            dedupeWindowMs: dedupeWindowMs,
           ),
           (data, id) => PrismWallDocDto.fromJson(data).toDomain(docId: id),
         )

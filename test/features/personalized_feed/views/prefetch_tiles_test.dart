@@ -97,8 +97,9 @@ void main() {
     verifyFetched('https://example.com/w1-thumb.jpg', 1);
   });
 
-  testWidgets('skips the visible tiles and caps a page at 10', (tester) async {
-    expect(kPrefetchTileCount, 10);
+  testWidgets('skips the visible tiles and caps a page at 6', (tester) async {
+    expect(kPrefetchTileCount, 6);
+    expect(kPrefetchMaxConcurrent, 2);
     final BuildContext context = await pumpContext(tester);
 
     prefetchTileImages(context, <FeedItemEntity>[for (int i = 0; i < 40; i++) _item(i)], memCacheHeight: 300, skip: 6);
@@ -152,7 +153,7 @@ void main() {
     await tester.pump();
     expect(opened, hasLength(kPrefetchMaxConcurrent));
 
-    // A new query supersedes the old one: queued w4..w9 must be dropped and replaced by w100..w101.
+    // A new query supersedes the old one: queued w2..w5 must be dropped and replaced by w100..w101.
     prefetchTileImages(context, <FeedItemEntity>[_item(100), _item(101)], memCacheHeight: 300);
     for (final Completer<FileResponse> response in opened.toList()) {
       response.completeError(const SocketException('offline'));
@@ -167,8 +168,8 @@ void main() {
 
     expect(requestedUrls, contains('https://example.com/w100-thumb.jpg'));
     expect(requestedUrls, contains('https://example.com/w101-thumb.jpg'));
-    expect(requestedUrls, isNot(contains('https://example.com/w4-thumb.jpg')));
-    expect(requestedUrls, isNot(contains('https://example.com/w9-thumb.jpg')));
+    expect(requestedUrls, isNot(contains('https://example.com/w2-thumb.jpg')));
+    expect(requestedUrls, isNot(contains('https://example.com/w5-thumb.jpg')));
   });
 
   testWidgets('cancelPendingTilePrefetches cancels scheduled prefetches before frame ends', (tester) async {
@@ -189,7 +190,7 @@ void main() {
     );
   });
 
-  testWidgets('runs at most four downloads at once', (tester) async {
+  testWidgets('runs at most two downloads at once', (tester) async {
     final List<Completer<FileResponse>> opened = <Completer<FileResponse>>[];
     when(
       () => cache.getFileStream(
@@ -297,6 +298,14 @@ void main() {
     final BuildContext context = await pumpContext(tester);
 
     expect(visibleTileCount(context, 2), 4);
+  });
+
+  test('gridScrollCacheExtent returns 0.5 viewport normally and 0.2 in LowDataMode', () {
+    LowDataMode.enabled.value = false;
+    expect(gridScrollCacheExtent().value, 0.5);
+    LowDataMode.enabled.value = true;
+    addTearDown(() => LowDataMode.enabled.value = false);
+    expect(gridScrollCacheExtent().value, 0.2);
   });
 
   test('tileImageProvider decodes at the given height through the image cache', () {

@@ -149,4 +149,80 @@ struct MediaFilesTests {
     let values = try fixture.downloads.resourceValues(forKeys: [.isExcludedFromBackupKey])
     #expect(values.isExcludedFromBackup == true)
   }
+
+  @Test func transientNetworkErrorWithResumeDataRetriesUsingResumeDownload() async throws {
+    let fixture = try MediaFixture()
+    let expectedResume = Data("partial-resume-payload".utf8)
+    let state = DownloadRetryState()
+    let okDownloader = fixture.downloader()
+    let files = PrismMediaFiles(
+      downloadsDirectory: fixture.downloads,
+      download: { _ in
+        await state.recordFresh()
+        throw NSError(
+          domain: NSURLErrorDomain,
+          code: URLError.networkConnectionLost.rawValue,
+          userInfo: [NSURLSessionDownloadTaskResumeData: expectedResume]
+        )
+      },
+      resumeDownload: { resumeData in
+        await state.recordResume(resumeData)
+        return try await okDownloader(URLRequest(url: URL(string: "https://example.com/wall.png")!))
+      }
+    )
+
+    let image = try await files.resolve(link: "https://example.com/wall.png", isLocalFile: false)
+    #expect(await state.freshCalls == 1)
+    #expect(await state.resumedPayloads == [expectedResume])
+    #expect(try Data(contentsOf: image.url) == Data(contentsOf: fixture.source))
+    await files.removeTemporarySource(image)
+  }
+
+  @Test func http503RetriesOnceWhileHttp404AndCancellationDoNotRetry() async throws {
+    let fixture = try MediaFixture()
+    let serverErrorState = DownloadRetryState()
+    let fail503 = fixture.downloader(status: 503)
+    let ok200 = fixture.downloader(status: 200)
+    let retryFiles = PrismMediaFiles(
+      downloadsDirectory: fixture.downloads,
+      download: { req in
+        let attempt = await serverErrorState.recordFresh()
+        if attempt == 1 {
+          return try await fail503(req)
+        }
+        return try await ok200(req)
+      }
+    )
+    let image = try await retryFiles.resolve(link: "https://example.com/flaky.png", isLocalFile: false)
+    #expect(await serverErrorState.freshCalls == 2)
+    await retryFiles.removeTemporarySource(image)
+
+    let cancelledState = DownloadRetryState()
+    let cancelledFiles = PrismMediaFiles(
+      downloadsDirectory: fixture.downloads,
+      download: { _ in
+        await cancelledState.recordFresh()
+        throw URLError(.cancelled)
+      }
+    )
+    await #expect(throws: PrismMediaError.self) {
+      try await cancelledFiles.resolve(link: "https://example.com/cancelled.png", isLocalFile: false)
+    }
+    #expect(await cancelledState.freshCalls == 1)
+  }
+}
+
+private actor DownloadRetryState {
+  private(set) var freshCalls = 0
+  private(set) var resumedPayloads: [Data] = []
+
+  @discardableResult
+  func recordFresh() -> Int {
+    freshCalls += 1
+    return freshCalls
+  }
+
+  func recordResume(_ data: Data) {
+    resumedPayloads.append(data)
+  }
 }

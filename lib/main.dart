@@ -158,6 +158,7 @@ void configureSentryOptions(SentryFlutterOptions options, SentryConfig config) {
   options.maxBreadcrumbs = _sentryMaxBreadcrumbs;
   options.attachStacktrace = true;
   options.enableAutoNativeBreadcrumbs = true;
+  options.enableAutoSessionTracking = false;
   options.replay.sessionSampleRate = _sentryReplaySessionSampleRate;
   options.replay.onErrorSampleRate = _sentryReplayOnErrorSampleRate;
   options.privacy.maskAllText = true;
@@ -182,6 +183,11 @@ Future<void> ensureAdsSdkInitialized({
   }
 }
 
+/// Post-first-paint delay before running eager UMP/MobileAds initialization so GMA never competes with home feed
+/// first-paint on slow connections. Tapping a rewarded-ad CTA initializes on demand immediately.
+@visibleForTesting
+const Duration adsStartupDelay = Duration(seconds: 9);
+
 /// Starts Google's consent form and the ads SDK. On a first run it waits for [onboardingFinished], so the form does not
 /// cover onboarding. App Tracking Transparency keeps its own timing: docs/development/app-review-att.md.
 @visibleForTesting
@@ -189,8 +195,14 @@ Future<void> startAdsAfterOnboarding({
   required bool onboarded,
   required Future<bool> Function() onboardingFinished,
   required Future<void> Function() startAds,
+  Duration delay = Duration.zero,
+  Future<bool> Function(Duration)? wait,
 }) async {
   if (!onboarded && !await onboardingFinished()) return;
+  if (delay > Duration.zero) {
+    final bool proceed = wait != null ? await wait(delay) : await Future<bool>.delayed(delay, () => true);
+    if (!proceed) return;
+  }
   await startAds();
 }
 
@@ -701,6 +713,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     if (Env.localQa) return LocalQaRuntime.validateSession();
     if (!await FirebaseInit.readyFuture) return app_state.prismUser.loggedIn;
     final bool value = await globalGoogleAuth.isSignedIn();
+    final bool hadStoredPremium = app_state.prismUser.premium;
     bool userChanged = false;
     if (!value) {
       // Ensure stale profile data from previous sessions cannot make the app behave as logged in.
@@ -719,6 +732,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
           user.followers.isNotEmpty ||
           user.following.isNotEmpty ||
           user.links.isNotEmpty;
+      if (hadStoredPremium) await PurchasesService.instance.keepCheckingGuestEntitlement();
       if (userChanged) {
         user
           ..loggedIn = false
@@ -757,17 +771,19 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
         username: app_state.prismUser.username,
       ),
     ]);
-    // RevenueCat starts anonymous, so this also restores a guest's premium entitlement (iOS 5.1.1(v)) after the
-    // signed-out reset above wiped it. It runs last and with a limit, so a slow RevenueCat never holds up the rest.
-    unawaited(
-      PurchasesService.instance.checkAndPersistPremium().timeout(const Duration(seconds: 8)).catchError((
-        Object error,
-        StackTrace stackTrace,
-      ) {
-        logger.w('Premium check at startup failed.', tag: 'Startup', error: error, stackTrace: stackTrace);
-        return app_state.prismUser.premium;
-      }),
-    );
+    // Defer anonymous guest RevenueCat network checks until paywall/restore/purchase tap unless the user is
+    // signed in, or RevenueCat has not answered for a guest here yet or last answered Pro (iOS 5.1.1(v)).
+    if (value || hadStoredPremium || PurchasesService.instance.guestEntitlementCheckDue()) {
+      unawaited(
+        PurchasesService.instance.checkAndPersistPremium().timeout(const Duration(seconds: 8)).catchError((
+          Object error,
+          StackTrace stackTrace,
+        ) {
+          logger.w('Premium check at startup failed.', tag: 'Startup', error: error, stackTrace: stackTrace);
+          return app_state.prismUser.premium;
+        }),
+      );
+    }
     return value;
   }
 
@@ -1000,13 +1016,37 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     getIt<InAppNotificationsBloc>().add(const InAppNotificationsEvent.localReloadRequested());
   }
 
-  Future<void> _startAds() async {
+  Timer? _adsStartTimer;
+  Completer<bool>? _adsDelayCompleter;
+
+  Future<bool> _waitForAdsDelay(Duration delay) {
+    _cancelAdsDelay();
+    final Completer<bool> completer = Completer<bool>();
+    _adsDelayCompleter = completer;
+    _adsStartTimer = Timer(delay, () {
+      _adsStartTimer = null;
+      if (!completer.isCompleted) completer.complete(mounted);
+    });
+    return completer.future;
+  }
+
+  void _cancelAdsDelay() {
+    _adsStartTimer?.cancel();
+    _adsStartTimer = null;
+    final Completer<bool>? completer = _adsDelayCompleter;
+    _adsDelayCompleter = null;
+    if (completer != null && !completer.isCompleted) completer.complete(false);
+  }
+
+  Future<void> _startAds({Duration delay = adsStartupDelay}) async {
     if (CreatorStatsEmulator.enabled || Env.localQa) return;
     await FirebaseInit.readyFuture;
     if (!mounted) return;
     await startAdsAfterOnboarding(
       onboarded: getIt<SettingsLocalDataSource>().get<bool>(OnboardingV2Keys.onboardedNew, defaultValue: false),
       onboardingFinished: _startupGate.whenReady,
+      delay: delay,
+      wait: _waitForAdsDelay,
       startAds: () => ensureAdsSdkInitialized(isPremium: app_state.prismUser.premium),
     );
   }
@@ -1334,7 +1374,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
       return;
     }
     if (state == AppLifecycleState.paused) {
-      unawaited(analytics.flush());
+      // AnalyticsSessionManager already emits `app_session_end` above, which auto-flushes analytics.
       MetaAttribution.instance.onPaused();
     }
   }
@@ -1364,6 +1404,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     _startupGate.dispose();
     _shortLinkRetry.dispose();
     _sessionWatcher?.dispose();
+    _cancelAdsDelay();
     unawaited(analytics.flush());
     _orientationPolicyObserver.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -1387,7 +1428,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
         BlocListener<SessionBloc, SessionState>(
           listenWhen: (previous, current) => previous.session.premium && !current.session.premium,
           // Pro can lapse in the middle of onboarding, so this waits like a normal start.
-          listener: (context, state) => unawaited(_startAds()),
+          listener: (context, state) => unawaited(_startAds(delay: Duration.zero)),
         ),
         BlocListener<SessionBloc, SessionState>(
           listenWhen: (previous, current) =>

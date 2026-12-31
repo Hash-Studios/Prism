@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
@@ -20,14 +21,19 @@ import 'package:Prism/features/watch_set/views/watch_set_sheet.dart';
 import 'package:Prism/features/watch_set/views/widgets/watch_previews.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
+import 'package:file/local.dart' as local;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 
 import '../../../support/coins_test_backend.dart';
 import '../../../support/fake_app_analytics.dart';
 import '../../../support/in_memory_local_store.dart';
+
+class _MockCacheManager extends Mock implements BaseCacheManager {}
 
 final PrismThemeOption _frost = prismLightThemes.first;
 final ThemeData _theme = withPrismAccent(_frost.theme, _frost.defaultAccentValue);
@@ -406,5 +412,62 @@ void main() {
     final WatchGuideOpenedEvent opened = analytics.events.whereType<WatchGuideOpenedEvent>().single;
     expect(opened.watchType, WatchFormat.galaxyLarge);
     expect(opened.source, WatchGuideSourceValue.sheet);
+  });
+
+  testWidgets('reuses cached Prism preview file via getFileFromCache without forcing network revalidation', (
+    tester,
+  ) async {
+    await getIt<SettingsLocalDataSource>().set(watchFormatSettingsKey, 'galaxy_large');
+    final Directory dir = Directory.systemTemp.createTempSync('watch_set_cache_hit');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final File preview = File('${dir.path}/cached-preview.png');
+    await tester.runAsync(() async {
+      final ui.PictureRecorder recorder = ui.PictureRecorder();
+      Canvas(recorder).drawRect(const Rect.fromLTWH(0, 0, 90, 160), Paint()..color = const Color(0xFF336699));
+      final ui.Image image = await recorder.endRecording().toImage(90, 160);
+      final ByteData? png = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      await preview.writeAsBytes(png!.buffer.asUint8List());
+    });
+
+    const String previewUrl =
+        'https://us-central1-prism-test.cloudfunctions.net/wallpaperPreview?id=w1&thumb=https%3A%2F%2Fimg%2Ft.jpg&fmt=webp&w=1170';
+    final _MockCacheManager fullCache = _MockCacheManager();
+    when(() => fullCache.getFileFromCache(previewUrl)).thenAnswer(
+      (_) async => FileInfo(
+        const local.LocalFileSystem().file(preview.path),
+        FileSource.Cache,
+        DateTime.now().add(const Duration(days: 7)),
+        previewUrl,
+      ),
+    );
+    PrismFullImageCache.testOverride = fullCache;
+    addTearDown(() => PrismFullImageCache.testOverride = null);
+
+    const WatchSetWall wall = WatchSetWall(
+      id: 'w1',
+      source: WallpaperSource.prism,
+      link: 'https://example.com/w1.jpg',
+      previewUrl: previewUrl,
+      isPremium: false,
+    );
+
+    await tester.pumpWidget(_host((context) => showWatchSetSheet(context, wall)));
+    await tester.tap(find.text('open'));
+    for (int i = 0; i < 20 && find.byType(WatchFacePreview).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.byType(WatchFacePreview), findsOneWidget);
+    verify(() => fullCache.getFileFromCache(previewUrl)).called(1);
+    verifyNever(
+      () => fullCache.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    );
   });
 }

@@ -177,7 +177,7 @@ class _EditButtonState extends State<EditButton> {
         url,
         wallpaperId: tap.wallpaperId,
         wallpaperSource: tap.wallpaperSource,
-      ).timeout(const Duration(seconds: 30));
+      );
       final List<int> bytes = await source.readAsBytes();
       if (!page.mounted || !app_state.prismUser.loggedIn || owner != app_state.prismUser.id) {
         return;

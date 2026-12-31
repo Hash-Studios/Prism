@@ -20,7 +20,7 @@ void main() {
 
     expect(
       catalog.singleWhere((interest) => interest.name == 'Fantasy').imageUrl,
-      'https://images.pexels.com/photos/8415664/pexels-photo-8415664.jpeg?auto=compress&cs=tinysrgb&dpr=1&h=650&w=940',
+      'https://images.pexels.com/photos/8415664/pexels-photo-8415664.jpeg?auto=compress&cs=tinysrgb&dpr=1&h=650&w=940&fm=webp',
     );
   });
 }

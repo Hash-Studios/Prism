@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:Prism/core/network/prism_http_client.dart';
 import 'package:Prism/features/wallpaper_upload/biz/live_upload_limits.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
@@ -19,7 +20,14 @@ class PrismLiveVideoCache {
   /// Created on first use, so nothing touches the file system before a live video loads.
   static BaseCacheManager get instance =>
       testOverride ??
-      (_shared ??= CacheManager(Config(key, stalePeriod: stalePeriod, maxNrOfCacheObjects: maxObjects)));
+      (_shared ??= CacheManager(
+        Config(
+          key,
+          stalePeriod: stalePeriod,
+          maxNrOfCacheObjects: maxObjects,
+          fileService: HttpFileService(httpClient: PrismHttpClient.instance),
+        ),
+      ));
 
   /// Replaces the cache manager in tests. Set it back to `null` to restore the shared one.
   @visibleForTesting

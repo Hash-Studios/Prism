@@ -104,6 +104,9 @@ class _BlocksRepository implements WallRemixRepository {
   Future<PrismWallpaper?> fetchApprovedWall(String docId) async => null;
 
   @override
+  Future<PrismWallpaper?> fetchApprovedWallFromServer(String docId) async => null;
+
+  @override
   Future<List<PrismWallpaper>> fetchRemixes(String originalDocId, {String? startAfterDocId}) async =>
       const <PrismWallpaper>[];
 }

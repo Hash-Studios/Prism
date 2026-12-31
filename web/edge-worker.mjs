@@ -126,7 +126,7 @@ function agentResponse() {
     pricing: 'https://prismwalls.com/pricing.md',
     llms: 'https://prismwalls.com/llms.txt',
     capabilities: ['search wallpapers', 'browse collections', 'view wallpaper details'],
-  }, { headers: { 'Cache-Control': 'no-store' } });
+  }, { headers: { 'Cache-Control': HOME_CACHE_CONTROL } });
 }
 
 export default {

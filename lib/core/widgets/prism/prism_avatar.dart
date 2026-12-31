@@ -4,6 +4,31 @@ import 'package:Prism/theme/app_tokens.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+/// Normalizes Google avatar URLs (`lh3.googleusercontent.com`) to a crisp 128px WebP square (`=s128-c-rw`)
+/// when unsized or using the default `=s96-c` suffix. Leaves other URLs unchanged.
+String normalizeAvatarUrl(String url) {
+  final String trimmed = url.trim();
+  if (trimmed.isEmpty) return trimmed;
+  final Uri? uri = Uri.tryParse(trimmed);
+  if (uri == null ||
+      (uri.scheme != 'https' && uri.scheme != 'http') ||
+      uri.host.toLowerCase() != 'lh3.googleusercontent.com' ||
+      uri.path.isEmpty) {
+    return trimmed;
+  }
+  final String path = uri.path;
+  final int lastSlash = path.lastIndexOf('/');
+  final String lastSegment = lastSlash >= 0 ? path.substring(lastSlash + 1) : path;
+  if (lastSegment.isEmpty) return trimmed;
+  if (path.endsWith('=s96-c')) {
+    return uri.replace(path: '${path.substring(0, path.length - '=s96-c'.length)}=s128-c-rw').toString();
+  }
+  if (!lastSegment.contains('=')) {
+    return uri.replace(path: '$path=s128-c-rw').toString();
+  }
+  return trimmed;
+}
+
 /// A round profile picture with a hairline ring. Shows the first letter of [name] when there is no image.
 class PrismAvatar extends StatelessWidget {
   const PrismAvatar({super.key, this.url, this.name, this.size = 44, this.frameId, this.premium = false});
@@ -30,7 +55,8 @@ class PrismAvatar extends StatelessWidget {
             : Text(initial, style: PrismTextStyles.cardTitle(context).copyWith(fontSize: size * 0.4)),
       ),
     );
-    final String? src = url?.trim();
+    final String? rawSrc = url?.trim();
+    final String? src = rawSrc == null || rawSrc.isEmpty ? null : normalizeAvatarUrl(rawSrc);
     final int decodeWidth = (size * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 512);
     final Widget avatar = Container(
       foregroundDecoration: BoxDecoration(

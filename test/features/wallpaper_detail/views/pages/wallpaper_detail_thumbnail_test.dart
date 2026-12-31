@@ -222,7 +222,7 @@ void main() {
     expect(image.display.thumbnail, thumbnail);
     expect(
       image.display.full,
-      'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=prism-wall&thumb=https%3A%2F%2Fimg.test%2Fthumb.jpg',
+      'https://us-central1-123.cloudfunctions.net/wallpaperPreview?id=prism-wall&thumb=https%3A%2F%2Fimg.test%2Fthumb.jpg&fmt=webp&w=2560',
     );
     expect(networkImageUrls(tester), contains(thumbnail));
     expect(networkImageUrls(tester), isNot(contains(original)));

@@ -3,11 +3,13 @@ import 'dart:io';
 
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
+import 'package:Prism/features/ios_shortcuts/data/native_asset_paths_store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/file.dart' as cache_file;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _MockCacheManager extends Mock implements BaseCacheManager {}
 
@@ -74,16 +76,31 @@ void main() {
     expect(await Directory('${assets.path}/assets').list().length, 1);
   });
 
-  test('rejects a retain that exceeds the byte budget without evicting saved content', () async {
+  test('evicts least-recently-used entries to stay within the byte budget without throwing', () async {
     final small = File('${root.path}/small.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
     final large = File('${root.path}/large.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
     final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedBytes: 5);
+    final retainedFirst = await store.retain('first', file: small);
+
+    final retainedSecond = await store.retain('second', file: large);
+
+    expect(await retainedFirst.exists(), isFalse);
+    expect(await retainedSecond.readAsBytes(), <int>[0xff, 0xd8, 0xff, 0xe0]);
+    expect(await store.lookup('first'), isNull);
+    expect(await store.lookup('second'), isNotNull);
+    expect(await store.storedBytes, 4);
+  });
+
+  test('rejects a single file larger than the entire byte budget without evicting saved content', () async {
+    final small = File('${root.path}/small.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
+    final oversized = File('${root.path}/oversized.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]);
+    final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedBytes: 5);
     final retained = await store.retain('first', file: small);
 
-    await expectLater(store.retain('second', file: large), throwsA(isA<OfflineAssetStoreLimitException>()));
+    await expectLater(store.retain('too-big', file: oversized), throwsA(isA<OfflineAssetStoreLimitException>()));
 
     expect(await retained.readAsBytes(), <int>[0xff, 0xd8, 0xff]);
-    expect(await store.lookup('second'), isNull);
+    expect(await store.lookup('too-big'), isNull);
     expect(await store.storedBytes, 3);
   });
 
@@ -207,16 +224,24 @@ void main() {
     expect(await store.storedBytes, 0);
   });
 
-  test('asset-count capacity rejects new content instead of evicting retained files', () async {
+  test('asset-count capacity evicts the least-recently-used entry and promotes looked-up entries', () async {
     final first = File('${root.path}/first-at-capacity.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
-    final second = File('${root.path}/second-at-capacity.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
-    final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
-    final retained = await store.retain('first', file: first);
+    final second = File('${root.path}/second-at-capacity.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe0]);
+    final third = File('${root.path}/third-at-capacity.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 0xe1]);
+    final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+    final retainedFirst = await store.retain('first', file: first);
+    final retainedSecond = await store.retain('second', file: second);
 
-    await expectLater(store.retain('second', file: second), throwsA(isA<OfflineAssetStoreLimitException>()));
+    // Touch 'first' so 'second' becomes the least-recently-used entry.
+    expect((await store.lookup('first'))?.path, retainedFirst.path);
 
-    expect(await retained.exists(), isTrue);
-    expect(await store.localPaths(), hasLength(1));
+    final retainedThird = await store.retain('third', file: third);
+
+    expect(await retainedFirst.exists(), isTrue);
+    expect(await retainedSecond.exists(), isFalse);
+    expect(await retainedThird.exists(), isTrue);
+    expect((await store.localPaths()).keys, unorderedEquals(<String>['first', 'third']));
+    expect(await store.storedBytes, 7);
   });
 
   test('repairs a retained manifest entry whose file was deleted', () async {
@@ -396,6 +421,271 @@ void main() {
 
       expect(found?.path, cached.path);
       verify(() => cache.getFileFromCache('https://bucket.r2.cloudflarestorage.com/originals/wall-7.jpg')).called(1);
+    });
+  });
+
+  group('retained index', () {
+    File image(String name, [int extra = 0]) =>
+        File('${root.path}/$name.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, ...List<int>.filled(extra, 1)]);
+
+    test('a file that could not be decoded is hidden but still counts until it is deleted', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+      final File broken = await store.retain('broken', file: image('broken', 5));
+
+      store.evictFromSyncIndex('broken');
+
+      expect(store.lookupSync('broken'), isNull);
+      expect(store.mayHaveEntry('broken'), isFalse);
+      expect(await store.lookupRetained('broken'), isNull);
+      expect(await store.storedBytes, 8);
+      await store.retain('next', file: image('next'));
+      expect(await broken.exists(), isFalse);
+      expect(await store.storedBytes, 3);
+    });
+
+    test('lookupRetained drops a truncated file that kept its image header', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+      final File saved = await store.retain('cut', file: image('cut', 20));
+      saved.writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
+
+      expect(await store.lookupRetained('cut'), isNull);
+      expect(await saved.exists(), isFalse);
+      expect(await store.storedBytes, 0);
+    });
+
+    test('a lookup keeps its place in the eviction order after a restart', () async {
+      final store = OfflineAssetStore(
+        directory: assets,
+        cacheManager: cache,
+        maxRetainedAssets: 2,
+        // Stands still, so every access is in one second. Later than the real file times, which count too.
+        clock: () => DateTime(2100, 1, 1, 12, 0, 0, 500),
+      );
+      final File a = await store.retain('a', file: image('a'));
+      final File b = await store.retain('b', file: image('b'));
+      expect((await store.lookupRetained('a'))?.path, a.path);
+      // Some file systems keep only whole seconds, so the same second must be enough.
+      final int seconds = a.lastModifiedSync().millisecondsSinceEpoch ~/ 1000;
+      a.setLastModifiedSync(DateTime.fromMillisecondsSinceEpoch(seconds * 1000));
+
+      final restarted = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+      await restarted.retain('c', file: image('c'));
+
+      expect(await a.exists(), isTrue);
+      expect(await b.exists(), isFalse);
+    });
+
+    test('a scan keeps a copy that replaced the file it started with', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+      for (int i = 0; i < 20; i++) {
+        await store.retain('wall', file: image('old-$i', i));
+        final Future<Map<String, String>> scan = store.localPaths();
+        final File replacement = await store.retain('wall', file: image('new-$i', i + 1));
+        await scan;
+
+        expect(store.lookupSync('wall')?.path, replacement.path);
+        expect(await replacement.exists(), isTrue);
+        expect((await store.localPaths())['wall'], replacement.path);
+      }
+    });
+
+    test('a retained file can be the input of the retain that evicts it', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+      final File a = await store.retain('a', file: image('a', 4));
+
+      final File b = await store.retain('b', file: a);
+
+      expect(await b.length(), 7);
+      expect(await a.exists(), isFalse);
+      expect(await store.localPaths(), <String, String>{'b': b.path});
+    });
+
+    test('a lookup that ends after a remove does not bring the file back', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+      for (int i = 0; i < 40; i++) {
+        await store.retain('wall', file: image('wall', 5));
+        final Future<void> removed = Future<void>.delayed(Duration(microseconds: i * 40), () => store.remove('wall'));
+        await Future.wait(<Future<void>>[
+          removed,
+          for (int j = 0; j < 6; j++)
+            Future<void>.delayed(
+              Duration(microseconds: j * 150),
+              () => j.isEven ? store.lookupRetained('wall') : store.lookup('wall'),
+            ),
+        ]);
+
+        expect(store.lookupSync('wall'), isNull, reason: 'round $i');
+        expect(await store.storedBytes, 0, reason: 'round $i');
+      }
+    });
+
+    test('a lookup does not show a file again that could not be decoded', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+      await store.retain('broken', file: image('broken', 5));
+      store.evictFromSyncIndex('broken');
+
+      await store.lookup('broken');
+      expect(store.lookupSync('broken'), isNull);
+
+      final File replacement = await store.retain('broken', file: image('good', 6));
+      expect(store.lookupSync('broken')?.path, replacement.path);
+    });
+
+    test('a lookup keeps its place after the user moves the clock back', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+      final File a = await store.retain('a', file: image('a'));
+      final File b = await store.retain('b', file: image('b'));
+      final manifest = DurableJsonStore('asset_manifest', directory: assets);
+      final int tomorrow = DateTime.now().add(const Duration(days: 1)).microsecondsSinceEpoch;
+      for (final (String key, int accessedAt) in <(String, int)>[('a', tomorrow), ('b', tomorrow + 1)]) {
+        await manifest.write(key, <String, Object?>{...(await manifest.read(key))!, 'accessedAt': accessedAt});
+      }
+
+      await OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2).lookupRetained('a');
+      final restarted = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+      await restarted.lookupRetained('a');
+      final again = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 2);
+      await again.retain('c', file: image('c'));
+
+      expect(await a.exists(), isTrue);
+      expect(await b.exists(), isFalse);
+    });
+
+    test('withPaths holds off an eviction until its paths are used', () async {
+      final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+      final File a = await store.retain('a', file: image('a'));
+      final Completer<void> release = Completer<void>();
+      final Completer<Map<String, String>> found = Completer<Map<String, String>>();
+
+      final Future<void> using = store.withPaths(<String>['a', 'missing'], (Map<String, String> paths) async {
+        found.complete(paths);
+        await release.future;
+      });
+      expect(await found.future, <String, String>{'a': a.path});
+      final Future<File> next = store.retain('b', file: image('b'));
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(await a.exists(), isTrue);
+
+      release.complete();
+      await using;
+      await next;
+      expect(await a.exists(), isFalse);
+    });
+
+    group('a published day and night wall', () {
+      late File wall;
+
+      setUp(() async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 3);
+        wall = await store.retain('https://example.test/day.jpg', file: image('day'));
+        await store.retain('b', file: image('b'));
+        await store.retain('c', file: image('c'));
+        await NativeAssetPathsStore.replaceGroup('daynight', <String, String>{
+          'https://example.test/day.jpg': wall.path.substring(assets.path.length + 1),
+        });
+      });
+
+      test('is not evicted to make room, and a store with no other file refuses the new one', () async {
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 3);
+        await store.retain('d', file: image('d'));
+        expect((await store.localPaths()).keys, unorderedEquals(<String>['https://example.test/day.jpg', 'c', 'd']));
+
+        final full = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+        await expectLater(full.retain('e', file: image('e')), throwsA(isA<OfflineAssetStoreLimitException>()));
+        expect(await wall.exists(), isTrue);
+      });
+
+      test('is not evicted by the startup sweep, and can be evicted once it is unpublished', () async {
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+        expect((await store.localPaths()).keys, <String>['https://example.test/day.jpg']);
+
+        await NativeAssetPathsStore.replaceGroup('daynight', const <String, String>{});
+        await store.retain('e', file: image('e'));
+        expect(await wall.exists(), isFalse);
+      });
+
+      test('does not cost the other walls when a new one has no room next to it', () async {
+        final int wallBytes = await wall.length();
+        final big = File('${root.path}/big.jpg')
+          ..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, ...List<int>.filled(wallBytes * 3, 1)]);
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedBytes: wallBytes * 3 + 3);
+
+        await expectLater(store.retain('big', file: big), throwsA(isA<OfflineAssetStoreLimitException>()));
+        expect((await store.localPaths()).keys, unorderedEquals(<String>['https://example.test/day.jpg', 'b', 'c']));
+      });
+
+      test('keeps its file when a newer copy replaces it, until it is unpublished', () async {
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 3);
+        final File newer = await store.retain('https://example.test/day.jpg', file: image('newer'));
+        expect(newer.path, isNot(wall.path));
+        expect(await wall.exists(), isTrue);
+
+        await OfflineAssetStore(directory: assets, cacheManager: cache).localPaths();
+        expect(await wall.exists(), isTrue);
+
+        await NativeAssetPathsStore.replaceGroup('daynight', const <String, String>{});
+        await OfflineAssetStore(directory: assets, cacheManager: cache).localPaths();
+        expect(await wall.exists(), isFalse);
+        expect(await newer.exists(), isTrue);
+      });
+
+      test('counts toward both limits after a newer copy replaces it, also after a restart', () async {
+        final int before = await OfflineAssetStore(directory: assets, cacheManager: cache).storedBytes;
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 3);
+        final File newer = await store.retain('https://example.test/day.jpg', file: image('newer'));
+
+        final Map<String, String> left = await store.localPaths();
+        expect(left.keys, unorderedEquals(<String>['https://example.test/day.jpg', 'c']));
+        expect(await store.storedBytes, before);
+        expect(await OfflineAssetStore(directory: assets, cacheManager: cache).storedBytes, before);
+
+        await NativeAssetPathsStore.replaceGroup('daynight', const <String, String>{});
+        await store.retain('d', file: image('d'));
+        expect(await wall.exists(), isFalse);
+        expect(await newer.exists(), isTrue);
+      });
+
+      test('counts toward the asset limit of a later save while a newer copy is next to it', () async {
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 3);
+        await store.retain('https://example.test/day.jpg', file: image('newer'));
+        await store.retain('d', file: image('d'));
+
+        expect((await store.localPaths()).keys, unorderedEquals(<String>['https://example.test/day.jpg', 'd']));
+        expect(await wall.exists(), isTrue);
+      });
+
+      for (final (String name, Future<void> Function(OfflineAssetStore store) drop)
+          in <(String, Future<void> Function(OfflineAssetStore))>[
+            ('a lookup', (store) => store.lookup('https://example.test/day.jpg')),
+            ('a remove', (store) => store.remove('https://example.test/day.jpg')),
+          ]) {
+        test('does not count any more after $name deletes its damaged file', () async {
+          final int others = await File('${root.path}/b.jpg').length() + await File('${root.path}/c.jpg').length();
+          wall.writeAsBytesSync(<int>[0xff, 0xd8, 0xff, 1]);
+          final store = OfflineAssetStore(directory: assets, cacheManager: cache);
+          expect(await store.storedBytes, others + 4);
+
+          await drop(store);
+          expect(await wall.exists(), isFalse);
+          expect(await store.storedBytes, others);
+        });
+      }
+
+      test('refuses a newer copy that has no room next to the published one', () async {
+        final store = OfflineAssetStore(directory: assets, cacheManager: cache, maxRetainedAssets: 1);
+        await expectLater(
+          store.retain('https://example.test/day.jpg', file: image('newer')),
+          throwsA(isA<OfflineAssetStoreLimitException>()),
+        );
+        expect((await store.localPaths())['https://example.test/day.jpg'], wall.path);
+      });
+
+      test('keeps its file when the sweep finds no record of it', () async {
+        await DurableJsonStore('asset_manifest', directory: assets).delete('https://example.test/day.jpg');
+        await OfflineAssetStore(directory: assets, cacheManager: cache).localPaths();
+        expect(await wall.exists(), isTrue);
+      });
     });
   });
 }

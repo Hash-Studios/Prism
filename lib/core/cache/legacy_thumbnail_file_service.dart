@@ -20,7 +20,21 @@ class LegacyThumbnailFileService extends PrismImageFileService {
   @override
   Future<FileServiceResponse> get(String url, {Map<String, String>? headers}) {
     final String? proxy = _proxyUrl(url);
-    return super.get(proxy ?? url, headers: proxy == null ? headers : null);
+    if (proxy == null) {
+      return super.get(url, headers: headers);
+    }
+    return super.get(proxy, headers: _proxyHeaders(headers));
+  }
+
+  /// Strips source credentials while preserving `If-None-Match` so the legacy-thumbs Worker can return 304.
+  static Map<String, String>? _proxyHeaders(Map<String, String>? headers) {
+    if (headers == null || headers.isEmpty) return null;
+    for (final MapEntry<String, String> entry in headers.entries) {
+      if (entry.key.toLowerCase() == 'if-none-match' && entry.value.trim().isNotEmpty) {
+        return <String, String>{'If-None-Match': entry.value};
+      }
+    }
+    return null;
   }
 
   /// Resolves a legacy GitHub raw thumbnail URL to the Prism proxy URL, or returns null when unchanged.

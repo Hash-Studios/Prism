@@ -218,7 +218,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
   Future<Map<String, PrismWallpaper>> _fetchApprovedWallsBatched(List<String> docIds) async {
     final FirestoreClient? client = _resolvedFirestore;
     if (client == null) {
-      final List<PrismWallpaper?> rows = await Future.wait(docIds.map(_walls.fetchApprovedWall));
+      final List<PrismWallpaper?> rows = await Future.wait(docIds.map(_walls.fetchApprovedWallFromServer));
       return <String, PrismWallpaper>{
         for (int i = 0; i < docIds.length; i++)
           if (rows[i] case final PrismWallpaper wall) docIds[i]: wall,

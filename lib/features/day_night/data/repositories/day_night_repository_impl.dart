@@ -108,6 +108,18 @@ class DayNightRepositoryImpl implements DayNightRepository {
       _group,
       paths,
       isCurrent: isCurrent,
+      // Nothing can evict or replace a wall between the read of its path and the save.
+      guard: (Future<void> Function() replace) {
+        if (!isCurrent()) return replace();
+        final Map<DayNightSlot, Object?> urls = <DayNightSlot, Object?>{
+          DayNightSlot.day: dayItem['url'],
+          DayNightSlot.night: nightItem['url'],
+        };
+        return OfflineAssetStore.instance.withPaths(urls.values.whereType<String>(), (retained) async {
+          await _addRetainedPaths(urls, retained, paths);
+          await replace();
+        });
+      },
       afterReplace: () async {
         if (!isCurrent()) return;
         final SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -288,9 +300,6 @@ class DayNightRepositoryImpl implements DayNightRepository {
       } catch (_) {
         throw DayNightPrepareException(DayNightPrepareFailure.offlineCopyFailed, slot: slot);
       }
-      final String? relativePath = (await NativeAssetPathsStore.retainedRelativePaths(<String>[url]))[url];
-      if (relativePath == null) throw DayNightPrepareException(DayNightPrepareFailure.offlineCopyFailed, slot: slot);
-      paths[url] = relativePath;
       return <String, Object?>{'id': wall.id, 'url': url};
     }
     final File? original = await _downloadedOriginal(wall);
@@ -299,6 +308,25 @@ class DayNightRepositoryImpl implements DayNightRepository {
     final String asset = NativeAssetPathsStore.originalAssetKeyFor(wall.source, wall.id);
     paths[asset] = relativePath;
     return <String, Object?>{'id': wall.id, 'asset': asset};
+  }
+
+  /// Adds the path of each public wall. It runs right before the paths are saved, because the store can replace or drop a
+  /// copy while the night wall downloads or the publish waits its turn.
+  static Future<void> _addRetainedPaths(
+    Map<DayNightSlot, Object?> urls,
+    Map<String, String> retainedPaths,
+    Map<String, String> paths,
+  ) async {
+    final Map<String, String> retained = await NativeAssetPathsStore.relativeRetainedPaths(
+      urls.values.whereType<String>(),
+      retainedPaths,
+    );
+    for (final MapEntry<DayNightSlot, Object?>(key: slot, value: url) in urls.entries) {
+      if (url is! String) continue;
+      final String? relativePath = retained[url];
+      if (relativePath == null) throw DayNightPrepareException(DayNightPrepareFailure.offlineCopyFailed, slot: slot);
+      paths[url] = relativePath;
+    }
   }
 
   /// Where a fix renders from: the public URL, or the downloaded original of a protected wall.

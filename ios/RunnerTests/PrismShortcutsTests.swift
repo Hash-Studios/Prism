@@ -137,6 +137,22 @@ struct PrismShortcutsTests {
     )
   }
 
+  @Test func documentURLAppendsMaskFieldPaths() throws {
+    let url = try #require(
+      PrismFirestoreREST.documentURL(
+        projectID: "prism-wallpapers",
+        apiKey: "AIza-key",
+        collection: "walls",
+        documentID: "abc123",
+        fieldPaths: ["id", "title", "wallpaper_thumb", "  "]
+      )
+    )
+    #expect(
+      url.absoluteString
+        == "https://firestore.googleapis.com/v1/projects/prism-wallpapers/databases/(default)/documents/walls/abc123?key=AIza-key&mask.fieldPaths=id&mask.fieldPaths=title&mask.fieldPaths=wallpaper_thumb"
+    )
+  }
+
   @Test func documentURLEncodesPathSeparators() throws {
     let url = try #require(
       PrismFirestoreREST.documentURL(projectID: "p", apiKey: "k", collection: "walls", documentID: "a/b")

@@ -400,7 +400,7 @@ void main() {
     expect(bloc.state, const WallpaperDetailError(failure: WallpaperDetailLoadFailure.notFound));
   });
 
-  test('a Prism ID lookup never uses stale local catalog after a transport failure', () async {
+  test('a Prism ID lookup falls back to local catalog on NetworkFailure so detail opens offline', () async {
     final OfflineWallpaperCatalog catalog = OfflineWallpaperCatalog(
       store: DurableJsonStore('catalog', directory: catalogDirectory),
     );
@@ -412,7 +412,24 @@ void main() {
     bloc.add(const LoadFromId(wallId: 'abc', source: WallpaperSource.prism));
     await waitForLookup();
 
-    expect(bloc.state, const WallpaperDetailError(failure: WallpaperDetailLoadFailure.unavailable));
+    expect(bloc.state, isA<WallpaperDetailLoaded>());
+    expect((bloc.state as WallpaperDetailLoaded).entity.id, 'abc');
+    verify(() => prism.fetchCanonicalById('abc')).called(1);
+  });
+
+  test('a Prism ID lookup does not fall back to local catalog when server reports not found', () async {
+    final OfflineWallpaperCatalog catalog = OfflineWallpaperCatalog(
+      store: DurableJsonStore('catalog', directory: catalogDirectory),
+    );
+    await catalog.remember(const <FeedItemEntity>[PrismFeedItem(id: 'abc', wallpaper: _wallpaper)]);
+    when(() => prism.fetchCanonicalById('abc')).thenAnswer((_) async => Result.success<PrismWallpaper?>(null));
+    bloc = WallpaperDetailBloc(prism, wallhaven, _MockPexelsRepository(), views, palette, setCount, catalog);
+    addTearDown(bloc.close);
+
+    bloc.add(const LoadFromId(wallId: 'abc', source: WallpaperSource.prism));
+    await waitForLookup();
+
+    expect(bloc.state, const WallpaperDetailError(failure: WallpaperDetailLoadFailure.notFound));
     verify(() => prism.fetchCanonicalById('abc')).called(1);
   });
 

@@ -75,6 +75,10 @@ class _FakeOfflineStore extends OfflineAssetStore {
 
   @override
   Future<Map<String, String>> localPaths() async => retained;
+
+  @override
+  Future<T> withPaths<T>(Iterable<String> sources, Future<T> Function(Map<String, String> paths) use) async =>
+      use(await localPaths());
 }
 
 class _FailingDayNightPathStore extends InMemorySharedPreferencesStore {
@@ -83,6 +87,23 @@ class _FailingDayNightPathStore extends InMemorySharedPreferencesStore {
   @override
   Future<bool> setValue(String valueType, String key, Object value) {
     if (key == 'flutter.offline.native_asset_paths.daynight') return Future<bool>.value(false);
+    return super.setValue(valueType, key, value);
+  }
+}
+
+/// Holds the first write of a publish, before the new paths are saved.
+class _HeldPathStore extends InMemorySharedPreferencesStore {
+  _HeldPathStore() : super.withData(<String, Object>{});
+
+  final Completer<void> reached = Completer<void>();
+  final Completer<void> release = Completer<void>();
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    if (key.startsWith('flutter.offline.native_asset_paths.') && !reached.isCompleted) {
+      reached.complete();
+      await release.future;
+    }
     return super.setValue(valueType, key, value);
   }
 }
@@ -165,6 +186,106 @@ void main() {
       'https://example.com/day.jpg': 'copy-0.jpg',
       'https://example.com/night.jpg': 'copy-1.jpg',
     });
+  });
+
+  test('a day wall that is saved again while the night wall loads is published with its new file', () async {
+    final Completer<void> releaseNight = Completer<void>();
+    final _FakeOfflineStore offline = _FakeOfflineStore(
+      root,
+      delayedSource: _httpsNight.fullUrl,
+      releaseDelayedSource: releaseNight,
+    );
+    OfflineAssetStore.testOverride = offline;
+    final Future<void> publishing = repository.publish(DayNightPair(day: _httpsDay, night: _httpsNight));
+    await pumpEventQueue();
+    offline.retained[_httpsDay.fullUrl] = path.join(root.path, 'prism', 'offline', 'assets', 'newer.jpg');
+    releaseNight.complete();
+    await publishing;
+
+    final String? paths = (await SharedPreferences.getInstance()).getString('offline.native_asset_paths.daynight');
+    expect((jsonDecode(paths!) as Map<String, Object?>)[_httpsDay.fullUrl], 'newer.jpg');
+  });
+
+  test('a day wall that is gone when the night wall is ready is not published', () async {
+    final Completer<void> releaseNight = Completer<void>();
+    final _FakeOfflineStore offline = _FakeOfflineStore(
+      root,
+      delayedSource: _httpsNight.fullUrl,
+      releaseDelayedSource: releaseNight,
+    );
+    OfflineAssetStore.testOverride = offline;
+    final Future<void> publishing = repository.publish(DayNightPair(day: _httpsDay, night: _httpsNight));
+    final Future<void> refused = expectLater(
+      publishing,
+      throwsA(isA<DayNightPrepareException>().having((e) => e.slot, 'slot', DayNightSlot.day)),
+    );
+    await pumpEventQueue();
+    offline.retained.remove(_httpsDay.fullUrl);
+    releaseNight.complete();
+    await refused;
+
+    expect(await snapshot(), isNull);
+  });
+
+  test(
+    'a day wall that is saved again while the publish waits its turn is published with a file that exists',
+    () async {
+      final Directory retainedRoot = Directory(path.join(root.path, 'prism', 'offline', 'assets'));
+      final OfflineAssetStore offline = OfflineAssetStore(directory: retainedRoot);
+      OfflineAssetStore.testOverride = offline;
+      File image(String name) =>
+          File(path.join(root.path, name))..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, ...utf8.encode(name)]);
+      await offline.retain(_httpsDay.fullUrl, file: image('day'));
+      await offline.retain(_httpsNight.fullUrl, file: image('night'));
+      final Completer<void> releaseQueue = Completer<void>();
+      final Future<void> earlier = NativeAssetPathsStore.replaceGroup(
+        'shortcuts',
+        const <String, String>{},
+        beforeReplace: () => releaseQueue.future,
+      );
+
+      final Future<void> publishing = repository.publish(DayNightPair(day: _httpsDay, night: _httpsNight));
+      // Real file work, so give the publish time to reach the queue.
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      final File newer = await offline.retain(_httpsDay.fullUrl, file: image('newer'));
+      releaseQueue.complete();
+      await Future.wait(<Future<void>>[earlier, publishing]);
+
+      final String? paths = (await SharedPreferences.getInstance()).getString('offline.native_asset_paths.daynight');
+      final Object? published = (jsonDecode(paths!) as Map<String, Object?>)[_httpsDay.fullUrl];
+      expect(File(path.join(retainedRoot.path, published! as String)).existsSync(), isTrue);
+      expect(path.basename(published as String), path.basename(newer.path));
+    },
+  );
+
+  test('a save cannot evict a wall while the publish saves its path', () async {
+    final OfflineAssetStore offline = OfflineAssetStore(
+      directory: Directory(path.join(root.path, 'prism', 'offline', 'assets')),
+      maxRetainedAssets: 2,
+    );
+    OfflineAssetStore.testOverride = offline;
+    File image(String name) =>
+        File(path.join(root.path, name))..writeAsBytesSync(<int>[0xff, 0xd8, 0xff, ...utf8.encode(name)]);
+    final File day = await offline.retain(_httpsDay.fullUrl, file: image('day'));
+    final File night = await offline.retain(_httpsNight.fullUrl, file: image('night'));
+    final _HeldPathStore held = _HeldPathStore();
+    SharedPreferencesStorePlatform.instance = held;
+    SharedPreferences.resetStatic();
+
+    final Future<void> publishing = repository.publish(DayNightPair(day: _httpsDay, night: _httpsNight));
+    await held.reached.future;
+    final Future<void> refused = expectLater(
+      offline.retain('other', file: image('other')),
+      throwsA(isA<OfflineAssetStoreLimitException>()),
+    );
+    // Real file work, so give the save time to evict a wall if nothing holds it off.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    held.release.complete();
+    await publishing;
+    await refused;
+
+    expect(day.existsSync(), isTrue);
+    expect(night.existsSync(), isTrue);
   });
 
   test('a slower earlier publish cannot replace a later enabled edit', () async {

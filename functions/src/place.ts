@@ -320,7 +320,7 @@ export async function renderCanvas(pixels: string, scale: number): Promise<Buffe
   }
   return sharp(raw, {raw: {width: PLACE_WIDTH, height: PLACE_HEIGHT, channels: 3}})
     .resize(PLACE_WIDTH * scale, PLACE_HEIGHT * scale, {kernel: "nearest"})
-    .png()
+    .png({palette: true, colours: PLACE_PALETTE.length, compressionLevel: 9})
     .toBuffer();
 }
 

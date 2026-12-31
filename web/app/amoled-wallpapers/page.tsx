@@ -3,7 +3,7 @@ import { AppStoreLink, PlayStoreLink } from "@/components/download/play-store-li
 import { Footer } from "@/components/sections/footer";
 import { Header } from "@/components/sections/header";
 import { TopicLinks } from "@/components/seo/topic-links";
-import { ORIGINAL_SIZE, PREVIEW_SIZE, STUDIO_CREDIT, amoledWalls, previewPath } from "@/lib/amoled-walls";
+import { ORIGINAL_SIZE, PREVIEW_SIZE, PREVIEW_SIZES, STUDIO_CREDIT, amoledWalls, previewPath } from "@/lib/amoled-walls";
 import { seoMetadata } from "@/lib/seo-pages";
 import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/site-config";
 
@@ -50,6 +50,7 @@ export default function AmoledWallpapersPage() {
                   <figure className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start gap-4 sm:block">
                     <img
                       src={previewPath(wall.id)}
+                      sizes={PREVIEW_SIZES}
                       width={PREVIEW_SIZE.width}
                       height={PREVIEW_SIZE.height}
                       alt={`${wall.title}, AMOLED wallpaper by ${STUDIO_CREDIT.name}`}
