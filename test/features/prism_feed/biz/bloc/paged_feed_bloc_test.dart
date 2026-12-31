@@ -67,6 +67,16 @@ class _ScriptedFeedBloc extends PagedFeedBloc {
   }
 }
 
+/// The saved page arrives when [saved] completes.
+class _SavedPageBloc extends _ScriptedFeedBloc {
+  _SavedPageBloc(super.pages, {super.pendingLoads});
+
+  final Completer<PersonalizedFeedPage?> saved = Completer<PersonalizedFeedPage?>();
+
+  @override
+  Future<PersonalizedFeedPage?> readCachedPage() => saved.future;
+}
+
 PersonalizedFeedPage _mixedPage(List<String> ids, {bool hasMore = true}) => PersonalizedFeedPage(
   items: ids
       .map(
@@ -92,6 +102,24 @@ void main() {
     AnalyticsRuntime.instance = analytics;
   });
   tearDown(AnalyticsRuntime.reset);
+
+  test('a saved page that arrives after a refresh does not replace the refreshed page', () async {
+    final bloc = _SavedPageBloc(<int, PersonalizedFeedPage>{
+      1: _mixedPage(<String>['new'], hasMore: false),
+    });
+    addTearDown(bloc.close);
+
+    bloc.add(const PagedFeedEvent.started());
+    await pumpEventQueue();
+    bloc.add(const PagedFeedEvent.refreshRequested());
+    await pumpEventQueue();
+    expect(bloc.state.items.single.id, 'new');
+    bloc.saved.complete(_mixedPage(<String>['old']));
+    await pumpEventQueue();
+
+    expect(bloc.state.items.single.id, 'new');
+    expect(bloc.requested, <int>[1]);
+  });
 
   group('LatestFeedBloc', () {
     late _MockPrismRepository repository;
@@ -197,11 +225,12 @@ void main() {
     });
 
     test('a failed refresh keeps the items on screen', () async {
-      int calls = 0;
-      when(() => repository.fetchFeed(refresh: true)).thenAnswer(
-        (_) async =>
-            ++calls == 1 ? Result.success(<PrismWallpaper>[_wall('a')]) : Result.error(const NetworkFailure('offline')),
-      );
+      when(
+        () => repository.fetchFeed(refresh: true),
+      ).thenAnswer((_) async => Result.success(<PrismWallpaper>[_wall('a')]));
+      when(
+        () => repository.fetchFeed(refresh: true, allowSavedFallback: false),
+      ).thenAnswer((_) async => Result.error(const NetworkFailure('offline')));
       when(() => repository.hasMore).thenReturn(true);
       final bloc = LatestFeedBloc(repository);
       addTearDown(bloc.close);
@@ -282,6 +311,30 @@ void main() {
       getIt.registerSingleton<SettingsLocalDataSource>(settings);
     });
     tearDown(() => getIt.unregister<SettingsLocalDataSource>());
+
+    for (final bool fails in <bool>[false, true]) {
+      test('short saved page paints first and continues even without scrolling (failure: $fails)', () async {
+        final next = Completer<Result<PersonalizedFeedPage>>();
+        final bloc = _SavedPageBloc(
+          <int, PersonalizedFeedPage>{},
+          pendingLoads: <int, Completer<Result<PersonalizedFeedPage>>>{2: next},
+        );
+        addTearDown(bloc.close);
+        bloc.saved.complete(_page(<String>['saved'], hasMore: true));
+
+        bloc.add(const PagedFeedEvent.started());
+        await _settle();
+        expect(bloc.state.items.map((item) => item.id), <String>['saved']);
+        expect(bloc.requested, <int>[2], reason: 'startup should continue without reloading page one');
+        next.complete(fails ? Result.error(const NetworkFailure('offline')) : Result.success(_page(<String>['next'])));
+        await _settle();
+
+        expect(bloc.state.items.map((item) => item.id), <String>['saved', if (!fails) 'next']);
+        expect(bloc.state.page, fails ? 1 : 2);
+        expect(bloc.state.hasMore, fails);
+        expect(bloc.state.actionStatus, fails ? ActionStatus.failure : ActionStatus.success);
+      });
+    }
 
     test('a prefiltered empty page still loads the next page to fill the feed', () async {
       final repository = _MockPersonalizedRepository();

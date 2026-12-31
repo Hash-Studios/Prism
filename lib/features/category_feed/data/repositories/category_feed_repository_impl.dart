@@ -45,9 +45,14 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
   final WallhavenWallpaperRepository _wallhavenRepository;
   final PexelsWallpaperRepository _pexelsRepository;
   final Map<String, int> _generations = <String, int>{};
+  final Map<String, int> _savedPageRevisions = <String, int>{};
+
+  /// Background page one reads of a provider. They share the provider's page cursor with load-more.
+  final Map<String, Future<void>> _pendingRevalidations = <String, Future<void>>{};
   final Map<String, Future<Result<CategoryFeedPage>>> _inFlightFeeds = <String, Future<Result<CategoryFeedPage>>>{};
 
   static const int _feedTtlHours = 6;
+  static const String _firstPageAtField = 'firstPageAtUtc';
   static const int _maxCachedItems = 240;
   static const Duration freshCacheWindow = Duration(minutes: 20);
   static const Duration _prismFirstTimeout = Duration(seconds: 10);
@@ -112,9 +117,17 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     final mode = refresh ? 'r' : 'm';
     final String scope = _scopeFor(category);
     if (preferCache && refresh) {
-      final CategoryFeedPage? fresh = await _readCached(category, maxAge: freshCacheWindow);
-      if (fresh != null && fresh.items.isNotEmpty) {
-        return Result.success(fresh);
+      final cached = await _readCachedWithFreshness(category, freshMaxAge: freshCacheWindow);
+      if (cached != null && cached.page.items.isNotEmpty) {
+        if (!cached.isFresh) {
+          final int swrGeneration = (_generations[scope] ?? 0) + 1;
+          _generations[scope] = swrGeneration;
+          unawaited(_revalidateCategoryInBackground(category, scope: scope, generation: swrGeneration));
+          return Result.success(
+            CategoryFeedPage(items: cached.page.items, hasMore: cached.page.hasMore, fromCache: true, isStale: true),
+          );
+        }
+        return Result.success(cached.page);
       }
     }
     final UserBlockRepository? blockRepository = getIt.isRegistered<UserBlockRepository>()
@@ -124,6 +137,11 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     final int generation = refresh ? (_generations[scope] ?? 0) + 1 : (_generations[scope] ?? 0);
     _generations[scope] = generation;
     bool isCurrent() => _generations[scope] == generation;
+    if (!refresh) {
+      await _pendingRevalidations[scope];
+      // A refresh during the wait owns the provider cursor now.
+      if (!isCurrent()) return Result.error(const UnknownFailure('Category request was invalidated'));
+    }
 
     try {
       final Future<List<FeedItemEntity>> prismFirst = refresh
@@ -207,6 +225,61 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
         },
       );
       return Result.error(ServerFailure('Failed to fetch category feed: $error'));
+    }
+  }
+
+  Future<void> _revalidateCategoryInBackground(
+    CategoryEntity category, {
+    required String scope,
+    required int generation,
+  }) async {
+    bool isCurrent() => _generations[scope] == generation;
+    final int savedPageRevision = _savedPageRevisions[scope] ?? 0;
+    final UserBlockRepository? blockRepository = getIt.isRegistered<UserBlockRepository>()
+        ? getIt<UserBlockRepository>()
+        : null;
+    final BlockedCreators? blocksAtStart = blockRepository?.blockedCreators;
+    try {
+      final Future<List<FeedItemEntity>> prismFirst = _fetchPrismFirst(
+        category,
+      ).timeout(_prismFirstTimeout, onTimeout: () => const <FeedItemEntity>[]);
+      final Future<Result<CategoryFeedPage>> request = _fetchFromSource(
+        category,
+        refresh: true,
+        preferCache: false,
+        isCurrent: isCurrent,
+      );
+      final Future<void> pending = request.then<void>((_) {}, onError: (Object _) {});
+      _pendingRevalidations[scope] = pending;
+      final Result<CategoryFeedPage> fetched;
+      try {
+        fetched = await request;
+      } finally {
+        if (identical(_pendingRevalidations[scope], pending)) _pendingRevalidations.remove(scope)?.ignore();
+      }
+      if (!isCurrent()) return;
+      final CategoryFeedPage? providerPage = fetched.data;
+      if (providerPage == null || providerPage.isStale) return;
+      final CategoryFeedPage page = CategoryFeedPage(
+        items: AnimeContentFilter.filterFeedItems(
+          _prependPrism(
+            AiContentFilter.filterFeedItems(await prismFirst, showAi: AiContentFilter.showsAi(_settingsLocal)),
+            AiContentFilter.filterFeedItems(providerPage.items, showAi: AiContentFilter.showsAi(_settingsLocal)),
+          ),
+          showAnime: AnimeContentFilter.showsAnime(_settingsLocal),
+        ),
+        hasMore: providerPage.hasMore,
+        fromCache: providerPage.fromCache,
+        isStale: providerPage.isStale,
+      );
+      if (!isCurrent()) return;
+      // Do not replace a snapshot that load-more has extended while Prism-first was pending.
+      if ((_savedPageRevisions[scope] ?? 0) == savedPageRevision && _canWriteCache(blockRepository, blocksAtStart)) {
+        await _writeCache(category, page, append: false, isCurrent: isCurrent);
+      }
+      if (isCurrent()) _remember(page.items);
+    } catch (_) {
+      // Background SWR failure keeps the cached category snapshot intact.
     }
   }
 
@@ -380,9 +453,12 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     required bool Function() isCurrent,
   }) async {
     List<FeedItemEntity> items = page.items;
+    DateTime? firstPageAt;
     if (append) {
-      final CategoryFeedPage? previous = await _readCached(category);
-      if (previous != null) {
+      final previousCache = await _readCachedWithFreshness(category);
+      final CategoryFeedPage? previous = previousCache?.page;
+      if (previousCache != null && previous != null) {
+        firstPageAt = previousCache.firstPageAt;
         final Map<String, FeedItemEntity> merged = <String, FeedItemEntity>{
           for (final FeedItemEntity item in previous.items) item.canonicalKey: item,
           for (final FeedItemEntity item in page.items) item.canonicalKey: item,
@@ -395,12 +471,20 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
       items,
       hasMore: page.hasMore,
       ttlHours: _feedTtlHours,
+      firstPageAt: firstPageAt,
     );
+    final String scope = _scopeFor(category);
+    if (append) _savedPageRevisions[scope] = (_savedPageRevisions[scope] ?? 0) + 1;
     return _feedCacheLocal.write(
       source: 'category',
-      scope: _scopeFor(category),
+      scope: scope,
       ttlHours: _feedTtlHours,
-      payload: <String, Object?>{'items': encodedItems, 'hasMore': page.hasMore},
+      payload: <String, Object?>{
+        'items': encodedItems,
+        'hasMore': page.hasMore,
+        // A next page does not make the first page newer.
+        if (firstPageAt != null) _firstPageAtField: firstPageAt.toIso8601String(),
+      },
     );
   }
 
@@ -413,6 +497,7 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     int maxItems = _maxCachedItems,
     int maxSnapshotBytes = FeedCacheLocalDataSource.maxSnapshotBytes,
     DateTime? nowUtc,
+    DateTime? firstPageAt,
   }) {
     if (items.isEmpty) return const <Map<String, Object?>>[];
     final int capStart = items.length > maxItems ? items.length - maxItems : 0;
@@ -421,7 +506,11 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
           jsonEncode(<String, Object?>{
             'cachedAtUtc': (nowUtc ?? DateTime.now().toUtc()).toIso8601String(),
             'ttlHours': ttlHours,
-            'payload': <String, Object?>{'items': const <Object?>[], 'hasMore': hasMore},
+            'payload': <String, Object?>{
+              'items': const <Object?>[],
+              'hasMore': hasMore,
+              if (firstPageAt != null) _firstPageAtField: firstPageAt.toIso8601String(),
+            },
           }),
         )
         .length;
@@ -477,14 +566,23 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
   }
 
   Future<CategoryFeedPage?> _readCached(CategoryEntity category, {Duration? maxAge}) async {
+    final result = await _readCachedWithFreshness(category, freshMaxAge: maxAge);
+    if (result == null) return null;
+    if (maxAge != null && !result.isFresh) return null;
+    return result.page;
+  }
+
+  Future<({CategoryFeedPage page, bool isFresh, DateTime firstPageAt})?> _readCachedWithFreshness(
+    CategoryEntity category, {
+    Duration? freshMaxAge,
+  }) async {
     final snapshot = await _feedCacheLocal.read(source: 'category', scope: _scopeFor(category));
     if (snapshot == null) return null;
-    if (maxAge != null) {
-      if (snapshot.isStale || DateTime.now().toUtc().difference(snapshot.cachedAtUtc) > maxAge) {
-        return null;
-      }
-    }
     final payload = toJsonMap(snapshot.payload);
+    final DateTime firstPageAt =
+        DateTime.tryParse(payload[_firstPageAtField]?.toString() ?? '')?.toUtc() ?? snapshot.cachedAtUtc;
+    final bool isFresh =
+        !snapshot.isStale && (freshMaxAge == null || DateTime.now().toUtc().difference(firstPageAt) <= freshMaxAge);
     final bool showAnime = AnimeContentFilter.showsAnime(_settingsLocal);
     final bool showAi = AiContentFilter.showsAi(_settingsLocal);
     // A cache written while anime or AI was on may hold those Prism walls.
@@ -500,22 +598,30 @@ class CategoryFeedRepositoryImpl implements CategoryFeedRepository {
     }
 
     if (!getIt.isRegistered<UserBlockRepository>()) {
-      return CategoryFeedPage(
-        items: items,
-        hasMore: payload['hasMore'] == true,
-        fromCache: true,
-        isStale: snapshot.isStale,
+      return (
+        page: CategoryFeedPage(
+          items: items,
+          hasMore: payload['hasMore'] == true,
+          fromCache: true,
+          isStale: snapshot.isStale,
+        ),
+        isFresh: isFresh,
+        firstPageAt: firstPageAt,
       );
     }
     final blocked = await getIt<UserBlockRepository>().loadBlockedCreators();
     final visibleItems = items.where((item) => !BlockedCreatorsFilter.hidesFeedItem(item, blocked)).toList();
     return visibleItems.isEmpty
         ? null
-        : CategoryFeedPage(
-            items: visibleItems,
-            hasMore: payload['hasMore'] == true,
-            fromCache: true,
-            isStale: snapshot.isStale,
+        : (
+            page: CategoryFeedPage(
+              items: visibleItems,
+              hasMore: payload['hasMore'] == true,
+              fromCache: true,
+              isStale: snapshot.isStale,
+            ),
+            isFresh: isFresh,
+            firstPageAt: firstPageAt,
           );
   }
 

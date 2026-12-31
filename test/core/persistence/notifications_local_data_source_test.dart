@@ -7,6 +7,13 @@ import 'package:Prism/core/persistence/data_sources/notifications_local_data_sou
 import 'package:Prism/features/in_app_notifications/domain/entities/in_app_notification_entity.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// The size of the stored JSON. The store gzips large records on disk, and the notification bound counts the JSON.
+Future<int> _encodedLength(File record) async {
+  final List<int> bytes = await record.readAsBytes();
+  final bool isGzip = bytes.length >= 2 && bytes[0] == 0x1f && bytes[1] == 0x8b;
+  return isGzip ? gzip.decode(bytes).length : bytes.length;
+}
+
 void main() {
   late Directory directory;
 
@@ -416,7 +423,7 @@ void main() {
 
     final List<InAppNotificationEntity> retained = await local.readAll();
     final File recordFile = (await storeDirectory.list().toList()).whereType<File>().single;
-    final int encodedBytes = await recordFile.length();
+    final int encodedBytes = await _encodedLength(recordFile);
     expect(encodedBytes, lessThanOrEqualTo(900 * 1024));
     expect(encodedBytes, greaterThan(850 * 1024));
     expect(retained.map((item) => item.id), <String>['unicode-3', 'unicode-2', 'unicode-1', 'unicode-0']);
@@ -434,7 +441,7 @@ void main() {
     Future<int> writeBodyAndMeasure() async {
       await local.writeAll(<InAppNotificationEntity>[notification('near-cap', createdAt, body: body)]);
       final File recordFile = (await storeDirectory.list().toList()).whereType<File>().single;
-      return recordFile.length();
+      return _encodedLength(recordFile);
     }
 
     var encodedBytes = await writeBodyAndMeasure();
@@ -447,7 +454,7 @@ void main() {
     await local.setLastFetchAtUtc(fetchedAt);
 
     final File writtenRecord = (await storeDirectory.list().toList()).whereType<File>().single;
-    expect(await writtenRecord.length(), lessThanOrEqualTo(byteCap));
+    expect(await _encodedLength(writtenRecord), lessThanOrEqualTo(byteCap));
     expect(await local.lastFetchAtUtc(), fetchedAt);
   });
 

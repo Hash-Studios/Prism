@@ -9,6 +9,7 @@ import 'package:Prism/core/persistence/data_sources/settings_local_data_source.d
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
+import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -173,6 +174,11 @@ abstract final class StarterFollows {
           followed.remove(creator);
           await _rollbackCreator(settings, uid, followed, generation: generation);
           rethrow;
+        } finally {
+          // A follow whose reply was lost can have landed too.
+          if (getIt.isRegistered<PersonalizedFeedRepository>()) {
+            unawaited(getIt<PersonalizedFeedRepository>().invalidateFollowingCache(userId: uid));
+          }
         }
         if (!isActive()) return;
         unawaited(

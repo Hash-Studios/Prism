@@ -54,19 +54,23 @@ class _RawQueryDoc {
 }
 
 class _QueryCacheEntry {
-  const _QueryCacheEntry(this.collection, this.docs, this.cachedAt);
+  const _QueryCacheEntry(this.spec, this.docs, this.cachedAt);
 
-  final String collection;
+  final FirestoreQuerySpec spec;
   final List<_RawQueryDoc> docs;
   final DateTime cachedAt;
+
+  String get collection => spec.collection;
 }
 
 class _InflightQuery {
-  _InflightQuery(this.collection, this.future);
+  _InflightQuery(this.spec, this.future);
 
-  final String collection;
+  final FirestoreQuerySpec spec;
   final Future<_QueryCacheEntry> future;
   bool invalidated = false;
+
+  String get collection => spec.collection;
 }
 
 class _DocCacheEntry {
@@ -88,19 +92,23 @@ class _InflightDoc {
 }
 
 class _CountCacheEntry {
-  const _CountCacheEntry(this.collection, this.count, this.cachedAt);
+  const _CountCacheEntry(this.spec, this.count, this.cachedAt);
 
-  final String collection;
+  final FirestoreQuerySpec spec;
   final int count;
   final DateTime cachedAt;
+
+  String get collection => spec.collection;
 }
 
 class _InflightCount {
-  _InflightCount(this.collection, this.future);
+  _InflightCount(this.spec, this.future);
 
-  final String collection;
+  final FirestoreQuerySpec spec;
   final Future<_CountCacheEntry> future;
   bool invalidated = false;
+
+  String get collection => spec.collection;
 }
 
 class _FirestoreTransactionBridge implements FirestoreTransaction {
@@ -243,6 +251,12 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
 
   int _cacheGenerationFor(String collection) => _globalCacheGeneration + (_collectionCacheGenerations[collection] ?? 0);
 
+  // Untokened reads cannot participate in selective write invalidation.
+  final Map<String, int> _collectionWriteGenerations = <String, int>{};
+
+  int _untrackedReadGenerationFor(String collection) =>
+      _cacheGenerationFor(collection) + (_collectionWriteGenerations[collection] ?? 0);
+
   void _bumpCollectionGeneration(String collection) {
     _collectionCacheGenerations[collection] = (_collectionCacheGenerations[collection] ?? 0) + 1;
   }
@@ -299,20 +313,143 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     _cursorDocCache.removeWhere((key, _) => key.startsWith(prefix));
   }
 
-  void _invalidateAfterWrite({required String collection, String? docId}) {
+  static String _rootField(String field) {
+    final int dot = field.indexOf('.');
+    return dot == -1 ? field : field.substring(0, dot);
+  }
+
+  static bool _specExcludesDocId(FirestoreQuerySpec spec, String docId) {
+    for (final FirestoreFilter filter in spec.filters) {
+      if (filter.field != firestoreDocumentIdField) continue;
+      if (filter.op == FirestoreFilterOp.isEqualTo && filter.value is String && filter.value != docId) {
+        return true;
+      }
+      if (filter.op == FirestoreFilterOp.whereIn && filter.value is List) {
+        final List<Object?> values = filter.value! as List<Object?>;
+        if (values.every((v) => v is String) && !values.contains(docId)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  static bool _fieldsOverlapSpec(FirestoreQuerySpec spec, Set<String> updatedFields, {required bool includeOrderBy}) {
+    final Set<String> updatedRoots = <String>{for (final String f in updatedFields) _rootField(f)};
+    bool matchesField(String specField) {
+      if (specField == firestoreDocumentIdField) return false;
+      if (updatedFields.contains(specField)) return true;
+      final String root = _rootField(specField);
+      return updatedRoots.contains(root);
+    }
+
+    for (final FirestoreFilter filter in spec.filters) {
+      if (matchesField(filter.field)) return true;
+    }
+    if (includeOrderBy) {
+      for (final FirestoreOrderBy order in spec.orderBy) {
+        if (matchesField(order.field)) return true;
+      }
+    }
+    return false;
+  }
+
+  bool _shouldInvalidateQueryEntry(
+    _QueryCacheEntry entry, {
+    required String collection,
+    String? docId,
+    Set<String>? updatedFields,
+    bool isUpdateOnly = false,
+  }) {
+    if (entry.collection != collection) return false;
+    if (docId == null || docId.isEmpty) return true;
+    if (_specExcludesDocId(entry.spec, docId)) return false;
+    if (!isUpdateOnly || updatedFields == null) return true;
+    if (entry.spec.filters.isEmpty) return true;
+    if (entry.docs.any((doc) => doc.id == docId)) return true;
+    return _fieldsOverlapSpec(entry.spec, updatedFields, includeOrderBy: true);
+  }
+
+  bool _shouldInvalidateInflightQuery(
+    FirestoreQuerySpec spec, {
+    required String collection,
+    String? docId,
+    Set<String>? updatedFields,
+    bool isUpdateOnly = false,
+  }) {
+    if (spec.collection != collection) return false;
+    if (docId == null || docId.isEmpty) return true;
+    if (_specExcludesDocId(spec, docId)) return false;
+    if (!isUpdateOnly || updatedFields == null) return true;
+    if (spec.filters.isEmpty) return true;
+    return _fieldsOverlapSpec(spec, updatedFields, includeOrderBy: true);
+  }
+
+  bool _shouldInvalidateCountSpec(
+    FirestoreQuerySpec spec, {
+    required String collection,
+    String? docId,
+    Set<String>? updatedFields,
+    bool isUpdateOnly = false,
+  }) {
+    if (spec.collection != collection) return false;
+    if (docId == null || docId.isEmpty) return true;
+    if (_specExcludesDocId(spec, docId)) return false;
+    if (!isUpdateOnly || updatedFields == null) return true;
+    return _fieldsOverlapSpec(spec, updatedFields, includeOrderBy: false);
+  }
+
+  void _invalidateAfterWrite({
+    required String collection,
+    String? docId,
+    Set<String>? updatedFields,
+    bool isUpdateOnly = false,
+  }) {
     if (collection.isEmpty) return;
-    _bumpCollectionGeneration(collection);
-    _queryCache.removeWhere((_, entry) => entry.collection == collection);
+    if (docId == null || docId.isEmpty) {
+      _bumpCollectionGeneration(collection);
+    } else {
+      _collectionWriteGenerations.update(collection, (generation) => generation + 1, ifAbsent: () => 1);
+    }
+    _queryCache.removeWhere(
+      (_, entry) => _shouldInvalidateQueryEntry(
+        entry,
+        collection: collection,
+        docId: docId,
+        updatedFields: updatedFields,
+        isUpdateOnly: isUpdateOnly,
+      ),
+    );
     _inflightQueries.removeWhere((_, inflight) {
-      if (inflight.collection == collection) {
+      if (_shouldInvalidateInflightQuery(
+        inflight.spec,
+        collection: collection,
+        docId: docId,
+        updatedFields: updatedFields,
+        isUpdateOnly: isUpdateOnly,
+      )) {
         inflight.invalidated = true;
         return true;
       }
       return false;
     });
-    _countCache.removeWhere((_, entry) => entry.collection == collection);
+    _countCache.removeWhere(
+      (_, entry) => _shouldInvalidateCountSpec(
+        entry.spec,
+        collection: collection,
+        docId: docId,
+        updatedFields: updatedFields,
+        isUpdateOnly: isUpdateOnly,
+      ),
+    );
     _inflightCounts.removeWhere((_, inflight) {
-      if (inflight.collection == collection) {
+      if (_shouldInvalidateCountSpec(
+        inflight.spec,
+        collection: collection,
+        docId: docId,
+        updatedFields: updatedFields,
+        isUpdateOnly: isUpdateOnly,
+      )) {
         inflight.invalidated = true;
         return true;
       }
@@ -619,7 +756,10 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
   }
 
   Future<_QueryCacheEntry> _executeNetworkQuery(FirestoreQuerySpec spec, {required bool Function() isValid}) {
-    final int cacheGeneration = _cacheGenerationFor(spec.collection);
+    final bool serverOnly = spec.cachePolicy == FirestoreCachePolicy.serverOnly;
+    int generation() =>
+        serverOnly ? _untrackedReadGenerationFor(spec.collection) : _cacheGenerationFor(spec.collection);
+    final int cacheGeneration = generation();
     return _tracked<_QueryCacheEntry>(
       sourceTag: spec.sourceTag,
       operation: FirestoreOperation.queryGet,
@@ -631,19 +771,17 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       body: () async {
         Query<Map<String, dynamic>> query = _applySpec(spec);
         query = await _applyCursorIfRequired(query, spec);
-        final QuerySnapshot<Map<String, dynamic>> result = spec.cachePolicy == FirestoreCachePolicy.serverOnly
-            ? await query.get(const GetOptions(source: Source.server))
-            : await query.get();
-        final bool stillValid = isValid() && cacheGeneration == _cacheGenerationFor(spec.collection);
+        final result = serverOnly ? await query.get(const GetOptions(source: Source.server)) : await query.get();
+        final bool stillValid = isValid() && cacheGeneration == generation();
         for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in result.docs) {
           if (stillValid) _cacheCursorDoc(doc, spec.collection);
         }
         final _QueryCacheEntry cached = _QueryCacheEntry(
-          spec.collection,
+          spec,
           result.docs.map((doc) => _RawQueryDoc(doc.id, Map<String, dynamic>.from(doc.data()))).toList(growable: false),
           _now(),
         );
-        if (spec.cachePolicy != FirestoreCachePolicy.serverOnly && stillValid) {
+        if (!serverOnly && stillValid) {
           _saveQueryCache(_queryKey(spec), cached);
         }
         return cached;
@@ -657,7 +795,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       return;
     }
     late final _InflightQuery token;
-    token = _InflightQuery(spec.collection, _executeNetworkQuery(spec, isValid: () => !token.invalidated));
+    token = _InflightQuery(spec, _executeNetworkQuery(spec, isValid: () => !token.invalidated));
     _inflightQueries[key] = token;
     unawaited(
       token.future
@@ -672,9 +810,9 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
 
   /// Reads the SDK disk cache. Returns null when the cache has no usable answer (miss, error, or a cursor doc that is
   /// not cached), so the caller falls back to the network.
-  Future<_QueryCacheEntry?> _readDiskCache(FirestoreQuerySpec spec) async {
+  Future<_QueryCacheEntry?> _readDiskCache(FirestoreQuerySpec spec, {bool allowPartial = false}) async {
+    final int cacheGeneration = _untrackedReadGenerationFor(spec.collection);
     if (!await _ensureReady()) return null;
-    final int cacheGeneration = _cacheGenerationFor(spec.collection);
     final Stopwatch sw = Stopwatch()..start();
     try {
       Query<Map<String, dynamic>> query = _applySpec(spec);
@@ -693,11 +831,12 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       }
       final QuerySnapshot<Map<String, dynamic>> result = await query.get(const GetOptions(source: Source.cache));
       final int? limit = spec.limit;
-      // A partial disk page may be a truncated cache, not the end of the data; let the server answer it.
-      if (result.docs.isEmpty || (limit != null && result.docs.length < limit)) {
+      final bool acceptPartial = allowPartial || spec.allowPartialDiskPage;
+      // A partial disk page may be a truncated cache, not the end of the data; let the server answer unless allowed.
+      if (result.docs.isEmpty || (!acceptPartial && limit != null && result.docs.length < limit)) {
         return null;
       }
-      if (cacheGeneration == _cacheGenerationFor(spec.collection)) {
+      if (cacheGeneration == _untrackedReadGenerationFor(spec.collection)) {
         for (final QueryDocumentSnapshot<Map<String, dynamic>> doc in result.docs) {
           _cacheCursorDoc(doc, spec.collection);
         }
@@ -719,7 +858,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         ),
       );
       return _QueryCacheEntry(
-        spec.collection,
+        spec,
         result.docs.map((doc) => _RawQueryDoc(doc.id, Map<String, dynamic>.from(doc.data()))).toList(growable: false),
         _now(),
       );
@@ -750,7 +889,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       }
     }
     if (spec.cachePolicy == FirestoreCachePolicy.diskFirst) {
-      final int diskGeneration = _cacheGenerationFor(spec.collection);
+      final int diskGeneration = _untrackedReadGenerationFor(spec.collection);
       final _QueryCacheEntry? fromDisk = await _readDiskCache(spec);
       final _QueryCacheEntry? refreshed = _queryCache[key];
       if (refreshed != null && _isCacheFresh(refreshed, spec)) {
@@ -758,8 +897,11 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         return _mapCachedDocs(refreshed, map);
       }
       if (fromDisk != null) {
-        if (diskGeneration == _cacheGenerationFor(spec.collection)) {
-          _saveQueryCache(key, fromDisk);
+        if (diskGeneration == _untrackedReadGenerationFor(spec.collection)) {
+          final int? limit = spec.limit;
+          if (limit == null || fromDisk.docs.length >= limit) {
+            _saveQueryCache(key, fromDisk);
+          }
           _refreshInBackground(spec);
         }
         return _mapCachedDocs(fromDisk, map);
@@ -767,21 +909,34 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     }
     // A plain networkOnly read must not join an in-flight memoryFirst/SWR read that may predate its call.
     final _InflightQuery? inflight = _canUseCache(spec) ? _inflightQueries[key] : null;
-    if (inflight != null) {
-      final _QueryCacheEntry shared = await inflight.future;
-      return _mapCachedDocs(shared, map);
-    }
     late final _InflightQuery token;
-    token = _InflightQuery(spec.collection, _executeNetworkQuery(spec, isValid: () => !token.invalidated));
-    _inflightQueries[key] = token;
+    if (inflight == null) {
+      // A displaced read leaves the map, so a write can no longer reach it. It must not fill the cache.
+      _inflightQueries[key]?.invalidated = true;
+      token = _InflightQuery(spec, _executeNetworkQuery(spec, isValid: () => !token.invalidated));
+      _inflightQueries[key] = token;
+    } else {
+      token = inflight;
+    }
+    final _QueryCacheEntry resolved;
     try {
-      final _QueryCacheEntry resolved = await token.future;
-      return _mapCachedDocs(resolved, map);
+      resolved = await token.future;
+    } on FirestoreError catch (error) {
+      if (_isTransientFirestoreError(error) &&
+          (spec.cachePolicy == FirestoreCachePolicy.diskFirst ||
+              spec.cachePolicy == FirestoreCachePolicy.staleWhileRevalidate)) {
+        final _QueryCacheEntry? fallback = await _readDiskCache(spec, allowPartial: true);
+        if (fallback != null) {
+          return _mapCachedDocs(fallback, map);
+        }
+      }
+      rethrow;
     } finally {
-      if (identical(_inflightQueries[key], token)) {
+      if (inflight == null && identical(_inflightQueries[key], token)) {
         _inflightQueries.remove(key);
       }
     }
+    return _mapCachedDocs(resolved, map);
   }
 
   Future<_CountCacheEntry> _executeCountQuery(FirestoreQuerySpec spec, {required bool Function() isValid}) {
@@ -798,7 +953,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         Query<Map<String, dynamic>> query = _applySpec(spec);
         query = await _applyCursorIfRequired(query, spec);
         final AggregateQuerySnapshot snapshot = await query.count().get();
-        final _CountCacheEntry entry = _CountCacheEntry(spec.collection, snapshot.count ?? 0, _now());
+        final _CountCacheEntry entry = _CountCacheEntry(spec, snapshot.count ?? 0, _now());
         final bool stillValid = isValid() && cacheGeneration == _cacheGenerationFor(spec.collection);
         if (spec.cachePolicy != FirestoreCachePolicy.serverOnly && stillValid) {
           _saveCountCache(_queryKey(spec), entry);
@@ -814,7 +969,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       return;
     }
     late final _InflightCount token;
-    token = _InflightCount(spec.collection, _executeCountQuery(spec, isValid: () => !token.invalidated));
+    token = _InflightCount(spec, _executeCountQuery(spec, isValid: () => !token.invalidated));
     _inflightCounts[key] = token;
     unawaited(
       token.future
@@ -852,8 +1007,9 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     if (inflight != null) {
       return (await inflight.future).count;
     }
+    _inflightCounts[key]?.invalidated = true;
     late final _InflightCount token;
-    token = _InflightCount(spec.collection, _executeCountQuery(spec, isValid: () => !token.invalidated));
+    token = _InflightCount(spec, _executeCountQuery(spec, isValid: () => !token.invalidated));
     _inflightCounts[key] = token;
     try {
       return (await token.future).count;
@@ -872,7 +1028,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     required bool forceServer,
     required bool Function() isValid,
   }) async {
-    final int cacheGeneration = _cacheGenerationFor(collection);
+    int generation() => forceServer ? _untrackedReadGenerationFor(collection) : _cacheGenerationFor(collection);
+    final int cacheGeneration = generation();
     final String key = _docCacheKey(collection, id);
     if (preferCacheFirst && !forceServer && await _ensureReady()) {
       try {
@@ -926,7 +1083,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       data: rawData == null ? null : Map<String, dynamic>.from(rawData),
       cachedAt: _now(),
     );
-    if (isValid() && cacheGeneration == _cacheGenerationFor(collection)) {
+    if (isValid() && cacheGeneration == generation()) {
       _saveDocCache(key, entry);
     }
     return entry;
@@ -1063,6 +1220,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
 
   @override
   Future<void> updateDoc(String collection, String id, Map<String, dynamic> data, {required String sourceTag}) {
+    final Set<String> updatedFields = data.keys.toSet();
     return _tracked<void>(
       sourceTag: sourceTag,
       operation: FirestoreOperation.update,
@@ -1071,9 +1229,9 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       docId: id,
       body: () async {
         // Also invalidate before awaiting: offline writes may not resolve until reconnect.
-        _invalidateAfterWrite(collection: collection, docId: id);
+        _invalidateAfterWrite(collection: collection, docId: id, updatedFields: updatedFields, isUpdateOnly: true);
         await _firestore.collection(collection).doc(id).update(data);
-        _invalidateAfterWrite(collection: collection, docId: id);
+        _invalidateAfterWrite(collection: collection, docId: id, updatedFields: updatedFields, isUpdateOnly: true);
       },
     );
   }

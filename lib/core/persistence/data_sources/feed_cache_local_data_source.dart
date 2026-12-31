@@ -54,7 +54,7 @@ class FeedCacheLocalDataSource {
       }
       final DurableJsonRecord? record = await _store.readWithMeta(key);
       if (record != null) {
-        if (record.fileBytes > maxSnapshotBytes && _snapshotBytes(record.value) > maxSnapshotBytes) {
+        if (record.valueBytes > maxSnapshotBytes) {
           return null;
         }
         final FeedSnapshot? snapshot = _decodeTrusted(record.value);
@@ -149,7 +149,7 @@ class FeedCacheLocalDataSource {
     for (final MapEntry<String, DurableJsonRecord> entry in stored.entries) {
       if (!entry.key.startsWith(PersistenceKeys.cacheFeedPrefix)) continue;
       final DurableJsonRecord record = entry.value;
-      if (record.fileBytes > maxSnapshotBytes && _snapshotBytes(record.value) > maxSnapshotBytes) continue;
+      if (record.valueBytes > maxSnapshotBytes) continue;
       final DateTime? cachedAt = _extractCachedAtUtc(record.value);
       if (cachedAt == null) continue;
       _putRecord(entry.key, _FeedCacheRecord(cachedAtUtc: cachedAt, bytes: record.valueBytes));

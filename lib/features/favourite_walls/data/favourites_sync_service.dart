@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/dtos/wall_doc_dto.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -39,6 +41,9 @@ class FavouritesSyncService {
   // stop() cancels it.
   // ignore: cancel_subscriptions
   StreamSubscription<void>? _subscription;
+  // stop() cancels it.
+  // ignore: cancel_subscriptions
+  StreamSubscription<bool>? _connectivitySubscription;
   String? _activeUserId;
   int _session = 0;
   int _publicationRevision = 0;
@@ -103,6 +108,13 @@ class FavouritesSyncService {
               logger.w('Favourites sync stream failed.', tag: 'Favourites', error: error, stackTrace: stackTrace);
             },
           );
+      if (getIt.isRegistered<ConnectivityService>()) {
+        _connectivitySubscription = getIt<ConnectivityService>().onConnectionChange.listen((bool online) {
+          if (online && _isCurrent(uid, session)) {
+            unawaited(_retryPending(uid, session));
+          }
+        });
+      }
     }
     final int session = _session;
     try {
@@ -122,10 +134,13 @@ class FavouritesSyncService {
     _session++;
     final StreamSubscription<void>? subscription = _subscription;
     _subscription = null;
+    final StreamSubscription<bool>? connectivitySub = _connectivitySubscription;
+    _connectivitySubscription = null;
     _activeUserId = null;
     _latest = null;
     _hydrationCache.clear();
     await subscription?.cancel();
+    await connectivitySub?.cancel();
   }
 
   Future<void> _apply(String uid, int session, List<FavouriteWallEntity> items, {required bool isFromCache}) async {
@@ -151,6 +166,13 @@ class FavouritesSyncService {
       canCommitCache: () => _canPublish(uid, session, revision),
     );
     if (!_canPublish(uid, session, revision)) return;
+    if (!isFromCache) {
+      unawaited(
+        _favoritesLocal
+            .persistHydratedWalls(uid, hydrated, basedOn: merged)
+            .catchError((Object e) => logger.w('Persisting hydrated favourites failed: $e', tag: 'Favourites')),
+      );
+    }
     final FavouritesSyncUpdate update = FavouritesSyncUpdate(userId: uid, items: hydrated);
     _latest = update;
     _updates.add(update);

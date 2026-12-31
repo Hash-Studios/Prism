@@ -15,4 +15,11 @@ class FollowingFeedBloc extends PagedFeedBloc {
 
   @override
   Future<Result<PersonalizedFeedPage>> loadPage(int page) => _repository.fetchFollowing(page: page);
+
+  @override
+  Future<Result<PersonalizedFeedPage>> loadFirstPage({required bool forceRefresh, required bool allowSavedFallback}) =>
+      _repository.fetchFollowing(page: 1, forceRefresh: forceRefresh, allowSavedFallback: allowSavedFallback);
+
+  @override
+  Future<PersonalizedFeedPage?> readCachedPage() => _repository.readCachedFollowing();
 }

@@ -69,6 +69,7 @@ class _Firestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     final data = _document(id);
     return data == null ? null : map(data, id);

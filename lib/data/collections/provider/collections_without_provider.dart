@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -13,6 +14,7 @@ import 'package:Prism/features/user_blocks/domain/repositories/user_block_reposi
 
 const int _pageSize = 24;
 const int _collectionsIndexLimit = 100;
+const int _cacheTtlHours = 24;
 const Duration _offlineQueryTimeout = Duration(seconds: 2);
 
 List<Map<String, dynamic>> collections = <Map<String, dynamic>>[];
@@ -24,6 +26,9 @@ int _indexGeneration = 0;
 int _collectionGeneration = 0;
 int? _activeCollectionLoadGeneration;
 bool _hasCollectionSnapshot = false;
+
+/// When the first page of the open collection gets old.
+DateTime? _collectionFreshUntil;
 FeedCacheLocalDataSource? _fallbackCache;
 
 FeedCacheLocalDataSource get _feedCacheLocal => getIt.isRegistered<FeedCacheLocalDataSource>()
@@ -35,16 +40,18 @@ Future<void> getCollections({bool forceRefresh = false}) async {
   final ({List<Map<String, dynamic>> items, bool isFresh})? cached = await _readCollectionIndex();
   if (generation != _indexGeneration) return;
   if (cached != null) collections = cached.items;
+  // Short-circuit BEFORE starting the 100-doc Firestore query when the 24h index snapshot is fresh.
+  if (!forceRefresh && cached != null && cached.isFresh) return;
   final bool hasSnapshot = cached != null || collections.isNotEmpty;
   try {
     final Future<List<Map<String, dynamic>>> request = firestoreClient.query<Map<String, dynamic>>(
-      FirestoreQuerySpec(
+      const FirestoreQuerySpec(
         collection: FirebaseCollections.collections,
         sourceTag: 'collections.getCollections',
-        orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'lastEditTime', descending: true)],
+        orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'lastEditTime', descending: true)],
         limit: _collectionsIndexLimit,
-        cachePolicy: forceRefresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
-        dedupeWindowMs: forceRefresh ? 0 : 30000,
+        // The answer is saved as fresh for 24 hours, so an incomplete SDK disk cache must not give it.
+        cachePolicy: FirestoreCachePolicy.serverOnly,
       ),
       (data, _) => data,
     );
@@ -52,7 +59,6 @@ Future<void> getCollections({bool forceRefresh = false}) async {
     void saveForNextOpen() => request.then((late) async {
       if (generation == _indexGeneration) await _writeCollectionIndex(late);
     }).ignore();
-    if (!forceRefresh && cached != null && cached.isFresh) return saveForNextOpen();
     final List<Map<String, dynamic>> fresh = hasSnapshot
         ? await request.timeout(
             _offlineQueryTimeout,
@@ -77,16 +83,30 @@ Future<void> getCollectionWithName(String name) {
   final int generation = ++_collectionGeneration;
   _currentCollectionName = name;
   return _runCollectionLoad(generation, () async {
-    final CachedCollectionWalls? cached = await _readCollectionWalls(name);
+    final ({CachedCollectionWalls data, DateTime freshUntil})? cached = await _readCollectionWalls(name);
     if (generation != _collectionGeneration) return;
     final List<Map<String, dynamic>> items = cached == null
         ? <Map<String, dynamic>>[]
-        : (await _filterBlockedWalls(cached.items)).walls;
+        : (await _filterBlockedWalls(cached.data.items)).walls;
     if (generation != _collectionGeneration) return;
     _hasCollectionSnapshot = cached != null;
+    _collectionFreshUntil = cached?.freshUntil;
     anyCollectionWalls = items;
-    _lastCollectionCursorDocId = cached?.lastDocId;
-    collectionHasMore = cached?.hasMore ?? true;
+    _lastCollectionCursorDocId = cached?.data.lastDocId;
+    collectionHasMore = cached?.data.hasMore ?? true;
+    if (cached != null) {
+      if (DateTime.now().isAfter(cached.freshUntil)) {
+        // Stale cache paints immediately and revalidates in background without blocking the UI.
+        unawaited(
+          _revalidateCollectionInBackground(
+            name: name,
+            generation: generation,
+            sourceTag: 'collections.getCollectionWithName',
+          ),
+        );
+      }
+      return;
+    }
     await _loadCollectionPage(
       name: name,
       generation: generation,
@@ -94,6 +114,34 @@ Future<void> getCollectionWithName(String name) {
       replace: true,
     );
   });
+}
+
+Future<void> _revalidateCollectionInBackground({
+  required String name,
+  required int generation,
+  required String sourceTag,
+}) async {
+  try {
+    final List<({String docId, Map<String, dynamic> data})> rows = await firestoreClient
+        .query<({String docId, Map<String, dynamic> data})>(
+          FirestoreQuerySpec(
+            collection: FirebaseCollections.walls,
+            sourceTag: sourceTag,
+            filters: <FirestoreFilter>[
+              const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
+              FirestoreFilter(field: 'collections', op: FirestoreFilterOp.arrayContains, value: name),
+            ],
+            orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+            limit: _pageSize,
+            // The answer replaces the saved walls as fresh, so an incomplete SDK disk cache must not give it.
+            cachePolicy: FirestoreCachePolicy.serverOnly,
+          ),
+          (data, docId) => (docId: docId, data: data),
+        );
+    await _saveLateCollectionPage(name, generation, rows);
+  } catch (_) {
+    // Background SWR failure keeps the displayed cached snapshot intact.
+  }
 }
 
 /// Reloads the open collection. The walls on screen stay if the reload fails.
@@ -163,7 +211,8 @@ Future<void> _loadCollectionPage({
           orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
           startAfterDocId: startAfterDocId,
           limit: _pageSize,
-          dedupeWindowMs: 1000,
+          // The answer is saved with its cursor, so an incomplete SDK disk cache must not give it.
+          cachePolicy: FirestoreCachePolicy.serverOnly,
         ),
         (data, docId) => (docId: docId, data: data),
       );
@@ -194,6 +243,8 @@ Future<void> _loadCollectionPage({
   _lastCollectionCursorDocId = lastDocId;
   collectionHasMore = hasMore;
   _hasCollectionSnapshot = true;
+  final DateTime now = DateTime.now();
+  if (replace) _collectionFreshUntil = now.add(const Duration(hours: _cacheTtlHours));
   try {
     await _writeCollectionWalls(
       name,
@@ -202,6 +253,8 @@ Future<void> _loadCollectionPage({
       lastDocId: lastDocId,
       hasMore: hasMore,
       preserveLastItemsCount: pageItems.length,
+      // A next page does not make the first page newer.
+      ttlHours: math.max(0, _collectionFreshUntil?.difference(now).inHours ?? 0),
     );
   } catch (_) {}
 }
@@ -238,15 +291,17 @@ Future<void> _writeCollectionIndex(List<Map<String, dynamic>> items) async {
   await _feedCacheLocal.write(
     source: 'collections',
     scope: 'index',
-    ttlHours: 24,
+    ttlHours: _cacheTtlHours,
     payload: toJsonMap(OfflineSnapshotCodec.encodeCollectionIndex(items)),
   );
 }
 
-Future<CachedCollectionWalls?> _readCollectionWalls(String name) async {
+Future<({CachedCollectionWalls data, DateTime freshUntil})?> _readCollectionWalls(String name) async {
   try {
     final FeedSnapshot? snapshot = await _feedCacheLocal.read(source: 'collections', scope: 'walls.$name');
-    return OfflineSnapshotCodec.decodeCollectionWalls(snapshot);
+    final CachedCollectionWalls? decoded = OfflineSnapshotCodec.decodeCollectionWalls(snapshot);
+    if (decoded == null || snapshot == null) return null;
+    return (data: decoded, freshUntil: snapshot.cachedAtUtc.add(Duration(hours: snapshot.ttlHours)));
   } catch (_) {
     return null;
   }
@@ -276,6 +331,7 @@ Future<void> _writeCollectionWalls(
   required String? lastDocId,
   required bool hasMore,
   required int preserveLastItemsCount,
+  int ttlHours = _cacheTtlHours,
 }) async {
   final UserBlockRepository? blocks = getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
   if (blocked is! KnownBlockedCreators || blocks?.blockedCreators != blocked) return;
@@ -287,7 +343,7 @@ Future<void> _writeCollectionWalls(
   await _feedCacheLocal.write(
     source: 'collections',
     scope: 'walls.$name',
-    ttlHours: 24,
+    ttlHours: ttlHours,
     payload: toJsonMap(
       OfflineSnapshotCodec.encodeCollectionWalls(
         items: unique.values.toList(growable: false),
