@@ -1842,6 +1842,119 @@ void main() {
       expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
     });
 
+    PendingAiJob pendingOf(String id) => PendingAiJob(
+      userId: 'user-1',
+      chargeTxId: 'spend_user-1_$id',
+      prompt: 'Prompt of $id',
+      stylePreset: AiStylePreset.nature,
+      qualityTier: AiQualityTier.fast,
+      targetSize: '1080x1920',
+      chargeMode: AiChargeMode.coinSpend,
+      coinsSpent: 10,
+      createdAtMs: 1,
+      operationId: id,
+    );
+
+    test('a repeated recovery keeps the saved submission of the wallpaper', () async {
+      final FakeFirestoreClient firestore = FakeFirestoreClient();
+      getIt.registerSingleton<FirestoreClient>(firestore);
+      for (final bool legacyWorker in <bool>[false, true]) {
+        final _MemoryDurableStore store = _MemoryDurableStore();
+        final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+          client: MockClient((http.Request request) async {
+            if (request.method == 'POST') return http.Response(jsonEncode(_workerSuccessPayload), 200);
+            return legacyWorker
+                ? http.Response('{}', 404)
+                : http.Response(
+                    jsonEncode(<String, Object?>{'status': 'succeeded', 'result': _workerSuccessPayload}),
+                    200,
+                  );
+          }),
+          auth: _FakeAuth(),
+          localStore: store,
+          chargePollDelays: const <Duration>[],
+        );
+        await repo.saveHistoryRecord(
+          _sampleRecord(
+            id: 'gen-recovered-1',
+          ).copyWith(submittedWallId: 'wall-9', submittedAt: DateTime.utc(2026, 10, 18), status: 'submitted'),
+        );
+
+        final AiChargeRecoveryResult result = await repo.recoverPendingJob(pendingOf('job-1'));
+
+        final AiGenerationRecord record = (result as AiChargeRecovered).record;
+        expect(record.submittedWallId, 'wall-9', reason: 'legacy worker: $legacyWorker');
+        expect(record.submittedAt?.toUtc(), DateTime.utc(2026, 10, 18));
+        expect(record.status, 'submitted');
+        expect(store.records['history/user-1/gen-recovered-1']?['submittedWallId'], 'wall-9');
+        expect(firestore.writes.last.data?['submittedWallId'], 'wall-9');
+      }
+    });
+
+    testWidgets('a repeat of a refunded request leaves its cancelled replacement cancelled', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final List<String> posts = <String>[];
+      final AiGenerationRepositoryImpl repo = echoRepo(_MemoryDurableStore(), posts);
+      final int now = DateTime.now().millisecondsSinceEpoch;
+      await repo.enqueueGeneration(queuedItem('queued-aaa').withChargeStarted());
+      await repo.enqueueGeneration(queuedItem('queued-aaa-r1').withChargeStarted().asCancelled(atMs: now));
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async => name == 'spendCoins'
+            ? <String, Object>{
+                'success': false,
+                'changed': false,
+                'currentBalance': 100,
+                'delta': 0,
+                'reason': 'spend_refunded',
+              }
+            : <String, Object>{
+                'success': true,
+                'changed': false,
+                'currentBalance': 100,
+                'delta': 0,
+                'reason': 'refund_evidence_unavailable',
+              },
+      );
+
+      await reconnect(tester, connectivity);
+
+      final QueuedAiGeneration left = (await repo.loadQueuedGenerations(userId: 'user-1')).single;
+      expect(left.id, 'queued-aaa-r1');
+      expect(left.cancelled, isTrue);
+      expect(posts, isEmpty);
+    });
+
+    testWidgets('a failed recovery stops the queue for that pass', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient((_) async => http.Response(jsonEncode(<String, Object?>{'status': 'failed'}), 200)),
+        auth: _FakeAuth(),
+        localStore: _MemoryDurableStore(),
+        chargePollDelays: const <Duration>[],
+      );
+      await repo.savePendingJob(pendingOf('job-1'));
+      await repo.enqueueGeneration(queuedItem('queued-aaa'));
+      final List<Object?> spends = <Object?>[];
+      final List<Object?> refunds = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: lossySpend(answers: () => true, spends: spends, refunds: refunds),
+      );
+
+      await reconnect(tester, connectivity);
+
+      expect(refunds, <Object?>['spend_user-1_job-1']);
+      expect(spends, isEmpty);
+      expect((await repo.loadQueuedGenerations(userId: 'user-1')).single.id, 'queued-aaa');
+    });
+
     testWidgets('an account that signs in while a charge is prepared does not pay for it', (tester) async {
       final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
       addTearDown(connectivity.dispose);

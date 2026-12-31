@@ -185,15 +185,17 @@ class AiGenerationRepositoryImpl {
       // The worker deletes a failed trial claim, so a retry claims it again. A failed charge stays spent (402).
       retryProviderFailure: payload.containsKey('freeTrial'),
     );
-    final record = _recordFromApiResponse(
-      data: data,
-      userId: user.uid,
-      prompt: prompt,
-      stylePreset: stylePreset,
-      qualityTier: qualityTier,
-      chargeMode: chargeMode,
-      coinsSpent: coinsSpent,
-      remixOf: remixOf,
+    final AiGenerationRecord record = await _keepSubmission(
+      _recordFromApiResponse(
+        data: data,
+        userId: user.uid,
+        prompt: prompt,
+        stylePreset: stylePreset,
+        qualityTier: qualityTier,
+        chargeMode: chargeMode,
+        coinsSpent: coinsSpent,
+        remixOf: remixOf,
+      ),
     );
     _rememberRecord(record);
     try {
@@ -228,16 +230,18 @@ class AiGenerationRepositoryImpl {
       payload,
       retryOnTimeout: payload.containsKey('chargeTxId'),
     );
-    final record = _recordFromApiResponse(
-      data: data,
-      userId: user.uid,
-      prompt: variationPrompt.isEmpty ? (original?.prompt ?? '') : variationPrompt,
-      stylePreset: original?.stylePreset ?? AiStylePreset.abstract,
-      qualityTier: original?.qualityTier ?? AiQualityTier.balanced,
-      chargeMode: chargeMode,
-      coinsSpent: coinsSpent,
-      parentGenerationId: generationId,
-      remixOf: remixOf,
+    final AiGenerationRecord record = await _keepSubmission(
+      _recordFromApiResponse(
+        data: data,
+        userId: user.uid,
+        prompt: variationPrompt.isEmpty ? (original?.prompt ?? '') : variationPrompt,
+        stylePreset: original?.stylePreset ?? AiStylePreset.abstract,
+        qualityTier: original?.qualityTier ?? AiQualityTier.balanced,
+        chargeMode: chargeMode,
+        coinsSpent: coinsSpent,
+        parentGenerationId: generationId,
+        remixOf: remixOf,
+      ),
     );
     _rememberRecord(record);
     try {
@@ -388,6 +392,7 @@ class AiGenerationRepositoryImpl {
           if (job.challengeId != null) {
             record = record.copyWith(challengeId: job.challengeId, challengeTheme: job.challengeTheme);
           }
+          record = await _keepSubmission(record);
           _rememberRecord(record);
           try {
             await _saveHistoryRecord(record, ownerGeneration);
@@ -546,6 +551,24 @@ class AiGenerationRepositoryImpl {
   Future<void> saveHistoryRecord(AiGenerationRecord record) {
     _rememberRecord(record);
     return _saveHistoryRecord(record, _generationFor(record.userId));
+  }
+
+  /// Copies a submission saved for this generation into [record]. The server's answer to a repeat knows nothing about it,
+  /// and without it the user could submit the same wallpaper twice.
+  Future<AiGenerationRecord> _keepSubmission(AiGenerationRecord record) async {
+    try {
+      final Map<String, Object?>? stored = await _localStore.read(_historyKey(record.userId, record.id));
+      if (stored == null) return record;
+      final AiGenerationRecord known = AiGenerationRecord.fromJson(stored);
+      if (known.submittedWallId == null) return record;
+      return record.copyWith(
+        submittedWallId: known.submittedWallId,
+        submittedAt: known.submittedAt,
+        status: known.status,
+      );
+    } on Object {
+      return record;
+    }
   }
 
   int _historyRevision(String key) => _historyRevisions[key] ?? 0;

@@ -635,8 +635,17 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   /// request is not on disk.
   Future<bool> _requeueWithNewCharge(QueuedAiGeneration queued) async {
     final QueuedAiGeneration next = queued.withId(queued.nextChargeId);
-    if (!await _safeEnqueueGeneration(next)) return false;
-    if (mounted && app_state.prismUser.id == queued.userId) {
+    final bool alreadyReplaced;
+    try {
+      final List<QueuedAiGeneration> stored = await _repository.loadQueuedGenerations(userId: queued.userId);
+      alreadyReplaced = stored.any((QueuedAiGeneration item) => item.id == next.id);
+    } catch (error, stackTrace) {
+      logger.w('Could not read queued AI generations', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
+      return false;
+    }
+    // A replacement from an earlier try can be charged or cancelled by now, and a new copy would forget that.
+    if (!alreadyReplaced && !await _safeEnqueueGeneration(next)) return false;
+    if (!alreadyReplaced && mounted && app_state.prismUser.id == queued.userId) {
       setState(
         () => _queuedGenerations = <QueuedAiGeneration>[
           ..._queuedGenerations.where((QueuedAiGeneration item) => item.id != next.id),
@@ -644,7 +653,11 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         ],
       );
     }
-    await _removeQueued(queued);
+    if (!await _removeQueued(queued)) {
+      // It must not be sent again next to its replacement. As a cancelled entry it is only settled and deleted later.
+      _cancelledQueuedIds.add(queued.id);
+      await _safeEnqueueGeneration(queued.asCancelled(atMs: DateTime.now().millisecondsSinceEpoch));
+    }
     return true;
   }
 
@@ -703,6 +716,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       await _settleCancelledRequests(ownerId, ownsSession: ownsSession);
       if (!mounted || !ownsSession()) return;
 
+      bool recoveredFailure = false;
       final List<PendingAiJob> pendingJobs = await _safeLoadPendingJobs(ownerId);
       for (final PendingAiJob job in pendingJobs) {
         if (_activeChargeIds.contains(job.chargeTxId)) continue;
@@ -746,6 +760,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
               showGlintToast(context);
             }
           case AiChargeTerminalFailure():
+            recoveredFailure = true;
             if (stillQueued != null) await _removeQueued(stillQueued);
             await _safeClearPendingJob(ownerId, job.chargeTxId);
             if (!ownsSession()) return;
@@ -780,6 +795,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       }
 
       await _settleCancelledRequests(ownerId, ownsSession: ownsSession);
+      // The queue waits after a failure here too: the server gives back only a few failed charges a day.
+      if (recoveredFailure) return;
       final Set<String> submitted = <String>{};
       while (mounted && ownsSession() && !_loadingGeneration) {
         final List<QueuedAiGeneration> waiting = await _safeLoadQueuedGenerations(ownerId);
