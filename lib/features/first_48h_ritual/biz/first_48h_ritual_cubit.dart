@@ -190,6 +190,8 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
           excludeWallpaperIds: savedWallpaperId == null ? const <String>{} : <String>{savedWallpaperId},
         );
     if (resets != _resets || !First48hRitualConfig.enabled || canStart?.call() == false) return;
+    // Another save can have finished while this drop loaded.
+    if (state.firstSaveAtUtc != null) return;
     unawaited(
       analytics.track(
         RitualFirstSaveCompletedEvent(

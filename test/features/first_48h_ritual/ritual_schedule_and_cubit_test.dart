@@ -728,6 +728,32 @@ void main() {
       await cubit.close();
     });
 
+    test('a slow first save does not overwrite one that finished while its drop loaded', () async {
+      First48hRitualConfig.enabledOverride = true;
+      final _FakeDropProvider drops = _FakeDropProvider()..gate = Completer<void>();
+      final First48hRitualCubit cubit = createCubit(drops: drops);
+      Future<void> save(String wallpaperId) => cubit.recordFirstSaveCompleted(
+        timeFromLaunchMs: 25000,
+        matchIndex: 1,
+        applyTarget: 'both',
+        fallbackStyleLabel: 'Curated',
+        savedWallpaperId: wallpaperId,
+      );
+      final Future<void> slow = save('slow');
+      await drops.started.future;
+      final Completer<void> gate = drops.gate!;
+      drops.gate = null;
+      await save('fast');
+      final First48hRitualState recorded = cubit.state;
+      gate.complete();
+      await slow;
+
+      expect(recorded.firstSavedWallpaperId, 'fast');
+      expect(cubit.state, recorded);
+      expect(fakeAnalytics.events.whereType<RitualFirstSaveCompletedEvent>(), hasLength(1));
+      await cubit.close();
+    });
+
     test('a reset while the first drop loads does not bring the ritual back', () async {
       First48hRitualConfig.enabledOverride = true;
       final _FakeDropProvider drops = _FakeDropProvider()..gate = Completer<void>();
