@@ -168,4 +168,29 @@ void main() {
     expect(opened, hasLength(1));
     expect(opened.single.source, WidgetGuideSourceValue.wallOfTheDay);
   }, variant: iOS);
+
+  testWidgets('Lock Screen illustration clock uses onPrimaryContainer over the primaryContainer gradient', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final ColorScheme scheme = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF1A56DB),
+    ).copyWith(primaryContainer: const Color(0xFF004A77), onPrimaryContainer: const Color(0xFFC2E7FF));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(colorScheme: scheme),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(body: SingleChildScrollView(child: _SheetHost())),
+      ),
+    );
+    await tester.tap(find.text('Open guide'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Lock Screen'));
+    await tester.pumpAndSettle();
+
+    final Text clock = tester.widget<Text>(find.text('9:41'));
+    expect(clock.style?.color, scheme.onPrimaryContainer);
+  }, variant: iOS);
 }

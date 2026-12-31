@@ -167,6 +167,26 @@ void main() {
     }
   });
 
+  testWidgets('a selected InputChip delete icon uses onPrimaryContainer on a Material You primaryContainer fill', (
+    tester,
+  ) async {
+    final ColorScheme materialYou = ColorScheme.fromSeed(
+      seedColor: const Color(0xFF1A56DB),
+    ).copyWith(primaryContainer: const Color(0xFF004A77), onPrimaryContainer: const Color(0xFFC2E7FF));
+    final ThemeData theme = prismMaterialYouTheme(materialYou);
+
+    await _pump(
+      tester,
+      theme,
+      selected: true,
+      chip: InputChip(label: const Text('Latest'), selected: true, onSelected: (_) {}, onDeleted: () {}),
+    );
+
+    final IconThemeData deleteIconTheme = IconTheme.of(tester.element(find.byIcon(Icons.clear)));
+    expect(deleteIconTheme.color, materialYou.onPrimaryContainer);
+    expect(contrastRatio(deleteIconTheme.color!, _surface(tester).color!), greaterThanOrEqualTo(4.5));
+  });
+
   for (final PrismThemeOption option in <PrismThemeOption>[...prismLightThemes, ...prismDarkThemes]) {
     testWidgets(
       '${prismThemeDisplayName(option, AppLocalizationsEn())}: chip labels read on their fills at the default accent',

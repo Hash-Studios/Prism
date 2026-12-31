@@ -83,6 +83,15 @@ ThemeData withPrismChipTheme(ThemeData base) {
   final ColorScheme scheme = base.colorScheme;
   final Color foreground = scheme.onSurface;
   final Color label = prismReadableInk(base);
+  final WidgetStateColor chipInk = WidgetStateColor.resolveWith((Set<WidgetState> states) {
+    if (states.contains(WidgetState.selected)) {
+      return scheme.onPrimaryContainer;
+    }
+    if (states.contains(WidgetState.disabled)) {
+      return label.withValues(alpha: PrismChipMetrics.disabledLabelAlpha);
+    }
+    return label;
+  });
   return base.copyWith(
     chipTheme: ChipThemeData(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PrismRadius.chip)),
@@ -103,19 +112,11 @@ ThemeData withPrismChipTheme(ThemeData base) {
       labelStyle: PrismType.rowTitle.copyWith(
         fontSize: PrismChipMetrics.fontSize,
         height: PrismChipMetrics.labelHeight,
-        color: WidgetStateColor.resolveWith((Set<WidgetState> states) {
-          if (states.contains(WidgetState.selected)) {
-            return scheme.onPrimaryContainer;
-          }
-          if (states.contains(WidgetState.disabled)) {
-            return label.withValues(alpha: PrismChipMetrics.disabledLabelAlpha);
-          }
-          return label;
-        }),
+        color: chipInk,
       ),
       iconTheme: IconThemeData(color: label, size: PrismChipMetrics.iconSize),
       avatarBoxConstraints: PrismChipMetrics.avatarConstraints,
-      deleteIconColor: label,
+      deleteIconColor: chipInk,
     ),
   );
 }

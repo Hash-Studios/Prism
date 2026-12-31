@@ -198,7 +198,7 @@ class _LockScreen extends StatelessWidget {
     return Column(
       children: <Widget>[
         const SizedBox(height: 22),
-        Text('9:41', style: PrismTextStyles.cardTitle(context).copyWith(fontSize: 22, color: cs.onSurface)),
+        Text('9:41', style: PrismTextStyles.cardTitle(context).copyWith(fontSize: 22, color: cs.onPrimaryContainer)),
         const SizedBox(height: 14),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
