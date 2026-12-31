@@ -43,7 +43,7 @@ Future<List<int> Function(int x, int y)> _export(ui.Image source, WallpaperPlace
   )).bytes;
   final ui.Image image = (await (await ui.instantiateImageCodec(file)).getNextFrame()).image;
   final ByteData data = (await image.toByteData())!;
-  return (x, y) => <int>[for (int c = 0; c < 3; c++) data.getUint8((y * width + x) * 4 + c)];
+  return (int x, int y) => <int>[for (int c = 0; c < 3; c++) data.getUint8((y * width + x) * 4 + c)];
 }
 
 void main() {
