@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/fake_firestore_client.dart';
 import '../../support/fake_user_block_repository.dart';
 import '../../support/offline_block_list.dart';
+import '../../support/wait_until.dart';
 
 class _NeverCompletingQueryClient extends FakeFirestoreClient {
   @override
@@ -376,10 +377,10 @@ void main() {
       expect(painted.lastWinner?.winnerName, isNull);
 
       blocks.completeInitial(<String>{});
-      await pumpEventQueue();
+      await waitUntil(() => bloc.state.lastWinner?.winnerName == 'Ana');
       expect(bloc.state.lastWinner!.winnerName, 'Ana');
       blocks.completeInitial(<String>{'ana'});
-      await pumpEventQueue();
+      await waitUntil(() => bloc.state.lastWinner != null && bloc.state.lastWinner!.winnerName == null);
       expect(bloc.state.lastWinner!.winnerName, isNull);
     });
 

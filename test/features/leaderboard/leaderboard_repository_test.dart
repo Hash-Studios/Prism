@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/fake_firestore_client.dart';
 import '../../support/fake_user_block_repository.dart';
 import '../../support/offline_block_list.dart';
+import '../../support/wait_until.dart';
 
 class _NeverQueryClient extends FakeFirestoreClient {
   @override
@@ -430,7 +431,7 @@ void main() {
         LoadStatus.failure,
       );
       blocks.completeInitial(<String>{});
-      await pumpEventQueue();
+      await waitUntil(() => bloc.state.friendsStatus == LoadStatus.success);
       expect(bloc.state.friendsStatus, LoadStatus.success);
       expect(bloc.state.friends.map((entry) => entry.uid), <String>['ana', 'ben']);
     });
@@ -442,11 +443,11 @@ void main() {
       addTearDown(bloc.close);
       bloc.add(const LeaderboardEvent.started());
       await bloc.stream.firstWhere((s) => s.globalStatus == LoadStatus.success);
-      await pumpEventQueue();
+      await waitUntil(() => bloc.state.friends.length == 2);
       expect(bloc.state.friends, hasLength(2));
 
       blocks.completeInitial(<String>{'ana'});
-      await pumpEventQueue();
+      await waitUntil(() => bloc.state.friends.length == 1);
       expect(bloc.state.tab, LeaderboardTab.friends);
       expect(bloc.state.friends.map((entry) => entry.uid), <String>['ben']);
       expect(bloc.state.global.map((entry) => entry.uid), isNot(contains('ana')));

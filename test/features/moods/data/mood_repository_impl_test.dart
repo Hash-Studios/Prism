@@ -20,6 +20,7 @@ import '../../../support/fake_firestore_client.dart';
 import '../../../support/fake_user_block_repository.dart';
 import '../../../support/in_memory_local_store.dart';
 import '../../../support/offline_sdk_firestore_client.dart';
+import '../../../support/wait_until.dart';
 
 Map<String, dynamic> _wall(
   String id, {
@@ -738,6 +739,7 @@ void main() {
     unawaited(cubit.load(WallMood.dreamy, wallIds: <String>['A']));
     await pumpEventQueue();
     starting.completeInitial(<String>{});
+    await waitUntil(() => gated.queries > 0);
     await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(gated.queries, 1);
     gated.gate.complete();

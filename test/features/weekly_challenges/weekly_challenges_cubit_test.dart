@@ -16,6 +16,7 @@ import '../../support/fake_app_analytics.dart';
 import '../../support/fake_firestore_client.dart';
 import '../../support/fake_user_block_repository.dart';
 import '../../support/in_memory_local_store.dart';
+import '../../support/wait_until.dart';
 import 'weekly_challenges_repository_test.dart' show challengeMap, row;
 
 WeeklyChallenge challenge({ChallengeState state = ChallengeState.open}) => WeeklyChallenge(
@@ -487,7 +488,7 @@ void main() {
       expect(cubit.state.current ?? cubit.state.detail, isNull);
 
       blocks.completeInitial({});
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await waitUntil(() => openChip ? cubit.state.current?.winner != null : cubit.state.detail?.entries.length == 1);
       if (openChip) {
         expect(cubit.state.current?.winner, isNotNull);
         expect(calls, ['listWeeklyChallenges']);

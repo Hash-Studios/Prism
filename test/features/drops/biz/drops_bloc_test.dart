@@ -27,6 +27,7 @@ import '../../../support/fake_app_analytics.dart';
 import '../../../support/fake_firestore_client.dart';
 import '../../../support/fake_user_block_repository.dart';
 import '../../../support/in_memory_local_store.dart';
+import '../../../support/wait_until.dart';
 import '../drop_fixtures.dart';
 
 class _MockRepository extends Mock implements DropsRepository {}
@@ -553,7 +554,7 @@ void main() {
       blocks.completeInitial(<String>{});
       expect((await loaded()).drop!.walls, hasLength(2));
       blocks.completeInitial(<String>{'ana'});
-      await pumpEventQueue();
+      await waitUntil(() => bloc.state.status == LoadStatus.success && bloc.state.drop?.walls.length == 1);
       expect(bloc.state.status, LoadStatus.success);
       expect(bloc.state.drop!.walls.map((wall) => wall.id), <String>['B']);
     });
@@ -562,7 +563,7 @@ void main() {
       blocks.timeOutInitialLoad();
       expect((await loaded()).status, LoadStatus.failure);
       blocks.completeInitial(<String>{});
-      await pumpEventQueue();
+      await waitUntil(() => bloc.state.status == LoadStatus.success);
       expect(bloc.state.status, LoadStatus.success);
       expect(bloc.state.drop!.walls, hasLength(2));
     });

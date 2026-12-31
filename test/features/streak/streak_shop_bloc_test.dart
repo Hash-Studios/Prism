@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../support/fake_user_block_repository.dart';
+import '../../support/wait_until.dart';
 
 class _MockPrismWallpaperRepository extends Mock implements PrismWallpaperRepository {}
 
@@ -155,9 +156,7 @@ void main() {
     addTearDown(second.close);
     await second.stream.firstWhere((s) => s.status == StreakShopStatus.loading);
     blocks.completeInitial(<String>{});
-    await pumpEventQueue();
-    await store.read('items');
-    await pumpEventQueue();
+    await waitUntil(() => second.state.items.isNotEmpty);
     expect(second.state.items.map((w) => w.id), <String>['a']);
 
     pending.complete(Result.error(const ServerFailure('offline')));
