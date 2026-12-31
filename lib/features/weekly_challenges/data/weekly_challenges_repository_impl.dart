@@ -86,7 +86,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
 
     late final Future<PrismWallpaper?> request;
     request = _walls
-        .fetchApprovedWall(wallId)
+        .fetchApprovedWallFromServer(wallId)
         .then((PrismWallpaper? wall) {
           if (wall != null) {
             _approvedWallCache[wallId] = _CachedWall(wall: wall, cachedAt: _clock());

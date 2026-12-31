@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/features/ai_wallpaper/views/widgets/ai_decoded_image.dart';
 import 'package:Prism/features/ai_wallpaper/views/widgets/ai_result_view.dart';
@@ -45,8 +46,118 @@ void main() {
 
   tearDown(() async {
     PrismFullImageCache.testOverride = null;
+    PrismImageCache.testOverride = null;
     OfflineAssetStore.testOverride = null;
     await directory.delete(recursive: true);
+  });
+
+  void failImages(_MockCacheManager cache) => when(
+    () => cache.getFileStream(
+      any(),
+      key: any(named: 'key'),
+      headers: any(named: 'headers'),
+      withProgress: any(named: 'withProgress'),
+    ),
+  ).thenAnswer((_) => Stream<FileResponse>.error(const SocketException('offline')));
+
+  testWidgets('shows the saved full image when the thumbnail cannot load', (tester) async {
+    final File saved = File('${directory.path}/full.gif')
+      ..writeAsBytesSync(base64Decode('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='));
+    OfflineAssetStore.testOverride = _FileOrMissStore(saved);
+    final _MockCacheManager thumbCache = _MockCacheManager();
+    PrismImageCache.testOverride = thumbCache;
+    failImages(thumbCache);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: AiDecodedImage(
+          url: 'https://example.com/thumb.webp',
+          fallbackUrl: _FileOrMissStore.url,
+          logicalWidth: 64,
+          logicalHeight: 112,
+          useThumbnailCache: true,
+        ),
+      ),
+    );
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    final Iterable<ImageProvider> shown = tester.widgetList<Image>(find.byType(Image)).map((Image i) => i.image);
+    expect(shown.whereType<ResizeImage>().map((ResizeImage r) => r.imageProvider), contains(isA<FileImage>()));
+    expect(find.byIcon(Icons.broken_image_rounded), findsNothing);
+  });
+
+  testWidgets('the hero keeps its thumbnail when the full image cannot load', (tester) async {
+    OfflineAssetStore.testOverride = _PendingOfflineAssetStore(Future<File?>.value());
+    final _MockCacheManager thumbCache = _MockCacheManager();
+    PrismImageCache.testOverride = thumbCache;
+    final StreamController<FileResponse> thumb = StreamController<FileResponse>.broadcast();
+    addTearDown(thumb.close);
+    when(
+      () => thumbCache.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    ).thenAnswer((_) => thumb.stream);
+    failImages(fullCache);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: AiResultHero(url: 'https://example.com/full.jpg', thumbnailUrl: 'https://example.com/thumb.webp'),
+      ),
+    );
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    final Image shown = tester.widget<Image>(find.byType(Image));
+    final ImageProvider provider = (shown.image as ResizeImage).imageProvider;
+    expect((provider as CachedNetworkImageProvider).url, 'https://example.com/thumb.webp');
+    verify(
+      () => fullCache.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    ).called(greaterThan(0));
+  });
+
+  testWidgets('switching takes keeps the old one on screen until the new thumbnail loads', (tester) async {
+    final File saved = File('${directory.path}/take.gif')
+      ..writeAsBytesSync(base64Decode('R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs='));
+    OfflineAssetStore.testOverride = _FileOrMissStore(saved);
+    final _MockCacheManager thumbCache = _MockCacheManager();
+    PrismImageCache.testOverride = thumbCache;
+    failImages(thumbCache);
+    final StreamController<FileResponse> full = StreamController<FileResponse>.broadcast();
+    addTearDown(full.close);
+    when(
+      () => fullCache.getFileStream(
+        any(),
+        key: any(named: 'key'),
+        headers: any(named: 'headers'),
+        withProgress: any(named: 'withProgress'),
+      ),
+    ).thenAnswer((_) => full.stream);
+    Future<void> show(Widget hero) async {
+      await tester.pumpWidget(MaterialApp(home: hero));
+      for (int i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await show(const AiResultHero(url: _FileOrMissStore.url));
+    await show(
+      const AiResultHero(url: 'https://example.com/take-2.png', thumbnailUrl: 'https://example.com/take-2.webp'),
+    );
+
+    final Image shown = tester.widget<Image>(find.byType(Image));
+    expect((shown.image as ResizeImage).imageProvider, isA<FileImage>());
+    expect(find.byIcon(Icons.broken_image_rounded), findsNothing);
   });
 
   testWidgets('waits for local-file lookup before mounting CachedNetworkImage and uses PrismFullImageCache', (

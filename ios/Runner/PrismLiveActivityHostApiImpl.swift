@@ -102,7 +102,14 @@ final class PrismLiveActivityHostApiImpl: @preconcurrency PrismLiveActivityHostA
       }
       var state = activity.content.state
       state.phase = .ready
-      state.thumbnail = await Self.saveThumbnail(from: URL(string: imageUrl), named: Self.thumbnailName(for: activityId))
+      // In the foreground the app renders the result directly and immediately dismisses the Live Activity,
+      // so downloading a remote thumbnail here wastes a full transfer.
+      if UIApplication.shared.applicationState != .active {
+        state.thumbnail = await Self.saveThumbnail(
+          from: imageUrl,
+          named: Self.thumbnailName(for: activityId)
+        )
+      }
       guard !Task.isCancelled, workIDs[activityId] == workID, Self.activity(activityId) != nil else {
         completion(.success(()))
         return
@@ -320,9 +327,29 @@ final class PrismLiveActivityHostApiImpl: @preconcurrency PrismLiveActivityHostA
   }
 
   /// Live Activities cannot load from the network, so the app writes a small copy to the shared App Group container.
-  private static func saveThumbnail(from url: URL?, named name: String) async -> String? {
-    guard let url, let directory = PrismLiveActivityFiles.directory,
-          let target = PrismLiveActivityFiles.url(named: name),
+  /// Prefers an already-cached local file path when provided; otherwise downloads the compact thumbnail URL.
+  private static func saveThumbnail(from sourceRef: String, named name: String) async -> String? {
+    let trimmed = sourceRef.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty,
+          let directory = PrismLiveActivityFiles.directory,
+          let target = PrismLiveActivityFiles.url(named: name)
+    else { return nil }
+
+    let localFileURL: URL?
+    if trimmed.hasPrefix("/") {
+      localFileURL = URL(fileURLWithPath: trimmed)
+    } else if let parsed = URL(string: trimmed), parsed.isFileURL {
+      localFileURL = parsed
+    } else {
+      localFileURL = nil
+    }
+
+    if let localFileURL {
+      guard FileManager.default.fileExists(atPath: localFileURL.path) else { return nil }
+      return writeDownsampledThumbnail(fromFile: localFileURL, to: target, directory: directory, named: name)
+    }
+
+    guard let url = URL(string: trimmed),
           let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
           let scheme = components.scheme?.lowercased(), scheme == "https",
           components.host?.isEmpty == false, components.user == nil, components.password == nil
@@ -340,10 +367,21 @@ final class PrismLiveActivityHostApiImpl: @preconcurrency PrismLiveActivityHostA
           let finalURL = response.url,
           let finalComponents = URLComponents(url: finalURL, resolvingAgainstBaseURL: false),
           finalComponents.scheme?.lowercased() == "https", finalComponents.host?.isEmpty == false,
-          finalComponents.user == nil, finalComponents.password == nil,
-          let fileSize = (try? FileManager.default.attributesOfItem(atPath: download.path)[.size]) as? NSNumber,
+          finalComponents.user == nil, finalComponents.password == nil
+    else { return nil }
+    return writeDownsampledThumbnail(fromFile: download, to: target, directory: directory, named: name)
+  }
+
+  private static func writeDownsampledThumbnail(
+    fromFile sourceFile: URL,
+    to target: URL,
+    directory: URL,
+    named name: String
+  ) -> String? {
+    guard !Task.isCancelled,
+          let fileSize = (try? FileManager.default.attributesOfItem(atPath: sourceFile.path)[.size]) as? NSNumber,
           fileSize.doubleValue >= 0, fileSize.doubleValue <= 10 * 1024 * 1024,
-          let source = CGImageSourceCreateWithURL(download as CFURL, nil),
+          let source = CGImageSourceCreateWithURL(sourceFile as CFURL, nil),
           let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

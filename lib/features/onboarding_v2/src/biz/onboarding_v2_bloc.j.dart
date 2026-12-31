@@ -1180,7 +1180,12 @@ class OnboardingV2Bloc extends Bloc<OnboardingV2Event, OnboardingV2State> {
       if (isClosed) return;
       final generatedPath = await _acquireGeneratedImage(record.imageUrl);
       if (!isClosed) {
-        add(OnboardingV2Event.aiGenerationCompleted(imageUrl: generatedPath, thumbnailUrl: record.watermarkedImageUrl));
+        add(
+          OnboardingV2Event.aiGenerationCompleted(
+            imageUrl: generatedPath,
+            thumbnailUrl: record.thumbnailDisplayUrl(isPremium: false),
+          ),
+        );
       }
     } catch (error, stackTrace) {
       if (error is AiGenerationApiException && error.isProviderFailure) {

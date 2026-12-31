@@ -621,23 +621,26 @@ void main() {
     expect(bodies.every((body) => body['chargeTxId'] == 'charged-timeout'), isTrue);
   });
 
-  test('variation and metadata provider 502 responses are not retried', () async {
-    for (final path in <String>['variation', 'metadata']) {
-      int calls = 0;
-      final repository = _repository(
-        MockClient((_) async {
-          calls++;
-          return _apiError(502, 'provider_error');
-        }),
-      );
-      await expectLater(
-        path == 'variation'
-            ? repository.generateVariation(generationId: 'gen-0', chargeMode: AiChargeMode.coinSpend, coinsSpent: 10)
-            : repository.prefillSubmissionMetadata(generationId: 'gen-0', defaultTags: const <String>[]),
-        throwsA(isA<AiGenerationApiException>()),
-      );
-      expect(calls, 1, reason: path);
-    }
+  test('variation provider 502 responses are not retried and metadata prefill requires zero network calls', () async {
+    int calls = 0;
+    final repository = _repository(
+      MockClient((_) async {
+        calls++;
+        return _apiError(502, 'provider_error');
+      }),
+    );
+    await expectLater(
+      repository.generateVariation(generationId: 'gen-0', chargeMode: AiChargeMode.coinSpend, coinsSpent: 10),
+      throwsA(isA<AiGenerationApiException>()),
+    );
+    expect(calls, 1);
+
+    final AiSubmissionMetadata metadata = await repository.prefillSubmissionMetadata(
+      generationId: 'gen-0',
+      defaultTags: const <String>['nature'],
+    );
+    expect(calls, 1);
+    expect(metadata.category, 'Nature');
   });
 
   test('a trial 502 followed by 409 stops after two attempts and surfaces the 409', () async {
@@ -868,7 +871,7 @@ void main() {
         localStore: localStore,
       );
 
-      final List<AiGenerationRecord> result = await repository.fetchHistory(userId: 'user-1');
+      final List<AiGenerationRecord> result = await repository.fetchFullHistory(userId: 'user-1');
 
       expect(result.map((record) => record.id).toSet(), <String>{'gen-pending', 'gen-remote'});
     },
