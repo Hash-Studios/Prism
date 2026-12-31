@@ -43,6 +43,23 @@ class SetupShotView extends StatelessWidget {
                     painter: _WidgetOutlinesPainter(shot, <List<Rect>>[for (final mark in marks) mark.cells]),
                   ),
                 ),
+              for (final (:int row, :int column, :Rect area, :bool hidden) in shot.looseSquares)
+                Positioned.fromRect(
+                  rect: Rect.fromLTRB(
+                    area.left * size.width,
+                    area.top * size.height,
+                    area.right * size.width,
+                    area.bottom * size.height,
+                  ),
+                  // Only for screen readers. A finger goes through to the picture.
+                  child: Semantics(
+                    button: true,
+                    toggled: hidden,
+                    label: context.l10n.setupsHideSquare(row, column),
+                    onTap: () => onToggle(area.center),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
               for (final (int i, (:Rect badge, :Offset target, :bool hidden, cells: _)) in marks.indexed)
                 Positioned.fromRect(
                   rect: Rect.fromLTRB(

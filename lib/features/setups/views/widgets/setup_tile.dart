@@ -16,7 +16,8 @@ class SetupPicture extends StatelessWidget {
   final double radius;
 
   @override
-  Widget build(BuildContext context) => PrismImageTile(url: url, borderRadius: BorderRadius.circular(radius));
+  Widget build(BuildContext context) =>
+      PrismImageTile(url: url, borderRadius: BorderRadius.circular(radius), alignment: Alignment.topCenter);
 }
 
 /// A setup in a grid or a rail: the Home Screen, the name, a line under it, and a heart.

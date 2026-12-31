@@ -7,7 +7,7 @@ A setup is a home screen design that a user shares: the screenshots, the wallpap
 - Owner, 2026-12-31: Setups has its own bottom bar tab, next to Home. Old setups are not imported. An approved setup earns no coins.
 - New collection. `homeSetups` holds the new setups. The old `setups`, `draftSetups`, `rejectedSetups` and `setupsv3` collections stay as they are for old app builds. The app does not read them. An old setup link opens the Setups tab.
 - No links from users. A setup holds the names of its parts. The app makes a store search from the name. A user cannot send people to a web page.
-- Hidden parts stay on the phone. The user taps a widget or a square to hide it. The app draws the hidden part from a copy that is 14 pixels wide, before the upload. The server never gets the original.
+- Hidden parts leave the phone only as a blur. The user taps a widget or a square to hide it, and the squares cover the whole screen, with the status bar and the dock. The app draws the hidden part from a copy that is 14 pixels wide, before the upload. The server never gets the original.
 - The server re-encodes each screenshot. This removes the metadata, which can hold a place.
 - A person checks every setup. Approve and reject are in Admin moderation, on the Setups tab. A reject also takes down a setup that is live.
 - Three reports from accounts older than 7 days take a setup back to review, the same rule as for wallpapers.

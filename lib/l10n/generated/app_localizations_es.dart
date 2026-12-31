@@ -17399,7 +17399,7 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get setupsScreensPrivacy =>
-      'Tus capturas se quedan en este teléfono hasta que las envíes. Lo difuminado nunca sale de él.';
+      'Tus capturas se quedan en este teléfono hasta que las envíes. Lo que difuminas solo se envía difuminado.';
 
   @override
   String get setupsChooseScreenshot => 'Elige una captura';
@@ -17421,6 +17421,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get setupsRemoveLock => 'Quitar la pantalla de bloqueo';
+
+  @override
+  String setupsHideSquare(int row, int column) {
+    return 'Difuminar fila $row, columna $column';
+  }
 
   @override
   String setupsHideWidget(int number) {

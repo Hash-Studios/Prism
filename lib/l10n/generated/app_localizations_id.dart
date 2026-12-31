@@ -17231,7 +17231,7 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get setupsScreensPrivacy =>
-      'Tangkapan layar tetap di ponsel ini sampai kamu mengirimnya. Bagian yang dikaburkan tidak pernah keluar.';
+      'Tangkapan layar tetap di ponsel ini sampai kamu mengirimnya. Bagian yang dikaburkan hanya dikirim dalam keadaan kabur.';
 
   @override
   String get setupsChooseScreenshot => 'Pilih tangkapan layar';
@@ -17253,6 +17253,11 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get setupsRemoveLock => 'Hapus Layar Kunci';
+
+  @override
+  String setupsHideSquare(int row, int column) {
+    return 'Kaburkan baris $row, kolom $column';
+  }
 
   @override
   String setupsHideWidget(int number) {

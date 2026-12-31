@@ -17347,7 +17347,7 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get setupsScreensPrivacy =>
-      'स्क्रीनशॉट भेजने तक इसी फ़ोन पर रहते हैं। धुंधले किए गए हिस्से यहां से कभी बाहर नहीं जाते।';
+      'स्क्रीनशॉट भेजने तक इसी फ़ोन पर रहते हैं। धुंधले किए गए हिस्से सिर्फ़ धुंधले ही भेजे जाते हैं।';
 
   @override
   String get setupsChooseScreenshot => 'स्क्रीनशॉट चुनें';
@@ -17369,6 +17369,11 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get setupsRemoveLock => 'लॉक स्क्रीन हटाएं';
+
+  @override
+  String setupsHideSquare(int row, int column) {
+    return 'पंक्ति $row, कॉलम $column को धुंधला करें';
+  }
 
   @override
   String setupsHideWidget(int number) {

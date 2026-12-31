@@ -17175,7 +17175,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setupsScreensPrivacy =>
-      'Your screenshots stay on this phone until you send them. The blurred parts never leave it.';
+      'Your screenshots stay on this phone until you send them. What you blur is sent only as a blur.';
 
   @override
   String get setupsChooseScreenshot => 'Choose a screenshot';
@@ -17197,6 +17197,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get setupsRemoveLock => 'Remove the Lock Screen';
+
+  @override
+  String setupsHideSquare(int row, int column) {
+    return 'Blur row $row, column $column';
+  }
 
   @override
   String setupsHideWidget(int number) {

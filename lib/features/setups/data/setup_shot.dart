@@ -29,12 +29,60 @@ class SetupShot {
   /// Where the icons and widgets are, or null for a lock screen.
   final HomeScreenMask? mask;
 
-  /// The cells that are hidden now.
+  /// The squares that are hidden now. See [squareRect].
   final Set<int> hidden = <int>{};
 
   double get aspect => image.height / image.width;
 
   HomeLayout get _layout => mask?.layout ?? HomeLayout.iosPhone;
+
+  /// The edges between the rows of squares, from the top of the screen to its bottom. The first row is the status bar.
+  /// The rows of the icon grid follow, then the page dots and the dock.
+  late final List<double> _rowEdges = () {
+    final double first = _layout.cellRect(0).top;
+    final double last = _layout.cellRect(_layout.cellCount - 1).bottom;
+    return <double>[
+      0,
+      for (int row = 0; row < _layout.rows; row++) first + row * _layout.pitch,
+      last,
+      // Android leaves almost nothing between the grid and the dock.
+      if (_layout.dock.top - last > 0.04) _layout.dock.top,
+      1,
+    ];
+  }();
+
+  /// Every square, from the top. Together they cover the whole screen, so nothing private is out of reach.
+  /// A square of the icon grid has the number of its cell. The row above the grid counts from minus the columns.
+  Iterable<int> get squares =>
+      Iterable<int>.generate((_rowEdges.length - 1) * _layout.cols, (int i) => i - _layout.cols);
+
+  /// The squares outside every widget Prism found, with their place, for people who cannot tap the picture.
+  List<({int row, int column, ui.Rect area, bool hidden})> get looseSquares {
+    final Set<int> inWidgets = _widgetBlocks().expand((Set<int> block) => block).toSet();
+    return <({int row, int column, ui.Rect area, bool hidden})>[
+      for (final int square in squares)
+        if (!inWidgets.contains(square))
+          (
+            row: (square + _layout.cols) ~/ _layout.cols + 1,
+            column: square % _layout.cols + 1,
+            area: squareRect(square),
+            hidden: hidden.contains(square),
+          ),
+    ];
+  }
+
+  /// The part of the screen a square covers. The outer columns reach the edge of the screen.
+  ui.Rect squareRect(int square) {
+    final int row = (square + _layout.cols) ~/ _layout.cols;
+    final int col = square % _layout.cols;
+    final ui.Rect column = _layout.cellRect(col);
+    return ui.Rect.fromLTRB(
+      col == 0 ? 0 : column.left,
+      _rowEdges[row],
+      col == _layout.cols - 1 ? 1 : column.right,
+      _rowEdges[row + 1],
+    );
+  }
 
   /// Throws a [SetupShotProblem] when [bytes] is not a phone screenshot in portrait.
   static Future<SetupShot> decode(Uint8List bytes, {required SetupPlatform platform, required bool isHome}) async {
@@ -154,15 +202,13 @@ class SetupShot {
 
   static const ui.Rect _screen = ui.Rect.fromLTWH(0, 0, 1, 1);
 
-  /// Hides or shows what is at [point], a fraction of the screen: the whole widget, or one square of the grid.
-  /// Returns false when there is no square there.
+  /// Hides or shows what is at [point], a fraction of the screen: the whole widget, or one square.
+  /// Returns false when the point is off the screen.
   bool toggleAt(ui.Offset point) {
-    final int cell = List<int>.generate(
-      _layout.cellCount,
-      (int i) => i,
-    ).indexWhere((int i) => _layout.cellRect(i).contains(point));
-    if (cell < 0) return false;
-    final Set<int> cells = _widgetBlocks().where((Set<int> block) => block.contains(cell)).firstOrNull ?? <int>{cell};
+    final int? square = squares.where((int i) => squareRect(i).contains(point)).firstOrNull;
+    if (square == null) return false;
+    final Set<int> cells =
+        _widgetBlocks().where((Set<int> block) => block.contains(square)).firstOrNull ?? <int>{square};
     if (hidden.containsAll(cells)) {
       hidden.removeAll(cells);
     } else {
@@ -174,7 +220,7 @@ class SetupShot {
   bool isHidden(ui.Rect area) {
     final Set<int>? block = _widgetBlocks().where((Set<int> b) => _areaOf(b) == area).firstOrNull;
     if (block != null) return hidden.containsAll(block);
-    return hidden.any((int cell) => area.contains(_layout.cellRect(cell).center));
+    return hidden.any((int square) => area.contains(squareRect(square).center));
   }
 
   /// Draws the screenshot into [size] with the hidden parts covered. The preview and the sent file both use this, so
@@ -188,8 +234,8 @@ class SetupShot {
       ui.Offset.zero & size,
       paint,
     );
-    for (final int cell in hidden) {
-      final ui.Rect area = _layout.cellRect(cell).intersect(_screen);
+    for (final int square in hidden) {
+      final ui.Rect area = squareRect(square);
       canvas.drawImageRect(
         _tiny,
         scaled(area, _tiny.width.toDouble(), _tiny.height.toDouble()),

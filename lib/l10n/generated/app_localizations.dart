@@ -27190,7 +27190,7 @@ abstract class AppLocalizations {
   /// Home screen setups.
   ///
   /// In en, this message translates to:
-  /// **'Your screenshots stay on this phone until you send them. The blurred parts never leave it.'**
+  /// **'Your screenshots stay on this phone until you send them. What you blur is sent only as a blur.'**
   String get setupsScreensPrivacy;
 
   /// Home screen setups.
@@ -27234,6 +27234,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove the Lock Screen'**
   String get setupsRemoveLock;
+
+  /// Home screen setups. A square of the screenshot, for screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Blur row {row}, column {column}'**
+  String setupsHideSquare(int row, int column);
 
   /// Home screen setups.
   ///

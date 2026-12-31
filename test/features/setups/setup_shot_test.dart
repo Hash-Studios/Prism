@@ -126,9 +126,71 @@ void main() {
       expect(shot.widgetAreas, isEmpty);
       expect(shot.toggleAt(const ui.Offset(0.5, 0.5)), isTrue);
       expect(shot.hidden, hasLength(1));
-      expect(shot.toggleAt(const ui.Offset(0.5, 0.999)), isFalse);
+      expect(shot.toggleAt(const ui.Offset(0.5, 1.2)), isFalse);
       shot.dispose();
     });
+  });
+
+  testWidgets('the squares cover the whole screen once, with the status bar and the dock', (tester) async {
+    await tester.runAsync(() async {
+      for (final (SetupPlatform platform, bool isHome) in <(SetupPlatform, bool)>[
+        (SetupPlatform.ios, true),
+        (SetupPlatform.android, true),
+        (SetupPlatform.ios, false),
+      ]) {
+        final ui.Image image = await _imageOf(homeFixtures().first);
+        final Uint8List bytes = await _png(image, 780, stripes: const ui.Rect.fromLTWH(0, 0, 1, 1));
+        final SetupShot shot = await SetupShot.decode(bytes, platform: platform, isHome: isHome);
+        for (double y = 0.005; y < 1; y += 0.01) {
+          for (final double x in <double>[0.001, 0.02, 0.3, 0.5, 0.7, 0.98, 0.999]) {
+            final ui.Offset point = ui.Offset(x, y);
+            expect(shot.squares.where((int i) => shot.squareRect(i).contains(point)), hasLength(1), reason: '$point');
+          }
+        }
+        for (final ui.Offset point in const <ui.Offset>[
+          ui.Offset(0.1, 0.02),
+          ui.Offset(0.5, 0.92),
+          ui.Offset(0.9, 0.99),
+        ]) {
+          final ui.Rect square = shot.squareRect(
+            shot.squares.firstWhere((int i) => shot.squareRect(i).contains(point)),
+          );
+          final double before = await _detail(shot, square);
+          expect(before, greaterThan(20));
+          expect(shot.toggleAt(point), isTrue);
+          expect(await _detail(shot, square), lessThan(before / 10), reason: '$platform $isHome $point');
+        }
+        shot.dispose();
+      }
+    });
+  });
+
+  testWidgets('a screen reader can hide one square', (tester) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    late SetupShot shot;
+    await tester.runAsync(() async {
+      final Uint8List bytes = await _png(await _imageOf(homeFixtures().first), 780);
+      shot = await SetupShot.decode(bytes, platform: SetupPlatform.ios, isHome: false);
+    });
+    addTearDown(shot.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            child: SetupShotView(shot: shot, onToggle: shot.toggleAt),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.bySemanticsLabel(RegExp('^Blur row')), findsNWidgets(shot.squares.length));
+    tester.semantics.tap(find.semantics.byLabel('Blur row 9, column 2'));
+    expect(shot.hidden, hasLength(1));
+    expect(shot.squareRect(shot.hidden.single).bottom, 1);
+    semantics.dispose();
   });
 
   testWidgets('the sent file hides a see-through picture too', (tester) async {

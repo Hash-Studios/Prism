@@ -17600,7 +17600,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get setupsScreensPrivacy =>
-      'Suas capturas ficam neste celular até você enviar. As partes desfocadas nunca saem dele.';
+      'Suas capturas ficam neste celular até você enviar. O que você desfoca só é enviado desfocado.';
 
   @override
   String get setupsChooseScreenshot => 'Escolha uma captura';
@@ -17622,6 +17622,11 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get setupsRemoveLock => 'Remover a tela de bloqueio';
+
+  @override
+  String setupsHideSquare(int row, int column) {
+    return 'Desfocar linha $row, coluna $column';
+  }
 
   @override
   String setupsHideWidget(int number) {
@@ -35433,7 +35438,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get setupsScreensPrivacy =>
-      'Suas capturas ficam neste celular até você enviar. As partes desfocadas nunca saem dele.';
+      'Suas capturas ficam neste celular até você enviar. O que você desfoca só é enviado desfocado.';
 
   @override
   String get setupsChooseScreenshot => 'Escolha uma captura';
@@ -35455,6 +35460,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get setupsRemoveLock => 'Remover a tela de bloqueio';
+
+  @override
+  String setupsHideSquare(int row, int column) {
+    return 'Desfocar linha $row, coluna $column';
+  }
 
   @override
   String setupsHideWidget(int number) {

@@ -17467,7 +17467,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get setupsScreensPrivacy =>
-      'Deine Screenshots bleiben auf diesem Smartphone, bis du sie sendest. Unkenntliche Bereiche verlassen es nie.';
+      'Deine Screenshots bleiben auf diesem Smartphone, bis du sie sendest. Was du unkenntlich machst, wird nur verschwommen gesendet.';
 
   @override
   String get setupsChooseScreenshot => 'Screenshot auswählen';
@@ -17489,6 +17489,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get setupsRemoveLock => 'Sperrbildschirm entfernen';
+
+  @override
+  String setupsHideSquare(int row, int column) {
+    return 'Zeile $row, Spalte $column unkenntlich machen';
+  }
 
   @override
   String setupsHideWidget(int number) {
