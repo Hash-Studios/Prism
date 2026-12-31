@@ -40,6 +40,7 @@ import 'package:url_launcher_platform_interface/url_launcher_platform_interface.
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _MockOnboardingBloc extends MockBloc<OnboardingV2Event, OnboardingV2State> implements OnboardingV2Bloc {}
 
@@ -792,7 +793,7 @@ void main() {
         DeepLinkStartupGate.waitingLink.value = action;
         await pumpShell(tester, OnboardingV2State.initial());
 
-        expect(find.byIcon(Icons.wallpaper_rounded), action == wall ? findsOneWidget : findsNothing);
+        expect(find.byIcon(PrismIcons.wallpaper), action == wall ? findsOneWidget : findsNothing);
         if (message != null) expect(find.text(message), findsOneWidget);
         void told() => bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true));
         skips ? verify(told).called(1) : verifyNever(told);
@@ -803,17 +804,17 @@ void main() {
 
     testWidgets('a link that arrives on the welcome page shows, and goes when it opened', (tester) async {
       await pumpShell(tester, OnboardingV2State.initial());
-      expect(find.byIcon(Icons.wallpaper_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.wallpaper), findsNothing);
 
       DeepLinkStartupGate.waitingLink.value = wall;
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.wallpaper_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.wallpaper), findsOneWidget);
       verify(() => bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true))).called(1);
 
       // Even if the bloc has not yet reflected linkWaiting == true in state, clearing still dispatches waiting: false.
       DeepLinkStartupGate.waitingLink.value = null;
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.wallpaper_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.wallpaper), findsNothing);
       verify(() => bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: false))).called(1);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
@@ -841,7 +842,7 @@ void main() {
       await tester.pump();
       firstResolve.complete(const WaitingLink(WaitingLinkKind.wallpaper));
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.wallpaper_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.wallpaper), findsNothing);
       verifyNever(() => bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true)));
 
       // Second short link resolves while still active.
@@ -849,7 +850,7 @@ void main() {
       await tester.pump();
       secondResolve.complete(const WaitingLink(WaitingLinkKind.profile));
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.person_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.person), findsOneWidget);
       verify(() => bloc.add(const OnboardingV2Event.linkWaitingChanged(waiting: true))).called(1);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });

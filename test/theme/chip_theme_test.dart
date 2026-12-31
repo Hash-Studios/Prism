@@ -6,6 +6,7 @@ import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 const int _violet = 0xFF7C4DFF;
 
@@ -54,25 +55,27 @@ void main() {
     final ColorScheme scheme = theme.colorScheme;
 
     group(entry.key, () {
-      testWidgets('a selected chip is a borderless pill filled with the accent and labelled for contrast', (
-        tester,
-      ) async {
+      testWidgets('a selected chip is filled with primaryContainer and labelled onPrimaryContainer', (tester) async {
         await _pump(tester, theme, selected: true);
 
         final ShapeDecoration surface = _surface(tester);
-        expect(surface.shape, isA<StadiumBorder>());
-        expect((surface.shape as StadiumBorder).side, BorderSide.none);
-        expect(surface.color, scheme.primary);
-        expect(_labelColor(tester), onColor(scheme.primary));
+        expect(surface.shape, isA<RoundedRectangleBorder>());
+        expect((surface.shape as RoundedRectangleBorder).borderRadius, BorderRadius.circular(PrismRadius.chip));
+        expect(surface.color, scheme.primaryContainer);
+        expect(_labelColor(tester), scheme.onPrimaryContainer);
       });
 
-      testWidgets('an unselected chip is a tonal pill and its label is the theme foreground', (tester) async {
+      testWidgets('an unselected chip is outlined with a transparent fill and its label is the theme foreground', (
+        tester,
+      ) async {
         await _pump(tester, theme, selected: false);
 
         final ShapeDecoration surface = _surface(tester);
-        expect(surface.shape, isA<StadiumBorder>());
-        expect(surface.color, isNot(scheme.primary));
-        expect(surface.color!.a, lessThan(0.2));
+        expect(surface.shape, isA<RoundedRectangleBorder>());
+        final RoundedRectangleBorder border = surface.shape as RoundedRectangleBorder;
+        expect(border.borderRadius, BorderRadius.circular(PrismRadius.chip));
+        expect(border.side.color, scheme.outline);
+        expect(surface.color, Colors.transparent);
         expect(_labelColor(tester), scheme.secondary);
       });
 
@@ -94,15 +97,18 @@ void main() {
           chip: FilterChip(label: const Text('Latest'), selected: true, onSelected: (_) {}),
         );
 
-        expect(_surface(tester).color, scheme.primary);
-        expect(_labelColor(tester), onColor(scheme.primary));
+        expect(_surface(tester).color, scheme.primaryContainer);
+        expect(_labelColor(tester), scheme.onPrimaryContainer);
       });
 
       testWidgets('a chip is 36 px tall inside a 48 px tap target', (tester) async {
         await _pump(tester, theme, selected: false);
 
         expect(tester.getSize(find.byType(ChoiceChip)).height, 48);
-        expect(tester.getSize(find.descendant(of: find.byType(RawChip), matching: find.byType(Ink))).height, 36);
+        expect(
+          tester.getSize(find.descendant(of: find.byType(RawChip), matching: find.byType(Ink))).height,
+          PrismSize.chip,
+        );
       });
     });
   }
@@ -116,8 +122,8 @@ void main() {
     await _pump(tester, violet, selected: true);
     await tester.pumpAndSettle();
 
-    expect(pinkFill, const Color(prismDefaultAccentValue));
-    expect(_surface(tester).color, const Color(_violet));
+    expect(pinkFill, pink.colorScheme.primaryContainer);
+    expect(_surface(tester).color, violet.colorScheme.primaryContainer);
   });
 
   testWidgets('a disabled chip has the rest fill and a label at half strength', (tester) async {
@@ -136,12 +142,12 @@ void main() {
       tester,
       theme,
       selected: false,
-      chip: const ActionChip(avatar: Icon(Icons.history_rounded), label: Text('Latest')),
+      chip: const ActionChip(avatar: Icon(PrismIcons.history), label: Text('Latest')),
     );
     await tester.pumpAndSettle();
 
     expect(tester.getSize(find.byType(ActionChip)).width - plain, 24);
-    expect(tester.getSize(find.byIcon(Icons.history_rounded)), const Size(16, 16));
+    expect(tester.getSize(find.byIcon(PrismIcons.history)), const Size(16, 16));
   });
 
   group('readable ink', () {
@@ -157,35 +163,6 @@ void main() {
 
         expect(prismReadableInk(theme).toARGB32(), theme.colorScheme.secondary.toARGB32());
         expect(contrastRatio(prismReadableInk(theme), theme.primaryColor), greaterThanOrEqualTo(4.5));
-      });
-    }
-
-    test('a theme with a strong foreground softens the secondary ink to 80 percent', () {
-      final ThemeData theme = themes['Frost White']!;
-
-      expect(prismSoftInk(theme), theme.colorScheme.secondary.withValues(alpha: 0.8));
-    });
-
-    test('a theme with a weak foreground keeps full ink, because 80 percent would read under 4.5:1', () {
-      final ThemeData theme = ThemeData(
-        primaryColor: Colors.white,
-        colorScheme: const ColorScheme.light(secondary: Color(0xFF6F6F6F)),
-      );
-      final Color ink = prismReadableInk(theme);
-      final Color soft = ink.withValues(alpha: 0.8);
-
-      expect(contrastRatio(Color.alphaBlend(soft, theme.primaryColor), theme.primaryColor), lessThan(4.5));
-      expect(prismSoftInk(theme), ink);
-    });
-
-    for (final PrismThemeOption option in <PrismThemeOption>[...prismLightThemes, ...prismDarkThemes]) {
-      test('${prismThemeDisplayName(option, AppLocalizationsEn())}: the soft ink reads on the page at 4.5:1', () {
-        final ThemeData theme = withPrismAccent(option.theme, option.defaultAccentValue);
-
-        expect(
-          contrastRatio(Color.alphaBlend(prismSoftInk(theme), theme.primaryColor), theme.primaryColor),
-          greaterThanOrEqualTo(4.5),
-        );
       });
     }
   });

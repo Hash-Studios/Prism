@@ -9,14 +9,13 @@ import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/widgets/animated/glint_toast.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/glint/glint.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_card.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/coin_packs/coin_packs.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Opens the streak freeze buy flow. [onEarnCoins] runs when the user has too few coins and asks how to get more.
 Future<void> buyStreakFreezeFlow(
@@ -197,7 +196,7 @@ class _Slot extends StatelessWidget {
           color: filled ? cs.primary.withValues(alpha: 0.12) : Colors.transparent,
           border: Border.all(color: filled ? cs.primary.withValues(alpha: 0.4) : cs.outlineVariant, width: 1.5),
         ),
-        child: Icon(Icons.ac_unit_rounded, size: 22, color: filled ? cs.primary : cs.onSurfaceVariant),
+        child: Icon(PrismIcons.acUnit, size: 22, color: filled ? cs.primary : cs.onSurfaceVariant),
       ),
     );
   }

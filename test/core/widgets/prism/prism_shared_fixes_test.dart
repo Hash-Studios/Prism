@@ -1,14 +1,14 @@
 import 'dart:math' as math;
 
-import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/admin_review/views/widgets/reject_reason_sheet.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../../support/app_fonts.dart';
 
 double _contrast(Color a, Color b) {
   final double la = a.computeLuminance();
@@ -334,11 +334,7 @@ void main() {
   testWidgets('a toast shows the longest German save steps in full at 320 points and still caps longer text', (
     tester,
   ) async {
-    final FontLoader font = FontLoader('Proxima Nova');
-    for (final String file in <String>['ProximaNova-Regular', 'Proxima Nova Bold', 'Proxima Nova Extrabold']) {
-      font.addFont(rootBundle.load('assets/fonts/$file.otf'));
-    }
-    await tester.runAsync(font.load);
+    await tester.runAsync(loadAppFontsForTest);
     tester.view.physicalSize = const Size(320, 800);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/fake_app_analytics.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   testWidgets('link chips launch their destination and report each actual launch result', (tester) async {
@@ -37,7 +38,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: PopupLinkChip(icon: Icons.link, label: 'Website', link: entry.key),
+            body: PopupLinkChip(icon: PrismIcons.link, label: 'Website', link: entry.key),
           ),
         ),
       );

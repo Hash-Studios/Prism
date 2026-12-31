@@ -8,7 +8,6 @@ import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/router/deep_link_dispatcher.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/share/create_dynamic_link.dart';
 import 'package:Prism/features/share_in/domain/shared_item.dart';
@@ -257,8 +256,9 @@ class _LinkCard extends StatelessWidget {
             ),
           ),
           PrismIconButton(
-            icon: Icons.copy_rounded,
+            icon: PrismIcons.contentCopy,
             tooltip: context.l10n.accountCopyLink,
+            filled: false,
             iconSize: 20,
             onPressed: onCopy,
           ),
@@ -284,8 +284,9 @@ class _LinkCard extends StatelessWidget {
           ),
           if (signedIn)
             PrismIconButton(
-              icon: Icons.refresh_rounded,
+              icon: PrismIcons.refresh,
               tooltip: context.l10n.accountTryAgain,
+              filled: false,
               iconSize: 20,
               onPressed: onRetry,
             ),

@@ -13,9 +13,9 @@ import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/app_fonts.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/fake_firestore_client.dart';
 
@@ -86,9 +86,7 @@ void main() {
   });
   tearDown(() => getIt.unregister<FirestoreClient>());
 
-  setUpAll(() async {
-    await (FontLoader('Proxima Nova')..addFont(rootBundle.load('assets/fonts/ProximaNova-Regular.otf'))).load();
-  });
+  setUpAll(loadAppFontsForTest);
 
   testWidgets('In review says that a person checks and a message comes, but not for a held or rejected wall', (
     tester,

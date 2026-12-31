@@ -71,14 +71,14 @@ class _HomeFitTuneSectionState extends State<HomeFitTuneSection> {
       child: PrismGroup(
         children: <Widget>[
           PrismSwitchRow(
-            icon: Icons.grid_view_rounded,
+            icon: PrismIcons.gridView,
             title: l10n.homeFitSort,
             subtitle: l10n.homeFitSortSubtitle,
             value: HomeFit.feedSort(_settings),
             onChanged: (on) => unawaited(_setSort(on)),
           ),
           PrismRow(
-            icon: Icons.add_to_home_screen_rounded,
+            icon: PrismIcons.addToHomeScreen,
             title: hasMask ? l10n.homeFitChange : l10n.homeFitSetUp,
             onTap: () => unawaited(_open()),
           ),
@@ -188,7 +188,7 @@ class _HomeFitBadgeState extends State<HomeFitBadge> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Icon(Icons.add_to_home_screen_rounded, size: 14, color: cs.primary),
+                  Icon(PrismIcons.addToHomeScreen, size: 14, color: cs.primary),
                   const SizedBox(width: PrismSpace.xxs),
                   Text(l10n.homeFitBadge(value), style: PrismTextStyles.caption(context).copyWith(color: cs.primary)),
                 ],

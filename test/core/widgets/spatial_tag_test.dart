@@ -5,6 +5,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   void onPlatform(String name, TargetPlatform platform, Future<void> Function(WidgetTester) body) {
@@ -85,7 +86,7 @@ void main() {
         );
 
         expect(find.text(l10n.coreSpatialBadge), findsNothing);
-        expect(find.byIcon(Icons.view_in_ar_rounded), findsOneWidget);
+        expect(find.byIcon(PrismIcons.viewInAr), findsOneWidget);
         expect(tester.getSize(find.byType(SpatialTag)), const Size(24, 24));
         expect(find.bySemanticsLabel(l10n.coreSpatialBadgeSemantic), findsOneWidget);
       },

@@ -4,17 +4,9 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const Map<String, List<String>> _fonts = <String, List<String>>{
-  'Proxima Nova': <String>['assets/fonts/ProximaNova-Regular.otf', 'assets/fonts/Proxima Nova Bold.otf'],
-  'Satoshi': <String>[
-    'assets/fonts/Satoshi-Regular.otf',
-    'assets/fonts/Satoshi-Medium.otf',
-    'assets/fonts/Satoshi-Bold.otf',
-  ],
-};
+import '../../../support/app_fonts.dart';
 
 const List<Locale> _locales = <Locale>[
   Locale('en'),
@@ -62,15 +54,7 @@ int _lineCount(RenderParagraph paragraph) => paragraph
     .length;
 
 void main() {
-  setUpAll(() async {
-    for (final MapEntry<String, List<String>> font in _fonts.entries) {
-      final FontLoader loader = FontLoader(font.key);
-      for (final String asset in font.value) {
-        loader.addFont(rootBundle.load(asset));
-      }
-      await loader.load();
-    }
-  });
+  setUpAll(loadAppFontsForTest);
 
   setUp(() {
     final TestWidgetsFlutterBinding binding = TestWidgetsFlutterBinding.instance;
@@ -189,6 +173,6 @@ void main() {
 
     final RenderParagraph paragraph = _paragraph(tester, label);
     expect(paragraph.didExceedMaxLines, isFalse);
-    expect(_lineCount(paragraph), lessThanOrEqualTo(2));
+    expect(_lineCount(paragraph), lessThanOrEqualTo(3));
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

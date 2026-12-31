@@ -158,13 +158,7 @@ class _EmptyScreen extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          Center(
-            child: Icon(
-              isDay ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-              size: 32,
-              color: cs.onSurfaceVariant,
-            ),
-          ),
+          Center(child: Icon(isDay ? PrismIcons.lightMode : PrismIcons.darkMode, size: 32, color: cs.onSurfaceVariant)),
           Align(
             alignment: const Alignment(0, -0.8),
             child: _Clock(time: time, color: cs.onSurface),

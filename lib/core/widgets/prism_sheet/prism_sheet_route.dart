@@ -1,18 +1,15 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:Prism/core/motion/prism_motion.dart';
-import 'package:Prism/core/widgets/prism_sheet/device_corner_radius.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
 
 /// A height a sheet can snap to.
 ///
-/// - [fit]: the height of the content. The sheet floats on an inset above the dimmed screen.
+/// - [fit]: the height of the content.
 /// - [medium]: about half the screen. For long lists the user is expected to browse.
-/// - [large]: full height, just under the status bar. The sheet goes flush with the screen edges and its bottom corners
-///   take the screen's own corner radius, so the curve continues into the bezel.
+/// - [large]: full height, just under the status bar.
 enum PrismSheetDetent { fit, medium, large }
 
 // The fit detent follows the live content height, so a body that grows while open is never cut off.
@@ -30,43 +27,10 @@ class _LargeOffset implements SheetOffset {
   }
 }
 
-// The sheet goes from floating to flush between these shares of the viewport.
-const double _flushBegin = 0.6;
-const double _flushEnd = 0.9;
-
 // A sheet opens a little slower than it closes. The close must stay long enough to read: on the strong ease-out,
 // 200 ms put most of the drop and the dim fade inside three frames, and it looked like a cut.
 const Duration _openDuration = Duration(milliseconds: 280);
 const Duration _closeDuration = Duration(milliseconds: 240);
-
-/// Where the change from floating to flush starts and ends. Both move up by the keyboard height, so a keyboard that
-/// lifts the sheet does not make it flush.
-///
-/// On a sheet with a fit detent the start is never below the fit height, so a sheet at rest at fit always floats and
-/// goes flush only when it is dragged up. Without this, a tall fit sheet rests part way to flush: the inset changes the
-/// width, the text wraps again, the height changes, the flush value moves, and the layout never settles.
-class _FlushOffset implements SheetOffset {
-  const _FlushOffset({required this.end, required this.fromFit});
-
-  final bool end;
-  final bool fromFit;
-
-  @override
-  double resolve(ViewportLayout metrics) {
-    double at(double fraction) => metrics.viewportSize.height * fraction + metrics.viewportPadding.bottom;
-    double start = at(_flushBegin);
-    if (fromFit) start = math.max(start, _fitOffset.resolve(metrics));
-    return end ? math.max(at(_flushEnd), start + 1) : start;
-  }
-}
-
-SheetOffsetDrivenAnimation _flushAnimation(SheetController controller, {required bool fromFit}) =>
-    SheetOffsetDrivenAnimation(
-      controller: controller,
-      initialValue: 0,
-      startOffset: _FlushOffset(end: false, fromFit: fromFit),
-      endOffset: _FlushOffset(end: true, fromFit: fromFit),
-    );
 
 /// Keeps one padding edge inside the space the sheet viewport has left.
 ///
@@ -82,7 +46,7 @@ double _insetWithin(double inset, double limit) {
 /// Opens a Prism bottom sheet. Build the inside with [PrismSheetBody], which draws the handle, the close button,
 /// the title and the sticky actions.
 ///
-/// The sheet floats on an inset above a dimmed screen. It opens at [initialDetent] (the first of [detents]) and the
+/// The sheet reaches the bottom and the sides of a dimmed screen. It opens at [initialDetent] (the first of [detents]) and the
 /// user can drag it between [detents]. A scroll view inside scrolls first, and the sheet moves only once the scroll
 /// view is at its top.
 ///
@@ -100,8 +64,7 @@ Future<T?> showPrismSheet<T>(
   String? routeName,
 }) {
   assert(detents.isNotEmpty, 'detents must contain at least one entry');
-  final bool hasFit = detents.contains(PrismSheetDetent.fit);
-  final bool fitOnly = detents.length == 1 && hasFit;
+  final bool fitOnly = detents.length == 1 && detents.single == PrismSheetDetent.fit;
   final SheetController controller = SheetController();
   final String? normalizedRouteName = routeName?.trim();
   return Navigator.of(context, rootNavigator: useRootNavigator).push<T>(
@@ -116,7 +79,7 @@ Future<T?> showPrismSheet<T>(
       transitionDuration: context.motion(_openDuration),
       reverseTransitionDuration: context.motion(_closeDuration),
       transitionCurve: PrismCurves.sheet,
-      viewportBuilder: (_, child) => _PrismSheetViewport(controller: controller, fromFit: hasFit, child: child),
+      viewportBuilder: (_, child) => _PrismSheetViewport(child: child),
       builder: (_) {
         final Widget sheet = _PrismSheet(
           controller: controller,
@@ -169,7 +132,7 @@ class _PrismSheetRoute<T> extends ModalSheetRoute<T> {
   double _travel(double height) {
     final SheetMetrics? metrics = sheetController.metrics;
     if (metrics == null || !height.isFinite || height <= 0) return 1;
-    return math.min(1, (metrics.offset + PrismBottomSheet.inset) / height);
+    return math.min(1, metrics.offset / height);
   }
 
   /// How much of the dim shows. During a swipe it follows how much of the sheet shows, as smooth_sheets does, and
@@ -251,54 +214,32 @@ class _SheetDim extends Animation<Color?> with AnimationWithParentMixin<double> 
   Color? get value => Color.lerp(PrismBottomSheet.barrier.withAlpha(0), PrismBottomSheet.barrier, route._dimShare);
 }
 
-/// Floats the sheet on its inset, removes the inset as the sheet nears full height, and lifts the sheet above the
-/// keyboard.
-///
-/// The flush animation is made once in [State.initState]. Making it in build would move its listener onto the
-/// controller on every keyboard frame, and that throws once the controller is disposed during the pop.
-class _PrismSheetViewport extends StatefulWidget {
-  const _PrismSheetViewport({required this.controller, required this.fromFit, required this.child});
+/// Keeps the sheet under the status bar and lifts it above the keyboard.
+class _PrismSheetViewport extends StatelessWidget {
+  const _PrismSheetViewport({required this.child});
 
-  final SheetController controller;
-  final bool fromFit;
   final Widget child;
-
-  @override
-  State<_PrismSheetViewport> createState() => _PrismSheetViewportState();
-}
-
-class _PrismSheetViewportState extends State<_PrismSheetViewport> {
-  late final SheetOffsetDrivenAnimation _flush = _flushAnimation(widget.controller, fromFit: widget.fromFit);
 
   @override
   Widget build(BuildContext context) {
     final EdgeInsets view = MediaQuery.viewPaddingOf(context);
     final double keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    return AnimatedBuilder(
-      animation: _flush,
-      builder: (_, _) {
-        final double inset = lerpDouble(PrismBottomSheet.inset, 0, _flush.value)!;
-        return Padding(
-          padding: EdgeInsets.fromLTRB(inset, 0, inset, inset),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              // Clamp here, where the viewport size is known. smooth_sheets subtracts this padding from the
-              // viewport to get the content max height, and a negative result fails layout.
-              final double top = _insetWithin(view.top + PrismBottomSheet.topInset, constraints.maxHeight);
-              final double bottom = _insetWithin(keyboard, constraints.maxHeight - top);
-              return SheetViewport(
-                padding: EdgeInsets.only(top: top, bottom: bottom),
-                child: widget.child,
-              );
-            },
-          ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Clamp here, where the viewport size is known. smooth_sheets subtracts this padding from the viewport to get
+        // the content max height, and a negative result fails layout.
+        final double top = _insetWithin(view.top + PrismBottomSheet.topInset, constraints.maxHeight);
+        final double bottom = _insetWithin(keyboard, constraints.maxHeight - top);
+        return SheetViewport(
+          padding: EdgeInsets.only(top: top, bottom: bottom),
+          child: child,
         );
       },
     );
   }
 }
 
-class _PrismSheet extends StatefulWidget {
+class _PrismSheet extends StatelessWidget {
   const _PrismSheet({
     required this.controller,
     required this.detents,
@@ -313,16 +254,6 @@ class _PrismSheet extends StatefulWidget {
   final bool fitOnly;
   final Widget child;
 
-  @override
-  State<_PrismSheet> createState() => _PrismSheetState();
-}
-
-class _PrismSheetState extends State<_PrismSheet> {
-  late final SheetOffsetDrivenAnimation _flush = _flushAnimation(
-    widget.controller,
-    fromFit: widget.detents.contains(PrismSheetDetent.fit),
-  );
-
   static SheetOffset _offset(PrismSheetDetent detent) => switch (detent) {
     PrismSheetDetent.fit => _fitOffset,
     PrismSheetDetent.medium => _mediumOffset,
@@ -331,15 +262,15 @@ class _PrismSheetState extends State<_PrismSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final List<SheetOffset> snaps = widget.detents.map(_offset).toList();
+    final List<SheetOffset> snaps = detents.map(_offset).toList();
     return Sheet(
-      controller: widget.controller,
-      initialOffset: _offset(widget.initialDetent),
+      controller: controller,
+      initialOffset: _offset(initialDetent),
       snapGrid: snaps.length == 1 ? SheetSnapGrid.single(snap: snaps.single) : SheetSnapGrid(snaps: snaps),
       // A fit-only sheet must not bounce past its height and show the barrier above it.
-      physics: widget.fitOnly ? const ClampingSheetPhysics() : const BouncingSheetPhysics(bounceExtent: 16),
+      physics: fitOnly ? const ClampingSheetPhysics() : const BouncingSheetPhysics(bounceExtent: 16),
       // The iOS handoff: an inner scroll view scrolls until it reaches its top, then the sheet starts to move.
-      scrollConfiguration: widget.fitOnly
+      scrollConfiguration: fitOnly
           ? SheetScrollConfiguration.disabled
           : const SheetScrollConfiguration(
               scrollSyncMode: SheetScrollHandlingBehavior.onlyFromTop,
@@ -347,61 +278,31 @@ class _PrismSheetState extends State<_PrismSheet> {
             ),
       decoration: SheetDecorationBuilder(
         size: SheetSize.stretch,
-        builder: (_, child) => _PrismSheetSurface(flush: _flush, child: child),
+        builder: (_, child) => _PrismSheetSurface(child: child),
       ),
-      child: widget.child,
+      child: child,
     );
   }
 }
 
-/// Paints the sheet fill, its shadow and its corners.
-///
-/// The bottom radius goes from `screen radius - inset` (floating, so the curve sits concentric inside the bezel) up to
-/// the screen radius as the sheet goes flush. Once fully flush it is 0, because the screen's own corners clip the sheet
-/// there.
-class _PrismSheetSurface extends StatefulWidget {
-  const _PrismSheetSurface({required this.flush, required this.child});
+/// Paints the sheet fill, its shadow and its top corners. The sheet reaches the other three edges.
+class _PrismSheetSurface extends StatelessWidget {
+  const _PrismSheetSurface({required this.child});
 
-  final Animation<double> flush;
   final Widget child;
-
-  @override
-  State<_PrismSheetSurface> createState() => _PrismSheetSurfaceState();
-}
-
-class _PrismSheetSurfaceState extends State<_PrismSheetSurface> {
-  // Merged once: a new merge on each layout tick would move listeners onto a controller that may be disposed.
-  late final Listenable _repaint = Listenable.merge(<Listenable>[widget.flush, PrismDeviceCornerRadius.listenable]);
 
   @override
   Widget build(BuildContext context) {
     // The theme sets the fill: `surface` on light Prism themes, `surfaceContainerLow` elsewhere.
     final ThemeData theme = Theme.of(context);
-    final Color surface = theme.bottomSheetTheme.modalBackgroundColor ?? theme.colorScheme.surfaceContainerLow;
-    const Radius top = Radius.circular(PrismBottomSheet.topRadius);
-    return AnimatedBuilder(
-      animation: _repaint,
-      builder: (context, _) {
-        // Read here, not outside the builder: the radius can arrive after the first paint.
-        final double screen = PrismDeviceCornerRadius.resolve(context);
-        final double floating = lerpDouble(
-          screen - PrismBottomSheet.inset,
-          screen,
-          widget.flush.value,
-        )!.clamp(0.0, screen);
-        // Square only once fully flush: a sheet at its top height can still float when its content is that tall.
-        final Radius bottom = Radius.circular(widget.flush.value >= 1 ? 0 : floating);
-        final BorderRadius shape = BorderRadius.only(
-          topLeft: top,
-          topRight: top,
-          bottomLeft: bottom,
-          bottomRight: bottom,
-        );
-        return DecoratedBox(
-          decoration: BoxDecoration(color: surface, borderRadius: shape, boxShadow: PrismBottomSheet.shadow),
-          child: ClipRRect(borderRadius: shape, child: widget.child),
-        );
-      },
+    const BorderRadius shape = BorderRadius.vertical(top: Radius.circular(PrismBottomSheet.topRadius));
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: theme.bottomSheetTheme.modalBackgroundColor ?? theme.colorScheme.surfaceContainerLow,
+        borderRadius: shape,
+        boxShadow: PrismBottomSheet.shadow,
+      ),
+      child: ClipRRect(borderRadius: shape, child: child),
     );
   }
 }

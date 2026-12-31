@@ -17,10 +17,11 @@ import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
+import '../../support/app_fonts.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/fake_user_block_repository.dart';
 import '../../support/profile_user_fixture.dart';
@@ -49,8 +50,7 @@ void main() {
 
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    final fonts = FontLoader('Proxima Nova')..addFont(rootBundle.load('assets/fonts/Proxima Nova Bold.otf'));
-    await fonts.load();
+    await loadAppFontsForTest();
   });
 
   setUp(() {
@@ -87,7 +87,7 @@ void main() {
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
 
-        theme: ThemeData(fontFamily: 'Proxima Nova'),
+        theme: ThemeData(fontFamily: PrismFonts.sans),
         home: ProfileScreen(key: ValueKey(identifier), profileIdentifier: identifier),
       ),
     );

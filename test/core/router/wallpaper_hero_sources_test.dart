@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
 import '../../support/wait_for_real_io.dart';
+import 'package:prism_design/prism_design.dart';
 
 const String _channelPrefix = 'dev.flutter.pigeon.Prism.PrismMediaHostApi';
 const String _tag = 'wallpaper';
@@ -48,7 +49,7 @@ Widget _detailPage(Object routeTag) => Scaffold(
     builder: (context) => FloatingActionButton(
       key: _closeDetailKey,
       onPressed: () => Navigator.of(context).pop(),
-      child: const Icon(Icons.close),
+      child: const Icon(PrismIcons.close),
     ),
   ),
 );

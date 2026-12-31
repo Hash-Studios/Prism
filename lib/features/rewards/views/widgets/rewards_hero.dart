@@ -3,11 +3,11 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/glint/glint.dart';
-import 'package:Prism/core/widgets/prism/prism_card.dart';
 import 'package:Prism/features/rewards/views/widgets/streak_cycle_strip.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// The streak card: Glint, the streak count, a status line and the 7-day cycle.
 class RewardsHero extends StatelessWidget {
@@ -99,7 +99,7 @@ class _HeroCard extends StatelessWidget {
           const SizedBox(height: PrismSpace.sm),
           Row(
             children: <Widget>[
-              Icon(Icons.card_giftcard_rounded, size: 16, color: cs.onSurfaceVariant),
+              Icon(PrismIcons.cardGiftcard, size: 16, color: cs.onSurfaceVariant),
               const SizedBox(width: PrismSpace.xs),
               Expanded(
                 child: Text(

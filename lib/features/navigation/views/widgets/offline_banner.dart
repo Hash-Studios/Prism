@@ -142,7 +142,7 @@ class _OfflinePill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(online ? Icons.wifi_rounded : Icons.wifi_off_rounded, size: 16, color: foreground),
+              Icon(online ? PrismIcons.wifi : PrismIcons.wifiOff, size: 16, color: foreground),
               const SizedBox(width: PrismSpace.xs),
               Text(message, style: PrismTextStyles.rowTitle(context).copyWith(color: foreground)),
             ],

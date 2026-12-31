@@ -34,6 +34,7 @@ import 'package:Prism/features/wrapped/domain/wrapped.dart';
 import 'package:Prism/features/wrapped/views/widgets/wrapped_home_card.dart';
 import 'package:Prism/features/wrapped/wrapped_config.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/theme/app_tokens.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:auto_route/auto_route.dart';
@@ -374,7 +375,7 @@ void main() {
     final ClipRRect clip = tester.widget<ClipRRect>(
       find.descendant(of: find.byType(FeedHeroCard), matching: find.byType(ClipRRect)).first,
     );
-    expect(clip.borderRadius, BorderRadius.circular(20));
+    expect(clip.borderRadius, BorderRadius.circular(PrismRadius.card));
   });
 
   testWidgets('the Duo landscape carousel and its dots use the tab body width beside the rail', (tester) async {

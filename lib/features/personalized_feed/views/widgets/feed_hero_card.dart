@@ -129,7 +129,7 @@ class PremiumStarBadge extends StatelessWidget {
         decoration: BoxDecoration(color: _gold, borderRadius: BorderRadius.circular(PrismRadius.pill)),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-          child: Icon(Icons.star_rounded, size: 14, color: Colors.black.withValues(alpha: 0.8)),
+          child: Icon(PrismIcons.starFilled, size: 14, color: Colors.black.withValues(alpha: 0.8)),
         ),
       ),
     );

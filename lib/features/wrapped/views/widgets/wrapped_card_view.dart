@@ -1,5 +1,6 @@
 import 'package:Prism/features/wrapped/views/wrapped_copy.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Fixed colours for the story card. The story is immersive and leaves the app as an image, so like the share card it
 /// does not follow the active theme: a dark scrim keeps white text readable over any wall.
@@ -7,7 +8,7 @@ abstract final class WrappedCardStyle {
   static const Color text = Color(0xFFFFFFFF);
   static const Color muted = Color(0xB3FFFFFF);
   static const Color backdrop = Color(0xFF0B0B0D);
-  static const String font = 'Proxima Nova';
+  static const String font = PrismFonts.sans;
   static const String link = 'prismwalls.com';
 }
 

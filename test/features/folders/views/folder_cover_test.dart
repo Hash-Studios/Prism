@@ -24,7 +24,7 @@ void main() {
     await _pump(tester, const <String>[]);
 
     expect(find.byType(PrismImageTile), findsNothing);
-    expect(find.byIcon(Icons.folder_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.folder), findsOneWidget);
   });
 
   testWidgets('one cover fills the square', (tester) async {
@@ -32,7 +32,7 @@ void main() {
 
     expect(find.byType(PrismImageTile), findsOneWidget);
     expect(tester.getSize(find.byType(PrismImageTile)), const Size(120, 120));
-    expect(find.byIcon(Icons.folder_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.folder), findsNothing);
   });
 
   testWidgets('two covers split the square into two columns with a 2 px gap', (tester) async {
@@ -43,7 +43,7 @@ void main() {
     expect(tester.getSize(tiles.at(0)), const Size(59, 120));
     expect(tester.getSize(tiles.at(1)), const Size(59, 120));
     expect(tester.getTopLeft(tiles.at(1)).dx - tester.getTopLeft(tiles.at(0)).dx, 61);
-    expect(find.byIcon(Icons.folder_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.folder), findsNothing);
   });
 
   testWidgets('three covers put the newest on the left half and stack the other two on the right', (tester) async {
@@ -55,7 +55,7 @@ void main() {
     expect(tester.getSize(tiles.at(1)), const Size(59, 59));
     expect(tester.getSize(tiles.at(2)), const Size(59, 59));
     expect(tester.getTopLeft(tiles.at(2)).dy - tester.getTopLeft(tiles.at(1)).dy, 61);
-    expect(find.byIcon(Icons.folder_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.folder), findsNothing);
   });
 
   testWidgets('four covers make a 2x2 grid of squares', (tester) async {
@@ -66,7 +66,7 @@ void main() {
     for (int i = 0; i < 4; i++) {
       expect(tester.getSize(tiles.at(i)), const Size(59, 59));
     }
-    expect(find.byIcon(Icons.folder_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.folder), findsNothing);
   });
 
   testWidgets('more than four covers shows only the first four', (tester) async {
@@ -76,7 +76,7 @@ void main() {
     expect(tiles, findsNWidgets(4));
     final List<String> urls = tester.widgetList<PrismImageTile>(tiles).map((tile) => tile.url).toList();
     expect(urls, _urls(4));
-    expect(find.byIcon(Icons.folder_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.folder), findsNothing);
   });
 
   testWidgets('a 40 px cover uses a 1 px gap, as in the folder sheet', (tester) async {

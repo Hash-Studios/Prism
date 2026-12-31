@@ -17,9 +17,6 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/glint/glint_state.dart';
 import 'package:Prism/core/widgets/home/wallpapers/loading.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_chip.dart';
-import 'package:Prism/core/widgets/prism/prism_field.dart';
 import 'package:Prism/core/widgets/pulse_placeholder.dart';
 import 'package:Prism/core/widgets/sign_in_prompt.dart';
 import 'package:Prism/features/creator_walls/data/creator_wall_unlocks.dart';
@@ -43,6 +40,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/favourite_test_scope.dart';
@@ -253,9 +251,9 @@ void main() {
         final TextStyle hint = tester.widget<Text>(find.text('Search 12 favourites')).style!;
 
         expect(typed.fontSize, 16);
-        expect(typed.fontFamily, 'Proxima Nova');
+        expect(typed.fontFamily, PrismFonts.sans);
         expect(hint.fontSize, greaterThanOrEqualTo(14));
-        expect(hint.fontFamily, 'Proxima Nova');
+        expect(hint.fontFamily, PrismFonts.sans);
         expect(contrastRatio(Color.alphaBlend(typed.color!, page), page), greaterThanOrEqualTo(4.5));
       });
     }

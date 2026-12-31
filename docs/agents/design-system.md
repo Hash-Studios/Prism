@@ -1,23 +1,35 @@
 # Prism design system
 
-`.impeccable.md` holds the product and brand intent. This file holds the taste rules. Components, tokens and their parameters live in `lib/core/widgets/prism/` (`prism_ui.dart` exports them), `lib/theme/app_tokens.dart` and `lib/core/motion/prism_motion.dart`. Read the code for the API.
+`.impeccable.md` holds the product and brand intent. This file holds the taste rules. The style is Material 3 Expressive in Prism's own colours. Read the code for the API.
+
+| Part | Where |
+|---|---|
+| Tokens, the one source you edit | `design/tokens.json`, then `python3 design/build.py` |
+| Fonts and icons | `design/icons.txt`, then `uv run --with fonttools python3 design/build_fonts.py` |
+| Base components, theme parts, motion | `packages/prism_design` |
+| Components that need the app (page, sheet, avatar, wall grid, Glint) | `lib/core/widgets/prism/` |
+| Themes | `lib/theme/theme.dart`, `lib/theme/prism_theme_options.dart` |
+| Lint rules and their baseline | `packages/prism_lint` |
+| Page to see and tweak the system | `design/playground/prism-design-system.html` |
 
 ```dart
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 ```
 
-`tool/ui_rules_guard.py` (`make ui-rules-guard`) holds the banned widgets, raw colours, thin font weights, `Curves.easeIn` and the IconButton tooltip rule. This file does not repeat them.
+`make design-lint` holds the banned widgets, raw colours, text styles, corners, curves, icons and the IconButton tooltip rule. Its baseline only shrinks: after you fix a file, run `make design-lint-baseline`. This file does not repeat the rules. Never edit a `.g.dart` file.
 
 ## The look
 
-Prism is a gallery. The wallpaper is the hero and the chrome is quiet.
+Prism is a gallery. The wallpaper is the hero.
 
 - One page background (`colorScheme.surface`). Content sits on it directly.
-- Cards are for grouped controls and facts, not for every block. Never put a card in a card.
-- One accent-filled action per screen. Everything else is neutral.
-- Titles are large and left-aligned. Fraunces is for numbers and hero lines only.
+- Cards are filled and have no border. They are for grouped controls and facts, not for every block. Never put a card in a card.
+- Lists are split tiles (`PrismGroup`): card corners outside, tight corners between.
+- One accent-filled action per screen. Everything else is neutral or the soft accent.
+- The soft accent (`primaryContainer`) means "selected": tabs, chips, segments, the open tab of the bottom bar.
+- Titles are large and left-aligned.
 - Glint carries the emotion: empty, error, loading and success moments. Never on a grid or a preview.
-- Motion is short and starts fast. It confirms a tap or shows where something came from.
+- Motion is a short spring. It confirms a tap or shows where something came from.
 
 ## Colour
 
@@ -32,8 +44,8 @@ Use `Theme.of(context).colorScheme` roles, so every theme variant and the user a
 
 Use `PrismTextStyles`, not `textTheme` roles or raw `TextStyle(`.
 
-- Proxima Nova weights: `w500` is regular, `w600` is bold, `w700` is extra bold.
-- `display` is one hero line per screen at most. `eyebrow` at most once per screen. `numeral` is for big numbers (coins, streak, counts).
+- The font is Google Sans Flex, rounded, from `w400` to `w800`. Fraunces is for the "prism" wordmark only.
+- `display` is one hero line per screen at most. `eyebrow` at most once per screen, in sentence case. `numeral` is for big numbers (coins, streak, counts).
 - Text on a wallpaper: copy the style and set the colour white.
 - No text under 12 points. Tags, helper text and tooltips are 12 to 13.
 
@@ -41,7 +53,7 @@ Use `PrismTextStyles`, not `textTheme` roles or raw `TextStyle(`.
 
 - Use the `PrismSpace` and `PrismRadius` tokens, not literals. Wallpaper grids use the page margin, so every screen has one left edge. The gap between groups is at least twice the gap inside a group.
 - A tab page ends with `PrismSpace.bottomBarClearance` so the last item clears the bottom bar.
-- The floating bottom row is glass and lets taps through its fade. While the keyboard is up it fades out and stays at the bottom. It never rides up on the keyboard.
+- The floating bottom row is solid and lets taps through its fade. It shows icons only: the name of a tab is its tooltip and screen reader label. The open tab has a filled icon. While the keyboard is up it fades out and stays at the bottom. It never rides up on the keyboard.
 - A `PrismPage` bottom bar is only for a body taller than the screen. On a short page, put the action in the content flow, `PrismSpace.xl` below the content, so it does not float far from what it acts on.
 - A nested surface takes the next radius step down.
 - Tap targets are 44 points or more on iOS and 48 dp or more on Android. Use `prismTapTarget(context)`. Do not write 44 or 48. A fixed-height row that holds chips takes its height from it, or the chip pill shrinks.
@@ -51,7 +63,7 @@ Use `PrismTextStyles`, not `textTheme` roles or raw `TextStyle(`.
 - Pushed pages use `PrismPage`. Tab roots pass `showBack: false`. Use `PrismHeader` inside custom scroll layouts.
 - `PrismCard` is for a group of related controls or facts. Settings lists and menus use `PrismGroup` with `PrismRow` or `PrismSwitchRow`.
 - `PrismButton`: `primary` once per screen, then `tonal`, `ghost`, `danger`.
-- `PrismChip` for filters and choices. `PrismSegmented` for two to four exclusive choices, in an iOS look: a raised neutral thumb, never ink or accent.
+- `PrismChip` for filters and choices. `PrismSegmented` for two to four exclusive choices, as joined buttons. `PrismTabBar` for tabs that switch the content below.
 - Every bottom sheet uses `showPrismSheet` with `PrismSheetBody`. Every confirm uses `showPrismConfirm`, and the confirm label names the action.
 - Loading lists and cards use `PrismSkeleton`. Wallpaper grids use `PrismWallGrid`, `PrismWallTile` and `LoadingCards`. One spacing, margin and radius app-wide, shared with the home feed grid.
 - Wallpaper tiles show no counts. Counts live on the detail screen. The heart sits on the image at the bottom-start corner, and a tap on it wins over the tile's hold menu.
@@ -65,7 +77,7 @@ Rules the guard does not hold yet:
 - No full-screen `CircularProgressIndicator`. Use a skeleton that matches the content, or `GlintState(loading)` when the wait is long and the layout is unknown. A spinner is fine inside a button.
 - Every list and grid has four states: loading, empty, error (with a retry action) and content.
 - Tappable custom widgets need `Semantics(button: true, label: ...)`.
-- Icons: Material rounded (`Icons.*_rounded`) for new UI. Keep JamIcons where a glyph has no rounded match.
+- Icons: `PrismIcons`, outlined. Use the `Filled` one only for a selected or switched-on state. JamIcons is for brand marks.
 
 ## Bottom sheets
 
@@ -79,7 +91,7 @@ Rules the guard does not hold yet:
 ## Motion
 
 - UI motion stays under 300 ms. Sheets open slower than they close (280 ms open, 240 ms close) and use their own timings, not the `PrismDurations.sheet` token.
-- `PrismCurves.enter` for things that arrive or leave, `move` for things that change place, `sheet` for sheets, `pop` for a small overshoot on a badge or a tick.
+- `PrismCurves.spring` for things that change place or shape, `enter` for things that arrive or leave, `move` for things that change place, `sheet` for sheets, `pop` for a small overshoot on a badge or a tick.
 - `reverseCurve` and `AnimatedSwitcher.switchOutCurve` run from 1 to 0 without a flip. Use `PrismCurves.exitReverse` there, never `enter` or `exit`.
 - Wrap every duration in `context.motion(...)` so reduce motion turns it off. Not enforced yet.
 - Animate only transform and opacity. Do not animate size, padding or position in a list that is on screen. Never start from scale 0: start from 0.95 and fade. Not enforced yet.

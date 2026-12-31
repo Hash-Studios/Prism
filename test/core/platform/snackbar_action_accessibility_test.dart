@@ -4,15 +4,12 @@ import 'package:Prism/features/wallpaper_history/wallpaper_history.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/app_fonts.dart';
+
 void main() {
-  setUpAll(() async {
-    for (final asset in <String>['assets/fonts/ProximaNova-Regular.otf', 'assets/fonts/Proxima Nova Bold.otf']) {
-      await (FontLoader('Proxima Nova')..addFont(rootBundle.load(asset))).load();
-    }
-  });
+  setUpAll(loadAppFontsForTest);
 
   for (final scale in <double>[0.5, 1, 2]) {
     testWidgets('Match accent keeps a 48px touch target beside Undo at text scale $scale', (tester) async {

@@ -68,7 +68,7 @@ class WatchGuide extends StatelessWidget {
           PrismButton(
             key: const ValueKey<String>('watch-guide-share'),
             label: l10n.watchGuideShare,
-            icon: Icons.ios_share_rounded,
+            icon: PrismIcons.iosShare,
             expand: true,
             maxLines: 3,
             onPressed: share,
@@ -76,7 +76,7 @@ class WatchGuide extends StatelessWidget {
         if (apple)
           PrismButton(
             label: l10n.coreOpenPhotos,
-            icon: Icons.photo_library_rounded,
+            icon: PrismIcons.photoLibrary,
             variant: share == null ? PrismButtonVariant.primary : PrismButtonVariant.tonal,
             expand: true,
             maxLines: 3,
@@ -138,7 +138,7 @@ class _Note extends StatelessWidget {
       children: <Widget>[
         Padding(
           padding: const EdgeInsetsDirectional.only(top: 2, end: PrismSpace.sm),
-          child: Icon(Icons.info_outline_rounded, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          child: Icon(PrismIcons.info, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         Expanded(child: Text(text, style: PrismTextStyles.body(context))),
       ],

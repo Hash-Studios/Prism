@@ -6,8 +6,6 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/widgets/glint/glint.dart';
 import 'package:Prism/core/widgets/glint/glint_state.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_row.dart';
 import 'package:Prism/core/widgets/prism/prism_skeleton.dart';
 import 'package:Prism/core/widgets/sign_in_prompt.dart';
 import 'package:Prism/features/creator_directory/views/widgets/creator_directory_card.dart';
@@ -18,6 +16,7 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/favourite_test_scope.dart';
@@ -133,7 +132,7 @@ void main() {
     expect(find.text('Ana Silva'), findsOneWidget);
     expect(find.text('@anasilva · 12 followers'), findsOneWidget);
     expect(find.text('@anil · 1 follower'), findsOneWidget);
-    expect(find.byIcon(Icons.chevron_right_rounded), findsNWidgets(2));
+    expect(find.byIcon(PrismIcons.chevronRight), findsNWidgets(2));
   });
 
   testWidgets('no match shows an empty state', (tester) async {

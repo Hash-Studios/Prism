@@ -162,7 +162,7 @@ class _BadgeTile extends StatelessWidget {
                                 color: cs.surfaceContainerHighest,
                                 border: Border.all(color: cs.surface, width: 1.5),
                               ),
-                              child: Icon(Icons.lock_rounded, size: 11, color: cs.onSurfaceVariant),
+                              child: Icon(PrismIcons.lock, size: 11, color: cs.onSurfaceVariant),
                             ),
                           ),
                       ],

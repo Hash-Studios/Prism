@@ -100,7 +100,7 @@ class SearchDiscoveryWidget extends StatelessWidget {
         const CategorySection(),
         if (onColorPressed != null) ColourSection(onPressed: onColorPressed!),
         const CreatorsSection(source: 'search'),
-        const FoldersDiscoverSection(source: 'discover'),
+        const FoldersDiscoverSection(),
         const SizedBox(height: PrismSpace.xl),
         Padding(
           padding: PrismSpace.pageInsets,
@@ -148,9 +148,6 @@ class SearchDiscoveryWidget extends StatelessWidget {
   }
 }
 
-/// Padding for the closing text rows: tighter than a settings list, so the group stays compact.
-const EdgeInsets _compactRowPadding = EdgeInsets.symmetric(horizontal: PrismSpace.md, vertical: PrismSpace.xs);
-
 /// One horizontal chip row: the last few searches (newest first, with a history icon), then the curated tags.
 /// A small "Recent searches" header with a Clear action sits above it while there are recents.
 class _QueryChips extends StatelessWidget {
@@ -177,7 +174,7 @@ class _QueryChips extends StatelessWidget {
       for (final String query in recents)
         PrismChip(
           label: query,
-          icon: Icons.history_rounded,
+          icon: PrismIcons.history,
           onTap: onRecentPressed == null ? null : () => onRecentPressed!(query),
         ),
       for (final String tag in tags)
@@ -219,10 +216,9 @@ class _FindCreatorsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PrismRow(
-      icon: Icons.person_search_rounded,
+      icon: PrismIcons.personSearch,
       title: context.l10n.accountFindCreators,
       subtitle: context.l10n.accountSearchPrismUsersByName,
-      padding: _compactRowPadding,
       onTap: () {
         PrismHaptics.tap();
         context.router.push(const UserSearchRoute());
@@ -237,10 +233,9 @@ class _WallRequestsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PrismRow(
-      icon: Icons.lightbulb_outline_rounded,
+      icon: PrismIcons.lightbulb,
       title: context.l10n.discoverRequestsTitle,
       subtitle: context.l10n.discoverRequestsSubtitle,
-      padding: _compactRowPadding,
       onTap: () {
         PrismHaptics.tap();
         context.router.push(WallRequestsRoute());
@@ -260,10 +255,9 @@ class _LiveWallsRow extends StatelessWidget {
     final bool hasLiveWalls = context.select((SearchDiscoveryBloc bloc) => bloc.state.hasLiveWalls);
     if (!hasLiveWalls) return const SizedBox.shrink();
     return PrismRow(
-      icon: Icons.motion_photos_on_rounded,
+      icon: PrismIcons.motionPhotosOn,
       title: context.l10n.discoverLiveWallsTitle,
       subtitle: context.l10n.discoverLiveWallsSubtitle,
-      padding: _compactRowPadding,
       onTap: () {
         PrismHaptics.tap();
         onPressed();
@@ -290,10 +284,9 @@ class _DepthEffectRow extends StatelessWidget {
       excludeSemantics: true,
       onTap: open,
       child: PrismRow(
-        icon: Icons.layers_rounded,
+        icon: PrismIcons.layers,
         title: context.l10n.accountDepthEffect,
         subtitle: context.l10n.accountSubjectInFrontOfClock,
-        padding: _compactRowPadding,
         onTap: open,
       ),
     );
@@ -318,10 +311,9 @@ class _SpatialSceneRow extends StatelessWidget {
       excludeSemantics: true,
       onTap: open,
       child: PrismRow(
-        icon: Icons.view_in_ar_rounded,
+        icon: PrismIcons.viewInAr,
         title: context.l10n.accountSpatialScene,
         subtitle: context.l10n.accountSpatialSceneSubtitle,
-        padding: _compactRowPadding,
         onTap: open,
       ),
     );

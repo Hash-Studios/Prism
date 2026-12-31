@@ -5,7 +5,6 @@ import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/purchases/upload_quota.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -151,14 +150,14 @@ class _WallTileState extends State<WallTile> {
                       PrismTag(
                         label: context.l10n.wallReleaseLabel(releaseWhen),
                         tone: PrismTone.accent,
-                        icon: Icons.event_available_rounded,
+                        icon: PrismIcons.eventAvailable,
                         maxLines: null,
                       )
                     else ...<Widget>[
                       PrismTag(
                         label: rejected ? context.l10n.wallpaperUploadRejected : context.l10n.wallpaperUploadInReview,
                         tone: rejected ? PrismTone.danger : PrismTone.warning,
-                        icon: rejected ? Icons.close_rounded : Icons.schedule_rounded,
+                        icon: rejected ? PrismIcons.close : PrismIcons.schedule,
                       ),
                       if (!rejected && releaseWhen != null) ...<Widget>[
                         const SizedBox(height: PrismSpace.xxs),
@@ -186,6 +185,7 @@ class _WallTileState extends State<WallTile> {
                       alignment: AlignmentDirectional.centerEnd,
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
+                        spacing: PrismSpace.xs,
                         children: <Widget>[
                           ReviewDownloadButton(
                             link: wallpaper.wallpaperUrl,
@@ -196,7 +196,7 @@ class _WallTileState extends State<WallTile> {
                             showNotification: true,
                           ),
                           PrismIconButton(
-                            icon: Icons.delete_outline_rounded,
+                            icon: PrismIcons.delete,
                             tooltip: rejected ? context.l10n.wallUploadDeleteHistory : context.l10n.wallUploadWithdraw,
                             color: cs.error,
                             // The confirm sheet's own button plays the tap.
@@ -248,7 +248,7 @@ class _Thumbnail extends StatelessWidget {
     final double dpr = MediaQuery.devicePixelRatioOf(context);
     final Widget fallback = ColoredBox(
       color: cs.surfaceContainerHighest,
-      child: Center(child: Icon(Icons.broken_image_rounded, color: cs.onSurface.withValues(alpha: 0.3))),
+      child: Center(child: Icon(PrismIcons.brokenImage, color: cs.onSurface.withValues(alpha: 0.3))),
     );
     return Semantics(
       button: true,

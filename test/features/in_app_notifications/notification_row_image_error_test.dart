@@ -5,11 +5,11 @@ import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/features/in_app_notifications/views/widgets/notification_row.dart';
 import 'package:Prism/features/in_app_notifications/views/widgets/notification_visuals.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../support/fake_app_analytics.dart';
 import 'in_app_notification_fixture.dart';
@@ -52,7 +52,7 @@ void main() {
 
       final Finder image = find.byType(CachedNetworkImage);
       expect(tester.getSize(image), const Size(44, 78));
-      expect(find.descendant(of: image, matching: find.byIcon(JamIcons.picture)), findsOneWidget);
+      expect(find.descendant(of: image, matching: find.byIcon(PrismIcons.image)), findsOneWidget);
       expect(find.descendant(of: image, matching: find.byType(ColoredBox)), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -126,6 +126,6 @@ void main() {
     await tester.pumpWidget(host(NotificationRow(notification: notification('no-image').copyWith(imageUrl: ''))));
 
     expect(find.byType(CachedNetworkImage), findsNothing);
-    expect(find.byIcon(JamIcons.picture), findsNothing);
+    expect(find.byIcon(PrismIcons.image), findsNothing);
   });
 }

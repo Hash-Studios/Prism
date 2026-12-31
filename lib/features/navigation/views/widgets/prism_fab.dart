@@ -6,12 +6,13 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/animated/press_scale.dart';
 import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
-import 'package:Prism/features/navigation/views/widgets/nav_glass.dart';
+import 'package:Prism/features/navigation/views/widgets/nav_surface.dart';
 import 'package:Prism/features/navigation/views/widgets/upload_bottom_panel.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
-/// The round create button: a glass disc like the tab pill, with a plus inside the rainbow brand ring. The ring turns
+/// The round create button: a disc like the tab pill, with a plus inside the rainbow brand ring. The ring turns
 /// once over five seconds.
 class PrismFab extends StatefulWidget {
   const PrismFab({super.key});
@@ -83,7 +84,7 @@ class _PrismFabState extends State<PrismFab> with SingleTickerProviderStateMixin
           child: SizedBox(
             width: 56,
             height: 56,
-            child: NavGlass(
+            child: NavSurface(
               circle: true,
               child: Stack(
                 fit: StackFit.expand,
@@ -103,7 +104,7 @@ class _PrismFabState extends State<PrismFab> with SingleTickerProviderStateMixin
                       ),
                     ),
                   ),
-                  Icon(Icons.add_rounded, size: 26, color: Theme.of(context).colorScheme.secondary),
+                  Icon(PrismIcons.add, size: 26, color: Theme.of(context).colorScheme.onSurface),
                 ],
               ),
             ),
@@ -114,7 +115,7 @@ class _PrismFabState extends State<PrismFab> with SingleTickerProviderStateMixin
   }
 }
 
-/// Keeps the outer band of the rainbow art, so the brand ring frames a glass centre. The art's disc ends 24.5 pt from
+/// Keeps the outer band of the rainbow art, so the brand ring frames the centre. The art's disc ends 24.5 pt from
 /// the centre of the 56 pt button.
 class _RingClipper extends CustomClipper<Path> {
   const _RingClipper();

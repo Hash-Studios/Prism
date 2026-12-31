@@ -22,6 +22,7 @@ import 'package:mocktail/mocktail.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/fake_user_block_repository.dart';
 import '../../support/profile_user_fixture.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _Bloc extends MockBloc<PublicProfileEvent, PublicProfileState> implements PublicProfileBloc {}
 
@@ -85,7 +86,7 @@ void main() {
     );
 
     expect(
-      find.descendant(of: find.byType(CachedNetworkImage), matching: find.byIcon(Icons.person_rounded)),
+      find.descendant(of: find.byType(CachedNetworkImage), matching: find.byIcon(PrismIcons.person)),
       findsOneWidget,
     );
     expect(find.byType(Placeholder), findsNothing);
@@ -96,7 +97,7 @@ void main() {
     await pumpProfile(tester, '');
 
     expect(find.byType(CachedNetworkImage), findsNothing);
-    expect(find.byIcon(Icons.person_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.person), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

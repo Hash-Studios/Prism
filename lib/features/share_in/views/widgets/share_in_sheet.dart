@@ -203,21 +203,21 @@ class _ShareInSheetState extends State<ShareInSheet> {
             child: Column(
               children: <Widget>[
                 PrismRow(
-                  icon: Icons.wallpaper_rounded,
+                  icon: PrismIcons.wallpaper,
                   title: l10n.shareInSet,
                   subtitle: guestNote ?? l10n.shareInSetDetail,
                   onTap: _busy ? null : () => _pick(ready, ShareInAction.set),
                 ),
                 Divider(height: 1, color: cs.onSurface.withValues(alpha: 0.08)),
                 PrismRow(
-                  icon: Icons.auto_awesome_rounded,
+                  icon: PrismIcons.autoAwesome,
                   title: plan == null ? l10n.shareInFitTitle : l10n.shareInFit(photoJobCost(plan, isPro: _isPro)),
                   subtitle: plan == null ? l10n.shareInFitNotNeeded : guestNote ?? l10n.shareInFitDetail,
                   onTap: _busy || plan == null ? null : () => _pick(ready, ShareInAction.fit),
                 ),
                 Divider(height: 1, color: cs.onSurface.withValues(alpha: 0.08)),
                 PrismRow(
-                  icon: Icons.upload_rounded,
+                  icon: PrismIcons.upload,
                   title: l10n.shareInUpload,
                   subtitle: guestNote ?? l10n.shareInUploadDetail,
                   onTap: _busy ? null : () => _pick(ready, ShareInAction.upload),

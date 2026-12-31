@@ -4,13 +4,13 @@ import 'package:Prism/features/in_app_notifications/domain/entities/in_app_notif
 import 'package:Prism/features/in_app_notifications/views/widgets/notification_row.dart';
 import 'package:Prism/features/in_app_notifications/views/widgets/notification_visuals.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/wait_for_real_io.dart';
@@ -122,7 +122,7 @@ void main() {
     await waitForRealIo(
       tester,
       () => find
-          .descendant(of: find.byType(CachedNetworkImage), matching: find.byIcon(JamIcons.picture))
+          .descendant(of: find.byType(CachedNetworkImage), matching: find.byIcon(PrismIcons.image))
           .evaluate()
           .isNotEmpty,
       reason: 'failed attachment to render its fallback',

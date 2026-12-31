@@ -1,8 +1,8 @@
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
-import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 
 /// The Depth Effect tier of a Prism wall. Null for other sources.
@@ -32,7 +32,7 @@ class DepthTag extends StatelessWidget {
             color: cs.surface.withValues(alpha: 0.85),
             borderRadius: BorderRadius.circular(PrismRadius.pill),
           ),
-          child: PrismTag(label: context.l10n.coreDepthEffectBadge, icon: Icons.layers_rounded),
+          child: PrismTag(label: context.l10n.coreDepthEffectBadge, icon: PrismIcons.layers),
         ),
       ),
     );

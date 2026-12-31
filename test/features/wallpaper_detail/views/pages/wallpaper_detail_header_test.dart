@@ -10,7 +10,6 @@ import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/menu_button/fav_wallpaper_button.dart';
-import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/core/widgets/prism_glass.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -24,7 +23,6 @@ import 'package:Prism/features/wallpaper_detail/domain/entities/recommendation_s
 import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_detail_screen.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/make_it_live_button.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:async_wallpaper/async_wallpaper.dart' as aw;
 import 'package:async_wallpaper/src/wallpaper_client.dart';
 import 'package:bloc_test/bloc_test.dart';
@@ -34,6 +32,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../../../support/favourite_test_scope.dart';
 import '../../../../support/in_memory_local_store.dart';
@@ -219,7 +218,7 @@ void main() {
           .first;
       expect(find.descendant(of: favourite, matching: find.text('7')), findsOneWidget);
       expect(find.text('7'), findsOneWidget);
-      expect(find.byIcon(JamIcons.heart_f), findsNothing);
+      expect(find.byIcon(PrismIcons.favoriteFilled), findsNothing);
       // A screen reader hears the total as words, never the bare number.
       final SemanticsHandle semantics = tester.ensureSemantics();
       expect(find.bySemanticsLabel('7 favourites'), findsOneWidget);
@@ -245,7 +244,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.byType(PrismSpinner), findsNothing);
-      expect(find.byIcon(Icons.bar_chart_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.barChart), findsNothing);
       expect(find.textContaining('views'), findsNothing);
     });
 
@@ -363,7 +362,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
 
       expect(find.text('Set 12 times'), findsOneWidget);
-      expect(find.byIcon(Icons.bar_chart_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.barChart), findsNothing);
       expect(find.byType(PrismSpinner), findsNothing);
     });
 
@@ -749,7 +748,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
 
-      expect(pressed, closeTo(0.96, 0.001));
+      expect(pressed, closeTo(PrismLook.pressScale, 0.001));
       expect(scale(), 1);
     });
 

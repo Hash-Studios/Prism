@@ -99,35 +99,35 @@ class _DebugToolsPageState extends State<DebugToolsPage> with AutomaticKeepAlive
           PrismGroup(
             children: [
               PrismSwitchRow(
-                icon: Icons.grid_on_rounded,
+                icon: PrismIcons.gridOn,
                 title: context.l10n.debugPaintSize,
                 subtitle: context.l10n.debugPaintSizeDescription,
                 value: DebugFlags.instance.paintSizeEnabled,
                 onChanged: (v) => DebugFlags.instance.paintSizeEnabled = v,
               ),
               PrismSwitchRow(
-                icon: Icons.color_lens_outlined,
+                icon: PrismIcons.colorLens,
                 title: context.l10n.debugRepaintRainbow,
                 subtitle: context.l10n.debugRepaintRainbowDescription,
                 value: DebugFlags.instance.repaintRainbow,
                 onChanged: (v) => DebugFlags.instance.repaintRainbow = v,
               ),
               PrismSwitchRow(
-                icon: Icons.text_fields_rounded,
+                icon: PrismIcons.textFields,
                 title: context.l10n.debugPaintBaselines,
                 subtitle: context.l10n.debugPaintBaselinesDescription,
                 value: DebugFlags.instance.paintBaselines,
                 onChanged: (v) => DebugFlags.instance.paintBaselines = v,
               ),
               PrismSwitchRow(
-                icon: Icons.speed_rounded,
+                icon: PrismIcons.speed,
                 title: context.l10n.debugPerformanceOverlay,
                 subtitle: context.l10n.debugPerformanceOverlayDescription,
                 value: DebugFlags.instance.showPerformanceOverlay,
                 onChanged: (v) => DebugFlags.instance.showPerformanceOverlay = v,
               ),
               PrismSwitchRow(
-                icon: Icons.accessibility_new_rounded,
+                icon: PrismIcons.accessibilityNew,
                 title: context.l10n.debugSemanticsDebugger,
                 subtitle: context.l10n.debugSemanticsDebuggerDescription,
                 value: DebugFlags.instance.showSemanticsDebugger,
@@ -146,14 +146,14 @@ class _DebugToolsPageState extends State<DebugToolsPage> with AutomaticKeepAlive
           PrismGroup(
             children: [
               PrismSwitchRow(
-                icon: Icons.notifications_active_outlined,
+                icon: PrismIcons.notificationsActive,
                 title: context.l10n.debugShowLogToasts,
                 subtitle: context.l10n.debugShowLogToastsDescription,
                 value: DebugFlags.instance.showLogToasts,
                 onChanged: (v) => DebugFlags.instance.showLogToasts = v,
               ),
               PrismSwitchRow(
-                icon: Icons.wifi_off_rounded,
+                icon: PrismIcons.wifiOff,
                 title: context.l10n.debugSimulateNoInternet,
                 subtitle: context.l10n.debugSimulateNoInternetDescription,
                 value: DebugFlags.instance.simulateNoInternet,
@@ -165,7 +165,7 @@ class _DebugToolsPageState extends State<DebugToolsPage> with AutomaticKeepAlive
           PrismGroup(
             children: [
               PrismSwitchRow(
-                icon: Icons.system_update_alt_rounded,
+                icon: PrismIcons.systemUpdateAlt,
                 title: context.l10n.debugStagingPatches,
                 subtitle: context.l10n.debugStagingPatchesDescription,
                 value: _stagingPatches,
@@ -181,7 +181,7 @@ class _DebugToolsPageState extends State<DebugToolsPage> with AutomaticKeepAlive
           PrismGroup(
             children: [
               PrismRow(
-                icon: Icons.image_not_supported_outlined,
+                icon: PrismIcons.imageNotSupported,
                 title: context.l10n.debugClearImageCache,
                 subtitle: context.l10n.debugClearImageCacheDescription,
                 onTap: () {
@@ -191,13 +191,13 @@ class _DebugToolsPageState extends State<DebugToolsPage> with AutomaticKeepAlive
                 },
               ),
               PrismRow(
-                icon: Icons.delete_sweep_outlined,
+                icon: PrismIcons.deleteSweep,
                 title: context.l10n.debugClearAppCache,
                 subtitle: context.l10n.debugClearAppCacheDescription,
                 onTap: () => _clearAppCache(context),
               ),
               PrismRow(
-                icon: Icons.restart_alt_rounded,
+                icon: PrismIcons.restartAlt,
                 title: context.l10n.debugResetFlags,
                 subtitle: context.l10n.debugResetFlagsDescription,
                 onTap: () {
@@ -211,25 +211,25 @@ class _DebugToolsPageState extends State<DebugToolsPage> with AutomaticKeepAlive
           PrismGroup(
             children: [
               PrismRow(
-                icon: Icons.analytics_outlined,
+                icon: PrismIcons.analytics,
                 title: context.l10n.adminFirestoreTelemetry,
                 subtitle: context.l10n.debugFirestoreTelemetryDescription,
                 onTap: () => context.router.push(const FirestoreTelemetryRoute()),
               ),
               PrismRow(
-                icon: Icons.admin_panel_settings_outlined,
+                icon: PrismIcons.adminPanelSettings,
                 title: context.l10n.adminTitle,
                 subtitle: context.l10n.debugAdminReviewDescription,
                 onTap: () => context.router.push(AdminReviewRoute()),
               ),
               PrismRow(
-                icon: Icons.view_agenda_outlined,
+                icon: PrismIcons.viewAgenda,
                 title: context.l10n.debugLiveActivityPreview,
                 subtitle: context.l10n.debugLiveActivityPreviewDescription,
                 onTap: () => _previewLiveActivity(context),
               ),
               PrismRow(
-                icon: Icons.inbox_outlined,
+                icon: PrismIcons.inbox,
                 title: context.l10n.debugReviewActivityPreview,
                 subtitle: context.l10n.debugReviewActivityPreviewDescription,
                 onTap: () => _previewReviewActivity(context),
@@ -240,7 +240,7 @@ class _DebugToolsPageState extends State<DebugToolsPage> with AutomaticKeepAlive
           PrismGroup(
             children: [
               PrismRow(
-                icon: Icons.warning_amber_rounded,
+                icon: PrismIcons.warningAmber,
                 title: context.l10n.debugForceCrash,
                 subtitle: context.l10n.debugForceCrashDescription,
                 destructive: true,

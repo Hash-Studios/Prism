@@ -15,7 +15,6 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/glint/glint_state.dart';
 import 'package:Prism/core/widgets/home/wallpapers/loading.dart';
-import 'package:Prism/core/widgets/prism/prism_chip.dart';
 import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -39,6 +38,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../support/coins_test_backend.dart';
 import '../../support/fake_app_analytics.dart';
@@ -1335,7 +1335,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(position.pixels, greaterThan(0));
       expect(tester.getRect(clear).top, greaterThanOrEqualTo(tester.getRect(filters).top));
-      expect(tester.getRect(clear).bottom, lessThanOrEqualTo(tester.getRect(filters).bottom));
+      // The label, not the button: its transparent tap padding may stay under the edge.
+      expect(tester.getRect(find.text('Clear all')).bottom, lessThanOrEqualTo(tester.getRect(filters).bottom));
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));

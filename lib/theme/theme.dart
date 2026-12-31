@@ -1,9 +1,9 @@
 import 'package:Prism/core/motion/prism_motion.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:Prism/theme/contrast.dart';
-import 'package:Prism/theme/prism_color_scheme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_design/prism_design.dart';
 
 const _lightAppBarOverlayStyle = SystemUiOverlayStyle(
   statusBarIconBrightness: Brightness.dark,
@@ -25,36 +25,23 @@ const _defaultPink = Color(0xFFE57697);
 
 /// Text roles for Material widgets that read the theme. App code uses `PrismTextStyles`, not these.
 TextTheme _textTheme(ColorScheme cs) {
-  TextStyle sans(double size, FontWeight weight, {Color? color, double? height}) => TextStyle(
-    fontFamily: PrismFonts.proximaNova,
-    fontSize: size,
-    fontWeight: weight,
-    height: height,
-    color: color ?? cs.onSurface,
-  );
-  TextStyle serif(double size) => TextStyle(
-    fontFamily: PrismFonts.fraunces,
-    fontSize: size,
-    fontWeight: FontWeight.w700,
-    height: 1.1,
-    color: cs.onSurface,
-  );
+  TextStyle ink(TextStyle style, [double? size]) => style.copyWith(color: cs.onSurface, fontSize: size);
   return TextTheme(
-    displayLarge: serif(40),
-    displayMedium: serif(34),
-    displaySmall: serif(28),
-    headlineLarge: sans(28, FontWeight.w700, height: 1.1),
-    headlineMedium: sans(24, FontWeight.w700),
-    headlineSmall: sans(20, FontWeight.w700),
-    titleLarge: sans(20, FontWeight.w700),
-    titleMedium: sans(16, FontWeight.w700),
-    titleSmall: sans(15, FontWeight.w600),
-    bodyLarge: sans(16, FontWeight.w500),
-    bodyMedium: sans(14, FontWeight.w500),
-    bodySmall: sans(12, FontWeight.w500, color: cs.onSurfaceVariant),
-    labelLarge: sans(15, FontWeight.w600),
-    labelMedium: sans(13, FontWeight.w600),
-    labelSmall: sans(11, FontWeight.w700),
+    displayLarge: ink(PrismType.display, 40),
+    displayMedium: ink(PrismType.display),
+    displaySmall: ink(PrismType.screenTitle),
+    headlineLarge: ink(PrismType.screenTitle),
+    headlineMedium: ink(PrismType.sheetTitle),
+    headlineSmall: ink(PrismType.sectionTitle),
+    titleLarge: ink(PrismType.sectionTitle),
+    titleMedium: ink(PrismType.cardTitle),
+    titleSmall: ink(PrismType.rowTitle),
+    bodyLarge: ink(PrismType.body, 16),
+    bodyMedium: ink(PrismType.body, 14),
+    bodySmall: PrismType.caption.copyWith(color: cs.onSurfaceVariant),
+    labelLarge: ink(PrismType.button, 14),
+    labelMedium: ink(PrismType.button, 13),
+    labelSmall: ink(PrismType.eyebrow),
   );
 }
 
@@ -76,21 +63,6 @@ Color _legibleLabel(Color foreground, Color page) {
 /// [PrismChipMetrics.minLabelContrast]. Chip labels, the library tabs and the count line use it.
 Color prismReadableInk(ThemeData theme) => _legibleLabel(theme.colorScheme.secondary, theme.primaryColor);
 
-/// The accent as text or a line on the page, darkened or lightened until it reaches
-/// [PrismChipMetrics.minLabelContrast]. The selected Library tab uses it.
-Color prismReadableAccent(ThemeData theme) => _legibleLabel(theme.colorScheme.primary, theme.colorScheme.surface);
-
-/// [prismReadableInk] at [PrismInk.softAlpha], for text one level below the main text. It stays at full ink when
-/// the softer one would fall under [PrismChipMetrics.minLabelContrast] on the page.
-Color prismSoftInk(ThemeData theme) {
-  final Color ink = prismReadableInk(theme);
-  final Color soft = ink.withValues(alpha: PrismInk.softAlpha);
-  final bool reads =
-      contrastRatio(Color.alphaBlend(soft, theme.primaryColor), theme.primaryColor) >=
-      PrismChipMetrics.minLabelContrast;
-  return reads ? soft : ink;
-}
-
 /// Flutter measures actions unscaled and ignores theme.width when calculating overflow.
 SnackBarThemeData prismSnackBarThemeFor(BuildContext context, SnackBarThemeData base) {
   final double screenWidth = MediaQuery.sizeOf(context).width;
@@ -106,36 +78,34 @@ SnackBarThemeData prismSnackBarThemeFor(BuildContext context, SnackBarThemeData 
   );
 }
 
-/// Gives every chip the same look: a pill with a tonal fill of the foreground colour, and the accent fill when
-/// selected. Run it after anything that changes the accent, because it reads the accent from [ThemeData.colorScheme].
+/// Gives every chip the same look: an outline at rest and the soft accent when selected. Run it after anything that changes the accent, because it reads the accent from [ThemeData.colorScheme].
 ThemeData withPrismChipTheme(ThemeData base) {
   final ColorScheme scheme = base.colorScheme;
-  final Color foreground = scheme.secondary;
-  final Color accent = scheme.primary;
-  final Color onAccent = onColor(accent);
+  final Color foreground = scheme.onSurface;
   final Color label = prismReadableInk(base);
   return base.copyWith(
     chipTheme: ChipThemeData(
-      shape: const StadiumBorder(),
-      side: BorderSide.none,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PrismRadius.chip)),
+      side: WidgetStateBorderSide.resolveWith(
+        (Set<WidgetState> states) =>
+            BorderSide(color: states.contains(WidgetState.selected) ? scheme.primaryContainer : scheme.outline),
+      ),
       showCheckmark: false,
       elevation: 0,
       pressElevation: 0,
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      backgroundColor: foreground.withValues(alpha: PrismChipMetrics.restFillAlpha),
-      selectedColor: accent,
+      backgroundColor: Colors.transparent,
+      selectedColor: scheme.primaryContainer,
       disabledColor: foreground.withValues(alpha: PrismChipMetrics.disabledFillAlpha),
       padding: PrismChipMetrics.padding,
       labelPadding: PrismChipMetrics.labelPadding,
-      labelStyle: TextStyle(
-        fontFamily: PrismFonts.proximaNova,
+      labelStyle: PrismType.rowTitle.copyWith(
         fontSize: PrismChipMetrics.fontSize,
-        fontWeight: FontWeight.w600,
         height: PrismChipMetrics.labelHeight,
         color: WidgetStateColor.resolveWith((Set<WidgetState> states) {
           if (states.contains(WidgetState.selected)) {
-            return onAccent;
+            return scheme.onPrimaryContainer;
           }
           if (states.contains(WidgetState.disabled)) {
             return label.withValues(alpha: PrismChipMetrics.disabledLabelAlpha);
@@ -168,7 +138,7 @@ ThemeData _baseTheme(Brightness brightness, Color background) => ThemeData(
   canvasColor: Colors.transparent,
   primaryColor: background,
   brightness: brightness,
-  fontFamily: PrismFonts.proximaNova,
+  fontFamily: PrismFonts.sans,
   appBarTheme: AppBarTheme(
     systemOverlayStyle: brightness == Brightness.dark ? _darkAppBarOverlayStyle : _lightAppBarOverlayStyle,
   ),
@@ -274,24 +244,13 @@ extension PrismThemeData on ThemeData {
     final bool onSurface = sheetOnSurface ?? bottomSheetTheme.modalBackgroundColor == colorScheme.surface;
     final Color sheetFill = onSurface ? cs.surface : cs.surfaceContainerLow;
     final Color hairline = cs.onSurface.withValues(alpha: 0.08);
-    final TextStyle body = TextStyle(
-      fontFamily: PrismFonts.proximaNova,
-      fontSize: 14,
-      fontWeight: FontWeight.w500,
-      height: 1.4,
-      color: cs.onSurfaceVariant,
-    );
-    final TextStyle title = TextStyle(
-      fontFamily: PrismFonts.proximaNova,
-      fontSize: 17,
-      fontWeight: FontWeight.w700,
-      color: cs.onSurface,
-    );
+    final TextStyle body = PrismType.body.copyWith(fontSize: 14, color: cs.onSurfaceVariant);
+    final TextStyle title = PrismType.cardTitle.copyWith(color: cs.onSurface);
     const StadiumBorder pill = StadiumBorder();
-    const Size buttonSize = Size(0, 48);
+    const Size buttonSize = Size(0, PrismSize.button);
     const EdgeInsets buttonPadding = EdgeInsets.symmetric(horizontal: PrismSpace.lg);
     OutlineInputBorder fieldBorder(Color color, [double width = 1]) => OutlineInputBorder(
-      borderRadius: PrismRadius.field,
+      borderRadius: BorderRadius.circular(PrismRadius.field),
       borderSide: BorderSide(color: color, width: width),
     );
     return withPrismChipTheme(
@@ -311,9 +270,9 @@ extension PrismThemeData on ThemeData {
           centerTitle: false,
           titleSpacing: 4,
           titleTextStyle: title,
-          iconTheme: IconThemeData(color: cs.onSurface, size: 22),
+          iconTheme: IconThemeData(color: cs.onSurface, size: PrismSize.icon),
         ),
-        iconTheme: IconThemeData(color: cs.onSurface, size: 22),
+        iconTheme: IconThemeData(color: cs.onSurface, size: PrismSize.icon),
         dividerTheme: DividerThemeData(color: hairline, thickness: 1, space: 1),
         progressIndicatorTheme: ProgressIndicatorThemeData(
           color: cs.primary,
@@ -360,13 +319,13 @@ extension PrismThemeData on ThemeData {
             minimumSize: const Size(0, 44),
             padding: const EdgeInsets.symmetric(horizontal: PrismSpace.md),
             shape: pill,
-            textStyle: PrismTextStyles.button,
+            textStyle: PrismTextStyles.button.copyWith(fontSize: 14),
           ),
         ),
         inputDecorationTheme: InputDecorationThemeData(
           filled: true,
-          fillColor: cs.surfaceContainerHigh,
-          contentPadding: const EdgeInsets.symmetric(horizontal: PrismSpace.md, vertical: 15),
+          fillColor: cs.surfaceContainerHighest,
+          contentPadding: const EdgeInsets.symmetric(horizontal: PrismSpace.lg, vertical: PrismSpace.md),
           hintStyle: body.copyWith(fontSize: 15, color: cs.onSurfaceVariant),
           labelStyle: body.copyWith(fontSize: 15),
           helperStyle: body.copyWith(fontSize: 13),
@@ -374,7 +333,7 @@ extension PrismThemeData on ThemeData {
           prefixIconColor: cs.onSurfaceVariant,
           suffixIconColor: cs.onSurfaceVariant,
           border: fieldBorder(Colors.transparent),
-          enabledBorder: fieldBorder(hairline),
+          enabledBorder: fieldBorder(Colors.transparent),
           disabledBorder: fieldBorder(Colors.transparent),
           focusedBorder: fieldBorder(cs.primary, 1.5),
           errorBorder: fieldBorder(cs.error),
@@ -391,7 +350,9 @@ extension PrismThemeData on ThemeData {
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           modalElevation: 0,
-          shape: const RoundedRectangleBorder(borderRadius: PrismRadius.sheet),
+          shape: const RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(PrismRadius.sheet)),
+          ),
           clipBehavior: Clip.antiAlias,
           dragHandleColor: cs.onSurface.withValues(alpha: 0.22),
           dragHandleSize: const Size(PrismBottomSheet.dragHandleWidth, PrismBottomSheet.dragHandleHeight),
@@ -400,10 +361,7 @@ extension PrismThemeData on ThemeData {
           backgroundColor: cs.surfaceContainerLow,
           surfaceTintColor: Colors.transparent,
           elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PrismRadius.xl),
-            side: BorderSide(color: hairline),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PrismRadius.sheet)),
           titleTextStyle: title.copyWith(fontSize: 20),
           contentTextStyle: body,
         ),
@@ -413,22 +371,19 @@ extension PrismThemeData on ThemeData {
           contentTextStyle: body.copyWith(color: cs.onInverseSurface),
           actionTextColor: cs.onInverseSurface,
           elevation: 0,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PrismRadius.md)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PrismRadius.toast)),
         ),
         popupMenuTheme: PopupMenuThemeData(
           color: cs.surfaceContainerHigh,
           surfaceTintColor: Colors.transparent,
           elevation: 8,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PrismRadius.md),
-            side: BorderSide(color: hairline),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(PrismRadius.md)),
           textStyle: body.copyWith(fontSize: 15, color: cs.onSurface),
         ),
         listTileTheme: ListTileThemeData(
           iconColor: cs.onSurface,
           textColor: cs.onSurface,
-          titleTextStyle: body.copyWith(fontSize: 15, fontWeight: FontWeight.w600, color: cs.onSurface),
+          titleTextStyle: PrismType.rowTitle.copyWith(color: cs.onSurface),
           subtitleTextStyle: body.copyWith(fontSize: 13),
           contentPadding: const EdgeInsets.symmetric(horizontal: PrismSpace.page),
         ),
@@ -446,12 +401,17 @@ extension PrismThemeData on ThemeData {
           inactiveTrackColor: cs.onSurface.withValues(alpha: 0.12),
           thumbColor: cs.primary,
           overlayColor: cs.primary.withValues(alpha: 0.12),
-          trackHeight: 4,
+          disabledInactiveTrackColor: cs.onSurface.withValues(alpha: PrismLook.controlAlpha),
+          trackHeight: PrismSize.sliderTrack,
+          trackShape: const GappedSliderTrackShape(),
+          thumbShape: const HandleThumbShape(),
+          thumbSize: const WidgetStatePropertyAll<Size>(Size(5, 42)),
+          trackGap: 6,
         ),
         tabBarTheme: TabBarThemeData(
-          labelColor: cs.onSurface,
-          unselectedLabelColor: cs.onSurface.withValues(alpha: 0.62),
-          indicatorColor: cs.primary,
+          labelColor: cs.onPrimaryContainer,
+          unselectedLabelColor: cs.onSurfaceVariant,
+          indicatorColor: cs.primaryContainer,
           dividerColor: Colors.transparent,
           labelStyle: PrismTextStyles.button,
           unselectedLabelStyle: PrismTextStyles.button.copyWith(fontWeight: FontWeight.w600),

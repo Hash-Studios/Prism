@@ -23,12 +23,7 @@ class StageTopBar extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: PrismSpace.xs),
         child: Row(
           children: <Widget>[
-            PrismIconButton(
-              icon: Icons.close_rounded,
-              tooltip: context.l10n.actionClose,
-              filled: true,
-              onPressed: onClose,
-            ),
+            PrismIconButton(icon: PrismIcons.close, tooltip: context.l10n.actionClose, onPressed: onClose),
             const Spacer(),
             CoinBalancePill(balance: balance, delta: delta, low: low),
             const SizedBox(width: PrismSpace.xs),

@@ -238,7 +238,7 @@ class _PhotoCompareViewState extends State<PhotoCompareView> with SingleTickerPr
                         width: 36,
                         height: 36,
                         decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                        child: const Icon(Icons.unfold_more_rounded, color: Colors.black, size: 20),
+                        child: const Icon(PrismIcons.unfoldMore, color: Colors.black, size: 20),
                       ),
                     ),
                     Positioned(left: PrismSpace.xs, top: PrismSpace.xs, child: _Pill(l10n.photoWallBefore, label)),
@@ -310,18 +310,18 @@ class PhotoPlanCard extends StatelessWidget {
     final bool desktop = target == PhotoJobTarget.desktop;
     final (IconData icon, String title, String detail) = switch (mode) {
       PhotoJobMode.extend => (
-        Icons.open_in_full_rounded,
+        PrismIcons.openInFull,
         desktop ? l10n.photoWallPlanExtendDesktop : l10n.photoWallPlanExtend,
         l10n.photoWallPlanExtendDetail,
       ),
-      PhotoJobMode.upscale => (Icons.auto_awesome_rounded, l10n.photoWallPlanUpscale, l10n.photoWallPlanUpscaleDetail),
+      PhotoJobMode.upscale => (PrismIcons.autoAwesome, l10n.photoWallPlanUpscale, l10n.photoWallPlanUpscaleDetail),
       PhotoJobMode.restyle => (
-        Icons.palette_rounded,
+        PrismIcons.palette,
         l10n.photoWallPlanRestyle(styleLabel ?? ''),
         l10n.photoWallPlanRestyleDetail,
       ),
       null => (
-        Icons.check_circle_rounded,
+        PrismIcons.checkCircleFilled,
         desktop ? l10n.photoWallPlanFitsDesktop : l10n.photoWallPlanFits,
         l10n.photoWallPlanFitsDetail,
       ),
@@ -367,7 +367,7 @@ class AiFromPhotoCard extends StatelessWidget {
         enabled: enabled,
         child: Row(
           children: <Widget>[
-            Icon(Icons.add_photo_alternate_rounded, color: Theme.of(context).colorScheme.primary),
+            Icon(PrismIcons.addPhotoAlternate, color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: PrismSpace.sm),
             Expanded(
               child: Column(
@@ -378,7 +378,7 @@ class AiFromPhotoCard extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded, color: Theme.of(context).colorScheme.onSurfaceVariant),
+            Icon(PrismIcons.chevronRight, color: Theme.of(context).colorScheme.onSurfaceVariant),
           ],
         ),
       ),

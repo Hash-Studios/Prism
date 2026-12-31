@@ -55,7 +55,7 @@ class DesktopSidePreview extends StatelessWidget {
       child: desktopImage == null
           ? ColoredBox(
               color: cs.onSurface.withValues(alpha: 0.08),
-              child: Center(child: Icon(Icons.desktop_windows_outlined, color: cs.onSurfaceVariant)),
+              child: Center(child: Icon(PrismIcons.desktopWindows, color: cs.onSurfaceVariant)),
             )
           : LayoutBuilder(
               builder: (context, constraints) => Image(

@@ -52,7 +52,7 @@ class _WeeklyChallengeCardState extends State<WeeklyChallengeCard> with WidgetsB
         padding: const EdgeInsetsDirectional.only(end: 6),
         child: PrismChip(
           compact: true,
-          icon: Icons.emoji_events_rounded,
+          icon: PrismIcons.emojiEvents,
           label: context.l10n.challengeTitle,
           onTap: () {
             unawaited(analytics.track(ChallengeActionEvent(action: 'card_tapped', challengeId: challenge.id)));
