@@ -65,15 +65,25 @@ abstract final class RitualSchedule {
     return '${hours}h ${minutes}m';
   }
 
-  /// True while the user is in the protected Day-0 to Day-2 no-ATT window. It ends after [noAttWindow] even when the
-  /// user never claims a drop, because ads wait for this answer. A start more than [noAttWindow] ahead of [now] comes
-  /// from a wrong phone clock and does not hold.
-  static bool isWithinNoAttWindow({required First48hRitualState state, required DateTime now}) {
-    if (state.stage == RitualStage.notStarted) return false;
-    final DateTime? startedAt = state.startedAtUtc ?? state.firstSaveAtUtc;
-    if (startedAt == null) return false;
-    return now.toUtc().difference(startedAt.toUtc()).abs() < noAttWindow;
+  /// When the no-ATT window ends, or null outside it. It starts with the install, so the prompt also waits before the
+  /// first save, and ends after [noAttWindow] even when the user never claims a drop, because ads wait for the answer.
+  /// A start more than [noAttWindow] ahead of [now] comes from a wrong phone clock and does not hold.
+  static DateTime? noAttWindowEnd({
+    required First48hRitualState state,
+    required DateTime now,
+    DateTime? installedAtUtc,
+  }) {
+    final DateTime? start =
+        installedAtUtc ?? (state.stage == RitualStage.notStarted ? null : state.startedAtUtc ?? state.firstSaveAtUtc);
+    if (start == null || !isWithinNewInstall(installedAtUtc: start, now: now)) return null;
+    final DateTime end = start.toUtc().add(noAttWindow);
+    final DateTime longest = now.toUtc().add(noAttWindow);
+    return end.isAfter(longest) ? longest : end;
   }
+
+  /// True in the first [noAttWindow] after the install.
+  static bool isWithinNewInstall({required DateTime installedAtUtc, required DateTime now}) =>
+      now.toUtc().difference(installedAtUtc.toUtc()).abs() < noAttWindow;
 }
 
 /// Selects the single platform-native setup lock-in card for Day 0 (and the optional single Day-2 re-offer).

@@ -9,6 +9,8 @@ import 'package:Prism/core/platform/system_accent_channel.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/platform/widget_channel.dart';
 import 'package:Prism/core/router/app_router.dart';
+import 'package:Prism/core/startup/app_launch_clock.dart';
+import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/first_48h_ritual/biz/first_48h_ritual_cubit.dart';
@@ -20,6 +22,7 @@ import 'package:Prism/features/first_48h_ritual/views/ritual_reveal_card.dart';
 import 'package:Prism/features/first_48h_ritual/views/ritual_setup_card.dart';
 import 'package:Prism/features/first_48h_ritual/views/ritual_teaser_card.dart';
 import 'package:Prism/features/ios_widgets/views/widget_guide_sheet.dart';
+import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
 import 'package:Prism/features/theme_mode/theme_mode.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -119,6 +122,41 @@ abstract final class First48hRitualCoordinator {
       }
     }
 
+    return true;
+  }
+
+  static bool _starting = false;
+
+  /// Starts the ritual after the first wallpaper that the user saves or sets outside onboarding, which usually ends
+  /// before that. True when the ritual took this moment, so the caller opens nothing else.
+  static Future<bool> startAfterSave(
+    BuildContext context, {
+    required String applyTarget,
+    required String? savedWallpaperId,
+  }) async {
+    if (!First48hRitualConfig.enabled || !getIt.isRegistered<First48hRitualCubit>()) return false;
+    if (_starting || !getIt<First48hRitualCubit>().startsWithNextSave) return false;
+    if (!context.mounted || ModalRoute.of(context)?.isCurrent == false || StartupModalSlot.isHeld) return false;
+    _starting = true;
+    try {
+      final String interests = getIt.isRegistered<SettingsLocalDataSource>()
+          ? getIt<SettingsLocalDataSource>().get<String>(OnboardingV2Keys.selectedInterests, defaultValue: '')
+          : '';
+      await StartupModalSlot.holdWhile(
+        () => onFirstWallpaperSaved(
+          context,
+          timeFromLaunchMs: AppLaunchClock.elapsedMs,
+          applyTarget: applyTarget,
+          savedWallpaperId: savedWallpaperId,
+          fallbackTags: interests.split(','),
+        ),
+        markShown: false,
+      );
+    } catch (error, stackTrace) {
+      logger.w('The ritual after the first save failed.', tag: 'Ritual48h', error: error, stackTrace: stackTrace);
+    } finally {
+      _starting = false;
+    }
     return true;
   }
 

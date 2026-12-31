@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_session_manager.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/features/first_48h_ritual/data/first_48h_ritual_store.dart';
 import 'package:Prism/features/first_48h_ritual/data/ritual_drop_candidate_provider.dart';
@@ -16,15 +17,21 @@ import 'package:injectable/injectable.dart';
 /// All transitions are no-ops unless [First48hRitualConfig.enabled] is true.
 @lazySingleton
 class First48hRitualCubit extends Cubit<First48hRitualState> {
-  First48hRitualCubit(this._store, this._dropProvider, {@ignoreParam DateTime Function()? clock})
-    : _clock = clock ?? DateTime.now,
-      super(_store.read()) {
+  First48hRitualCubit(
+    this._store,
+    this._dropProvider, {
+    @ignoreParam DateTime Function()? clock,
+    @ignoreParam DateTime? Function()? installedAt,
+  }) : _clock = clock ?? DateTime.now,
+       _installedAt = installedAt ?? (() => AnalyticsSessionManager.instance.firstLaunchAtUtc),
+       super(_store.read()) {
     _stored = state;
   }
 
   final First48hRitualStore _store;
   final RitualDropCandidateProvider _dropProvider;
   final DateTime Function() _clock;
+  final DateTime? Function() _installedAt;
 
   bool _preparingDrop = false;
 
@@ -36,9 +43,22 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
 
   DateTime _now() => _clock();
 
-  /// True while ATT must stay suppressed (Days 0 to 2 of an active ritual).
-  bool get shouldSuppressAtt =>
-      First48hRitualConfig.enabled && RitualSchedule.isWithinNoAttWindow(state: state, now: _now());
+  /// ATT stays suppressed until this time (Days 0 to 2). Null when Prism may ask.
+  DateTime? get attHoldUntil => First48hRitualConfig.enabled
+      ? RitualSchedule.noAttWindowEnd(state: state, now: _now(), installedAtUtc: _installedAt())
+      : null;
+
+  bool get shouldSuppressAtt => attHoldUntil != null;
+
+  /// True when the next wallpaper that the user saves or sets starts the ritual. Only for a new install: someone who
+  /// has used Prism for months is not in their first 48 hours.
+  bool get startsWithNextSave {
+    final DateTime? installedAt = _installedAt();
+    return First48hRitualConfig.enabled &&
+        state.firstSaveAtUtc == null &&
+        installedAt != null &&
+        RitualSchedule.isWithinNewInstall(installedAtUtc: installedAt, now: _now());
+  }
 
   /// True when the single allowed Day-2 setup hook re-offer may be presented (user skipped on Day 0).
   bool get shouldOfferDay2SetupReoffer =>

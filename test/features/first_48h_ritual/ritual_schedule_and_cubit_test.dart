@@ -441,6 +441,61 @@ void main() {
       await cubit.close();
     });
 
+    group('on a new install', () {
+      late DateTime installedAt;
+
+      First48hRitualCubit installedCubit() => First48hRitualCubit(
+        ritualStore,
+        _FakeDropProvider(),
+        clock: () => currentClock,
+        installedAt: () => installedAt,
+      );
+
+      setUp(() {
+        First48hRitualConfig.enabledOverride = true;
+        installedAt = currentClock;
+      });
+
+      test('ATT waits from the first launch, before the first save, until 72 hours after the install', () async {
+        final First48hRitualCubit cubit = installedCubit();
+        expect(cubit.state.stage, RitualStage.notStarted);
+        expect(cubit.attHoldUntil, installedAt.toUtc().add(const Duration(hours: 72)));
+
+        // A late first save does not make the wait longer.
+        currentClock = installedAt.add(const Duration(hours: 71));
+        await cubit.startRitual();
+        expect(cubit.attHoldUntil, installedAt.toUtc().add(const Duration(hours: 72)));
+        currentClock = installedAt.add(const Duration(hours: 72));
+        expect(cubit.attHoldUntil, isNull);
+
+        currentClock = installedAt;
+        First48hRitualConfig.enabledOverride = false;
+        expect(cubit.attHoldUntil, isNull);
+        await cubit.close();
+      });
+
+      test('only the first save within 72 hours of the install starts the ritual', () async {
+        final First48hRitualCubit cubit = installedCubit();
+        expect(cubit.startsWithNextSave, isTrue);
+        First48hRitualConfig.enabledOverride = false;
+        expect(cubit.startsWithNextSave, isFalse);
+        First48hRitualConfig.enabledOverride = true;
+
+        installedAt = currentClock.subtract(const Duration(days: 90));
+        expect(cubit.startsWithNextSave, isFalse, reason: 'an update must not start it for a long-time user');
+
+        installedAt = currentClock;
+        await cubit.recordFirstSaveCompleted(
+          timeFromLaunchMs: 1,
+          matchIndex: 1,
+          applyTarget: 'photos',
+          fallbackStyleLabel: 'Curated',
+        );
+        expect(cubit.startsWithNextSave, isFalse);
+        await cubit.close();
+      });
+    });
+
     test('the ATT hold ends when the phone clock was far ahead at the start', () async {
       First48hRitualConfig.enabledOverride = true;
       currentClock = DateTime(2027, 12, 1, 14);

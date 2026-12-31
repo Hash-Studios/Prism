@@ -55,7 +55,14 @@ import os
 typealias FlutterResult = (Any?) -> Void
 protocol FlutterBinaryMessenger {}
 extension Int: FlutterBinaryMessenger {}
-final class FlutterMethodCall { let method = "request" }
+final class FlutterMethodCall {
+  let method: String
+  let arguments: Any?
+  init(_ method: String = "request", _ arguments: Any? = nil) {
+    self.method = method
+    self.arguments = arguments
+  }
+}
 final class FlutterError {
   init(code: String, message: String, details: Any?) {}
 }
@@ -152,6 +159,7 @@ final class UIScene: Sendable {
 
 const String _swiftChecks = r'''
   static func reset(_ state: UIApplication.State = .active) {
+    TrackingHold.decide(until: nil)
     UIApplication.shared.applicationState = state
     ATTrackingManager.trackingAuthorizationStatus = .notDetermined
     ATTrackingManager.requestCount = 0
@@ -327,6 +335,50 @@ const String _swiftChecks = r'''
     await becomeActive()
     precondition(ATTrackingManager.requestCount == 2,
                  "After the app lost the foreground, a request with no callback does not block the next one")
+
+    let allow: (@escaping (ATTrackingManager.AuthorizationStatus) -> Void) -> Void = { callback in
+      ATTrackingManager.trackingAuthorizationStatus = .authorized
+      callback(.authorized)
+    }
+    func forgetDecision() {
+      UserDefaults.standard.removeObject(forKey: TrackingHold.decidedKey)
+      UserDefaults.standard.removeObject(forKey: TrackingHold.untilKey)
+    }
+    func hold(_ until: Date) {
+      FlutterMethodChannel.handler!(
+        FlutterMethodCall("hold", ["untilMs": Int(until.timeIntervalSince1970 * 1000)])) { result in
+        precondition(result == nil, "A hold has no answer")
+      }
+    }
+
+    reset()
+    forgetDecision()
+    ATTrackingManager.onRequest = allow
+    // Flutter decides while the fallback waits.
+    TrackingClock.onSleep = { if !TrackingHold.isDecided { hold(Date().addingTimeInterval(3600)) } }
+    await becomeActive(UIScene.didActivateNotification)
+    await becomeActive()
+    for _ in 0..<50 { await Task.yield() }
+    precondition(ATTrackingManager.requestCount == 0, "A new install does not ask while Flutter holds the prompt")
+    precondition(TrackingClock.sleepCount == 1, "One fallback waits, also with two activation signals")
+    let answer = await channelRequest()
+    precondition(answer == "authorized" && ATTrackingManager.requestCount == 1, "A request from Flutter ends the hold")
+
+    reset()
+    forgetDecision()
+    ATTrackingManager.onRequest = allow
+    await becomeActive()
+    for _ in 0..<50 { await Task.yield() }
+    precondition(ATTrackingManager.requestCount == 1, "Without a decision from Flutter, iOS asks in the end")
+
+    for until in [Date().addingTimeInterval(-1), Date().addingTimeInterval(TrackingHold.longest + 60)] {
+      reset()
+      hold(until)
+      ATTrackingManager.onRequest = allow
+      await becomeActive()
+      precondition(ATTrackingManager.requestCount == 1, "A hold that ended, or is too long, does not stop the prompt")
+    }
+    forgetDecision()
 
     reset()
     TrackingClock.onSleep = { throw CancellationError() }

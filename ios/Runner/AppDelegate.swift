@@ -82,12 +82,21 @@ import WidgetKit
   @MainActor
   private static func installTracking(on messenger: any FlutterBinaryMessenger) {
     FlutterMethodChannel(name: "prism/tracking", binaryMessenger: messenger).setMethodCallHandler { call, result in
-      guard call.method == "request" else {
+      switch call.method {
+      case "request":
+        TrackingHold.decide(until: nil)
+        Task { @MainActor in
+          result(Self.trackingName(await Self.requestTracking(trigger: "flutter")))
+        }
+      case "hold":
+        guard let untilMs = (call.arguments as? [String: Any])?["untilMs"] as? Int else {
+          result(FlutterError(code: "INVALID_ARGUMENT", message: "untilMs", details: nil))
+          return
+        }
+        TrackingHold.decide(until: Date(timeIntervalSince1970: Double(untilMs) / 1000))
+        result(nil)
+      default:
         result(FlutterError(code: "UNKNOWN_METHOD", message: call.method, details: nil))
-        return
-      }
-      Task { @MainActor in
-        result(Self.trackingName(await Self.requestTracking(trigger: "flutter")))
       }
     }
   }
@@ -103,7 +112,7 @@ import WidgetKit
     ]
     trackingObservers = triggers.map { name, trigger in
       NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-        Task { @MainActor in _ = await Self.requestTracking(trigger: trigger) }
+        Task { @MainActor in await Self.activatedForTracking(trigger: trigger) }
       }
     }
     // Losing the foreground means no alert of ours stays up for this attempt, so a request with no callback must not
@@ -118,6 +127,24 @@ import WidgetKit
     }
   }
 
+  /// On a new install only Flutter knows whether to ask now or to hold, because the answer is in Remote Config. If it
+  /// never says so, iOS asks without it, so the prompt can never get lost.
+  @MainActor
+  private static func activatedForTracking(trigger: String) async {
+    if !TrackingHold.isDecided {
+      guard !trackingFallbackWaits else { return }
+      trackingFallbackWaits = true
+      defer { trackingFallbackWaits = false }
+      try? await Task.sleep(nanoseconds: 20_000_000_000)
+      guard !TrackingHold.isDecided else { return }
+      _ = await requestTracking(trigger: "fallback")
+      return
+    }
+    guard !TrackingHold.isActive() else { return }
+    _ = await requestTracking(trigger: trigger)
+  }
+
+  @MainActor private static var trackingFallbackWaits = false
   @MainActor private static var trackingObservers: [any NSObjectProtocol] = []
   @MainActor private static var trackingRequest: Task<ATTrackingManager.AuthorizationStatus, Never>?
   /// Requests sent and requests whose callback came back. While they differ, the alert can be on screen.
@@ -196,5 +223,26 @@ import WidgetKit
 enum TrackingPrompt {
   static func shouldAsk(status: ATTrackingManager.AuthorizationStatus, sceneStates: [UIScene.ActivationState]) -> Bool {
     status == .notDetermined && sceneStates.contains(.foregroundActive)
+  }
+}
+
+/// Flutter's last decision about the ATT prompt: ask, or hold it until a time. It stays on the phone, because iOS
+/// activates the app before Flutter runs.
+enum TrackingHold {
+  static let decidedKey = "prism.tracking.decided"
+  static let untilKey = "prism.tracking.hold_until"
+  /// A hold can never be longer, also when the phone clock was wrong.
+  static let longest: TimeInterval = 72 * 60 * 60
+
+  static func decide(until: Date?) {
+    UserDefaults.standard.set(true, forKey: decidedKey)
+    UserDefaults.standard.set(until?.timeIntervalSince1970 ?? 0, forKey: untilKey)
+  }
+
+  static var isDecided: Bool { UserDefaults.standard.bool(forKey: decidedKey) }
+
+  static func isActive(now: Date = Date()) -> Bool {
+    let left = UserDefaults.standard.double(forKey: untilKey) - now.timeIntervalSince1970
+    return left > 0 && left <= longest
   }
 }

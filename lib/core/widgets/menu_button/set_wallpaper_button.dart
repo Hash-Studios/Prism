@@ -26,6 +26,7 @@ import 'package:Prism/core/widgets/menu_button/prepare_source.dart';
 import 'package:Prism/core/widgets/menu_button/primary_action_pill.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_choice.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/first_48h_ritual/views/first_48h_ritual_coordinator.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -1174,7 +1175,13 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
     if (!page.mounted || !_isSignedInOwner(owner)) return;
     tap.onSet?.call();
     if (!page.mounted || !_isSignedInOwner(owner)) return;
-    if (await FirstWallpaperPaywall.maybeShow(page, source: 'first_wallpaper_set')) {
+    final bool ritual = await First48hRitualCoordinator.startAfterSave(
+      page,
+      applyTarget: tap.target?.name ?? 'unspecified',
+      savedWallpaperId: tap.wallpaperId,
+    );
+    if (!page.mounted || !_isSignedInOwner(owner)) return;
+    if (ritual || await FirstWallpaperPaywall.maybeShow(page, source: 'first_wallpaper_set')) {
       if (_isSignedInOwner(owner)) {
         unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.wallpaperSet, ask: false));
       }
