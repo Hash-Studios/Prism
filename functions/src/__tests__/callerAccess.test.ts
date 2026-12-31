@@ -77,6 +77,7 @@ const ACCESS: Record<string, "account" | "nameless" | "open" | "admin"> = {
   recordSetupView: "nameless",
   recordWallpaperAction: "nameless",
   recordWallpaperView: "nameless",
+  requestPhotoUploadUrl: "nameless",
   resolveOriginalAccess: "nameless",
   restoreStreak: "nameless",
   spendCoins: "nameless",
