@@ -1,12 +1,17 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
+import 'package:Prism/features/session/domain/entities/session_entity.dart';
+import 'package:Prism/features/session/domain/repositories/session_repository.dart';
 import 'package:Prism/features/setups/data/saved_setups_store.dart';
 import 'package:Prism/features/setups/data/setup_progress_store.dart';
 import 'package:Prism/features/setups/data/setups_repository.dart';
@@ -17,12 +22,16 @@ import 'package:Prism/features/setups/views/pages/setups_explore_page.dart';
 import 'package:Prism/features/setups/views/pages/setups_tab_page.dart';
 import 'package:Prism/features/setups/views/pages/share_setup_page.dart';
 import 'package:Prism/features/setups/views/widgets/my_setups_list.dart';
+import 'package:Prism/features/setups/views/widgets/saved_setups_grid.dart';
+import 'package:Prism/features/setups/views/widgets/setup_heart.dart';
 import 'package:Prism/features/setups/views/widgets/setup_shot_view.dart';
 import 'package:Prism/features/setups/views/widgets/setup_tile.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
+import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prism_design/prism_design.dart';
 
@@ -46,6 +55,12 @@ class _Repository extends SetupsRepository {
 
   @override
   Stream<List<HomeSetup>> watchMine(String uid) => mine.stream;
+
+  /// Set to make every read of one setup fail.
+  Object? readError;
+
+  @override
+  Future<HomeSetup?> byId(String id) => readError == null ? super.byId(id) : Future<HomeSetup?>.error(readError!);
 }
 
 class _TestRouter extends RootStackRouter {
@@ -84,6 +99,27 @@ class _TestRouter extends RootStackRouter {
       AutoRoute(path: '/$name', page: _stub(name)),
   ];
 }
+
+class _Session extends Fake implements SessionRepository {
+  final StreamController<PrismUsersV2> _users = StreamController<PrismUsersV2>.broadcast();
+
+  @override
+  PrismUsersV2 currentUser = profileUser();
+
+  @override
+  Future<Result<SessionEntity>> replaceCurrentUser(PrismUsersV2 user) async {
+    _users.add(currentUser = user);
+    return Result.success(SessionEntity.guest);
+  }
+
+  @override
+  Stream<PrismUsersV2> watchCurrentUser() async* {
+    yield currentUser;
+    yield* _users.stream;
+  }
+}
+
+class _Favourites extends MockBloc<FavouriteWallsEvent, FavouriteWallsState> implements FavouriteWallsBloc {}
 
 void main() {
   late FakeFirestoreClient firestore;
@@ -222,6 +258,107 @@ void main() {
     expect(router.opened, contains(WallpaperDetailRoute.name));
   });
 
+  test('explore counts a setup with two widgets of one app once', (tester) async {
+    const Map<String, dynamic> kwgt = <String, dynamic>{'name': 'KWGT', 'builtIn': false};
+    firestore.onQuery = (_) => <FakeDocRow>[
+      (id: 'a', data: setupDoc(widgets: const <Map<String, dynamic>>[kwgt, kwgt])),
+    ];
+    await pump(tester, const SetupsExplorePage());
+    await tester.scrollUntilVisible(find.text('KWGT'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('1 setup'), findsWidgets);
+    expect(find.text('2 setups'), findsNothing);
+  });
+
+  test('a setup saved on another page joins the saved grid, newest first', (tester) async {
+    firestore.docs['homeSetups'] = <String, Map<String, dynamic>>{
+      'a': setupDoc(name: 'First'),
+      'b': setupDoc(name: 'Second'),
+    };
+    firestore.onQuery = (_) => <FakeDocRow>[(id: 'a', data: <String, dynamic>{})];
+    await pump(tester, const Scaffold(body: SavedSetupsGrid()));
+    expect(find.text('First'), findsOneWidget);
+    await getIt<SavedSetupsStore>().setSaved('b', saved: true, surface: 'test');
+    await tester.pump();
+    await tester.pump();
+    expect(tester.widgetList<SetupTile>(find.byType(SetupTile)).map((SetupTile t) => t.setup.id), <String>['b', 'a']);
+  });
+
+  test('a session that ends takes the saved setups off the screen', (tester) async {
+    getIt.registerSingleton<SessionRepository>(_Session());
+    final _Favourites favourites = _Favourites();
+    // The wallpapers next to the setups stay on their skeleton.
+    whenListen(
+      favourites,
+      StreamController<FavouriteWallsState>.broadcast().stream,
+      initialState: FavouriteWallsState.initial(),
+    );
+    firestore.docs['homeSetups'] = <String, Map<String, dynamic>>{'a': setupDoc(name: 'First')};
+    firestore.onQuery = (_) => <FakeDocRow>[(id: 'a', data: <String, dynamic>{})];
+    await pump(
+      tester,
+      BlocProvider<FavouriteWallsBloc>.value(
+        value: favourites,
+        child: const Scaffold(body: FavouritesWithSetups()),
+      ),
+    );
+    await tester.tap(find.text('Setups'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('First'), findsOneWidget);
+
+    app_state.prismUser = profileUser(id: '', loggedIn: false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('First'), findsNothing);
+    expect(find.byType(SavedSetupsGrid), findsNothing);
+  });
+
+  test('a new save that did not load offers a retry, not an empty list', (tester) async {
+    await pump(tester, const Scaffold(body: SavedSetupsGrid()));
+    expect(find.text('Try again'), findsNothing);
+    repository.readError = StateError('offline');
+    await getIt<SavedSetupsStore>().setSaved('b', saved: true, surface: 'test');
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Setups did not load'), findsOneWidget);
+    repository.readError = null;
+    firestore.docs['homeSetups'] = <String, Map<String, dynamic>>{'b': setupDoc(name: 'Second')};
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Second'), findsOneWidget);
+  });
+
+  test('another account can take over the saved grid while a heart is on screen', (tester) async {
+    firestore.docs['homeSetups'] = <String, Map<String, dynamic>>{'a': setupDoc(name: 'First')};
+    firestore.onQuery = (_) => <FakeDocRow>[(id: 'a', data: <String, dynamic>{})];
+    late StateSetter rebuild;
+    await pump(
+      tester,
+      Scaffold(
+        body: StatefulBuilder(
+          builder: (BuildContext context, StateSetter setState) {
+            rebuild = setState;
+            return Column(
+              children: <Widget>[
+                SetupHeart(setup: setupOf('a'), surface: 'test'),
+                Expanded(child: SavedSetupsGrid(key: ValueKey<String>(app_state.prismUser.id))),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+    expect(find.text('First'), findsOneWidget);
+    app_state.prismUser = profileUser(id: 'u2');
+    firestore.onQuery = (_) => <FakeDocRow>[];
+    rebuild(() {});
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    await tester.pump();
+    expect(find.text('First'), findsNothing);
+  });
+
   test('a setup that is gone says so', (tester) async {
     await pump(tester, const HomeSetupPage(setupId: 'gone'));
     expect(find.text('This setup is gone'), findsOneWidget);
@@ -306,7 +443,7 @@ void main() {
     await tester.tap(find.byTooltip('Mark as done: Set the wallpaper'));
     await tester.pump();
     expect(getIt<SetupProgressStore>().unfinished?.name, 'Night Harvest');
-    expect(SetupProgressStore(SettingsLocalDataSource(local)).doneOf('s'), <String>{'wallpaper'});
+    expect(SetupProgressStore(SettingsLocalDataSource(local)).doneOf('s'), <String>{'wallpaper:WALL1'});
 
     await tester.tap(find.widgetWithText(PrismButton, 'Done'));
     await tester.pump();

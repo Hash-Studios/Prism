@@ -74,7 +74,10 @@ class SetupShot {
   static Future<ui.Image> _shrink(ui.Image image) async {
     final int height = math.max(1, (_hiddenWidth * image.height / image.width).round());
     final ui.PictureRecorder recorder = ui.PictureRecorder();
-    ui.Canvas(recorder).drawImageRect(
+    final ui.Canvas canvas = ui.Canvas(recorder);
+    // A picture can have see-through parts. The copy has none, so it covers what is under it.
+    canvas.drawColor(const ui.Color(0xFF000000), ui.BlendMode.src);
+    canvas.drawImageRect(
       image,
       ui.Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
       ui.Rect.fromLTWH(0, 0, _hiddenWidth.toDouble(), height.toDouble()),

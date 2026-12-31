@@ -492,3 +492,138 @@ test("stale cleanup does not delete an upload that finished before removal ran",
   assert.equal(store.get("homeSetups/slow")?.state, "pending");
   assert.equal(objects.has(oldObject), true);
 });
+
+test("an old screenshot that R2 did not delete stays named until it is gone", async (t) => {
+  const {store, objects} = setup(t);
+  const {setupId} = await submit();
+  const old = [...objects];
+  await review({setupId, decision: "reject", reason: "Hide your messages."});
+  let broken = true;
+  t.mock.method(R2Storage.prototype, "delete", async (_kind: string, object: string) => {
+    if (broken) throw new Error("R2 DELETE failed (500)");
+    objects.delete(object);
+  });
+  await submit({setupId, homeBase64: await shot(1179, 2556, "#669900")});
+  const waiting = store.get(`homeSetups/${setupId}`)!;
+  assert.equal(waiting.state, "pending");
+  assert.deepEqual([...waiting.pendingObjects].sort(), old.sort());
+
+  await assert.rejects(review({setupId, decision: "approve"}));
+  assert.equal(store.get(`homeSetups/${setupId}`)?.state, "pending", "a public setup never names the old screenshot");
+
+  broken = false;
+  await review({setupId, decision: "approve"});
+  const live = store.get(`homeSetups/${setupId}`)!;
+  assert.deepEqual([live.state, live.pendingObjects, objects.size], ["approved", undefined, 2]);
+  assert.deepEqual(setupObjects(live).sort(), [...objects].sort());
+});
+
+test("withdrawing removes an old screenshot that an earlier fix could not delete", async (t) => {
+  const {store, objects} = setup(t);
+  const {setupId} = await submit();
+  await review({setupId, decision: "reject", reason: "Hide your messages."});
+  let broken = true;
+  t.mock.method(R2Storage.prototype, "delete", async (_kind: string, object: string) => {
+    if (broken) throw new Error("R2 DELETE failed (500)");
+    objects.delete(object);
+  });
+  await submit({setupId, homeBase64: await shot(1179, 2556, "#669900")});
+  assert.equal(objects.size, 4);
+  broken = false;
+  await withdraw(setupId);
+  assert.deepEqual([setupIds(store).length, objects.size], [0, 0]);
+});
+
+test("a slow upload next to a failed one leaves no file", async (t) => {
+  const {store, objects} = setup(t);
+  let puts = 0;
+  t.mock.method(R2Storage.prototype, "put", async (_kind: string, object: string) => {
+    if (++puts === 1) throw new Error("R2 PUT failed (500)");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    objects.add(object);
+    return true;
+  });
+  await assert.rejects(submit(), refused("unavailable", "setup-store-failed"));
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual([setupIds(store).length, objects.size], [0, 0]);
+});
+
+test("taking a save off a held setup lowers the count it returns with", async (t) => {
+  const {store} = setup(t);
+  const {setupId} = await submit();
+  await review({setupId, decision: "approve"});
+  await save(setupId, true);
+  await save(setupId, true, maker);
+  await holdSetup(setupId);
+  assert.deepEqual(await save(setupId, false), {saved: false, saveCount: 1});
+  assert.deepEqual(await save(setupId, false), {saved: false, saveCount: 0});
+  await review({setupId, decision: "approve"});
+  assert.equal(store.get(`homeSetups/${setupId}`)?.saveCount, 1);
+});
+
+test("a name change keeps the parts of a fix that lands at the same time", async (t) => {
+  const {store} = setup(t);
+  const {setupId} = await submit();
+  const path = `homeSetups/${setupId}`;
+  const run = admin.firestore().runTransaction.bind(admin.firestore());
+  let fixed = false;
+  t.mock.method(admin.firestore(), "runTransaction", (async (body: never) => {
+    if (!fixed) {
+      fixed = true;
+      store.set(path, {...store.get(path)!, widgets: [{name: "Weather", builtIn: true}]});
+    }
+    return run(body);
+  }) as never);
+  assert.equal(await syncSetupAuthor("maker", {by: "Mira Vale", userPhoto: ""}), 1);
+  const doc = store.get(path)!;
+  assert.ok(doc.facets.includes("app:weather") && !doc.facets.includes("app:kwgt") && doc.facets.includes("word:vale"));
+});
+
+test("each callable that deletes screenshots can read the R2 keys", () => {
+  for (const callable of [submitHomeSetup, withdrawHomeSetup, reviewHomeSetup]) {
+    const {secretEnvironmentVariables} = (callable as unknown as {__endpoint: Row}).__endpoint;
+    assert.deepEqual((secretEnvironmentVariables ?? []).map((secret: Row) => secret.key).sort(),
+      ["R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"]);
+  }
+});
+
+test("a slow fix that lost leaves no file while the winning fix deletes the replaced ones", async (t) => {
+  const {store, objects} = setup(t);
+  const {setupId} = await submit();
+  await review({setupId, decision: "reject", reason: "Blur your calendar."});
+  const gate = () => {
+    let open!: () => void;
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return {open, opened};
+  };
+  const [slowEntered, slowPut, winnerDeleted, winnerClears] = [gate(), gate(), gate(), gate()];
+  let puts = 0;
+  t.mock.method(R2Storage.prototype, "put", async (_kind: string, object: string) => {
+    if (++puts <= 2) {
+      if (puts === 2) slowEntered.open();
+      await slowPut.opened;
+    }
+    objects.add(object);
+    return true;
+  });
+  // The winner deletes the two old files and the two that the slow fix named but did not store yet.
+  let deletes = 0;
+  t.mock.method(R2Storage.prototype, "delete", async (_kind: string, object: string) => {
+    objects.delete(object);
+    if (++deletes > 4) return;
+    if (deletes === 4) winnerDeleted.open();
+    await winnerClears.opened;
+  });
+
+  const slowFix = submit({setupId, homeBase64: await shot(1179, 2556, "#669900")});
+  await slowEntered.opened;
+  const winner = submit({setupId, homeBase64: await shot(1179, 2556, "#0066cc")});
+  await winnerDeleted.opened;
+  slowPut.open();
+  await assert.rejects(slowFix, refused("aborted", "setup-withdrawn"));
+  winnerClears.open();
+  await winner;
+  assert.deepEqual([...objects].sort(), setupObjects(store.get(`homeSetups/${setupId}`)).sort());
+});

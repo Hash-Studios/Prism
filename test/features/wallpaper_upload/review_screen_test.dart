@@ -7,6 +7,10 @@ import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/setups/data/setups_repository.dart';
+import 'package:Prism/features/setups/domain/home_setup.dart';
+import 'package:Prism/features/setups/setups_config.dart';
+import 'package:Prism/features/setups/views/widgets/my_setups_list.dart';
 import 'package:Prism/features/wallpaper_upload/views/pages/review_screen.dart';
 import 'package:Prism/features/wallpaper_upload/views/widgets/rejection_feedback.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
@@ -56,6 +60,11 @@ class _ReviewFirestoreClient extends FakeFirestoreClient {
   }
 }
 
+class _NoSetups extends Fake implements SetupsRepository {
+  @override
+  Stream<List<HomeSetup>> watchMine(String uid) => Stream<List<HomeSetup>>.value(const <HomeSetup>[]);
+}
+
 /// Both lists fail until [online], then never answer.
 class _OfflineFirestoreClient extends FakeFirestoreClient {
   bool online = false;
@@ -66,13 +75,13 @@ class _OfflineFirestoreClient extends FakeFirestoreClient {
 }
 
 /// The thumbnail skeleton pulses forever while an image loads, so screen tests run with motion off.
-Widget _screen() => MaterialApp(
+Widget _screen({bool showSetups = false}) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
   supportedLocales: AppLocalizations.supportedLocales,
 
   builder: (context, child) =>
       MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),
-  home: const ReviewScreen(),
+  home: ReviewScreen(showSetups: showSetups),
 );
 
 void main() {
@@ -105,6 +114,21 @@ void main() {
     await tester.pumpWidget(_screen());
     await tester.pump();
     expect(find.text(promise), findsOneWidget);
+  });
+
+  testWidgets('a link to the setups opens their tab while the page is already open', (tester) async {
+    SetupsConfig.debugOverride = true;
+    addTearDown(() => SetupsConfig.debugOverride = null);
+    getIt.registerSingleton<SetupsRepository>(_NoSetups());
+    addTearDown(() => getIt.unregister<SetupsRepository>());
+    await tester.pumpWidget(_screen());
+    await tester.pump();
+    expect(find.byType(MySetupsList).hitTestable(), findsNothing);
+
+    await tester.pumpWidget(_screen(showSetups: true));
+    await tester.pump();
+    expect(DefaultTabController.of(tester.element(find.byType(TabBarView))).index, 1);
+    expect(find.byType(MySetupsList), findsOneWidget);
   });
 
   for (final double width in <double>[360, 390, 440]) {

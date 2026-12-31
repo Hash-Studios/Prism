@@ -193,12 +193,37 @@ async function deleteObjects(objects: string[]): Promise<void> {
 
 async function storeObjects(objects: Array<[string, Buffer]>): Promise<void> {
   const storage = new R2Storage();
-  await Promise.all(objects.map(async ([object, body]) => {
+  // Every PUT settles before a failure is thrown, so none can finish after the clean-up and leave a file nobody names.
+  const results = await Promise.allSettled(objects.map(async ([object, body]) => {
     const digest = sha256(body);
     if (await storage.put("preview", object, body, {sha256: digest}, "image/jpeg")) return;
     const head = await storage.head("preview", object);
     if (head?.sha256 !== digest) throw new HttpsError("unavailable", "setup-store-failed");
   }));
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
+}
+
+/**
+ * Deletes screenshots that a fix replaced. The setup names them in `pendingObjects` until they are gone, so a failed
+ * delete is tried again before approval, on withdrawal and on account deletion.
+ */
+async function deleteReplaced(ref: admin.firestore.DocumentReference): Promise<void> {
+  const leftOf = (data: admin.firestore.DocumentData | undefined) => {
+    // An upload in progress owns the list.
+    if (!data || data.uploadToken || data.state === "uploading") return [];
+    const shown = new Set(setupObjects({...data, pendingObjects: []}));
+    return setupObjects({pendingObjects: data.pendingObjects}).filter((object) => !shown.has(object));
+  };
+  const objects = leftOf((await ref.get()).data());
+  if (objects.length === 0) return;
+  await deleteObjects(objects);
+  await db.runTransaction(async (tx) => {
+    const left = leftOf((await tx.get(ref)).data());
+    if (left.length > 0 && left.every((object) => objects.includes(object))) {
+      tx.update(ref, {pendingObjects: admin.firestore.FieldValue.delete()});
+    }
+  });
 }
 
 /** The wallpaper's name, artist and picture come from the public wall, never from the request. */
@@ -293,11 +318,10 @@ export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now())
       ...uploadedObjects])], updatedAt: now()});
   });
 
-  let replaced: string[] = [];
   try {
     await storeObjects(uploads);
     const profile = (await db.collection("profiles").doc(uid).get()).data();
-    replaced = await db.runTransaction(async (tx) => {
+    await db.runTransaction(async (tx) => {
       const user = await openAccount(tx, uid);
       const current = (await tx.get(ref)).data();
       if (!current || current.creatorUid !== uid || current.state !== (input.setupId ? "rejected" : "uploading") ||
@@ -318,17 +342,18 @@ export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now())
         creatorName, creatorPhoto: str(profile?.profilePhoto) || str(user.profilePhoto),
       };
       const kept = new Set(setupObjects(setup));
+      const replaced = setupObjects(current).filter((object) => !kept.has(object));
       const saveCount = typeof current.saveCount === "number" ? current.saveCount : 0;
       tx.set(ref, {...setup, facets: setupFacets(setup), creatorUid: uid, state: "pending", saveCount,
+        ...(replaced.length > 0 ? {pendingObjects: replaced} : {}),
         createdAt: current.createdAt ?? now(), submittedAt: now(), updatedAt: now()});
-      return setupObjects(current).filter((object) => !kept.has(object));
     });
   } catch (error) {
     await cleanFailedUpload(ref, input.setupId !== "", uploadedObjects, uploadToken).catch((err) =>
       logger.warn("homeSetups: could not clean a failed upload.", {id: ref.id, err}));
     throw error instanceof HttpsError ? error : new HttpsError("unavailable", "setup-store-failed");
   }
-  await deleteObjects(replaced).catch((err) => logger.warn("homeSetups: old screenshots were kept.", {id: ref.id, err}));
+  await deleteReplaced(ref).catch((err) => logger.warn("homeSetups: old screenshots were kept.", {id: ref.id, err}));
   return {setupId: ref.id, state: "pending"};
 }
 
@@ -349,12 +374,12 @@ async function cleanFailedUpload(
     await ref.delete();
     return;
   }
+  const kept = new Set(setupObjects({...data, pendingObjects: []}));
   if (data.uploadToken !== uploadToken) {
-    const referenced = new Set(setupObjects(data));
-    await deleteObjects(uploadedObjects.filter((object) => !referenced.has(object)));
+    // A newer fix can name these files in `pendingObjects`, but it may have deleted them before they were stored.
+    await deleteObjects(uploadedObjects.filter((object) => !kept.has(object)));
     return;
   }
-  const kept = new Set(setupObjects({...data, pendingObjects: []}));
   await deleteObjects([...new Set([...setupObjects(data), ...uploadedObjects])].filter((object) => !kept.has(object)));
   await db.runTransaction(async (tx) => {
     const current = (await tx.get(ref)).data();
@@ -394,8 +419,13 @@ export async function setSetupSaved(uid: string, setupId: string, saved: boolean
     // A setup that is gone can still be taken off the list.
     if (data?.state !== "approved") {
       if (saved) throw new HttpsError("not-found", "setup-missing");
-      if (existing.exists) tx.delete(mark);
-      return {saved: false, saveCount: 0};
+      if (!existing.exists) return {saved: false, saveCount: 0};
+      tx.delete(mark);
+      // A held or rejected setup keeps its count for the next approval, so the count has to follow.
+      if (!data) return {saved: false, saveCount: 0};
+      const left = Math.max(0, (typeof data.saveCount === "number" ? data.saveCount : 0) - 1);
+      tx.update(ref, {saveCount: left});
+      return {saved: false, saveCount: left};
     }
     const count = typeof data.saveCount === "number" ? data.saveCount : 0;
     if (existing.exists === saved) return {saved, saveCount: count};
@@ -443,7 +473,7 @@ async function notifyCreator(setup: admin.firestore.DocumentData, id: string, re
 }
 
 /** Approves or rejects a waiting setup. A reject also takes an approved setup down, for example after a report. */
-export const reviewHomeSetup = onCall({...ADMIN_CALLABLE, region: CALLABLE_REGIONS, cors: true},
+export const reviewHomeSetup = onCall({...ADMIN_CALLABLE, region: CALLABLE_REGIONS, cors: true, secrets: r2Secrets},
   async (request: CallableRequest<unknown>) => {
     if (!request.auth?.uid || !(await isAdminCaller(request.auth))) {
       throw new HttpsError("permission-denied", "Only admins can review setups.");
@@ -452,12 +482,15 @@ export const reviewHomeSetup = onCall({...ADMIN_CALLABLE, region: CALLABLE_REGIO
     const input = parseReviewInput(request.data);
     const ref = setupRef(input.setupId);
     const target: SetupState = input.approve ? "approved" : "rejected";
+    // An approved setup is public, so it must not name a screenshot that was replaced and still exists.
+    if (input.approve) await deleteReplaced(ref);
     const {setup, changed} = await db.runTransaction(async (tx) => {
       const setup = (await tx.get(ref)).data();
       if (setup?.state === target) return {setup, changed: false};
       if (!setup || !(setup.state === "pending" || setup.state === "approved" && !input.approve)) {
         throw new HttpsError("failed-precondition", "setup-not-pending");
       }
+      if (input.approve && setup.pendingObjects) throw new HttpsError("aborted", "setup-changed");
       const decided = {state: target, decidedAt: now(), updatedAt: now(),
         decidedBy: admin.firestore.FieldValue.delete(), heldForReview: admin.firestore.FieldValue.delete()};
       tx.update(ref, input.approve ? {...decided, approvedAt: now(), reason: admin.firestore.FieldValue.delete()} :
@@ -486,15 +519,19 @@ export async function holdSetup(setupId: string): Promise<boolean> {
 export async function syncSetupAuthor(uid: string, owner: {by: string; userPhoto: string}): Promise<number> {
   const docs = (await db.collection(HOME_SETUPS).where("creatorUid", "==", uid).get()).docs;
   let written = 0;
-  for (const doc of docs) {
-    const data = doc.data();
-    if (data.state === "uploading") continue;
-    const creatorName = owner.by || str(data.creatorName);
-    const creatorPhoto = owner.userPhoto || str(data.creatorPhoto);
-    if (creatorName === data.creatorName && creatorPhoto === data.creatorPhoto) continue;
-    await doc.ref.update({creatorName, creatorPhoto,
-      facets: setupFacets({...data, creatorName} as Parameters<typeof setupFacets>[0])});
-    written++;
+  for (const {ref} of docs) {
+    // Read again with the write, so a fix that lands in between keeps the facets of its own parts.
+    const changed = await db.runTransaction(async (tx) => {
+      const data = (await tx.get(ref)).data();
+      if (!data || data.state === "uploading") return false;
+      const creatorName = owner.by || str(data.creatorName);
+      const creatorPhoto = owner.userPhoto || str(data.creatorPhoto);
+      if (creatorName === data.creatorName && creatorPhoto === data.creatorPhoto) return false;
+      tx.update(ref, {creatorName, creatorPhoto,
+        facets: setupFacets({...data, creatorName} as Parameters<typeof setupFacets>[0])});
+      return true;
+    });
+    if (changed) written++;
   }
   return written;
 }

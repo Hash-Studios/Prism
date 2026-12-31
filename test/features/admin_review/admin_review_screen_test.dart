@@ -12,6 +12,7 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/admin_review/data/admin_moderation_repository.dart';
 import 'package:Prism/features/admin_review/views/pages/admin_review_screen.dart';
+import 'package:Prism/features/admin_review/views/widgets/report_cards.dart';
 import 'package:Prism/features/admin_review/views/widgets/desktop_submission_card.dart';
 import 'package:Prism/features/admin_review/views/widgets/moderation_bits.dart';
 import 'package:Prism/features/desktop_submission/desktop_submission.dart';
@@ -261,6 +262,7 @@ void main() {
 
   testWidgets('the Setups tab shows a waiting setup, approves it and sends a reason with a rejection', (tester) async {
     SetupsConfig.debugOverride = true;
+    mockToasts(tester);
     final _FakeSetupsRepository setups = _FakeSetupsRepository();
     await tester.pumpWidget(
       app(
@@ -788,6 +790,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(repository.reviewedReports, <String>['report-u']);
     await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('taking a setup down closes its report after the card left the list', (tester) async {
+    mockToasts(tester);
+    final Completer<void> gate = Completer<void>();
+    final _FakeSetupsRepository setups = _FakeSetupsRepository()..gate = gate.future;
+    getIt.registerSingleton<SetupsRepository>(setups);
+    addTearDown(() => getIt.unregister<SetupsRepository>());
+    final _FakeAdminReviewRepository repository = _FakeAdminReviewRepository();
+    final ValueNotifier<bool> listed = ValueNotifier<bool>(true);
+    addTearDown(listed.dispose);
+    await tester.pumpWidget(
+      app(
+        Scaffold(
+          body: ValueListenableBuilder<bool>(
+            valueListenable: listed,
+            builder: (_, bool show, _) => show
+                ? GenericReportCard(
+                    report: const FirestoreDocument('report-s', <String, dynamic>{}),
+                    contentType: 'homeSetup',
+                    targetDocId: 's1',
+                    reason: 'Spam',
+                    reporterUid: 'reporter-1',
+                    timeStr: '',
+                    repository: repository,
+                  )
+                : const SizedBox(),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Take down'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Blur your calendar.');
+    await tester.pump();
+    await tester.tap(find.text('Take down').last);
+    await tester.pump();
+    expect(setups.reviews, <(String, String?)>[('s1', 'Blur your calendar.')]);
+
+    listed.value = false;
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(repository.reviewedReports, <String>['report-s']);
+    expect(find.byType(TextField), findsNothing, reason: 'the sheet closed, so it did not show a failure');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('optimistic approval keeps the right wall hidden when an earlier row is removed', (
@@ -1764,11 +1812,15 @@ class _StreamingFirestoreClient extends FakeFirestoreClient {
 
 class _FakeSetupsRepository extends Fake implements SetupsRepository {
   final List<(String, String?)> reviews = <(String, String?)>[];
+  Future<void>? gate;
 
   @override
   Stream<List<HomeSetup>> watchReviewQueue() =>
       Stream<List<HomeSetup>>.value(<HomeSetup>[setupOf('s1', setupDoc(state: 'pending'))]);
 
   @override
-  Future<void> review(String setupId, {String? reason}) async => reviews.add((setupId, reason));
+  Future<void> review(String setupId, {String? reason}) async {
+    reviews.add((setupId, reason));
+    await gate;
+  }
 }

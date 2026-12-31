@@ -34,6 +34,8 @@ class ReviewScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     if (SetupsConfig.enabled) {
       return DefaultTabController(
+        // The controller reads initialIndex once. A link to this page while it is open changes only [showSetups].
+        key: ValueKey<bool>(showSetups),
         length: 2,
         initialIndex: showSetups ? 1 : 0,
         child: PrismPage(

@@ -25,6 +25,9 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
   /// Taps that already reached the server while the list was loading, so the older snapshot cannot drop them.
   final Map<String, bool> _settledDuringLoad = <String, bool>{};
 
+  /// What the server's list said for a setup whose call was in flight when it loaded.
+  final Map<String, bool> _listed = <String, bool>{};
+
   static String get _uid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
 
   void _syncAccount(String uid) {
@@ -35,6 +38,7 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
     _loading = null;
     _wanted.clear();
     _settledDuringLoad.clear();
+    _listed.clear();
     if (value.isNotEmpty) value = const <String>[];
   }
 
@@ -61,6 +65,9 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
     // A tap made while the list loaded wins over it, even when its call already finished.
     final Map<String, bool> taps = <String, bool>{..._settledDuringLoad, ..._wanted};
     _settledDuringLoad.clear();
+    for (final String id in _wanted.keys) {
+      _listed[id] = ids.contains(id);
+    }
     value = <String>[
       for (final MapEntry<String, bool> tap in taps.entries)
         if (tap.value && !ids.contains(tap.key)) tap.key,
@@ -68,7 +75,11 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
     ];
   }
 
-  void _set(String id, bool saved) => value = <String>[if (saved) id, ...value.where((String other) => other != id)];
+  void _set(String id, bool saved, {int at = 0}) {
+    final List<String> next = value.where((String other) => other != id).toList();
+    if (saved) next.insert(at.clamp(0, next.length), id);
+    value = next;
+  }
 
   /// Changes the heart at once and tells the server. Taps during a call end in one more call with the last choice.
   /// False when the server refused; the heart then goes back.
@@ -77,7 +88,8 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
     _syncAccount(uid);
     if (uid.isEmpty) return false;
     final int gen = _generation;
-    final bool before = value.contains(id);
+    final int place = value.indexOf(id);
+    final bool before = place >= 0;
     if (before == saved && !_wanted.containsKey(id)) return true;
     _set(id, saved);
     final bool busy = _wanted.containsKey(id);
@@ -95,10 +107,13 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
       return true;
     } catch (error, stackTrace) {
       logger.w('[Setups] save failed', error: error, stackTrace: stackTrace);
-      if (gen == _generation && _uid == uid) _set(id, sent ?? before);
+      if (gen == _generation && _uid == uid) _set(id, sent ?? _listed[id] ?? before, at: place);
       return false;
     } finally {
-      if (gen == _generation) _wanted.remove(id);
+      if (gen == _generation) {
+        _wanted.remove(id);
+        _listed.remove(id);
+      }
     }
   }
 }

@@ -328,7 +328,7 @@ class _TabRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String label = tab.label(context);
-    final bool visible = !prefs.hiddenTabs.contains(tab);
+    final bool visible = prefs.visibleTabs.contains(tab);
     final bool canToggle = !visible || prefs.canHide(tab);
     void toggle(bool value) {
       PrismHaptics.selection();

@@ -35,7 +35,8 @@ class SetupsListCubit extends Cubit<SetupsListState> {
     : _creatorUid = creatorUid,
       super(SetupsListState(platform: platform, facet: facet));
 
-  /// Pages that hold only hidden setups are skipped, up to this many in a row.
+  /// Pages that hold only hidden setups are skipped. While setups are on screen, up to this many for each scroll. With
+  /// nothing on screen there is nothing to scroll, so the first load reads on to a visible setup or the end.
   static const int _maxEmptyPages = 3;
 
   final SetupsRepository _repository;
@@ -110,7 +111,7 @@ class SetupsListCubit extends Cubit<SetupsListState> {
     required SetupSort sort,
   }) async {
     SetupsPage page = (setups: const <HomeSetup>[], cursor: cursor);
-    for (int i = 0; i < _maxEmptyPages; i++) {
+    for (int i = 0; cursor == null || i < _maxEmptyPages; i++) {
       if (isClosed || run != _run) return page;
       page = await _repository.list(
         facet: facet,

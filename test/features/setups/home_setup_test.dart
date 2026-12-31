@@ -54,18 +54,43 @@ void main() {
 
   test('words drop accents like the server and keep other scripts', () {
     expect(setupWords('Café del-Mar!'), <String>['cafe', 'del', 'mar']);
-    expect(setupWords('रात 2'), isNotEmpty);
+    // What textWords in functions/src/textSafety.ts gives for the same text.
+    expect(setupWords('Černá Tiếng ŁÓDŹ Ё'), <String>['cerna', 'tieng', 'łodz', 'е']);
+    expect(setupWords('Cafe\u0301'), <String>['cafe']);
+    expect(setupWords('रात 2'), <String>['रत', '2']);
+    expect(setupWords('फ़ोन'), setupWords('फ़ोन'));
+  });
+
+  test('a trademark sign and a last capital sigma are read like on the server', () {
+    // What textWords in functions/src/textSafety.ts gives for the same text.
+    expect(setupWords('KWGT™'), <String>['kwgttm']);
+    expect(setupWords('ΝΥΧΤΕΣ ΣΑΣ Σ'), <String>['νυχτες', 'σας', 'σ']);
+  });
+
+  test('words in Korean, Japanese, Arabic and Bengali are the ones the server stores', () {
+    // What textWords in functions/src/textSafety.ts gives for the same text.
+    expect(setupWords('나이트 가을'), <String>['\u1102\u1161\u110B\u1175\u1110\u1173', '\u1100\u1161\u110B\u1173\u11AF']);
+    expect(setupWords('ナイト ガジェット'), <String>['\u30CA\u30A4\u30C8', '\u30AB\u30B7\u30A7\u30C3\u30C8']);
+    expect(setupWords('أحمد'), <String>['\u0627\u062D\u0645\u062F']);
+    expect(setupWords('2ª Edição nº'), <String>['2a', 'edicao', 'no']);
+    expect(setupWords('ড়'), <String>['\u09A1']);
   });
 
   group('steps', () {
     test('an Android setup on Android has a step for each part, in the order to do them', () {
       final List<SetupStep> steps = setupSteps(setupOf('s'), SetupPlatform.android);
-      expect(steps.map((SetupStep s) => s.key), <String>['wallpaper', 'launcher', 'icons', 'widget0', 'widget1']);
+      expect(steps.map((SetupStep s) => s.key), <String>[
+        'wallpaper:WALL1',
+        'launcher:Nova Launcher',
+        'icons:Arcticons',
+        'widget:KWGT:1',
+        'widget:Clock:1',
+      ]);
       expect(steps.map((SetupStep s) => s.inStore), <bool>[false, true, true, true, false]);
     });
 
     test('the other phone gets the wallpaper only, and nothing when it is not on Prism', () {
-      expect(setupSteps(setupOf('s'), SetupPlatform.ios).map((SetupStep s) => s.key), <String>['wallpaper']);
+      expect(setupSteps(setupOf('s'), SetupPlatform.ios).map((SetupStep s) => s.key), <String>['wallpaper:WALL1']);
       final HomeSetup own = setupOf('s', setupDoc(wallpaper: <String, dynamic>{'kind': 'other', 'label': ''}));
       expect(setupSteps(own, SetupPlatform.ios), isEmpty);
     });
@@ -79,7 +104,24 @@ void main() {
           widgets: const <Map<String, dynamic>>[],
         ),
       );
-      expect(setupSteps(plain, SetupPlatform.android).map((SetupStep s) => s.key), <String>['wallpaper']);
+      expect(setupSteps(plain, SetupPlatform.android).map((SetupStep s) => s.key), <String>['wallpaper:WALL1']);
+    });
+
+    test('a part that a fix replaced does not keep the tick of the old one', () {
+      Set<String> keys(List<String> widgets) => setupSteps(
+        setupOf(
+          's',
+          setupDoc(
+            widgets: <Map<String, dynamic>>[
+              for (final String name in widgets) <String, dynamic>{'name': name, 'builtIn': true},
+            ],
+          ),
+        ),
+        SetupPlatform.android,
+      ).where((SetupStep s) => s.kind == SetupStepKind.widget).map((SetupStep s) => s.key).toSet();
+      expect(keys(<String>['Calendar']).intersection(keys(<String>['Weather'])), isEmpty);
+      expect(keys(<String>['Weather', 'Calendar']), keys(<String>['Calendar', 'Weather']));
+      expect(keys(<String>['KWGT', 'KWGT']), hasLength(2));
     });
   });
 

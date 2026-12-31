@@ -256,19 +256,47 @@ List<SetupPart> widgetSuggestions(SetupPlatform platform) => <SetupPart>[
   if (platform == SetupPlatform.ios) const SetupPart('Widgetsmith') else const SetupPart('KWGT'),
 ];
 
-/// Accented Latin letters and their base letter. The server drops accents the same way (textWords in textSafety.ts).
-const String _accented = 'àáâãäåçèéêëìíîïñòóôõöùúûüýÿ';
-const String _plain = 'aaaaaaceeeeiiiinooooouuuuyy';
+/// Letters with an accent built in, and the base letter of each. The server drops accents the same way, with NFKD
+/// (textWords in textSafety.ts), which Dart lacks. Latin, Greek, Cyrillic, Arabic, Indic and Japanese letters are covered.
+const String _accented =
+    'àáâãäåçèéêëìíîïñòóôõöùúûüýÿāăąćĉċčďēĕėęěĝğġģĥĩīĭįĵķĺļľńņňōŏőŕŗřśŝşšţťũūŭůűųŵŷźżžſơưǎǐǒǔǖǘǚ'
+    'ǜǟǡǣǧǩǫǭǯǰǵǹǻǽǿȁȃȅȇȉȋȍȏȑȓȕȗșțȟȧȩȫȭȯȱȳʹΐάέήίΰϊϋόύώϐϑϒϓϔϕϖϰϱϲϵйѐёѓїќѝўѷӂӑӓӗӛӝӟӣӥӧӫӭӯӱӳӵӹऩऱऴक़'
+    'ख़ग़ज़ड़ढ़फ़य़ḁḃḅḇḉḋḍḏḑḓḕḗḙḛḝḟḡḣḥḧḩḫḭḯḱḳḵḷḹḻḽḿṁṃṅṇṉṋṍṏṑṓṕṗṙṛṝṟṡṣṥṧṩṫṭṯṱṳṵṷṹṻṽṿẁẃẅẇẉẋẍẏẑẓẕẖẗẘẙẛạảấ'
+    'ầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹἀἁἂἃἄἅἆἇἐἑἒἓἔἕἠἡἢἣἤἥἦἧἰἱἲἳἴἵἶἷὀὁὂὃὄὅὐὑὒὓὔὕὖὗὠὡὢὣ'
+    'ὤὥὦὧὰάὲέὴήὶίὸόὺύὼώᾀᾁᾂᾃᾄᾅᾆᾇᾐᾑᾒᾓᾔᾕᾖᾗᾠᾡᾢᾣᾤᾥᾦᾧᾰᾱᾲᾳᾴᾶᾷιῂῃῄῆῇῐῑῒΐῖῗῠῡῢΰῤῥῦῧῲῳῴῶῷ'
+    'ªµºآأؤإئۀۂۓড়ঢ়য়ਲ਼ਸ਼ਖ਼ਗ਼ਜ਼ਫ਼ଡ଼ଢ଼ஔがぎぐげござじずぜぞだぢづでどばぱびぴぶぷべぺぼぽゔゞガギグゲゴザジズゼゾダヂヅデドバパビピブプベペボポヴヷヸヹヺヾ';
+const String _plain =
+    'aaaaaaceeeeiiiinooooouuuuyyaaaccccdeeeeegggghiiiijklllnnnooorrrssssttuuuuuuwyzzzsouaiouuuu'
+    'uaaægkooʒjgnaæøaaeeiioorruusthaeooooyʹιαεηιυιυουωβθυυυφπκρςεиеегікиуѵжааеәжзииоөэууучыनरळक'
+    'खगजडढफयabbbcdddddeeeeefghhhhhiikkkllllmmmnnnnoooopprrrrsssssttttuuuuuvvwwwwwxxyzzzhtwysaaa'
+    'aaaaaaaaaeeeeeeeeiioooooooooooouuuuuuuyyyyααααααααεεεεεεηηηηηηηηιιιιιιιιοοοοοουυυυυυυυωωωω'
+    'ωωωωααεεηηιιοουυωωααααααααηηηηηηηηωωωωωωωωαααααααιηηηηηιιιιιιυυυυρρυυωωωωω'
+    'aμoااوايەہےডঢযਲਸਖਗਜਫଡଢஒかきくけこさしすせそたちつてとははひひふふへへほほうゝカキクケコサシスセソタチツテトハハヒヒフフヘヘホホウワヰヱヲヽ';
+
+final Map<String, String> _baseLetters = Map<String, String>.fromIterables(_accented.split(''), _plain.split(''));
+final RegExp _marks = RegExp(r'\p{M}', unicode: true);
+
+/// JavaScript lowercases a last capital sigma to ς, and Dart to σ.
+final RegExp _finalSigma = RegExp(r'(?<=\p{L})Σ(?!\p{L})', unicode: true);
+final RegExp _hangul = RegExp('[\uAC00-\uD7A3]');
+
+/// The letters of a Korean syllable, which is how NFKD writes it.
+String _hangulLetters(Match syllable) {
+  final int at = syllable[0]!.codeUnitAt(0) - 0xAC00;
+  return String.fromCharCodes(<int>[0x1100 + at ~/ 588, 0x1161 + at % 588 ~/ 28, if (at % 28 > 0) 0x11A7 + at % 28]);
+}
 
 /// The words of [text] as the server stores them for search.
 List<String> setupWords(String text) {
-  final StringBuffer folded = StringBuffer();
-  for (final String char in text.toLowerCase().split('')) {
-    final int at = _accented.indexOf(char);
-    folded.write(at < 0 ? char : _plain[at]);
-  }
-  return folded
-      .toString()
+  return text
+      .replaceAll('™', 'TM')
+      .replaceAll(_finalSigma, 'ς')
+      .toLowerCase()
+      .split('')
+      .map((String char) => _baseLetters[char] ?? char)
+      .join()
+      .replaceAll(_marks, '')
+      .replaceAllMapped(_hangul, _hangulLetters)
       .split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
       .where((String word) => word.isNotEmpty)
       .toList(growable: false);

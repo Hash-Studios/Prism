@@ -161,12 +161,15 @@ class _SetupsExplorePageState extends State<SetupsExplorePage> {
             when two.isNotEmpty)
           (style, two),
     ];
-    final List<(SetupPart, int)> icons = _count(setups.map((HomeSetup s) => s.icons).nonNulls);
-    final List<(SetupPart, int)> apps = _count(<SetupPart>[
-      for (final HomeSetup setup in setups) ...<SetupPart>[
-        if (setup.launcher.isNotEmpty) SetupPart(setup.launcher),
-        ...setup.widgets.where((SetupPart widget) => !widget.builtIn),
-      ],
+    final List<(SetupPart, int)> icons = _count(<List<SetupPart>>[
+      for (final HomeSetup setup in setups) <SetupPart>[?setup.icons],
+    ]);
+    final List<(SetupPart, int)> apps = _count(<List<SetupPart>>[
+      for (final HomeSetup setup in setups)
+        <SetupPart>[
+          if (setup.launcher.isNotEmpty) SetupPart(setup.launcher),
+          ...setup.widgets.where((SetupPart widget) => !widget.builtIn),
+        ],
     ]);
     final Set<String> colors = <String>{for (final HomeSetup setup in setups) ...setup.colors};
     Widget section(String title, Widget child) => Column(
@@ -250,12 +253,17 @@ class _SetupsExplorePageState extends State<SetupsExplorePage> {
   }
 
   /// The parts with their number of uses, the most used first. "KWGT" and "kwgt" are one part.
-  static List<(SetupPart, int)> _count(Iterable<SetupPart> parts) {
+  /// How many setups use each part. A setup with two widgets of one app counts once.
+  static List<(SetupPart, int)> _count(Iterable<List<SetupPart>> setups) {
     final Map<String, (SetupPart, int)> counts = <String, (SetupPart, int)>{};
-    for (final SetupPart part in parts) {
-      final String key = setupWords(part.name).join('-');
-      final (SetupPart, int)? seen = counts[key];
-      counts[key] = (seen?.$1 ?? part, (seen?.$2 ?? 0) + 1);
+    for (final List<SetupPart> parts in setups) {
+      final Set<String> counted = <String>{};
+      for (final SetupPart part in parts) {
+        final String key = setupWords(part.name).join('-');
+        if (!counted.add(key)) continue;
+        final (SetupPart, int)? seen = counts[key];
+        counts[key] = (seen?.$1 ?? part, (seen?.$2 ?? 0) + 1);
+      }
     }
     return counts.values.toList()..sort((a, b) => b.$2.compareTo(a.$2));
   }

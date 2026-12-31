@@ -22,6 +22,8 @@ function weekly(command) {
 
 /** The weekly runtime plus the real setup callables. R2 is a folder in the runtime. */
 async function prepare() {
+  // Checked first: weekly refuses a runtime that exists, so a late failure would block the next try.
+  if (!fs.existsSync(path.join(SHOTS, 'setups.json'))) throw Error(`No example screens in ${SHOTS}. Run design/setups/shots.mjs first.`);
   weekly('prepare');
   fs.cpSync(SHOTS, path.join(runtime, 'shots'), {recursive: true});
   fs.mkdirSync(path.join(runtime, 'r2'));

@@ -13,7 +13,8 @@ class SetupStep {
   /// The launcher, icon look or widget. Null for the wallpaper.
   final SetupPart? part;
 
-  /// Tells two steps of a setup apart, for the saved progress.
+  /// Tells two steps of a setup apart, for the saved progress. It names the part, because a creator can fix a rejected
+  /// setup under the same id, and a tick must not move to another part.
   final String key;
 
   /// The part has to come from the store.
@@ -25,15 +26,22 @@ class SetupStep {
 /// Prism.
 List<SetupStep> setupSteps(HomeSetup setup, SetupPlatform device) {
   final SetupPart? icons = setup.icons;
+  final SetupWallpaper wallpaper = setup.wallpaper;
+  final Map<String, int> seen = <String, int>{};
   return <SetupStep>[
-    if (setup.wallpaper is PrismSetupWallpaper) const SetupStep(SetupStepKind.wallpaper, key: 'wallpaper'),
+    if (wallpaper is PrismSetupWallpaper) SetupStep(SetupStepKind.wallpaper, key: 'wallpaper:${wallpaper.wallId}'),
     if (setup.platform == device) ...<SetupStep>[
       if (setup.launcher.isNotEmpty && !builtInLaunchers.contains(setup.launcher))
-        SetupStep(SetupStepKind.launcher, part: SetupPart(setup.launcher), key: 'launcher'),
+        SetupStep(SetupStepKind.launcher, part: SetupPart(setup.launcher), key: 'launcher:${setup.launcher}'),
       if (icons != null && !(icons.builtIn && icons.name == 'Default'))
-        SetupStep(SetupStepKind.icons, part: icons, key: 'icons'),
-      for (final (int i, SetupPart widget) in setup.widgets.indexed)
-        SetupStep(SetupStepKind.widget, part: widget, key: 'widget$i'),
+        SetupStep(SetupStepKind.icons, part: icons, key: 'icons:${icons.name}'),
+      for (final SetupPart widget in setup.widgets)
+        SetupStep(
+          SetupStepKind.widget,
+          part: widget,
+          // A setup can hold the same widget twice.
+          key: 'widget:${widget.name}:${seen.update(widget.name, (int n) => n + 1, ifAbsent: () => 1)}',
+        ),
     ],
   ];
 }

@@ -23,8 +23,8 @@ const draw = async (name, html) => {
 };
 
 const STYLE = { Minimal: 'minimal', Dark: 'dark', Soft: 'soft', Colourful: 'colourful', 'Text only': 'textOnly', 'Lots of widgets': 'widgets' };
-const ICONS = { tint: 'Tinted', clear: 'Clear', dark: 'Dark', def: 'Default', soft: 'Shortcuts icons', line: 'Arcticons', you: 'Themed icons', white: 'Whicons', none: 'No icons' };
-const PACKS = new Set(['Arcticons', 'Whicons']);
+const ICONS = { tint: 'Tinted', clear: 'Clear', dark: 'Dark', def: 'Default', soft: 'Shortcuts icons', line: 'Arcticons', you: 'Lawnicons', white: 'Whicons', none: 'No icons' };
+const PACKS = new Set(['Arcticons', 'Lawnicons', 'Whicons']);
 const slug = (name) => `qa-${name.toLowerCase().replace(/[^a-z]+/g, '-')}`;
 const data = await page.evaluate(() => ({ setups: SETUPS, walls: WALLS, saved: SAVED }));
 

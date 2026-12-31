@@ -193,6 +193,17 @@ void main() {
       await cubit.close();
     });
 
+    test('the first load reads past any number of hidden pages', () async {
+      blocks.completeInitial(<String>{'bad'});
+      int page = 0;
+      firestore.onQuery = (_) =>
+          ++page <= 5 ? rows(page * 100, SetupsRepository.pageSize, creator: 'bad') : rows(900, 1);
+      final SetupsListCubit cubit = SetupsListCubit(repository);
+      await cubit.load();
+      expect(cubit.state.setups?.single.id, 's900');
+      await cubit.close();
+    });
+
     test('an error shows only when there is nothing to show', () async {
       firestore.queryError = StateError('offline');
       final SetupsListCubit cubit = SetupsListCubit(repository);
@@ -254,6 +265,38 @@ void main() {
       expect(await saving, isFalse);
       expect(store.value, <String>['old']);
     });
+
+    test('a heart that the server did not take off goes back to its place', () async {
+      firestore.onQuery = (_) => <FakeDocRow>[
+        for (final String id in <String>['a', 'b', 'c']) (id: id, data: <String, dynamic>{}),
+      ];
+      await store.ensureLoaded();
+      answer = (_, _) async => throw StateError('offline');
+      expect(await store.setSaved('b', saved: false, surface: 'test'), isFalse);
+      expect(store.value, <String>['a', 'b', 'c']);
+    });
+
+    for (final bool loadFirst in <bool>[true, false]) {
+      test('a refused save keeps what the server listed, ${loadFirst ? 'list' : 'refusal'} first', () async {
+        final Completer<List<FakeDocRow>> list = Completer<List<FakeDocRow>>();
+        final Completer<Object?> call = Completer<Object?>();
+        final SavedSetupsStore gated = SavedSetupsStore(
+          SetupsRepository.withCaller(_GatedQueryFirestore(list.future), blocks, (_, _) => call.future),
+        );
+        final Future<void> loading = gated.ensureLoaded();
+        final Future<bool> saving = gated.setSaved('other-phone', saved: true, surface: 'test');
+        Future<void> load() {
+          list.complete(<FakeDocRow>[(id: 'other-phone', data: <String, dynamic>{})]);
+          return loading;
+        }
+
+        if (loadFirst) await load();
+        call.completeError(StateError('offline'));
+        expect(await saving, isFalse);
+        if (!loadFirst) await load();
+        expect(gated.value, <String>['other-phone']);
+      });
+    }
 
     test('quick taps end in the last choice', () async {
       await store.ensureLoaded();

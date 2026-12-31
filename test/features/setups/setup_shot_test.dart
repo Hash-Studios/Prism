@@ -7,6 +7,7 @@ import 'package:Prism/features/setups/domain/home_setup.dart';
 import 'package:Prism/features/setups/views/widgets/setup_shot_view.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../home_fit/home_fit_fixtures.dart';
@@ -66,6 +67,24 @@ Future<double> _detail(SetupShot shot, ui.Rect area) async {
   return sum / count;
 }
 
+/// Keeps the picture that would be compressed and sent.
+class _RecordingCompressor extends Fake implements FlutterImageCompressPlatform {
+  Uint8List? drawn;
+
+  @override
+  Future<Uint8List> compressWithList(
+    Uint8List image, {
+    int minWidth = 1920,
+    int minHeight = 1080,
+    int quality = 95,
+    int rotate = 0,
+    int inSampleSize = 1,
+    bool autoCorrectionAngle = true,
+    CompressFormat format = CompressFormat.jpeg,
+    bool keepExif = false,
+  }) async => drawn = image;
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -108,6 +127,38 @@ void main() {
       expect(shot.toggleAt(const ui.Offset(0.5, 0.5)), isTrue);
       expect(shot.hidden, hasLength(1));
       expect(shot.toggleAt(const ui.Offset(0.5, 0.999)), isFalse);
+      shot.dispose();
+    });
+  });
+
+  testWidgets('the sent file hides a see-through picture too', (tester) async {
+    final FlutterImageCompressPlatform compressor = FlutterImageCompressPlatform.instance;
+    final _RecordingCompressor recorder = _RecordingCompressor();
+    FlutterImageCompressPlatform.instance = recorder;
+    addTearDown(() => FlutterImageCompressPlatform.instance = compressor);
+    await tester.runAsync(() async {
+      const int w = 780;
+      const int h = 1690;
+      final ui.PictureRecorder picture = ui.PictureRecorder();
+      final ui.Canvas canvas = ui.Canvas(picture);
+      for (double x = 0; x < w; x += 6) {
+        canvas.drawRect(ui.Rect.fromLTWH(x, 0, 2, h.toDouble()), ui.Paint()..color = const ui.Color(0xFFFF0000));
+      }
+      final ui.Image image = await picture.endRecording().toImage(w, h);
+      final Uint8List png = (await image.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+      final SetupShot shot = await SetupShot.decode(png, platform: SetupPlatform.ios, isHome: false);
+      const ui.Offset point = ui.Offset(0.5, 0.5);
+      final ui.Rect cell = List<ui.Rect>.generate(
+        HomeLayout.iosPhone.cellCount,
+        HomeLayout.iosPhone.cellRect,
+      ).firstWhere((ui.Rect r) => r.contains(point));
+      expect(shot.toggleAt(point), isTrue);
+      await shot.encode();
+
+      final SetupShot sent = await SetupShot.decode(recorder.drawn!, platform: SetupPlatform.ios, isHome: false);
+      expect(await _detail(sent, cell), lessThan(1), reason: 'the hidden square');
+      expect(await _detail(sent, cell.translate(0, 0.25)), greaterThan(5), reason: 'the rest stays as it was');
+      sent.dispose();
       shot.dispose();
     });
   });

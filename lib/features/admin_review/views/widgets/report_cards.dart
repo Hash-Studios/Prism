@@ -286,15 +286,24 @@ class _GenericReportCardState extends State<GenericReportCard> {
   bool _busy = false;
 
   /// Rejects a setup that is live, with a reason for its creator, then closes the report.
-  Future<void> _takeSetupDown() => showRejectReasonSheet(
-    context,
-    title: context.l10n.setupsAdminTakeDown,
-    confirmLabel: context.l10n.setupsAdminTakeDown,
-    onSubmit: (String reason, RejectReason? _) async {
-      await getIt<SetupsRepository>().review(widget.targetDocId, reason: reason);
-      await _markReviewed();
-    },
-  );
+  Future<void> _takeSetupDown() {
+    final GenericReportCard target = widget;
+    return showRejectReasonSheet(
+      context,
+      title: context.l10n.setupsAdminTakeDown,
+      confirmLabel: context.l10n.setupsAdminTakeDown,
+      onSubmit: (String reason, RejectReason? _) async {
+        await getIt<SetupsRepository>().review(target.targetDocId, reason: reason);
+        if (mounted) return _markReviewed();
+        // The card left the list while the setup was taken down. The setup is down, so only the report is left to close.
+        try {
+          await target.repository.markContentReportReviewed(target.report.id);
+        } catch (e, st) {
+          logger.e('mark report failed', tag: 'AdminReview', error: e, stackTrace: st);
+        }
+      },
+    );
+  }
 
   Future<void> _markReviewed() async {
     final OptimisticAdminQueue? queue = widget.optimisticQueue;

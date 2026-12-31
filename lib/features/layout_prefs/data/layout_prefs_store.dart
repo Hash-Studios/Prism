@@ -69,7 +69,7 @@ class LayoutPrefsStore extends ValueNotifier<LayoutPrefs> {
       _schedulePush(userId, layout, changedAt);
     }
     return _serializeLocal(() async {
-      await _settings.set(_layoutKey, jsonEncode(layout.toLayoutMap()));
+      await _settings.set(_layoutKey, jsonEncode(layout.toDeviceMap()));
       await _settings.set(_changedAtKey, changedAt);
     });
   }
@@ -109,10 +109,12 @@ class LayoutPrefsStore extends ValueNotifier<LayoutPrefs> {
       final int? localChangedAt = _settings.get<int?>(_changedAtKey);
       // A change made while the account copy loaded is newer than it, and its own push uploads it.
       if (value.copyWith(feedTab: before.feedTab) != before) return null;
-      if (raw is Map && accountChangedAt != null && (localChangedAt == null || accountChangedAt >= localChangedAt)) {
+      // The account copy is this device's own upload, which leaves out a tab that is switched off now.
+      if (accountChangedAt != null && accountChangedAt == localChangedAt) return null;
+      if (raw is Map && accountChangedAt != null && (localChangedAt == null || accountChangedAt > localChangedAt)) {
         final LayoutPrefs account = LayoutPrefs.fromMap(raw, feedTab: value.feedTab);
         value = account;
-        await _settings.set(_layoutKey, jsonEncode(account.toLayoutMap()));
+        await _settings.set(_layoutKey, jsonEncode(account.toDeviceMap()));
         await _settings.set(_changedAtKey, accountChangedAt);
         return null;
       }
