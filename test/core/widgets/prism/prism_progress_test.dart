@@ -1,9 +1,9 @@
-import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:expressive_loading_indicator/expressive_loading_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_wavy_progress_indicator/material_wavy_progress_indicator.dart';
+import 'package:prism_design/prism_design.dart';
 
 Widget _host(Widget child, {bool reduceMotion = false}) => MaterialApp(
   home: MediaQuery(

@@ -18,7 +18,7 @@
 ## Decisions and traps
 
 - The Live Photo hint is iOS only, because its button is iOS only. Guests get no Save to folder hint.
-- The callout is an `OverlayEntry`, not an `OverlayPortal`. An `OverlayPortal` can empty the iOS accessibility tree (see `lib/core/widgets/prism/prism_slider.dart`).
+- The callout is an `OverlayEntry`, not an `OverlayPortal`. An `OverlayPortal` can empty the iOS accessibility tree (see `packages/prism_design/lib/src/components/prism_slider.dart`).
 - On the iOS Set screen there is no room under Live Photo. The bubble sits above it, over Save to Photos, until the user taps it.
 - The dots hint attaches to `VariantDots` (the "N variants" row), not to the accent colour row.
 - Hint records do not sync with the account. A sync with the layout preferences needs a Firestore rules change.

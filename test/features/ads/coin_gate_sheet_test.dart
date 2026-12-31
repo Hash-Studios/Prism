@@ -6,18 +6,12 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/app_fonts.dart';
+
 void main() {
-  setUpAll(() async {
-    await (FontLoader('Proxima Nova')
-          ..addFont(rootBundle.load('assets/fonts/ProximaNova-Regular.otf'))
-          ..addFont(rootBundle.load('assets/fonts/Proxima Nova Bold.otf'))
-          ..addFont(rootBundle.load('assets/fonts/Proxima Nova Extrabold.otf')))
-        .load();
-    await (FontLoader('Fraunces')..addFont(rootBundle.load('assets/fonts/Fraunces-Variable.ttf'))).load();
-  });
+  setUpAll(loadAppFontsForTest);
 
   testWidgets('coin gate preserves its shape and returns the chosen option', (tester) async {
     String? answer;

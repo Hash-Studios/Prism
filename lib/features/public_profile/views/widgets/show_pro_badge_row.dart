@@ -34,7 +34,7 @@ class ShowProBadgeRow extends StatelessWidget {
   Widget _body() {
     return BlocBuilder<ShowProBadgeCubit, ShowProBadgeState>(
       builder: (context, state) => PrismSwitchRow(
-        icon: Icons.workspace_premium_rounded,
+        icon: PrismIcons.workspacePremium,
         title: context.l10n.settingsShowProBadgeTitle,
         subtitle: context.l10n.settingsShowProBadgeBody,
         value: state.shown,

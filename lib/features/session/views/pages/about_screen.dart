@@ -5,7 +5,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/content_load_tracker.dart';
 import 'package:Prism/core/constants/app_constants.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/install_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/url_launcher_compat.dart';
@@ -13,7 +12,6 @@ import 'package:Prism/core/widgets/glint/cover_mosaic.dart';
 import 'package:Prism/core/widgets/popup/changelog_pop_up.dart';
 import 'package:Prism/core/widgets/popup/contri_pop_up.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
-import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/features/public_profile/views/widgets/prism_list.dart';
 import 'package:Prism/features/session/data/report_problem_service.dart' show ReportTrigger, supportEmail;
 import 'package:Prism/features/session/views/widgets/report_problem_sheet.dart';
@@ -229,9 +227,9 @@ class _AboutScreenState extends State<AboutScreen> {
       children: <Widget>[
         PrismGroup(
           children: <Widget>[
-            ActionButton(icon: Icons.star_rounded, text: context.l10n.accountRateApp, link: storeUrl),
+            ActionButton(icon: PrismIcons.starFilled, text: context.l10n.accountRateApp, link: storeUrl),
             ActionButton(
-              icon: Icons.mail_outline_rounded,
+              icon: PrismIcons.mail,
               text: context.l10n.accountFeedback,
               link: buildFeedbackLink(
                 version: app_state.currentAppVersion,
@@ -243,7 +241,7 @@ class _AboutScreenState extends State<AboutScreen> {
                   unawaited(showReportProblemSheet(context, source: 'about_feedback', trigger: ReportTrigger.menu)),
             ),
             ActionButton(
-              icon: Icons.refresh_rounded,
+              icon: PrismIcons.refresh,
               text: context.l10n.accountWhatsNewAction,
               link: '',
               leavesApp: false,
@@ -251,7 +249,7 @@ class _AboutScreenState extends State<AboutScreen> {
             ),
             if (_showsApkLink)
               ActionButton(
-                icon: Icons.download_rounded,
+                icon: PrismIcons.download,
                 text: context.l10n.accountDownloadApk,
                 link: apkDownloadUrl,
                 onTap: (BuildContext context) {
@@ -265,12 +263,12 @@ class _AboutScreenState extends State<AboutScreen> {
         PrismGroup(
           children: <Widget>[
             ActionButton(
-              icon: Icons.privacy_tip_rounded,
+              icon: PrismIcons.privacyTip,
               text: context.l10n.accountPrivacyAction,
               link: 'https://prismwalls.com/privacy',
             ),
             ActionButton(
-              icon: Icons.description_rounded,
+              icon: PrismIcons.description,
               text: context.l10n.accountTermsAction,
               link: 'https://prismwalls.com/terms',
             ),
@@ -290,7 +288,7 @@ class _AboutScreenState extends State<AboutScreen> {
               link: 'https://www.instagram.com/prismwallpapers',
             ),
             ActionButton(
-              icon: Icons.send_rounded,
+              icon: PrismIcons.send,
               text: context.l10n.accountSocialTelegram,
               link: 'http://t.me/PrismWallpapers',
             ),
@@ -539,7 +537,7 @@ class ActionButton extends StatelessWidget {
       icon: icon,
       trailing: leavesApp
           ? Icon(
-              Icons.open_in_new_rounded,
+              PrismIcons.openInNew,
               size: 20,
               color: Theme.of(context).colorScheme.onSurface.withValues(alpha: PrismInk.iconAlpha),
             )

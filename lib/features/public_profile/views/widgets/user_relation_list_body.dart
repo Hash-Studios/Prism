@@ -390,14 +390,15 @@ class _SearchField extends StatelessWidget {
           cursorColor: cs.primary,
           decoration: InputDecoration(
             hintText: context.l10n.accountSearchByUsername,
-            prefixIcon: const Icon(Icons.search_rounded, size: 22),
+            prefixIcon: const Icon(PrismIcons.search, size: 22),
             suffixIcon: ValueListenableBuilder<TextEditingValue>(
               valueListenable: controller,
               builder: (_, value, _) => value.text.isEmpty
                   ? const SizedBox.shrink()
                   : PrismIconButton(
-                      icon: Icons.close_rounded,
+                      icon: PrismIcons.close,
                       tooltip: context.l10n.accountClearSearch,
+                      filled: false,
                       iconSize: 20,
                       onPressed: controller.clear,
                     ),

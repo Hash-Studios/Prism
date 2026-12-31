@@ -451,8 +451,7 @@ def check_fonts(translations: list[str]) -> str:
         return f'SKIP: fontTools is unavailable; {len(text_glyphs)} Indonesian alphabetic glyphs were not inspected.'
     fonts = sorted(path for path in FONT_DIR.rglob('*') if path.suffix.lower() in {'.ttf', '.otf'})
     families = {
-        'Proxima Nova': [path for path in fonts if path.name.startswith(('Proxima Nova', 'ProximaNova'))],
-        'Satoshi': [path for path in fonts if path.name.startswith('Satoshi')],
+        'Google Sans Flex': [ROOT / 'packages/prism_design/fonts/GoogleSansFlex.ttf'],
         'Fraunces': [path for path in fonts if path.name.startswith('Fraunces')],
     }
     require(all(families.values()), 'one or more primary text font families are missing from assets/fonts')

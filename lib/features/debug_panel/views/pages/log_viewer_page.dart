@@ -95,14 +95,14 @@ class _LogViewerPageState extends State<LogViewerPage> with AutomaticKeepAliveCl
             PrismRow(
               title: context.l10n.debugAllTags,
               showChevron: false,
-              trailing: _selectedTag == null ? const Icon(Icons.check_rounded, size: 20) : null,
+              trailing: _selectedTag == null ? const Icon(PrismIcons.check, size: 20) : null,
               onTap: () => Navigator.of(sheetContext).pop(''),
             ),
             for (final String tag in sorted)
               PrismRow(
                 title: tag,
                 showChevron: false,
-                trailing: _selectedTag == tag ? const Icon(Icons.check_rounded, size: 20) : null,
+                trailing: _selectedTag == tag ? const Icon(PrismIcons.check, size: 20) : null,
                 onTap: () => Navigator.of(sheetContext).pop(tag),
               ),
           ],
@@ -163,7 +163,7 @@ class _LogViewerPageState extends State<LogViewerPage> with AutomaticKeepAliveCl
               if (tags.isNotEmpty)
                 PrismChip(
                   label: _selectedTag ?? context.l10n.debugAllTags,
-                  icon: Icons.sell_rounded,
+                  icon: PrismIcons.sell,
                   selected: _selectedTag != null,
                   onTap: () => _pickTag(tags),
                 ),
@@ -173,31 +173,32 @@ class _LogViewerPageState extends State<LogViewerPage> with AutomaticKeepAliveCl
         Padding(
           padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xxs, PrismSpace.xs, 0),
           child: Row(
+            spacing: PrismSpace.xs,
             children: [
               Text(context.l10n.debugLogEntryCount(filtered.length), style: PrismTextStyles.caption(context)),
               const Spacer(),
               PrismIconButton(
                 tooltip: _autoScroll ? context.l10n.debugAutoScrollOff : context.l10n.debugAutoScrollOn,
-                icon: Icons.vertical_align_bottom_rounded,
-                filled: _autoScroll,
+                icon: PrismIcons.verticalAlignBottom,
+                color: _autoScroll ? Theme.of(context).colorScheme.primary : null,
                 onPressed: () => setState(() => _autoScroll = !_autoScroll),
               ),
               PrismIconButton(
                 tooltip: context.l10n.debugCopyFiltered,
-                icon: Icons.copy_rounded,
+                icon: PrismIcons.contentCopy,
                 onPressed: () =>
                     copyToClipboard(context, _formatAll(filtered), label: context.l10n.debugCopiedToClipboard),
               ),
               PrismIconButton(
                 tooltip: context.l10n.debugExportFile,
-                icon: Icons.ios_share_rounded,
+                icon: PrismIcons.iosShare,
                 onPressed: () {
                   SharePlus.instance.share(
                     ShareParams(text: _formatAll(filtered), subject: context.l10n.debugLogExportSubject),
                   );
                 },
               ),
-              PrismIconButton(tooltip: context.l10n.debugClear, icon: Icons.delete_outline_rounded, onPressed: _clear),
+              PrismIconButton(tooltip: context.l10n.debugClear, icon: PrismIcons.delete, onPressed: _clear),
             ],
           ),
         ),
@@ -276,7 +277,7 @@ class _LogEntryTile extends StatelessWidget {
           if (hasDetail) ...[
             const SizedBox(width: PrismSpace.xs),
             Icon(
-              Icons.chevron_right_rounded,
+              PrismIcons.chevronRight,
               size: 20,
               color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.35),
             ),
@@ -322,7 +323,7 @@ class _LogDetailSheet extends StatelessWidget {
       actions: <Widget>[
         PrismButton(
           label: context.l10n.debugCopyFullDetail,
-          icon: Icons.copy_rounded,
+          icon: PrismIcons.contentCopy,
           variant: PrismButtonVariant.tonal,
           expand: true,
           onPressed: () => copyToClipboard(context, fullDetail(), label: context.l10n.debugCopiedToClipboard),
@@ -415,7 +416,7 @@ class _DetailBlock extends StatelessWidget {
             ),
             PrismIconButton(
               tooltip: context.l10n.debugCopyTitle(title.toLowerCase()),
-              icon: Icons.copy_rounded,
+              icon: PrismIcons.contentCopy,
               onPressed: onCopy,
             ),
           ],

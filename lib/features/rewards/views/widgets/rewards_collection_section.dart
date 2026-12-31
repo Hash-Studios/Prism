@@ -6,9 +6,6 @@ import 'package:Prism/core/wallpaper/original_access_service.dart';
 import 'package:Prism/core/wallpaper/placeholder_color.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/animated/press_scale.dart';
-import 'package:Prism/core/widgets/prism/prism_bits.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_section.dart';
 import 'package:Prism/core/widgets/prism/prism_skeleton.dart';
 import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
 import 'package:Prism/core/widgets/prism_image_tile.dart';
@@ -23,6 +20,7 @@ import 'package:Prism/theme/app_tokens.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:prism_design/prism_design.dart';
 
 const double _kTileAspect = 0.6;
 const int _kColumns = 3;
@@ -77,7 +75,7 @@ class _CollectionBody extends StatelessWidget {
               const _CollectionSkeleton()
             else if (failed)
               PrismInlineState(
-                icon: Icons.cloud_off_rounded,
+                icon: PrismIcons.cloudOff,
                 title: context.l10n.economyCollectionLoadFailed,
                 body: context.l10n.errorNetwork,
                 actionLabel: context.l10n.actionRetry,
@@ -259,7 +257,7 @@ class _CollectionCard extends StatelessWidget {
                                     ),
                                     child: const Padding(
                                       padding: EdgeInsets.all(PrismSpace.xs + 1),
-                                      child: Icon(Icons.lock_outline_rounded, size: 18, color: Colors.white),
+                                      child: Icon(PrismIcons.lock, size: 18, color: Colors.white),
                                     ),
                                   ),
                                 ),

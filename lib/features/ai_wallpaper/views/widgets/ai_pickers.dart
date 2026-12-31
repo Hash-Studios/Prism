@@ -156,7 +156,7 @@ class AiStyleTick extends StatelessWidget {
           decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
           child: Padding(
             padding: const EdgeInsets.all(3),
-            child: Icon(Icons.check_rounded, size: 14, color: cs.onPrimary),
+            child: Icon(PrismIcons.check, size: 14, color: cs.onPrimary),
           ),
         ),
       ),

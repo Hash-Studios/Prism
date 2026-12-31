@@ -19,7 +19,7 @@ class SpatialSceneRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PrismRow(
-      icon: Icons.view_in_ar_rounded,
+      icon: PrismIcons.viewInAr,
       title: context.l10n.wallpaperSpatialScene,
       subtitle: _subtitleFor(tier, context),
       padding: EdgeInsets.zero,

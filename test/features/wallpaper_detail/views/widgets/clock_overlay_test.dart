@@ -847,7 +847,7 @@ void main() {
       await tester.pump();
       await tester.pumpAndSettle();
 
-      expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+      expect(find.byIcon(PrismIcons.brokenImage), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('a plain preview of a network link shows no Set button', (tester) async {
@@ -874,7 +874,7 @@ void main() {
       );
       await _settleImages(tester);
 
-      expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+      expect(find.byIcon(PrismIcons.brokenImage), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   });
 
@@ -2307,7 +2307,7 @@ void main() {
       final Rect modes = tester.getRect(find.byType(PrismSegmented<ClockPreviewMode>));
       expect(save.left, close.right + 12);
       expect(save.right, modes.right);
-      expect(save.height, 52);
+      expect(save.height, PrismSize.button);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('the compact icon style keeps a 44 point tappable control', (tester) async {

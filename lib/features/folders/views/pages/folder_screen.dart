@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
@@ -536,7 +535,7 @@ class _FolderScreenState extends State<FolderScreen> {
                         excludeSemantics: true,
                         child: PrismTag(
                           label: context.l10n.foldersRotating,
-                          icon: Icons.autorenew_rounded,
+                          icon: PrismIcons.autorenew,
                           tone: PrismTone.accent,
                         ),
                       ),
@@ -564,7 +563,7 @@ class _FolderScreenState extends State<FolderScreen> {
             if (folder != null && (state.items[widget.folderId]?.isNotEmpty ?? false))
               PrismIconButton(
                 key: const ValueKey<String>('folder-save-open'),
-                icon: Icons.download_rounded,
+                icon: PrismIcons.download,
                 tooltip: context.l10n.foldersSaveAll,
                 onPressed: () => unawaited(_saveAll(folder, state.items[widget.folderId]!)),
               ),
@@ -579,7 +578,7 @@ class _FolderScreenState extends State<FolderScreen> {
                     folder.itemCount >= 12,
                 child: PopupMenuButton<_FolderMenuAction>(
                   tooltip: context.l10n.foldersMoreOptions,
-                  icon: const Icon(Icons.more_vert_rounded),
+                  icon: const Icon(PrismIcons.moreVert),
                   onSelected: (action) => unawaited(_onMenu(action, folder)),
                   itemBuilder: (context) => <PopupMenuEntry<_FolderMenuAction>>[
                     if (folder.roleOf(userId) != null && !smart) ...<PopupMenuEntry<_FolderMenuAction>>[

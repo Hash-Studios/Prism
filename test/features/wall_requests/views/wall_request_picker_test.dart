@@ -1,11 +1,11 @@
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/widgets/prism/prism_row.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:Prism/features/wall_requests/domain/repositories/wall_requests_repository.dart';
 import 'package:Prism/features/wall_requests/views/widgets/wall_request_picker_sheet.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _FakeRepository implements WallRequestsRepository {
   _FakeRepository({required this.top, required this.newest});

@@ -2,14 +2,15 @@ import 'package:Prism/core/coins/spin_wheel.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 Widget prizeIcon(WheelPrize prize) => SizedBox.square(
   dimension: 32,
   child: Center(
     child: switch (prize) {
       CoinsPrize() => const PrismCoinIcon(size: 24),
-      XpPrize() => const Icon(Icons.bolt_rounded, size: 24),
-      CosmeticPrize() => const Icon(Icons.auto_awesome_rounded, size: 24),
+      XpPrize() => const Icon(PrismIcons.boltFilled, size: 24),
+      CosmeticPrize() => const Icon(PrismIcons.autoAwesome, size: 24),
     },
   ),
 );

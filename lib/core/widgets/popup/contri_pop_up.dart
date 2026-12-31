@@ -112,7 +112,7 @@ class _ContributorBody extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Icon(Icons.place_rounded, size: 16, color: body.color),
+                Icon(PrismIcons.place, size: 16, color: body.color),
                 const SizedBox(width: PrismSpace.xxs),
                 Flexible(
                   child: Text(location, overflow: TextOverflow.ellipsis, style: body),

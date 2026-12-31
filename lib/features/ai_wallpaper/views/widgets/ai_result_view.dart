@@ -133,11 +133,7 @@ class AiResultView extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: <Widget>[
                       Flexible(
-                        child: _ImagePill(
-                          icon: Icons.edit_rounded,
-                          label: l10n.aiResultEditPrompt,
-                          onTap: onEditPrompt,
-                        ),
+                        child: _ImagePill(icon: PrismIcons.edit, label: l10n.aiResultEditPrompt, onTap: onEditPrompt),
                       ),
                       ?trailing,
                     ],
@@ -288,7 +284,7 @@ class _AiResultHeroState extends State<AiResultHero> {
               gaplessPlayback: true,
               errorBuilder: (_, _, _) => ColoredBox(
                 color: cs.surfaceContainerHighest,
-                child: Center(child: Icon(Icons.broken_image_rounded, color: cs.onSurface.withValues(alpha: 0.3))),
+                child: Center(child: Icon(PrismIcons.brokenImage, color: cs.onSurface.withValues(alpha: 0.3))),
               ),
             ),
     );

@@ -7,6 +7,7 @@ import 'package:Prism/features/wall_remix/domain/wall_remix.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// The Remix action on a Prism wall. It opens the AI tab seeded with the wall's prompt and style.
 class RemixActionButton extends StatelessWidget {
@@ -31,7 +32,7 @@ class RemixActionButton extends StatelessWidget {
         );
         context.router.root.push(AiTabRoute(remixSeed: seed));
       },
-      child: const Icon(Icons.auto_awesome_rounded),
+      child: const Icon(PrismIcons.autoAwesome),
     );
   }
 }

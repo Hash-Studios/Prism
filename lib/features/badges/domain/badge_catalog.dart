@@ -1,6 +1,7 @@
 import 'package:Prism/features/place/place_config.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// How the app shows one badge. The server owns the rules and the coin rewards (`functions/src/badges.ts`).
 class BadgeInfo {
@@ -41,17 +42,17 @@ class BadgeInfo {
 }
 
 const List<BadgeInfo> badgeCatalog = <BadgeInfo>[
-  BadgeInfo(id: 'challenge_winner', icon: Icons.emoji_events_outlined),
-  BadgeInfo(id: 'week_warrior', icon: Icons.local_fire_department_rounded),
-  BadgeInfo(id: 'streak_master', icon: Icons.whatshot_rounded),
-  BadgeInfo(id: 'creator', icon: Icons.brush_rounded),
-  BadgeInfo(id: 'ai_artist', icon: Icons.auto_awesome_rounded),
-  BadgeInfo(id: 'prism_veteran', icon: Icons.military_tech_rounded),
-  BadgeInfo(id: 'collector', icon: Icons.favorite_rounded),
-  BadgeInfo(id: 'art_curator', icon: Icons.collections_rounded),
-  BadgeInfo(id: 'social_butterfly', icon: Icons.group_rounded),
-  BadgeInfo(id: 'profile_complete', icon: Icons.verified_rounded),
-  BadgeInfo(id: 'pixel_artist', icon: Icons.grid_on_rounded),
+  BadgeInfo(id: 'challenge_winner', icon: PrismIcons.emojiEvents),
+  BadgeInfo(id: 'week_warrior', icon: PrismIcons.localFireDepartmentFilled),
+  BadgeInfo(id: 'streak_master', icon: PrismIcons.whatshot),
+  BadgeInfo(id: 'creator', icon: PrismIcons.brush),
+  BadgeInfo(id: 'ai_artist', icon: PrismIcons.autoAwesome),
+  BadgeInfo(id: 'prism_veteran', icon: PrismIcons.militaryTech),
+  BadgeInfo(id: 'collector', icon: PrismIcons.favoriteFilled),
+  BadgeInfo(id: 'art_curator', icon: PrismIcons.collections),
+  BadgeInfo(id: 'social_butterfly', icon: PrismIcons.group),
+  BadgeInfo(id: 'profile_complete', icon: PrismIcons.verifiedFilled),
+  BadgeInfo(id: 'pixel_artist', icon: PrismIcons.gridOn),
 ];
 
 /// The catalog entry for [id], or null for a badge this app version does not know.

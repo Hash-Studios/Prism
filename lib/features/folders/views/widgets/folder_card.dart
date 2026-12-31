@@ -62,15 +62,15 @@ class FolderCard extends StatelessWidget {
               Row(
                 children: <Widget>[
                   if (markPublic) ...<Widget>[
-                    Icon(Icons.public_rounded, size: 13, color: caption.color),
+                    Icon(PrismIcons.public, size: 13, color: caption.color),
                     const SizedBox(width: PrismSpace.xxs),
                   ],
                   if (markShared) ...<Widget>[
-                    Icon(Icons.group_rounded, size: 14, color: cs.onSurfaceVariant),
+                    Icon(PrismIcons.group, size: 14, color: cs.onSurfaceVariant),
                     const SizedBox(width: PrismSpace.xxs),
                   ],
                   if (markSmart) ...<Widget>[
-                    Icon(Icons.auto_awesome_rounded, size: 13, color: cs.onSurfaceVariant),
+                    Icon(PrismIcons.autoAwesome, size: 13, color: cs.onSurfaceVariant),
                     const SizedBox(width: PrismSpace.xxs),
                   ],
                   Flexible(

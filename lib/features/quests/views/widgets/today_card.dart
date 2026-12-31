@@ -240,7 +240,7 @@ class _Header extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Icon(Icons.schedule_rounded, size: 14, color: cs.onSurfaceVariant),
+                  Icon(PrismIcons.schedule, size: 14, color: cs.onSurfaceVariant),
                   const SizedBox(width: PrismSpace.xxs),
                   Text(
                     context.l10n.economyQuestNewIn(formatCountdown(context.l10n, untilReset)),

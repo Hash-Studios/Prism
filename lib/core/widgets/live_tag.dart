@@ -51,7 +51,7 @@ class LiveTag extends StatelessWidget {
             color: cs.surface.withValues(alpha: 0.85),
             borderRadius: BorderRadius.circular(PrismRadius.pill),
           ),
-          child: PrismTag(label: context.l10n.coreLiveBadge, icon: Icons.motion_photos_on_rounded),
+          child: PrismTag(label: context.l10n.coreLiveBadge, icon: PrismIcons.motionPhotosOn),
         ),
       ),
     );

@@ -8,11 +8,9 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/primary_action_pill.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_chip.dart';
 import 'package:Prism/core/widgets/prism/prism_wall_grid.dart';
-import 'package:Prism/core/widgets/pulse_placeholder.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
+import 'package:Prism/core/widgets/pulse_placeholder.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/creator_walls/views/widgets/creator_wall_unlock_button.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/favourite_wallpaper_card.dart';
@@ -30,6 +28,7 @@ import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../../../support/favourite_test_scope.dart';
 import '../../../../support/in_memory_local_store.dart';
@@ -56,12 +55,12 @@ Widget _priceRow({required double width, required double scale, required String 
           width: width,
           child: WallpaperActionBar(
             actions: <WallpaperBarAction>[
-              icon('Favourite', Icons.favorite),
+              icon('Favourite', PrismIcons.favoriteFilled),
               icon('Comments', Icons.chat),
               icon('Share', Icons.share),
-              icon('Edit', Icons.edit, cost: 10),
+              icon('Edit', PrismIcons.edit, cost: 10),
             ],
-            secondary: <WallpaperBarAction>[icon('Download', Icons.download, cost: cost)],
+            secondary: <WallpaperBarAction>[icon('Download', PrismIcons.download, cost: cost)],
             primary: WallpaperBarAction(
               label: label,
               child: PrimaryActionPill(label: label, semanticLabel: label, isLoading: false, note: note, cost: cost),
@@ -84,10 +83,10 @@ void main() {
           const WallpaperActionBar(
             primary: WallpaperBarAction(label: 'Set as wallpaper', child: Text('Set')),
             actions: <WallpaperBarAction>[
-              WallpaperBarAction(label: 'Download', child: Icon(Icons.download)),
-              WallpaperBarAction(label: 'Favourite', child: Icon(Icons.favorite)),
+              WallpaperBarAction(label: 'Download', child: Icon(PrismIcons.download)),
+              WallpaperBarAction(label: 'Favourite', child: Icon(PrismIcons.favoriteFilled)),
               WallpaperBarAction(label: 'Share', child: Icon(Icons.share)),
-              WallpaperBarAction(label: 'Edit', child: Icon(Icons.edit)),
+              WallpaperBarAction(label: 'Edit', child: Icon(PrismIcons.edit)),
             ],
           ),
         ),
@@ -168,11 +167,15 @@ void main() {
               actions: <WallpaperBarAction>[
                 WallpaperBarAction(
                   label: 'Download',
-                  child: CircularMenuButton(label: 'Download', isLoading: false, child: Icon(Icons.download)),
+                  child: CircularMenuButton(label: 'Download', isLoading: false, child: Icon(PrismIcons.download)),
                 ),
                 WallpaperBarAction(
                   label: 'Favourite',
-                  child: CircularMenuButton(label: 'Favourite', isLoading: false, child: Icon(Icons.favorite)),
+                  child: CircularMenuButton(
+                    label: 'Favourite',
+                    isLoading: false,
+                    child: Icon(PrismIcons.favoriteFilled),
+                  ),
                 ),
                 WallpaperBarAction(
                   label: 'Share',
@@ -180,7 +183,7 @@ void main() {
                 ),
                 WallpaperBarAction(
                   label: 'Edit',
-                  child: CircularMenuButton(label: 'Edit', isLoading: false, child: Icon(Icons.edit)),
+                  child: CircularMenuButton(label: 'Edit', isLoading: false, child: Icon(PrismIcons.edit)),
                 ),
               ],
             ),
@@ -232,7 +235,12 @@ void main() {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               CircularMenuButton(label: 'Share', isLoading: false, child: Icon(Icons.share)),
-              CircularMenuButton(label: 'Edit', isLoading: false, padding: EdgeInsets.zero, child: Icon(Icons.edit)),
+              CircularMenuButton(
+                label: 'Edit',
+                isLoading: false,
+                padding: EdgeInsets.zero,
+                child: Icon(PrismIcons.edit),
+              ),
             ],
           ),
         ),
@@ -248,13 +256,13 @@ void main() {
         const FlatMenuButtons(
           iconSize: 24,
           padding: EdgeInsets.all(13),
-          child: CircularMenuButton(label: 'Edit', cost: 25, isLoading: false, child: Icon(Icons.edit)),
+          child: CircularMenuButton(label: 'Edit', cost: 25, isLoading: false, child: Icon(PrismIcons.edit)),
         ),
       );
       expect(find.text('25'), findsOneWidget);
       expect(target(tester, 'Edit'), const Size.square(50));
       final Rect buttonRect = tester.getRect(find.byType(CircularMenuButton));
-      final Rect iconRect = tester.getRect(find.byIcon(Icons.edit));
+      final Rect iconRect = tester.getRect(find.byIcon(PrismIcons.edit));
       final Rect costRect = tester.getRect(find.text('25'));
       expect(costRect.bottom, lessThanOrEqualTo(buttonRect.bottom + 0.5));
       expect(costRect.top, greaterThanOrEqualTo(iconRect.bottom - 1));
@@ -297,7 +305,7 @@ void main() {
         expect(tester.getSize(find.byType(WallpaperActionBar)).height, WallpaperActionBar.height, reason: label);
         expect(
           tester.getCenter(find.byType(PrimaryActionPill)).dy,
-          moreOrLessEquals(tester.getCenter(find.byIcon(Icons.favorite)).dy, epsilon: 1),
+          moreOrLessEquals(tester.getCenter(find.byIcon(PrismIcons.favoriteFilled)).dy, epsilon: 1),
           reason: label,
         );
       }
@@ -366,15 +374,15 @@ void main() {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                CircularMenuButton(label: 'Favourite', isLoading: false, child: Icon(Icons.favorite)),
+                CircularMenuButton(label: 'Favourite', isLoading: false, child: Icon(PrismIcons.favoriteFilled)),
                 Text('12.3K'),
               ],
             ),
           ),
           icon('Comments', Icons.chat),
           icon('Share', Icons.share),
-          icon('Remix', Icons.auto_awesome),
-          icon('Edit', Icons.edit, cost: 25),
+          icon('Remix', PrismIcons.autoAwesome),
+          icon('Edit', PrismIcons.edit, cost: 25),
         ];
 
         for (final double width in <double>[320, 390, 600]) {
@@ -385,7 +393,7 @@ void main() {
                 scale: scale,
                 direction: direction,
                 actions: crowdedActions,
-                secondary: <WallpaperBarAction>[icon('Download', Icons.download, cost: 125)],
+                secondary: <WallpaperBarAction>[icon('Download', PrismIcons.download, cost: 125)],
                 primary: const WallpaperBarAction(
                   label: 'Festlegen',
                   child: SetWallpaperButton(url: 'https://img.test/w.jpg', label: 'Festlegen'),
@@ -396,7 +404,7 @@ void main() {
                 width: width,
                 scale: scale,
                 direction: direction,
-                actions: <WallpaperBarAction>[icon('Favourite', Icons.favorite), icon('Share', Icons.share)],
+                actions: <WallpaperBarAction>[icon('Favourite', PrismIcons.favoriteFilled), icon('Share', Icons.share)],
                 secondary: const <WallpaperBarAction>[],
                 primary: const WallpaperBarAction(
                   label: 'Freischalten',
@@ -408,7 +416,7 @@ void main() {
                 width: width,
                 scale: scale,
                 direction: direction,
-                actions: <WallpaperBarAction>[icon('Favourite', Icons.favorite), icon('Share', Icons.share)],
+                actions: <WallpaperBarAction>[icon('Favourite', PrismIcons.favoriteFilled), icon('Share', Icons.share)],
                 secondary: <WallpaperBarAction>[
                   const WallpaperBarAction(
                     label: 'Save video',
@@ -429,8 +437,8 @@ void main() {
                 width: width,
                 scale: scale,
                 direction: direction,
-                actions: <WallpaperBarAction>[icon('Favourite', Icons.favorite), icon('Share', Icons.share)],
-                secondary: <WallpaperBarAction>[icon('Download', Icons.download)],
+                actions: <WallpaperBarAction>[icon('Favourite', PrismIcons.favoriteFilled), icon('Share', Icons.share)],
+                secondary: <WallpaperBarAction>[icon('Download', PrismIcons.download)],
                 primary: const WallpaperBarAction(
                   label: 'Live',
                   child: LiveSetButton(live: live, wallId: 'w1'),
@@ -446,7 +454,7 @@ void main() {
           width: 390,
           scale: 1,
           direction: TextDirection.rtl,
-          actions: <WallpaperBarAction>[icon('Favourite', Icons.favorite)],
+          actions: <WallpaperBarAction>[icon('Favourite', PrismIcons.favoriteFilled)],
           secondary: const <WallpaperBarAction>[],
           primary: const WallpaperBarAction(
             label: 'Set',
@@ -466,7 +474,7 @@ void main() {
 
         await pumpRow(
           tester,
-          const CircularMenuButton(label: 'Set', cost: 10, isLoading: false, child: Icon(Icons.wallpaper)),
+          const CircularMenuButton(label: 'Set', cost: 10, isLoading: false, child: Icon(PrismIcons.wallpaper)),
         );
         expect(find.text('10'), findsOneWidget);
       },

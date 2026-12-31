@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/wallpaper_history/domain/entities/applied_wallpaper.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/contrast.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
@@ -118,7 +117,7 @@ class AppliedWallpaperTile extends StatelessWidget {
                           end: PrismSpace.xxs,
                           bottom: PrismSpace.xxs,
                           child: PrismIconButton(
-                            icon: Icons.replay_rounded,
+                            icon: PrismIcons.replay,
                             tooltip: l10n.wallpaperHistorySetAgain,
                             onImage: true,
                             iconSize: 20,

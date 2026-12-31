@@ -14,7 +14,7 @@ class PremiumTileBadge extends StatelessWidget {
         color: Theme.of(context).colorScheme.surface.withValues(alpha: 0.9),
         borderRadius: BorderRadius.circular(PrismRadius.pill),
       ),
-      child: PrismTag(label: context.l10n.economyPro, tone: PrismTone.warning, icon: Icons.lock_rounded),
+      child: PrismTag(label: context.l10n.economyPro, tone: PrismTone.warning, icon: PrismIcons.lock),
     );
   }
 }

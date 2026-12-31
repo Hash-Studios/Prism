@@ -348,7 +348,7 @@ class _Hero extends StatelessWidget {
           children: [
             if (delta != 0) ...[
               Icon(
-                delta > 0 ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+                delta > 0 ? PrismIcons.arrowUpward : PrismIcons.arrowDownward,
                 size: MediaQuery.textScalerOf(context).scale(18),
                 color: cs.primary,
               ),

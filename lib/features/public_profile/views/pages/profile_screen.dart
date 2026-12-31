@@ -12,7 +12,6 @@ import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/profile_links.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/profile/profile_completeness_evaluator.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -224,7 +223,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         title: context.l10n.accountProfile,
         actions: <Widget>[
           PrismIconButton(
-            icon: Icons.settings_rounded,
+            icon: PrismIcons.settings,
             tooltip: context.l10n.accountSettings,
             onPressed: () {
               PrismHaptics.tap();
@@ -637,7 +636,6 @@ class _ProfileChildState extends State<_ProfileChild> {
               PrismIconButton(
                 icon: profileLinkIcon(key),
                 tooltip: key.inCaps,
-                filled: true,
                 onPressed: () => _openLink(key, _profile.links[key].toString()),
               ),
           ],
@@ -679,7 +677,7 @@ class _ProfileChildState extends State<_ProfileChild> {
     final bool showBack = !ownProfile || Navigator.canPop(context);
     final Widget editButton = _HeaderButton(
       tooltip: context.l10n.accountEditProfile,
-      icon: Icons.edit_rounded,
+      icon: PrismIcons.edit,
       onPressed: () {
         PrismHaptics.tap();
         unawaited(_openEditProfilePanel(sourceContext: 'profile_screen_header_edit'));
@@ -689,14 +687,13 @@ class _ProfileChildState extends State<_ProfileChild> {
         ? null
         : Row(
             mainAxisSize: MainAxisSize.min,
-            spacing: PrismSpace.xxs,
+            spacing: PrismSpace.xs,
             children: <Widget>[
               for (final String key in linkKeys.take(3))
                 PrismIconButton(
                   tooltip: key,
                   icon: profileLinkIcon(key),
                   iconSize: 20,
-                  filled: true,
                   onPressed: () {
                     PrismHaptics.tap();
                     unawaited(_openLink(key, _profile.links[key].toString()));
@@ -705,9 +702,8 @@ class _ProfileChildState extends State<_ProfileChild> {
               if (linkKeys.length > 3)
                 PrismIconButton(
                   tooltip: context.l10n.accountMoreLinks,
-                  icon: Icons.more_horiz_rounded,
+                  icon: PrismIcons.moreHoriz,
                   iconSize: 20,
-                  filled: true,
                   onPressed: () {
                     PrismHaptics.tap();
                     _showMoreLinks();
@@ -725,7 +721,7 @@ class _ProfileChildState extends State<_ProfileChild> {
       height: 78,
       child: ColoredBox(
         color: cs.surface,
-        child: Icon(Icons.person_rounded, color: cs.primary, size: 30),
+        child: Icon(PrismIcons.person, color: cs.primary, size: 30),
       ),
     );
     final int avatarCachePx = (78 * MediaQuery.devicePixelRatioOf(context)).round().clamp(78, 312);
@@ -877,7 +873,7 @@ class _ProfileChildState extends State<_ProfileChild> {
                   child: showBack
                       ? _HeaderButton(
                           tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                          icon: Icons.arrow_back_rounded,
+                          icon: PrismIcons.arrowBack,
                           onPressed: () {
                             _trackAction(AnalyticsActionValue.backTapped, sourceContext: 'profile_screen_header_back');
                             Navigator.pop(context);
@@ -894,7 +890,7 @@ class _ProfileChildState extends State<_ProfileChild> {
                     children: <Widget>[
                       // StatsEntryButton has no glass look, so the header builds the same button here.
                       _HeaderButton(
-                        icon: Icons.bar_chart_rounded,
+                        icon: PrismIcons.barChart,
                         tooltip: context.l10n.statsEntry,
                         onPressed: () => context.router.push(CreatorStatsRoute(source: 'profile')),
                       ),
@@ -904,7 +900,7 @@ class _ProfileChildState extends State<_ProfileChild> {
                   ),
                   _HeaderButton(
                     tooltip: context.l10n.accountMenu,
-                    icon: Icons.menu_rounded,
+                    icon: PrismIcons.menu,
                     onPressed: () {
                       _trackAction(AnalyticsActionValue.openDrawerTapped, sourceContext: 'profile_screen_header_menu');
                       _scaffoldKey.currentState?.openEndDrawer();
@@ -913,7 +909,7 @@ class _ProfileChildState extends State<_ProfileChild> {
                 ] else ...<Widget>[
                   _HeaderButton(
                     tooltip: context.l10n.accountGiftPassTooltip,
-                    icon: Icons.card_giftcard_rounded,
+                    icon: PrismIcons.cardGiftcard,
                     onPressed: () => unawaited(_openGiftSheet()),
                   ),
                   const SizedBox(width: PrismSpace.xxs),
@@ -926,7 +922,7 @@ class _ProfileChildState extends State<_ProfileChild> {
                           _GlassCircle(amount: 1 - _collapsedTitleOpacity(context)),
                           PopupMenuButton<_ProfileMenuAction>(
                             tooltip: context.l10n.accountMoreOptions,
-                            icon: const Icon(Icons.more_vert_rounded, size: 22),
+                            icon: const Icon(PrismIcons.moreVert, size: 22),
                             iconColor: cs.onSurface,
                             padding: EdgeInsets.zero,
                             style: IconButton.styleFrom(
@@ -1198,7 +1194,7 @@ class _ProfileChildState extends State<_ProfileChild> {
                                 width: 200,
                                 child: PrismButton(
                                   label: following ? context.l10n.accountFollowing : context.l10n.accountFollow,
-                                  icon: following ? Icons.check_rounded : Icons.person_add_alt_1_rounded,
+                                  icon: following ? PrismIcons.check : PrismIcons.personAdd,
                                   variant: following ? PrismButtonVariant.tonal : PrismButtonVariant.primary,
                                   size: PrismButtonSize.compact,
                                   expand: true,

@@ -161,13 +161,13 @@ class _IosShortcutsGuideScreenState extends State<IosShortcutsGuideScreen> {
             action: link == null
                 ? PrismButton(
                     label: l10n.wallpaperShortcutsOpenAction,
-                    icon: Icons.open_in_new_rounded,
+                    icon: PrismIcons.openInNew,
                     variant: PrismButtonVariant.tonal,
                     onPressed: () => unawaited(_open(Uri.parse('shortcuts://'), 'app')),
                   )
                 : PrismButton(
                     label: l10n.shortcutsStepAddAction,
-                    icon: Icons.add_rounded,
+                    icon: PrismIcons.add,
                     expand: true,
                     onPressed: () => unawaited(_open(link, 'icloud')),
                   ),
@@ -184,7 +184,7 @@ class _IosShortcutsGuideScreenState extends State<IosShortcutsGuideScreen> {
             body: l10n.shortcutsStepTestBody(iosShortcutName),
             action: PrismButton(
               label: l10n.shortcutsStepTestAction,
-              icon: Icons.play_arrow_rounded,
+              icon: PrismIcons.playArrowFilled,
               variant: PrismButtonVariant.tonal,
               onPressed: () => unawaited(_open(iosRunShortcutUri(), 'run')),
             ),
@@ -193,7 +193,7 @@ class _IosShortcutsGuideScreenState extends State<IosShortcutsGuideScreen> {
           PrismGroup(
             children: <Widget>[
               for (final (String name, String detail) in shortcutsGuideSources(l10n))
-                PrismRow(icon: Icons.photo_outlined, title: name, subtitle: detail, showChevron: false),
+                PrismRow(icon: PrismIcons.photo, title: name, subtitle: detail, showChevron: false),
             ],
           ),
         ],
@@ -226,7 +226,7 @@ class _RotationCard extends StatelessWidget {
                 Row(
                   children: <Widget>[
                     if (folder == null)
-                      Icon(Icons.folder_outlined, size: 32, color: Theme.of(context).colorScheme.onSurfaceVariant)
+                      Icon(PrismIcons.folder, size: 32, color: Theme.of(context).colorScheme.onSurfaceVariant)
                     else
                       FolderCover(covers: folder.covers, size: 48),
                     const SizedBox(width: PrismSpace.sm),
@@ -362,7 +362,7 @@ class _Step extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Icon(Icons.info_outline_rounded, size: 20, color: cs.onSurfaceVariant),
+                  Icon(PrismIcons.info, size: 20, color: cs.onSurfaceVariant),
                   const SizedBox(width: PrismSpace.xs),
                   Expanded(child: Text(text, style: PrismTextStyles.body(context))),
                 ],
@@ -439,8 +439,8 @@ class _PhoneHeroState extends State<_PhoneHero> {
                       ? image
                       : AnimatedSwitcher(
                           duration: CoverMosaic.crossfade,
-                          switchInCurve: Curves.easeInOut,
-                          switchOutCurve: Curves.easeInOut,
+                          switchInCurve: PrismCurves.enter,
+                          switchOutCurve: PrismCurves.exitReverse,
                           layoutBuilder: (Widget? current, List<Widget> previous) => Stack(
                             fit: StackFit.expand,
                             children: <Widget>[...previous, if (current != null) current],

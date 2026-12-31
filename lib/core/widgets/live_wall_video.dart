@@ -360,7 +360,7 @@ class _LiveWallVideoState extends State<LiveWallVideo> with WidgetsBindingObserv
             bottom: PrismSpace.sm,
             child: SafeArea(
               child: PrismIconButton(
-                icon: playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                icon: playing ? PrismIcons.pauseFilled : PrismIcons.playArrowFilled,
                 tooltip: playing ? context.l10n.liveWallPause : context.l10n.liveWallPlay,
                 onImage: true,
                 onPressed: _toggle,

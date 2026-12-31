@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/folders/biz/bloc/folders_bloc.j.dart';
@@ -140,14 +139,14 @@ Future<void> showMoveToSectionSheet(
             children: <Widget>[
               _MoveRow(
                 title: l10n.foldersSectionUnsorted,
-                icon: Icons.inbox_rounded,
+                icon: PrismIcons.inbox,
                 checked: !mixed && current == null,
                 onTap: () => Navigator.of(sheetContext).pop(const _MoveChoice(null)),
               ),
               for (final FolderSection section in folder.sections)
                 _MoveRow(
                   title: section.name,
-                  icon: Icons.folder_outlined,
+                  icon: PrismIcons.folder,
                   checked: !mixed && current == section.id,
                   onTap: () => Navigator.of(sheetContext).pop(_MoveChoice(section.id)),
                 ),
@@ -159,7 +158,7 @@ Future<void> showMoveToSectionSheet(
               children: <Widget>[
                 PrismRow(
                   title: l10n.foldersSectionNewTitle,
-                  icon: Icons.add_rounded,
+                  icon: PrismIcons.add,
                   onTap: () => Navigator.of(sheetContext).pop(const _MoveChoice.newSection()),
                 ),
               ],
@@ -207,7 +206,7 @@ class _MoveRow extends StatelessWidget {
           icon: icon,
           onTap: onTap,
           showChevron: false,
-          trailing: checked ? Icon(Icons.check_rounded, color: cs.primary) : null,
+          trailing: checked ? Icon(PrismIcons.check, color: cs.primary) : null,
         ),
       ),
     );
@@ -312,7 +311,7 @@ class _ReorderSheetState extends State<_ReorderSheet> {
                       message: l10n.foldersSectionDragHandle(section.name),
                       child: SizedBox.square(
                         dimension: 44,
-                        child: Icon(Icons.drag_handle_rounded, color: cs.onSurfaceVariant),
+                        child: Icon(PrismIcons.dragHandle, color: cs.onSurfaceVariant),
                       ),
                     ),
                   ),

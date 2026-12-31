@@ -3,6 +3,7 @@ import 'package:Prism/features/wallpaper_detail/views/widgets/wall_credit_row.da
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 Future<void> _pump(WidgetTester tester, WallCredit credit, {TextScaler textScaler = TextScaler.noScaling}) async {
   await tester.pumpWidget(
@@ -37,7 +38,7 @@ void main() {
 
     expect(find.text('Prism exclusive'), findsOneWidget);
     expect(find.textContaining('Ana'), findsNothing);
-    expect(find.byIcon(Icons.open_in_new_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.openInNew), findsNothing);
   });
 
   testWidgets('a Studio credit shows Prism exclusive, not Hash Studios again', (tester) async {
@@ -52,7 +53,7 @@ void main() {
 
     expect(find.text('From Pexels'), findsOneWidget);
     expect(find.textContaining('Lee'), findsNothing);
-    expect(find.byIcon(Icons.open_in_new_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.openInNew), findsNothing);
   });
 
   testWidgets('a Wallhaven credit shows its source as a link that opens outside the app', (tester) async {
@@ -67,7 +68,7 @@ void main() {
 
     expect(find.text('From Wallhaven'), findsOneWidget);
     expect(find.textContaining('kit'), findsNothing);
-    expect(find.byIcon(Icons.open_in_new_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.openInNew), findsOneWidget);
     expect(find.ancestor(of: find.text('From Wallhaven'), matching: find.byType(InkWell)), findsOneWidget);
   });
 

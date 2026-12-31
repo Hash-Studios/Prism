@@ -132,11 +132,11 @@ class PairPickerSheet extends StatelessWidget {
         length: PairSource.values.length,
         child: Column(
           children: <Widget>[
-            TabBar(
+            PrismTabBar(
               tabs: <Widget>[
-                Tab(text: l10n.corePairPickerFavourites),
-                Tab(text: l10n.corePairPickerDownloads),
-                Tab(text: l10n.corePairPickerHistory),
+                Text(l10n.corePairPickerFavourites),
+                Text(l10n.corePairPickerDownloads),
+                Text(l10n.corePairPickerHistory),
               ],
             ),
             Expanded(
@@ -197,9 +197,12 @@ class _PairGrid extends StatelessWidget {
               button: true,
               label: l10n.corePairPickerUseWallpaper,
               child: InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(PrismRadius.tile),
                 onTap: () => Navigator.of(context).pop(PairPick(source: source, candidate: item)),
-                child: ClipRRect(borderRadius: BorderRadius.circular(12), child: _Thumbnail(item.thumbnailUrl)),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(PrismRadius.tile),
+                  child: _Thumbnail(item.thumbnailUrl),
+                ),
               ),
             );
           },

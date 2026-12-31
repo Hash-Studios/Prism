@@ -6,7 +6,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/content_reports/content_report_repository.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/widgets/popup/sign_in_pop_up.dart';
@@ -348,7 +347,7 @@ class _ReasonTick extends StatelessWidget {
       child: AnimatedOpacity(
         duration: context.motion(PrismDurations.fast),
         opacity: selected ? 1 : 0,
-        child: Icon(Icons.check_rounded, size: 16, color: cs.onPrimary),
+        child: Icon(PrismIcons.check, size: 16, color: cs.onPrimary),
       ),
     );
   }

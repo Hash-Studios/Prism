@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/rating/rate_prompt_service.dart';
@@ -238,7 +237,7 @@ class _LivePhotoSheetState extends State<LivePhotoSheet> {
                   key: const ValueKey<String>('live-photo-save'),
                   maxLines: 3,
                   label: l10n.livePhotoSave,
-                  icon: Icons.motion_photos_on_rounded,
+                  icon: PrismIcons.motionPhotosOn,
                   expand: true,
                   onPressed: () => _save(context, state, glow),
                 )
@@ -324,7 +323,7 @@ class _StylePicker extends StatelessWidget {
               child: PrismChip(
                 key: ValueKey<String>('live-photo-style-${style.name}'),
                 label: liveMotionStyleLabel(l10n, style),
-                icon: state.isLocked(style) ? Icons.lock_rounded : null,
+                icon: state.isLocked(style) ? PrismIcons.lock : null,
                 selected: style == state.style,
                 onTap: () => context.read<LivePhotoBloc>().add(LivePhotoEvent.styleSelected(style)),
               ),
@@ -392,7 +391,7 @@ class _RefusedBody extends StatelessWidget {
           key: const ValueKey<String>('live-photo-open-settings'),
           maxLines: 3,
           label: l10n.coreOpenSettings,
-          icon: Icons.settings_rounded,
+          icon: PrismIcons.settings,
           expand: true,
           onPressed: () => _launch('app-settings:'),
         ),
@@ -466,7 +465,7 @@ class LivePhotoGuideSheet extends StatelessWidget {
           key: const ValueKey<String>('live-photo-open-photos'),
           maxLines: 3,
           label: l10n.coreOpenPhotos,
-          icon: Icons.photo_library_rounded,
+          icon: PrismIcons.photoLibrary,
           expand: true,
           onPressed: () => _launch('photos-redirect://'),
         ),
@@ -496,7 +495,7 @@ class LivePhotoGuideSheet extends StatelessWidget {
                 children: <Widget>[
                   Padding(
                     padding: const EdgeInsetsDirectional.only(top: 2, end: PrismSpace.sm),
-                    child: Icon(Icons.info_outline_rounded, size: 18, color: theme.colorScheme.onSurfaceVariant),
+                    child: Icon(PrismIcons.info, size: 18, color: theme.colorScheme.onSurfaceVariant),
                   ),
                   Expanded(child: Text(note, style: PrismTextStyles.body(context))),
                 ],

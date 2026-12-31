@@ -17,6 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _MockCacheManager extends Mock implements BaseCacheManager {}
 
@@ -281,9 +282,9 @@ void main() {
       await _pumpUntilRetainedImage(tester);
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await tester.pumpAndSettle();
-      await _pumpUntil(tester, find.byIcon(Icons.refresh_rounded));
+      await _pumpUntil(tester, find.byIcon(PrismIcons.refresh));
 
-      expect(find.byIcon(Icons.refresh_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.refresh), findsOneWidget);
     });
 
     testWidgets('keeps the small picture and never downloads the full one when it is not cached', (tester) async {
@@ -651,7 +652,7 @@ void main() {
         find.byWidgetPredicate((Widget w) => w is CachedNetworkImage && w.imageUrl == fallbackFull),
       );
 
-      expect(find.byIcon(Icons.refresh_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.refresh), findsNothing);
       verify(() => cache.getFileStream(fallbackFull, withProgress: true)).called(1);
       await tester.pumpWidget(const SizedBox());
       PaintingBinding.instance.imageCache.clear();

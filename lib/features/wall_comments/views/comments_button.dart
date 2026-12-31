@@ -42,7 +42,7 @@ class _CommentsButtonState extends State<CommentsButton> {
           label: l10n.commentsAction,
           isLoading: false,
           onTap: () => showWallCommentsSheet(context, widget.wall),
-          child: const Icon(Icons.chat_bubble_outline_rounded),
+          child: const Icon(PrismIcons.chatBubble),
         ),
         BlocSelector<FavouriteCountsCubit, Map<String, PrismWallpaperStats>, int>(
           bloc: getIt<FavouriteCountsCubit>(),

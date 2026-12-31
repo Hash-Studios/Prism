@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/in_memory_local_store.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   Future<void> pumpRegion(
@@ -254,7 +255,7 @@ void main() {
       await gesture.up();
       await tester.pump();
       expect(actions, isEmpty);
-      expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.iosShare), findsNothing);
     });
   }
 
@@ -294,7 +295,7 @@ void main() {
       final actions = <WallpaperQuickAction>[];
       await pumpRegion(tester, actions, resetOriginal: entry.value == WallpaperQuickAction.resetOriginal);
       final gesture = await hold(tester);
-      expect(find.byIcon(Icons.ios_share_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.iosShare), findsOneWidget);
       expect(
         tester
             .widget<Opacity>(
@@ -312,7 +313,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 180));
       await tester.pump();
       expect(actions, <WallpaperQuickAction>[entry.value]);
-      expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.iosShare), findsNothing);
     });
   }
 
@@ -330,7 +331,7 @@ void main() {
     final gesture = await hold(tester);
     final Finder dayNight = find.bySemanticsLabel('Day and night');
     expect(dayNight, findsOneWidget);
-    expect(find.byIcon(Icons.contrast_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.contrast), findsOneWidget);
     await gesture.moveTo(tester.getCenter(dayNight));
     await tester.pump();
     await gesture.up();
@@ -352,7 +353,7 @@ void main() {
     );
     await hold(tester);
     expect(find.bySemanticsLabel('Day and night'), findsNothing);
-    expect(find.byIcon(Icons.contrast_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.contrast), findsNothing);
   });
 
   testWidgets('pin is a reachable sixth hold action', (tester) async {
@@ -388,7 +389,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 180));
     await tester.pump();
     expect(actions, isEmpty);
-    expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.iosShare), findsNothing);
   });
 
   testWidgets('release outside reverses the lift before removing the overlay', (tester) async {
@@ -706,7 +707,7 @@ void main() {
     await gesture.up();
     await tester.pump();
     expect(actions, <WallpaperQuickAction>[WallpaperQuickAction.share]);
-    expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.iosShare), findsNothing);
   });
 
   testWidgets('lifecycle cancellation suppresses reduced-motion action after overlay removal', (tester) async {
@@ -770,7 +771,7 @@ void main() {
     await gesture.moveBy(const Offset(0, -100));
     await tester.pump(const Duration(milliseconds: 600));
     await gesture.up();
-    expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.iosShare), findsNothing);
     expect(actions, isEmpty);
   });
 
@@ -809,7 +810,7 @@ void main() {
     final gesture = await hold(tester);
     tester.binding.handleMetricsChanged();
     await tester.pump();
-    expect(find.byIcon(Icons.ios_share_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.iosShare), findsOneWidget);
     await gesture.moveTo(tester.getCenter(find.bySemanticsLabel('Share')));
     await gesture.up();
     await tester.pump();
@@ -834,7 +835,7 @@ void main() {
           tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       }
       await tester.pump();
-      expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.iosShare), findsNothing);
       await gesture.up();
       await tester.pump();
       expect(actions, isEmpty);
@@ -850,18 +851,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 180));
     await tester.pump();
     await gesture.up();
-    expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.iosShare), findsNothing);
     gesture = await hold(tester);
     final second = await tester.startGesture(const Offset(10, 10), pointer: 2);
     await tester.pump();
     await second.up();
     await gesture.up();
-    expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.iosShare), findsNothing);
     gesture = await hold(tester);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
     await gesture.up();
-    expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.iosShare), findsNothing);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     gesture = await hold(tester);
     await tester.pumpWidget(const SizedBox());
@@ -916,7 +917,7 @@ void main() {
     await gesture.up();
     await tester.pump();
     expect(actions, isEmpty);
-    expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.iosShare), findsNothing);
   });
 
   testWidgets('a menu closed by recycling reports the cancel of the item it opened for', (tester) async {
@@ -1006,7 +1007,7 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 600));
       expect(controller.offset, greaterThan(0));
-      expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.iosShare), findsNothing);
       controller.jumpTo(0);
       await tester.pump();
 
@@ -1027,11 +1028,11 @@ void main() {
       controller.jumpTo(0);
       await tester.pump();
       final gesture = await hold(tester);
-      expect(find.byIcon(Icons.ios_share_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.iosShare), findsOneWidget);
       controller.jumpTo(30);
       await tester.pump();
       await gesture.up();
-      expect(find.byIcon(Icons.ios_share_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.iosShare), findsNothing);
       expect(actions, isEmpty);
     });
   }

@@ -20,7 +20,7 @@ class CreatorDirectoryOptOutRow extends StatelessWidget {
       create: (_) => getIt<CreatorDirectoryOptOutCubit>()..load(),
       child: BlocBuilder<CreatorDirectoryOptOutCubit, OptOutState>(
         builder: (context, state) => PrismSwitchRow(
-          icon: Icons.person_search_rounded,
+          icon: PrismIcons.personSearch,
           title: context.l10n.creatorsShowMeTitle,
           subtitle: context.l10n.creatorsShowMeBody,
           value: !state.optOut,

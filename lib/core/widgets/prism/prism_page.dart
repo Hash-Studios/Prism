@@ -1,10 +1,9 @@
 import 'package:Prism/core/motion/prism_motion.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_max_width.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// The header of every page: an optional back button, a large title and trailing actions.
 class PrismHeader extends StatelessWidget {
@@ -30,40 +29,36 @@ class PrismHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(
-        showBack ? PrismSpace.xs : PrismSpace.page,
-        PrismSpace.xs,
-        PrismSpace.sm,
-        PrismSpace.xs,
-      ),
+      padding: EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.xs),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 48),
         child: Row(
           children: <Widget>[
             if (showBack) ...<Widget>[
               PrismIconButton(
-                icon: Icons.arrow_back_rounded,
+                icon: PrismIcons.arrowBack,
                 tooltip: context.l10n.coreBack,
                 onPressed: onBack ?? () => context.router.maybePop(),
               ),
-              const SizedBox(width: PrismSpace.xxs),
+              const SizedBox(width: PrismSpace.sm),
             ],
             Expanded(
               child:
                   titleWidget ??
                   Semantics(
                     header: true,
-                    child: Text(
-                      title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: showBack
-                          ? PrismTextStyles.screenTitle(context).copyWith(fontSize: 22)
-                          : PrismTextStyles.screenTitle(context),
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.6,
+                      child: Text(
+                        title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: PrismTextStyles.screenTitle(context),
+                      ),
                     ),
                   ),
             ),
-            ...actions,
+            for (final Widget action in actions) ...<Widget>[const SizedBox(width: PrismSpace.xs), action],
           ],
         ),
       ),

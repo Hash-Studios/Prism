@@ -12,7 +12,6 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/profile_links.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/profile/profile_link_type_label.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -880,7 +879,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
               : available == null
               ? const SizedBox.shrink(key: ValueKey('none'))
               : Icon(
-                  available! ? Icons.check_circle_rounded : Icons.cancel_rounded,
+                  available! ? PrismIcons.checkCircleFilled : PrismIcons.cancelFilled,
                   key: ValueKey(available),
                   color: available! ? cs.primary : cs.error,
                   size: 22,
@@ -984,7 +983,7 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
                       PrismTextField(
                         label: l10n.coreUsername,
                         controller: usernameController,
-                        prefixIcon: Icons.alternate_email_rounded,
+                        prefixIcon: PrismIcons.alternateEmail,
                         helper: available == true ? l10n.coreEditUsernameAvailable : _usernameRule,
                         error: _usernameError,
                         suffix: _availabilityIndicator(cs),
@@ -1004,7 +1003,8 @@ class _EditProfilePanelState extends State<EditProfilePanel> {
                         suffix: bioController.text.isEmpty
                             ? null
                             : PrismIconButton(
-                                icon: Icons.close_rounded,
+                                filled: false,
+                                icon: PrismIcons.close,
                                 tooltip: l10n.coreRemoveBio,
                                 iconSize: 20,
                                 onPressed: () =>

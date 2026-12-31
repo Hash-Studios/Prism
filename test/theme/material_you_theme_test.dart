@@ -20,8 +20,8 @@ void main() {
       expect(theme.primaryColor, light.surface);
       expect(theme.brightness, Brightness.light);
       expect(theme.canvasColor, Colors.transparent);
-      expect(theme.textTheme.bodyMedium?.fontFamily, PrismFonts.proximaNova);
-      expect(theme.chipTheme.shape, isA<StadiumBorder>());
+      expect(theme.textTheme.bodyMedium?.fontFamily, PrismFonts.sans);
+      expect(theme.chipTheme.shape, RoundedRectangleBorder(borderRadius: BorderRadius.circular(PrismRadius.chip)));
       expect(theme.filledButtonTheme.style?.backgroundColor?.resolve({}), light.primary);
     });
 
@@ -33,8 +33,8 @@ void main() {
       expect(theme.primaryColor, dark.surface);
       expect(theme.brightness, Brightness.dark);
       expect(theme.canvasColor, Colors.transparent);
-      expect(theme.textTheme.bodyMedium?.fontFamily, PrismFonts.proximaNova);
-      expect(theme.chipTheme.shape, isA<StadiumBorder>());
+      expect(theme.textTheme.bodyMedium?.fontFamily, PrismFonts.sans);
+      expect(theme.chipTheme.shape, RoundedRectangleBorder(borderRadius: BorderRadius.circular(PrismRadius.chip)));
       expect(theme.filledButtonTheme.style?.backgroundColor?.resolve({}), dark.primary);
     });
   });

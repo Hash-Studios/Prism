@@ -574,7 +574,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   /// Shows the results for [photo] with the current filters.
   void _showPhotoResults(PhotoQuery photo, String searchId) {
-    final Future<WallpaperSearchPage> search = _photoResults(photo, searchId, trackFunnelResults: false)..ignore();
+    final Future<WallpaperSearchPage> search = _photoResults(photo, searchId)..ignore();
     setState(() {
       isSubmitted = true;
       _searchId = searchId;
@@ -770,11 +770,11 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
-  void _clearColor() => _applyFilters(_filters.copyWith(clearColor: true), trigger: 'chip_remove');
+  void _clearColor() => _applyFilters(_filters.copyWith(clearColor: true));
 
-  void _clearDepth() => _applyFilters(_filters.copyWith(depthOnly: false), trigger: 'chip_remove');
+  void _clearDepth() => _applyFilters(_filters.copyWith(depthOnly: false));
 
-  void _clearSpatial() => _applyFilters(_filters.copyWith(spatialOnly: false), trigger: 'chip_remove');
+  void _clearSpatial() => _applyFilters(_filters.copyWith(spatialOnly: false));
 
   Future<void> _clearRecents() async {
     await _recents.clear();
@@ -855,7 +855,7 @@ class _SearchScreenState extends State<SearchScreen> {
       children: <Widget>[
         PrismHeader(title: context.l10n.accountSearch, showBack: false),
         Padding(
-          padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xxs, PrismSpace.xs, PrismSpace.sm),
+          padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xxs, PrismSpace.page, PrismSpace.sm),
           child: Row(
             children: <Widget>[
               Expanded(
@@ -902,7 +902,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     child: _focus.hasFocus
                         ? Padding(
                             key: const ValueKey<String>('cancel'),
-                            padding: const EdgeInsetsDirectional.only(start: PrismSpace.xxs, end: PrismSpace.xs),
+                            padding: const EdgeInsetsDirectional.only(start: PrismSpace.xxs),
                             child: PrismButton(
                               label: context.l10n.accountCancel,
                               variant: PrismButtonVariant.ghost,
@@ -914,15 +914,16 @@ class _SearchScreenState extends State<SearchScreen> {
                             key: const ValueKey<String>('actions'),
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
-                              const SizedBox(width: PrismSpace.xxs),
+                              const SizedBox(width: PrismSpace.xs),
                               FeatureHint(
                                 id: HintId.photoSearch,
                                 child: PrismIconButton(
-                                  icon: Icons.image_search_rounded,
+                                  icon: PrismIcons.imageSearch,
                                   tooltip: context.l10n.searchByPhoto,
                                   onPressed: () => unawaited(_searchByPhoto()),
                                 ),
                               ),
+                              const SizedBox(width: PrismSpace.xs),
                               // The count grows with the text size and clips at the screen edge, while the icon does not.
                               MediaQuery.withClampedTextScaling(
                                 maxScaleFactor: 1.5,
@@ -934,7 +935,7 @@ class _SearchScreenState extends State<SearchScreen> {
                                   backgroundColor: Theme.of(context).colorScheme.primary,
                                   textColor: Theme.of(context).colorScheme.onPrimary,
                                   child: PrismIconButton(
-                                    icon: Icons.tune_rounded,
+                                    icon: PrismIcons.tune,
                                     tooltip: context.l10n.searchFiltersCount(_filters.activeNames.length),
                                     onPressed: _openFilters,
                                   ),

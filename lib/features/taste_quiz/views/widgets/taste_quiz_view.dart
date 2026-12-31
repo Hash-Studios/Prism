@@ -421,7 +421,7 @@ class _WallChoice extends StatelessWidget {
                             width: _badgeSize,
                             height: _badgeSize,
                             decoration: BoxDecoration(color: cs.primary, shape: BoxShape.circle),
-                            child: Icon(Icons.check_rounded, size: _badgeSize * 0.6, color: cs.onPrimary),
+                            child: Icon(PrismIcons.check, size: _badgeSize * 0.6, color: cs.onPrimary),
                           ),
                         ),
                       ),

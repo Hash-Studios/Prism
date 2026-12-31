@@ -96,7 +96,7 @@ class _TrialTimelinePageState extends State<TrialTimelinePage> {
       showBack: false,
       actions: <Widget>[
         PrismIconButton(
-          icon: Icons.close_rounded,
+          icon: PrismIcons.close,
           tooltip: l10n.trialTimelineClose,
           onPressed: () => _close(TrialTimelineChoice.closed),
         ),
@@ -107,7 +107,7 @@ class _TrialTimelinePageState extends State<TrialTimelinePage> {
           Text(l10n.trialTimelinePlanSummary(days, price), style: PrismTextStyles.body(context)),
           const SizedBox(height: PrismSpace.xl),
           _TimelineStep(
-            icon: Icons.lock_open_rounded,
+            icon: PrismIcons.lockOpen,
             label: l10n.trialTimelineToday,
             date: date.format(_today),
             body: l10n.trialTimelineTodayBody,
@@ -115,14 +115,14 @@ class _TrialTimelinePageState extends State<TrialTimelinePage> {
           ),
           if (reminderDay != null)
             _TimelineStep(
-              icon: _remind ? Icons.notifications_active_rounded : Icons.notifications_off_rounded,
+              icon: _remind ? PrismIcons.notificationsActive : PrismIcons.notificationsOff,
               label: l10n.trialTimelineDay(reminderDay),
               date: date.format(_dateAfterDays(_today, reminderDay)),
               body: _remind ? l10n.trialTimelineReminderBody : l10n.trialTimelineNoReminderBody,
               showLine: true,
             ),
           _TimelineStep(
-            icon: Icons.workspace_premium_rounded,
+            icon: PrismIcons.workspacePremium,
             label: l10n.trialTimelineDay(days),
             date: date.format(_dateAfterDays(_today, days)),
             body: l10n.trialTimelineChargeBody(price),
@@ -133,7 +133,7 @@ class _TrialTimelinePageState extends State<TrialTimelinePage> {
             PrismGroup(
               children: <Widget>[
                 PrismSwitchRow(
-                  icon: Icons.notifications_rounded,
+                  icon: PrismIcons.notifications,
                   title: l10n.trialTimelineRemindToggle,
                   value: _remind,
                   onChanged: (bool value) {
@@ -154,7 +154,7 @@ class _TrialTimelinePageState extends State<TrialTimelinePage> {
                 label: l10n.trialTimelineCancelLink(store),
                 variant: PrismButtonVariant.ghost,
                 size: PrismButtonSize.compact,
-                trailing: const Icon(Icons.open_in_new_rounded, size: 16),
+                trailing: const Icon(PrismIcons.openInNew, size: 16),
                 maxLines: 2,
                 onPressed: () {
                   unawaited(

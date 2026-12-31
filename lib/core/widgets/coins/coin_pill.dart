@@ -108,7 +108,7 @@ class CoinBalancePill extends StatelessWidget {
             Text(formattedBalance, style: PrismTextStyles.rowTitle(context)),
             if (delta != 0) ...<Widget>[
               const SizedBox(width: 6),
-              Icon(earned ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded, size: 12, color: deltaColor),
+              Icon(earned ? PrismIcons.arrowUpward : PrismIcons.arrowDownward, size: 12, color: deltaColor),
               Text(
                 formattedDelta,
                 style: PrismTextStyles.caption(context).copyWith(color: deltaColor, fontWeight: FontWeight.w700),

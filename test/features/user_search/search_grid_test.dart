@@ -33,6 +33,7 @@ import 'package:mocktail/mocktail.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/favourite_test_scope.dart';
 import '../../support/in_memory_local_store.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _MockWallpaperSearchService extends Mock implements WallpaperSearchService {}
 
@@ -109,7 +110,7 @@ void main() {
     );
 
     expect(find.bySemanticsLabel('Wallpaper by Author 23'), findsOneWidget);
-    expect(find.byIcon(Icons.favorite_border_rounded), findsWidgets);
+    expect(find.byIcon(PrismIcons.favorite), findsWidgets);
     expect(find.byTooltip('Favourite'), findsWidgets);
     expect(find.byType(SeeMoreButton), findsOneWidget);
     semantics.dispose();
@@ -858,7 +859,7 @@ void main() {
     final gesture = await tester.startGesture(tester.getCenter(find.byType(PrismWallTile).first));
     await tester.pump(const Duration(milliseconds: 600));
     expect(find.bySemanticsLabel('Share link'), findsOneWidget);
-    expect(find.byIcon(Icons.ios_share_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.iosShare), findsOneWidget);
     expect(find.text('Show less like this'), findsNothing);
     await gesture.up();
     await tester.pump();

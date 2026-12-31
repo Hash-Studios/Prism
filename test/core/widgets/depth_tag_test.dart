@@ -23,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/in_memory_local_store.dart';
 import '../../support/favourite_test_scope.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _MockFavouriteWallsBloc extends MockBloc<FavouriteWallsEvent, FavouriteWallsState>
     implements FavouriteWallsBloc {}
@@ -183,7 +184,7 @@ void main() {
       final Rect tile = tester.getRect(find.byType(WallpaperTile));
       final Rect depth = tester.getRect(find.byType(DepthTag));
       final Rect boosted = tester.getRect(find.byType(BoostedTag));
-      final Rect heart = tester.getRect(find.byIcon(Icons.favorite_rounded));
+      final Rect heart = tester.getRect(find.byIcon(PrismIcons.favoriteFilled));
 
       expect(depth.left - tile.left, 6);
       expect(tile.bottom - depth.bottom, 44);

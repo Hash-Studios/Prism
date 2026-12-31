@@ -43,9 +43,7 @@ class LiveReviewPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final bool failed = state == LiveReviewState.failed;
-    final Widget leading = failed
-        ? Icon(Icons.error_outline_rounded, color: cs.error, size: 14)
-        : const PrismSpinner(size: 14);
+    final Widget leading = failed ? Icon(PrismIcons.error, color: cs.error, size: 14) : const PrismSpinner(size: 14);
     final Widget pill = DecoratedBox(
       decoration: BoxDecoration(
         color: cs.surface.withValues(alpha: 0.9),
@@ -138,7 +136,7 @@ class SwipeWallpaperCard extends StatelessWidget {
       placeholder: (context, url) => const PrismSkeleton(child: PrismBone(height: double.infinity, radius: 0)),
       errorWidget: (context, url, error) => ColoredBox(
         color: cs.surfaceContainerHighest,
-        child: Icon(Icons.broken_image_outlined, color: cs.onSurface.withValues(alpha: 0.5), size: 48),
+        child: Icon(PrismIcons.brokenImage, color: cs.onSurface.withValues(alpha: 0.5), size: 48),
       ),
     );
 

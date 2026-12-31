@@ -64,17 +64,21 @@ void main() {
       ),
     );
 
-    BoxDecoration thumb(WidgetTester tester) => tester
-        .widgetList<DecoratedBox>(
-          find.descendant(of: find.byType(PrismSegmented<int>), matching: find.byType(DecoratedBox)),
+    List<BoxDecoration> segmentFills(WidgetTester tester) => tester
+        .widgetList<AnimatedContainer>(
+          find.descendant(of: find.byType(PrismSegmented<int>), matching: find.byType(AnimatedContainer)),
         )
-        .map((box) => box.decoration)
-        .whereType<BoxDecoration>()
-        .firstWhere((d) => d.boxShadow != null);
+        .map((box) => box.decoration! as BoxDecoration)
+        .toList();
 
-    testWidgets('the thumb is a raised neutral surface, not ink, 44 high (48 on Android)', (tester) async {
+    testWidgets('the selected segment uses primaryContainer as joined buttons, 44 high (48 on Android)', (
+      tester,
+    ) async {
       await pumpSegmented(tester, kLightTheme.copyWith(platform: TargetPlatform.iOS));
-      expect(thumb(tester).color, kLightTheme.colorScheme.surface);
+      await tester.pumpAndSettle();
+      List<BoxDecoration> fills = segmentFills(tester);
+      expect(fills.first.color, kLightTheme.colorScheme.primaryContainer);
+      expect(fills.last.color, kLightTheme.colorScheme.onSurface.withValues(alpha: PrismLook.controlAlpha));
       expect(tester.getSize(find.byType(PrismSegmented<int>)).height, 44);
 
       await pumpSegmented(tester, kLightTheme.copyWith(platform: TargetPlatform.android));
@@ -83,7 +87,9 @@ void main() {
 
       await pumpSegmented(tester, kDarkTheme);
       await tester.pumpAndSettle();
-      expect(thumb(tester).color, kDarkTheme.colorScheme.surfaceContainerHighest);
+      fills = segmentFills(tester);
+      expect(fills.first.color, kDarkTheme.colorScheme.primaryContainer);
+      expect(fills.last.color, kDarkTheme.colorScheme.onSurface.withValues(alpha: PrismLook.controlAlpha));
     });
 
     testWidgets('the selected label is ink w700, the others secondary w600', (tester) async {

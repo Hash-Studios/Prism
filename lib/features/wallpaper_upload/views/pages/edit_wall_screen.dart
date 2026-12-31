@@ -5,7 +5,6 @@ import 'dart:typed_data';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/wallpaper_upload/biz/upload_batch.dart';
@@ -205,7 +204,7 @@ class _EditWallScreenState extends State<EditWallScreen> {
         onBack: () => Navigator.maybePop(context),
         actions: <Widget>[
           PrismIconButton(
-            icon: Icons.restart_alt_rounded,
+            icon: PrismIcons.restartAlt,
             tooltip: context.l10n.wallpaperUploadResetAdjustments,
             onPressed: _resetAdjustments,
           ),

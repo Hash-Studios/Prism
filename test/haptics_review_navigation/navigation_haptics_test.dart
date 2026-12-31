@@ -21,6 +21,7 @@ import '../features/creator_directory/creator_directory_test_support.dart';
 import '../support/empty_editors_choice_repository.dart';
 import '../support/empty_mood_repository.dart';
 import '../support/empty_weekly_challenges_repository.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _MockNotificationsBloc extends MockBloc<InAppNotificationsEvent, InAppNotificationsState>
     implements InAppNotificationsBloc {}
@@ -128,7 +129,7 @@ void main() {
     await tester.tap(find.widgetWithText(Tab, 'For you'));
     await tester.pump();
 
-    expect(find.byIcon(Icons.expand_more_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.expandMore), findsNothing);
     expect(haptics, isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

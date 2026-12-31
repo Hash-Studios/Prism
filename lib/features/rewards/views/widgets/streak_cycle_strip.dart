@@ -161,10 +161,10 @@ class _DayCell extends StatelessWidget {
             child: done
                 ? Opacity(
                     opacity: fill,
-                    child: Icon(Icons.check_rounded, size: 17, color: cs.onPrimary),
+                    child: Icon(PrismIcons.check, size: 17, color: cs.onPrimary),
                   )
                 : day == 7
-                ? Icon(Icons.card_giftcard_rounded, size: 16, color: today ? cs.primary : cs.onSurfaceVariant)
+                ? Icon(PrismIcons.cardGiftcard, size: 16, color: today ? cs.primary : cs.onSurfaceVariant)
                 : null,
           ),
           if (showReward) ...<Widget>[
