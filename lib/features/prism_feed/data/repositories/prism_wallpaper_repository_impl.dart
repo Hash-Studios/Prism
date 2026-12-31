@@ -40,6 +40,9 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
   static const int _feedTtlHours = 6;
   static const Duration _queryTimeout = Duration(seconds: 10);
 
+  /// The cursor before the load-more in flight. Null when none runs.
+  ({String? lastDocId, bool hasMore})? _loadMoreStart;
+
   @override
   bool get hasMore => _hasMore;
 
@@ -47,6 +50,17 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
   Future<Result<List<PrismWallpaper>>> fetchFeed({required bool refresh, bool allowSavedFallback = true}) async {
     // A refresh invalidates older requests, but doesn't move the committed cursor until it has a new page.
     final int generation = refresh ? ++_feedGeneration : _feedGeneration;
+    if (refresh) {
+      // The caller never gets the walls of an interrupted load-more, so its cursor must not count.
+      final start = _loadMoreStart;
+      if (start != null) {
+        _lastDocId = start.lastDocId;
+        _hasMore = start.hasMore;
+        _loadMoreStart = null;
+      }
+    } else {
+      _loadMoreStart = (lastDocId: _lastDocId, hasMore: _hasMore);
+    }
 
     try {
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
@@ -138,6 +152,8 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
       }
       logger.e('[PrismWallpaperRepository] fetchFeed failed', error: error, stackTrace: stackTrace);
       return Result.error(ServerFailure('Failed to fetch Prism feed: $error'));
+    } finally {
+      if (!refresh && generation == _feedGeneration) _loadMoreStart = null;
     }
   }
 

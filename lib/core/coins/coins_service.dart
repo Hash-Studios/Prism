@@ -938,6 +938,15 @@ class CoinsService with WidgetsBindingObserver {
   Future<void> _recordEconomyMutation(String userId, {DateTime? premiumPassUntil}) async {
     _ensureEconomyUser(userId);
     _economyMutationGeneration++;
+    await _markEconomySnapshotStale(userId, premiumPassUntil: premiumPassUntil);
+  }
+
+  /// A call whose reply was lost can have landed, so the next bootstrap must ask the server.
+  Future<void> _recordLostReply(String userId) async {
+    if (_canMutateCoins() && userId == app_state.prismUser.id) await _recordEconomyMutation(userId);
+  }
+
+  Future<void> _markEconomySnapshotStale(String userId, {DateTime? premiumPassUntil}) async {
     try {
       await _economySnapshots.markStale(userId, premiumPassUntil: premiumPassUntil);
     } catch (error, stackTrace) {
@@ -1534,12 +1543,14 @@ class CoinsService with WidgetsBindingObserver {
       });
 
       Future<void>? snapshotInvalidation;
-      if (result.success &&
-          _isCurrentOwner(userId, generation) &&
-          (result.changed ||
-              result.graceDownloadsLeft != null ||
-              result.dailyFreeSaveDay != null ||
-              result.passUntil != null)) {
+      // A spend whose replies were lost can have landed, so the next bootstrap must ask the server.
+      if (_isCurrentOwner(userId, generation) &&
+          (result.unknownOutcomeTransactionId.isNotEmpty ||
+              (result.success &&
+                  (result.changed ||
+                      result.graceDownloadsLeft != null ||
+                      result.dailyFreeSaveDay != null ||
+                      result.passUntil != null)))) {
         snapshotInvalidation = _recordEconomyMutation(userId);
       }
       if (requestKey != null && result.unknownOutcomeTransactionId.isEmpty) {
@@ -2319,6 +2330,7 @@ class CoinsService with WidgetsBindingObserver {
       );
     } on FirebaseFunctionsException catch (error, stackTrace) {
       logCoinError(sourceTag: '$sourceTag.callable', error: error, stackTrace: stackTrace);
+      await _recordLostReply(userId);
       return CoinMutationResult.noChange(balance: app_state.prismUser.coins, success: false, reason: error.code);
     }
     _applyLocalBalance(result.currentBalance, delta: result.delta);
@@ -2434,7 +2446,11 @@ class CoinsService with WidgetsBindingObserver {
       );
     } catch (error, stackTrace) {
       logCoinError(sourceTag: 'coins.claim_daily_and_streak.callable', error: error, stackTrace: stackTrace);
-      if (_canMutateCoins() && userId == app_state.prismUser.id) await refreshStreakStatus();
+      if (_canMutateCoins() && userId == app_state.prismUser.id) {
+        // The claim can have landed, and the streak read below does not restore its coins.
+        await _recordEconomyMutation(userId);
+        await refreshStreakStatus();
+      }
       return CoinMutationResult.noChange(balance: app_state.prismUser.coins, success: false, reason: 'callable_failed');
     }
   }
@@ -2513,9 +2529,11 @@ class CoinsService with WidgetsBindingObserver {
         await clearPending();
         return StreakFreezePurchase(StreakFreezeOutcome.unavailable, errorCode: error.code);
       }
+      await _recordLostReply(userId);
       return StreakFreezePurchase(StreakFreezeOutcome.failed, errorCode: error.code);
     } catch (error, stackTrace) {
       logCoinError(sourceTag: 'coins.buy_streak_freeze.callable', error: error, stackTrace: stackTrace);
+      await _recordLostReply(userId);
       return const StreakFreezePurchase(StreakFreezeOutcome.failed);
     }
   }
@@ -3220,11 +3238,16 @@ class CoinsService with WidgetsBindingObserver {
       sourceTag: sourceTag,
       timeout: timeout,
     );
-    if (!_isCurrentOwner(userId, generation)) return null;
+    if (!_isCurrentOwner(userId, generation)) {
+      // The purchase can have landed for the account that left, so its next bootstrap must ask the server.
+      await _markEconomySnapshotStale(userId);
+      return null;
+    }
     if (reply != null && _staleEconomyReply(reply.data)) reply = _EconomyReply(reply.data, stale: true);
     final int? revision = parseInt(reply?.data['rev']);
     if (revision != null && revision > _economyRev) _economyRev = revision;
-    if (reply?.success == true && reply?.changed == true && reply?.stale == false) {
+    // A purchase whose reply was lost can have landed, so the next bootstrap must ask the server.
+    if (reply != null && !reply.stale && (!reply.definite || (reply.success && reply.changed))) {
       await _recordEconomyMutation(userId);
       if (!_isCurrentOwner(userId, generation)) return null;
     }

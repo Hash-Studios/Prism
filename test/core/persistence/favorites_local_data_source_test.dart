@@ -134,6 +134,27 @@ void main() {
     expect(wall.pinnedAt, pinnedAt);
   });
 
+  test('an older lookup that finishes last does not replace a newer price', () async {
+    final lean = prismFav('prism', favouritedAt: DateTime.utc(2026));
+    final older = await source.mergeServerWallSnapshot('owner', [lean]);
+    final newer = await source.mergeServerWallSnapshot('owner', [lean]);
+
+    await source.persistHydratedWalls('owner', [_canonical(creatorPrice: 20)], basedOn: newer);
+    await source.persistHydratedWalls('owner', [_canonical(creatorPrice: 10)], basedOn: older);
+
+    expect(((await source.readWallSnapshot('owner')).single as PrismFavouriteWall).wallpaper.creatorPrice, 20);
+  });
+
+  test('the hydration order of a removed wall is forgotten', () async {
+    final merged = await source.mergeServerWallSnapshot('owner', [prismFav('prism', favouritedAt: DateTime.utc(2026))]);
+    await source.persistHydratedWalls('owner', [_canonical(creatorPrice: 10)], basedOn: merged);
+    expect(source.hydratedOrderCount, 1);
+
+    await source.mergeServerWallSnapshot('owner', <FavouriteWallEntity>[]);
+
+    expect(source.hydratedOrderCount, 0);
+  });
+
   test('a restarted merge retains canonical data on a pending add and uses operation metadata', () async {
     final canonical = _canonical(creatorPrice: 10);
     final operationTime = DateTime.utc(2026, 1, 2);

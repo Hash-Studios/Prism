@@ -43,6 +43,14 @@ class FavoritesLocalDataSource {
   // A membership or wallpaper replacement invalidates pending lookups for that row, not for the whole snapshot.
   final Map<String, Map<String, Object>> _wallVersionsByScope = <String, Map<String, Object>>{};
   final Expando<Map<String, Object>> _mergedWallVersions = Expando<Map<String, Object>>();
+  // Lookups of one row can finish out of order. The one that started from the latest merge wins.
+  final Expando<int> _mergeOrder = Expando<int>();
+  final Map<String, Map<String, int>> _hydratedOrderByScope = <String, Map<String, int>>{};
+  int _mergeSequence = 0;
+
+  @visibleForTesting
+  int get hydratedOrderCount => _hydratedOrderByScope.values.fold(0, (int count, orders) => count + orders.length);
+
   static const DeepCollectionEquality _payloadEquality = DeepCollectionEquality();
   static int _snapshotGeneration = 0;
   static int _operationSequence = 0;
@@ -266,6 +274,7 @@ class FavoritesLocalDataSource {
       await _saveWallSet(scope, merged.map((wall) => wall.key).toSet());
       await _writeWallSnapshot(scope, merged, previousWalls: previousLocal);
       _mergedWallVersions[merged] = Map<String, Object>.of(_wallVersionsByScope[scope]!);
+      _mergeOrder[merged] = ++_mergeSequence;
       return merged;
     });
   }
@@ -279,7 +288,8 @@ class FavoritesLocalDataSource {
   }) {
     final String scope = _scope(userId);
     final Map<String, Object>? expectedVersions = _mergedWallVersions[basedOn];
-    if (expectedVersions == null || expectedVersions.isEmpty) return Future<void>.value();
+    final int? order = _mergeOrder[basedOn];
+    if (expectedVersions == null || expectedVersions.isEmpty || order == null) return Future<void>.value();
     final Map<String, PrismFavouriteWall> byKey = <String, PrismFavouriteWall>{
       for (final FavouriteWallEntity wall in hydratedWalls)
         if (wall is PrismFavouriteWall && _hasCanonicalPrismFields(wall)) wall.key: wall,
@@ -290,15 +300,21 @@ class FavoritesLocalDataSource {
       if (current.isEmpty) return;
       final DateTime nowUtc = DateTime.now().toUtc();
       final Map<String, DateTime> hydratedAtMap = _hydratedAtByScope[scope] ??= <String, DateTime>{};
+      final Map<String, int> hydratedOrder = _hydratedOrderByScope[scope] ??= <String, int>{};
+      final Set<String> accepted = <String>{};
       bool changed = false;
       final List<FavouriteWallEntity> updated = <FavouriteWallEntity>[];
       for (final FavouriteWallEntity wall in current) {
         final PrismFavouriteWall? canonical = byKey[wall.key];
         final Object? expectedVersion = expectedVersions[wall.key];
-        if (wall is PrismFavouriteWall &&
+        final bool isCurrent =
             canonical != null &&
             expectedVersion != null &&
             identical(expectedVersion, _wallVersionsByScope[scope]?[wall.key]) &&
+            order >= (hydratedOrder[wall.key] ?? 0);
+        if (isCurrent) accepted.add(wall.key);
+        if (wall is PrismFavouriteWall &&
+            isCurrent &&
             !_payloadEquality.equals(_canonicalPayload(wall), _canonicalPayload(canonical))) {
           hydratedAtMap[wall.key] = nowUtc;
           changed = true;
@@ -317,6 +333,9 @@ class FavoritesLocalDataSource {
       }
       if (changed) {
         await _writeWallSnapshot(scope, updated);
+      }
+      for (final String key in accepted) {
+        hydratedOrder[key] = order;
       }
     });
   }
@@ -357,6 +376,7 @@ class FavoritesLocalDataSource {
       rethrow;
     }
     _hydratedAtByScope[scope]?.removeWhere((key, _) => !byKey.containsKey(key));
+    _hydratedOrderByScope[scope]?.removeWhere((key, _) => !byKey.containsKey(key));
     if (previousWalls != null) {
       final Map<String, Object> versions = _wallVersionsByScope[scope] ??= <String, Object>{};
       final Map<String, PrismFavouriteWall> previousByKey = <String, PrismFavouriteWall>{
@@ -627,6 +647,7 @@ class FavoritesLocalDataSource {
       _confirmedOperationIds.removeWhere((key, _) => key.startsWith(opPrefix));
       _hydratedAtByScope.remove(scope);
       _wallVersionsByScope.remove(scope);
+      _hydratedOrderByScope.remove(scope);
       _migratedOpsScopes.remove(scope);
       await _saveWallSet(scope, <String>{});
     });

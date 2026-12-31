@@ -44,6 +44,10 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
   int _loadVersion = 0;
   bool _isClosing = false;
 
+  /// The list with the pages that a running load got but does not show yet. The source is past those pages, so a
+  /// refresh that interrupts the load and then fails must show them.
+  ({PersonalizedFeedPage list, int page})? _unshown;
+
   static const int _maxHiddenPages = 5;
   static const int _minVisibleItems = 12;
 
@@ -106,6 +110,13 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
     for (int fetched = 1; fetched < _maxHiddenPages; fetched++) {
       if (!merged.hasMore || loadVersion != _loadVersion || _isClosing) break;
       if (!hideAiAtStart || !_hidesAi || merged.items.where((item) => !_hides(item)).length >= _minVisibleItems) break;
+      _unshown = (
+        list: PersonalizedFeedPage(
+          items: first == 1 ? merged.items : _uniqueItems(<FeedItemEntity>[...state.items, ...merged.items]),
+          hasMore: merged.hasMore,
+        ),
+        page: page,
+      );
       final Result<PersonalizedFeedPage> nextResult = await loadPage(page + 1);
       final PersonalizedFeedPage? next = nextResult.data;
       if (next == null) {
@@ -187,6 +198,8 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
       saved: saved,
     );
     if (loadVersion != _loadVersion || _isClosing || emit.isDone) return;
+    final ({PersonalizedFeedPage list, int page})? unshown = _unshown;
+    _unshown = null;
     final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     visiblePage.result.fold(
       onSuccess: (page) {
@@ -212,13 +225,13 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
         );
       },
       onFailure: (failure) {
-        final PersonalizedFeedPage? partialPage = visiblePage.partialPage;
+        final PersonalizedFeedPage? partialPage = visiblePage.partialPage ?? unshown?.list;
         emit(
           state.copyWith(
             status: hadItems || partialPage != null ? LoadStatus.success : LoadStatus.failure,
             actionStatus: ActionStatus.failure,
             isFetchingMore: false,
-            page: partialPage == null ? state.page : visiblePage.page,
+            page: visiblePage.partialPage != null ? visiblePage.page : unshown?.page ?? state.page,
             items: partialPage?.items ?? state.items,
             hasMore: partialPage?.hasMore ?? state.hasMore,
             failure: failure,
@@ -238,6 +251,7 @@ abstract class PagedFeedBloc extends Bloc<PagedFeedEvent, PagedFeedState> {
     final Stopwatch stopwatch = Stopwatch()..start();
     final _VisiblePageLoad visiblePage = await _loadVisiblePage(state.page + 1, loadVersion);
     if (loadVersion != _loadVersion || _isClosing || emit.isDone) return;
+    _unshown = null;
     final int loadMs = (stopwatch..stop()).elapsedMilliseconds;
     visiblePage.result.fold(
       onSuccess: (page) {

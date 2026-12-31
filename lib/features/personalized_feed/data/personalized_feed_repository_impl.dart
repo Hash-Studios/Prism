@@ -1353,17 +1353,16 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
       final bool showAnime = AnimeContentFilter.showsAnime(_settingsLocal);
       final bool showAi = AiContentFilter.showsAi(_settingsLocal);
-      final List<FeedItemEntity> items = BlockedCreatorsFilter.filterFeedItems(
-        rawItems
-            .whereType<Map>()
-            .map((entry) => decodeFeedItem(toJsonMap(entry)))
-            .whereType<FeedItemEntity>()
-            .where((item) => !AnimeContentFilter.hidesFeedItem(item, showAnime: showAnime))
-            .where((item) => !AiContentFilter.hidesFeedItem(item, showAi: showAi))
-            .toList(growable: false),
-        blocked,
-      );
-      if (items.isEmpty) return null;
+      final List<FeedItemEntity> allowed = rawItems
+          .whereType<Map>()
+          .map((entry) => decodeFeedItem(toJsonMap(entry)))
+          .whereType<FeedItemEntity>()
+          .where((item) => !AnimeContentFilter.hidesFeedItem(item, showAnime: showAnime))
+          .where((item) => !AiContentFilter.hidesFeedItem(item, showAi: showAi))
+          .toList(growable: false);
+      final List<FeedItemEntity> items = BlockedCreatorsFilter.filterFeedItems(allowed, blocked);
+      // An unknown block list hides every creator's walls. The rest is not the saved page, so load it again.
+      if (items.isEmpty || (blocked is UnknownBlockedCreators && items.length != allowed.length)) return null;
       return PersonalizedFeedPage(
         items: items,
         hasMore: payload['hasMore'] == true,

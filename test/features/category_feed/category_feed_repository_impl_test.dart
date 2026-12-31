@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
@@ -384,6 +385,103 @@ void main() {
       expect(cache.snapshots['category/wallhaven.search.nature.100.100.portrait'], same(saved));
     });
 
+    test('load-more waits for a background page one, which resets the provider cursor', () async {
+      when(() => prism.fetchByCategory('Nature')).thenAnswer((_) async => Result.success(<PrismWallpaper>[]));
+      await repository.fetchCategoryFeed(category: nature, refresh: true);
+      final String key = cache.snapshots.keys.single;
+      final FeedSnapshot initial = cache.snapshots[key]!;
+      cache.snapshots[key] = FeedSnapshot(
+        payload: initial.payload,
+        cachedAtUtc: DateTime.now().toUtc().subtract(const Duration(hours: 1)),
+        ttlHours: initial.ttlHours,
+      );
+      final pageOne = Completer<Result<List<WallhavenWallpaper>>>();
+      final List<String> order = <String>[];
+      when(
+        () => wallhaven.fetchFeed(categoryName: nature.searchQuery, refresh: true, categories: 100, purity: 100),
+      ).thenAnswer((_) => pageOne.future.whenComplete(() => order.add('page-1')));
+      when(
+        () => wallhaven.fetchFeed(categoryName: nature.searchQuery, refresh: false, categories: 100, purity: 100),
+      ).thenAnswer((_) async {
+        order.add('page-2');
+        return Result.success(<WallhavenWallpaper>[_wall('page-2')]);
+      });
+
+      await repository.fetchCategoryFeed(category: nature, refresh: true, preferCache: true);
+      final more = repository.fetchCategoryFeed(category: nature, refresh: false);
+      await pumpEventQueue();
+      expect(order, isEmpty);
+      pageOne.complete(Result.success(<WallhavenWallpaper>[_wall('a')]));
+      expect((await more).data?.items.single.id, 'page-2');
+      expect(order, <String>['page-1', 'page-2']);
+    });
+
+    test('a refresh that starts while load-more waits for page one cancels the load-more', () async {
+      when(() => prism.fetchByCategory('Nature')).thenAnswer((_) async => Result.success(<PrismWallpaper>[]));
+      await repository.fetchCategoryFeed(category: nature, refresh: true);
+      final String key = cache.snapshots.keys.single;
+      final FeedSnapshot initial = cache.snapshots[key]!;
+      cache.snapshots[key] = FeedSnapshot(
+        payload: initial.payload,
+        cachedAtUtc: DateTime.now().toUtc().subtract(const Duration(hours: 1)),
+        ttlHours: initial.ttlHours,
+      );
+      final background = Completer<Result<List<WallhavenWallpaper>>>();
+      final refreshed = Completer<Result<List<WallhavenWallpaper>>>();
+      final pageOnes = <Completer<Result<List<WallhavenWallpaper>>>>[background, refreshed];
+      when(
+        () => wallhaven.fetchFeed(categoryName: nature.searchQuery, refresh: true, categories: 100, purity: 100),
+      ).thenAnswer((_) => pageOnes.removeAt(0).future);
+
+      await repository.fetchCategoryFeed(category: nature, refresh: true, preferCache: true);
+      final more = repository.fetchCategoryFeed(category: nature, refresh: false);
+      await pumpEventQueue();
+      final refresh = repository.fetchCategoryFeed(category: nature, refresh: true);
+      background.complete(Result.success(<WallhavenWallpaper>[_wall('a')]));
+
+      expect((await more).isFailure, isTrue);
+      verifyNever(
+        () => wallhaven.fetchFeed(categoryName: nature.searchQuery, refresh: false, categories: 100, purity: 100),
+      );
+      refreshed.complete(Result.success(<WallhavenWallpaper>[_wall('b')]));
+      expect((await refresh).data?.items.single.id, 'b');
+    });
+
+    test('the saved age of page one counts toward the snapshot size limit', () async {
+      when(() => prism.fetchByCategory('Nature')).thenAnswer((_) async => Result.success(<PrismWallpaper>[]));
+      int bytes(Object? value) => utf8.encode(jsonEncode(value)).length;
+      int itemBytes(String id) => bytes(encodeFeedItem(WallhavenFeedItem(id: id, wallpaper: _wall(id))));
+      final int envelope = bytes(<String, Object?>{
+        'cachedAtUtc': DateTime.utc(2026, 1, 1, 0, 0, 0, 1, 1).toIso8601String(),
+        'ttlHours': 6,
+        'payload': <String, Object?>{'items': const <Object?>[], 'hasMore': true},
+      });
+      // Page one and page two fill the limit, less than the size of the page one time.
+      final String longId = 'a' * 1000;
+      final int perChar = itemBytes('${longId}a') - itemBytes(longId);
+      final int free = FeedCacheLocalDataSource.maxSnapshotBytes - envelope - 1 - itemBytes('page-2') - 20;
+      final String pageOneId = 'a' * (1000 + (free - itemBytes(longId)) ~/ perChar);
+      when(
+        () => wallhaven.fetchFeed(categoryName: nature.searchQuery, refresh: true, categories: 100, purity: 100),
+      ).thenAnswer((_) async => Result.success(<WallhavenWallpaper>[_wall(pageOneId)]));
+      when(
+        () => wallhaven.fetchFeed(categoryName: nature.searchQuery, refresh: false, categories: 100, purity: 100),
+      ).thenAnswer((_) async => Result.success(<WallhavenWallpaper>[_wall('page-2')]));
+
+      await repository.fetchCategoryFeed(category: nature, refresh: true);
+      await repository.fetchCategoryFeed(category: nature, refresh: false);
+
+      final FeedSnapshot saved = cache.snapshots.values.single;
+      expect(
+        bytes(<String, Object?>{
+          'cachedAtUtc': saved.cachedAtUtc.toIso8601String(),
+          'ttlHours': saved.ttlHours,
+          'payload': saved.payload,
+        }),
+        lessThanOrEqualTo(FeedCacheLocalDataSource.maxSnapshotBytes),
+      );
+    });
+
     test('background revalidation does not discard a saved page from load-more', () async {
       when(() => prism.fetchByCategory('Nature')).thenAnswer((_) async => Result.success(<PrismWallpaper>[]));
       await repository.fetchCategoryFeed(category: nature, refresh: true);
@@ -415,6 +513,7 @@ void main() {
 
       final reopened = await repository.fetchCategoryFeed(category: nature, refresh: true, preferCache: true);
       expect(reopened.data?.items.map((item) => item.id), <String>['a', 'page-2']);
+      expect(reopened.data?.isStale, isTrue, reason: 'page two must not make the old first page look new');
     });
 
     test('a wall that is in both lists shows once, in its Prism place', () async {

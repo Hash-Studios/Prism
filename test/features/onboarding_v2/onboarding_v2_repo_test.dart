@@ -1,17 +1,21 @@
 import 'dart:async';
 
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo_impl.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/entities/onboarding_starter_creator_entity.dart';
+import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../support/fake_firestore_client.dart';
 import '../../support/in_memory_local_store.dart';
+
+class _MockFeedRepository extends Mock implements PersonalizedFeedRepository {}
 
 class _MockRemoteConfig extends Mock implements FirebaseRemoteConfig {}
 
@@ -108,6 +112,10 @@ void main() {
 
   test('starter pack follows creators through the UID callable', () async {
     final followed = <String>[];
+    final feed = _MockFeedRepository();
+    when(() => feed.invalidateFollowingCache(userId: any(named: 'userId'))).thenAnswer((_) async {});
+    getIt.registerSingleton<PersonalizedFeedRepository>(feed);
+    addTearDown(() => getIt.unregister<PersonalizedFeedRepository>());
     repository = OnboardingV2RepositoryImpl(
       firestore,
       settings,
@@ -134,6 +142,7 @@ void main() {
     );
     expect(result.isSuccess, isTrue);
     expect(followed, <String>['creator-1']);
+    verify(() => feed.invalidateFollowingCache(userId: 'owner')).called(1);
     expect(firestore.writes, isEmpty);
   });
 

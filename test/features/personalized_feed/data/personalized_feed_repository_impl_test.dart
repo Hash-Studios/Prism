@@ -52,6 +52,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/fake_app_analytics.dart';
 import '../../../support/fake_feed_cache_local_data_source.dart';
+import '../../../support/fake_user_block_repository.dart';
 import '../../../support/in_memory_local_store.dart';
 
 class _FakeFirebaseRemoteConfigPlatform extends FirebaseRemoteConfigPlatform {
@@ -3493,6 +3494,49 @@ void main() {
           expect((await repository.readCachedPopular())!.isStale, isTrue);
         });
       }
+
+      test('a saved Popular page that an unknown block list thins out is not used', () async {
+        final Object? prismWall = encodeFeedItem(
+          PrismFeedItem(
+            id: 'P1',
+            wallpaper: PrismWallpaper(
+              core: const WallpaperCore(
+                id: 'P1',
+                source: WallpaperSource.prism,
+                fullUrl: '',
+                thumbnailUrl: 'https://example.com/P1.jpg',
+                authorUid: 'p1-uid',
+              ),
+            ),
+          ),
+        );
+        final Object? externalWall = encodeFeedItem(
+          FeedItemEntity.wallhaven(
+            id: 'W1',
+            wallpaper: const WallhavenWallpaper(
+              core: WallpaperCore(
+                id: 'W1',
+                source: WallpaperSource.wallhaven,
+                fullUrl: '',
+                thumbnailUrl: 'https://example.com/W1.jpg',
+              ),
+            ),
+          ),
+        );
+        await cache.write(
+          source: 'popular',
+          scope: 'global',
+          ttlHours: 6,
+          payload: <String, Object?>{
+            'hasMore': false,
+            'items': <Object?>[prismWall, externalWall],
+          },
+        );
+
+        expect(await ids(repository.readCachedPopular()), <String>['P1', 'W1']);
+        final unknown = build(blocks: FakeUserBlockRepository.pending()..timeOutInitialLoad());
+        expect(await unknown.readCachedPopular(), isNull);
+      });
 
       for (final bool following in <bool>[true, false]) {
         test(

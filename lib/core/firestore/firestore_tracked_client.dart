@@ -911,6 +911,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     final _InflightQuery? inflight = _canUseCache(spec) ? _inflightQueries[key] : null;
     late final _InflightQuery token;
     if (inflight == null) {
+      // A displaced read leaves the map, so a write can no longer reach it. It must not fill the cache.
+      _inflightQueries[key]?.invalidated = true;
       token = _InflightQuery(spec, _executeNetworkQuery(spec, isValid: () => !token.invalidated));
       _inflightQueries[key] = token;
     } else {
@@ -1005,6 +1007,7 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     if (inflight != null) {
       return (await inflight.future).count;
     }
+    _inflightCounts[key]?.invalidated = true;
     late final _InflightCount token;
     token = _InflightCount(spec, _executeCountQuery(spec, isValid: () => !token.invalidated));
     _inflightCounts[key] = token;

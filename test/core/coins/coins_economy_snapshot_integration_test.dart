@@ -6,6 +6,7 @@ import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/economy_snapshot_store.dart';
+import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
@@ -637,6 +638,87 @@ void main() {
 
     expect(service.streakNotifier.value.claimedToday, isTrue);
     expect(service.streakNotifier.value.count, 3);
+
+    await service.bootstrapForCurrentUser();
+    expect(service.balanceNotifier.value, 108);
+  });
+
+  test('bootstrap recovers a pass whose purchase replies were all lost', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3};
+    await service.bootstrapForCurrentUser();
+    backend.onCall = (_, _) {
+      firestore.docs['$userPath/private/economy'] = <String, Object?>{
+        'rev': 4,
+        'passes': <String, Object?>{'autoRotatePassUntil': DateTime.utc(2099).millisecondsSinceEpoch},
+      };
+      return Future<Object?>.error(FirebaseFunctionsException(code: 'unavailable', message: 'reply lost'));
+    };
+
+    expect((await service.spend(CoinSpendAction.autoRotatePass7d)).success, isFalse);
+    await service.bootstrapForCurrentUser();
+
+    expect(service.autoRotateUnlocked, isTrue);
+  });
+
+  for (final (String name, Future<Object?> Function() buy) in <(String, Future<Object?> Function())>[
+    ('streak freeze', service.buyStreakFreeze),
+    ('collection preview', () => service.unlockPremiumPreview24hForCollection(collectionKey: 'Collection')),
+  ]) {
+    test('bootstrap reads the balance after the reply of a $name purchase is lost', () async {
+      final String userPath = 'usersv2/${backend.userId}';
+      final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+        ..docs[userPath] = <String, Object?>{'coins': 100}
+        ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3};
+      await service.bootstrapForCurrentUser();
+      backend.onCall = (_, _) {
+        firestore.docs[userPath] = <String, Object?>{'coins': 60};
+        return Future<Object?>.error(FirebaseFunctionsException(code: 'unavailable', message: 'reply lost'));
+      };
+
+      await buy();
+      await service.bootstrapForCurrentUser();
+
+      expect(service.balanceNotifier.value, 60);
+    });
+  }
+
+  test('a purchase that lands after an account switch shows when the buyer comes back', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3};
+    await service.bootstrapForCurrentUser();
+    final Completer<Object?> reply = Completer<Object?>();
+    final Completer<void> called = Completer<void>();
+    backend.onCall = (_, _) {
+      called.complete();
+      return reply.future;
+    };
+    final buyer = app_state.prismUser;
+
+    final purchase = service.purchaseShopItem('frame-cosmos');
+    await called.future;
+    app_state.prismUser = createGuestPrismUser()
+      ..id = 'other-user'
+      ..loggedIn = true;
+    service.resetSession();
+    firestore.docs['$userPath/private/economy'] = <String, Object?>{
+      'rev': 4,
+      'inventory': <String, Object?>{
+        'owned': <String>['frame-cosmos'],
+      },
+    };
+    reply.complete(<String, Object?>{'success': true, 'changed': true, 'currentBalance': 90, 'delta': -10});
+    expect((await purchase).outcome.name, 'failed');
+
+    app_state.prismUser = buyer;
+    service.resetSession();
+    await service.bootstrapForCurrentUser();
+
+    expect(service.inventoryNotifier.value.owned, contains('frame-cosmos'));
   });
 
   test('bootstrap never rolls back an acknowledged premium pass to the saved copy', () async {

@@ -1380,6 +1380,72 @@ void main() {
       expect(calls, 2);
     });
 
+    test('a read that networkOnly displaced cannot fill the cache after a write', () async {
+      final Completer<QuerySnapshot<Map<String, dynamic>>> first = Completer<QuerySnapshot<Map<String, dynamic>>>();
+      final emptySnap = _MockQuerySnapshot();
+      when(() => emptySnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      final oldDoc = _MockQueryDoc();
+      when(() => oldDoc.id).thenReturn('old');
+      when(() => oldDoc.exists).thenReturn(true);
+      when(() => oldDoc.data()).thenReturn(<String, dynamic>{});
+      final oldSnap = _MockQuerySnapshot();
+      when(() => oldSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[oldDoc]);
+      var calls = 0;
+      when(
+        () => collection.get(),
+      ).thenAnswer((_) => ++calls == 1 ? first.future : Future<QuerySnapshot<Map<String, dynamic>>>.value(emptySnap));
+      final docRef = _MockDoc();
+      when(() => collection.doc('old')).thenReturn(docRef);
+      when(() => docRef.delete()).thenAnswer((_) async {});
+      const memory = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'mem',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+        dedupeWindowMs: 30000,
+      );
+
+      final Future<List<String>> displaced = client.query<String>(memory, (_, id) => id);
+      await pumpEventQueue();
+      await client.query<String>(const FirestoreQuerySpec(collection: 'walls', sourceTag: 'net'), (_, id) => id);
+      await client.deleteDoc('walls', 'old', sourceTag: 'write');
+      first.complete(oldSnap);
+      expect(await displaced, <String>['old']);
+
+      expect(await client.query<String>(memory, (_, id) => id), isEmpty);
+    });
+
+    test('a count that networkOnly displaced cannot fill the cache after a write', () async {
+      final aggQuery = _MockAggregateQuery();
+      final oldCount = _MockAggregateQuerySnapshot();
+      final newCount = _MockAggregateQuerySnapshot();
+      when(() => oldCount.count).thenReturn(1);
+      when(() => newCount.count).thenReturn(0);
+      final Completer<AggregateQuerySnapshot> first = Completer<AggregateQuerySnapshot>();
+      var calls = 0;
+      when(() => collection.count()).thenReturn(aggQuery);
+      when(
+        () => aggQuery.get(),
+      ).thenAnswer((_) => ++calls == 1 ? first.future : Future<AggregateQuerySnapshot>.value(newCount));
+      final docRef = _MockDoc();
+      when(() => collection.doc('old')).thenReturn(docRef);
+      when(() => docRef.delete()).thenAnswer((_) async {});
+      const memory = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'mem',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+        dedupeWindowMs: 30000,
+      );
+
+      final Future<int> displaced = client.count(memory);
+      await pumpEventQueue();
+      await client.count(const FirestoreQuerySpec(collection: 'walls', sourceTag: 'net'));
+      await client.deleteDoc('walls', 'old', sourceTag: 'write');
+      first.complete(oldCount);
+      expect(await displaced, 1);
+
+      expect(await client.count(memory), 0);
+    });
+
     test('networkOnly never joins an in-flight memoryFirst read', () async {
       final Completer<QuerySnapshot<Map<String, dynamic>>> first = Completer<QuerySnapshot<Map<String, dynamic>>>();
       final emptySnap = _MockQuerySnapshot();
