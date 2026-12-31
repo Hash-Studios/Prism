@@ -95,6 +95,7 @@ class _FakeProfileRepository implements PublicProfileRepository {
     required String profileUid,
     required UserRelationKind kind,
     RelationCursor? cursor,
+    bool refresh = false,
   }) async => Result.success(const RelationPage(users: <UserSummaryEntity>[], next: null));
 
   @override

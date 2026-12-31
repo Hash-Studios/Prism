@@ -1,9 +1,24 @@
 import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/firestore/firestore_query_specs.dart';
 
 import '../../../support/fake_firestore_client.dart';
 
-class TransactionFirestoreClient extends FakeFirestoreClient {
+class TransactionFirestoreClient extends FakeFirestoreClient implements FirestoreUnaryServerReader {
   TransactionFirestoreClient({super.docs});
+
+  @override
+  Future<T?> getByIdUnaryServer<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic> data, String docId) map, {
+    required String sourceTag,
+  }) => getById<T>(collection, id, map, sourceTag: sourceTag);
+
+  @override
+  Future<List<T>> queryUnaryServer<T>(
+    FirestoreQuerySpec spec,
+    T Function(Map<String, dynamic> data, String docId) map,
+  ) => throw UnimplementedError();
 
   @override
   Future<T> runTransaction<T>(
