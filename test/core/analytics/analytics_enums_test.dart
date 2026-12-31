@@ -170,7 +170,7 @@ void main() {
       'DismissModeValue': <String>['swipe'],
       'NotificationTypeValue': <String>['route', 'external_url', 'unknown'],
       'AuthMethodValue': <String>['google', 'apple'],
-      'NavTabValue': <String>['home', 'search', 'streak', 'collection'],
+      'NavTabValue': <String>['home', 'search', 'streak', 'collection', 'setups'],
       'NotificationPreferenceValue': <String>[
         'followers',
         'posts',

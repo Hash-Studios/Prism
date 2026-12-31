@@ -339,6 +339,7 @@ class _DeniedDocFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => throw FirestoreError(code: 'permission-denied', message: 'denied');
 }
 

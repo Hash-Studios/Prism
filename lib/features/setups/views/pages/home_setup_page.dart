@@ -159,12 +159,9 @@ class _SetupViewState extends State<_SetupView> {
 
   void _show({required bool lock}) {
     setState(() => _showsLock = lock);
-    final int page = lock ? 1 : 0;
-    if (context.reduceMotion) {
-      _pages.jumpToPage(page);
-    } else {
-      unawaited(_pages.animateToPage(page, duration: PrismDurations.base, curve: PrismCurves.move));
-    }
+    unawaited(
+      _pages.animateOrJumpToPage(lock ? 1 : 0, duration: context.motion(PrismDurations.base), curve: PrismCurves.move),
+    );
   }
 
   void _openFull(SetupScreen screen) {
