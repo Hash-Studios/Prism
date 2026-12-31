@@ -128,6 +128,8 @@ class AiWallpaperTabPage extends StatefulWidget {
   State<AiWallpaperTabPage> createState() => _AiWallpaperTabPageState();
 }
 
+enum _DraftField { style, quality, duo, folded, revealed }
+
 class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   late final AiGenerationRepositoryImpl _repository = widget.repository ?? getIt<AiGenerationRepositoryImpl>();
   final Random _random = Random();
@@ -166,7 +168,9 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   StreamSubscription<bool>? _connectivitySubscription;
   bool _ownerSyncScheduled = false;
   Timer? _draftSaveTimer;
-  bool _draftEditedWhileLoading = false;
+
+  /// The form fields the user changed while the saved draft was loading. The draft does not touch them.
+  final Set<_DraftField> _draftFieldsEdited = <_DraftField>{};
   bool _reconcilingOfflineWork = false;
   String? _submittingQueuedId;
 
@@ -241,8 +245,8 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       ),
     );
     _promptController.addListener(_onPromptChanged);
-    _foldedController.addListener(_onComposeDraftChanged);
-    _revealedController.addListener(_onComposeDraftChanged);
+    _foldedController.addListener(_onFoldedChanged);
+    _revealedController.addListener(_onRevealedChanged);
     if (getIt.isRegistered<SessionRepository>()) {
       _sessionSubscription = getIt<SessionRepository>().watchCurrentUser().listen((_) => _syncOwnerAndReload());
     }
@@ -377,18 +381,13 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     } else {
       _remixLink = null;
     }
-    _draftEditedWhileLoading = false;
+    _draftFieldsEdited.clear();
     unawaited(_hydratePrompt(owner));
   }
 
   Future<void> _hydratePrompt(String owner) async {
-    // The form as it was before the saved draft loaded. A field that differs later was changed by the user.
-    final AiStylePreset style = _selectedStyle;
-    final AiQualityTier tier = _selectedQualityTier;
-    final bool duo = _duoReveal;
-    final String folded = _foldedController.text;
-    final String revealed = _revealedController.text;
     final AiRemixSeed? remix = _remixLink;
+    bool untouched(_DraftField field) => !_draftFieldsEdited.contains(field);
     try {
       final String? prompt = await _repository.loadPrompt(userId: owner);
       final AiComposeDraft? draft = await _safeLoadComposeDraft(owner);
@@ -402,11 +401,11 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         _settingPromptProgrammatically = true;
         try {
           setState(() {
-            if (_selectedStyle == style) _selectedStyle = draft.stylePreset;
-            if (_selectedQualityTier == tier) _selectedQualityTier = draft.qualityTier;
-            if (_duoReveal == duo) _duoReveal = draft.duoReveal;
-            if (_foldedController.text == folded) _foldedController.text = draft.foldedPrompt;
-            if (_revealedController.text == revealed) _revealedController.text = draft.revealedPrompt;
+            if (untouched(_DraftField.style)) _selectedStyle = draft.stylePreset;
+            if (untouched(_DraftField.quality)) _selectedQualityTier = draft.qualityTier;
+            if (untouched(_DraftField.duo)) _duoReveal = draft.duoReveal;
+            if (untouched(_DraftField.folded)) _foldedController.text = draft.foldedPrompt;
+            if (untouched(_DraftField.revealed)) _revealedController.text = draft.revealedPrompt;
             if (draft.remixSeed != null && identical(_remixLink, remix)) {
               _remixLink = draft.remixSeed;
             }
@@ -418,14 +417,14 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       _promptLoadingOwner = '';
       _promptHydrated = true;
       if (_promptHasUserIntent) _schedulePromptSave(owner);
-      if (_draftEditedWhileLoading) _scheduleDraftSave(owner);
+      if (_draftFieldsEdited.isNotEmpty) _scheduleDraftSave(owner);
     } catch (error, stackTrace) {
       logger.w('Could not restore AI prompt', tag: 'ai_wallpaper', error: error, stackTrace: stackTrace);
       if (mounted && owner == _localOwnerId && owner == _promptOwner) {
         _promptLoadingOwner = '';
         _promptHydrated = true;
         if (_promptHasUserIntent) _schedulePromptSave(owner);
-        if (_draftEditedWhileLoading) _scheduleDraftSave(owner);
+        if (_draftFieldsEdited.isNotEmpty) _scheduleDraftSave(owner);
       }
     }
   }
@@ -440,10 +439,15 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     _schedulePromptSave(_promptOwner);
   }
 
-  void _onComposeDraftChanged() {
+  // The Duo fields are empty when loading starts. A focus change also calls these, and it is not an edit.
+  void _onFoldedChanged() => _onComposeDraftChanged(_foldedController.text.isEmpty ? null : _DraftField.folded);
+
+  void _onRevealedChanged() => _onComposeDraftChanged(_revealedController.text.isEmpty ? null : _DraftField.revealed);
+
+  void _onComposeDraftChanged([_DraftField? field]) {
     if (_settingPromptProgrammatically) return;
     if (!_promptHydrated || _promptOwner != _localOwnerId) {
-      _draftEditedWhileLoading = true;
+      if (field != null) _draftFieldsEdited.add(field);
       return;
     }
     _scheduleDraftSave(_promptOwner);
@@ -609,7 +613,12 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         'refund_evidence_unavailable',
       };
       if (CoinsService.aiRefundOutcome(refund) == 'pending' || askAgain.contains(refund.reason)) continue;
-      await _removeQueued(item);
+      if (refund.reason != 'refund_denied_generation_succeeded') {
+        final String chargeTxId = CoinsService.spendTransactionId(userId: ownerId, requestId: item.id);
+        await _safeClearPendingJob(ownerId, chargeTxId);
+      }
+      // A finished wallpaper is paid for. Its pending job stays, and recovery brings it in.
+      if (await _removeQueued(item)) _cancelledQueuedIds.remove(item.id);
     }
   }
 
@@ -683,23 +692,30 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       await _safeRetryPendingHistorySync(ownerId);
       if (!mounted || !ownsSession()) return;
 
+      // Before recovery, which can send a request again.
+      await _settleCancelledRequests(ownerId, ownsSession: ownsSession);
+      if (!mounted || !ownsSession()) return;
+
       final List<PendingAiJob> pendingJobs = await _safeLoadPendingJobs(ownerId);
       for (final PendingAiJob job in pendingJobs) {
         if (_activeChargeIds.contains(job.chargeTxId)) continue;
         // Recovering an earlier job takes a while, and this one can finish on its own in that time.
         final List<PendingAiJob> stillPending = await _safeLoadPendingJobs(ownerId);
+        final List<QueuedAiGeneration> queueNow = await _safeLoadQueuedGenerations(ownerId);
         if (!mounted || !ownsSession()) return;
+        // The app can close after a queued request became a pending job and before it left the queue.
+        final QueuedAiGeneration? stillQueued = queueNow.where((item) => item.id == job.operationId).firstOrNull;
+        bool isCancelled() => (stillQueued?.cancelled ?? false) || _cancelledQueuedIds.contains(job.operationId);
+        if (isCancelled()) continue;
         if (_activeChargeIds.contains(job.chargeTxId) ||
             !stillPending.any((PendingAiJob item) => item.chargeTxId == job.chargeTxId)) {
           continue;
         }
         final AiChargeRecoveryResult? recovery = await _safeRecoverPendingJob(
           job,
-          shouldContinue: () => mounted && ownsSession(),
+          shouldContinue: () => mounted && ownsSession() && !isCancelled(),
         );
         if (recovery == null || !mounted || !ownsSession()) continue;
-        // The app can close after a queued request became a pending job and before it left the queue.
-        final QueuedAiGeneration? stillQueued = stored.where((item) => item.id == job.operationId).firstOrNull;
         switch (recovery) {
           case AiChargeRecovered(:final AiGenerationRecord record):
             if (stillQueued != null) await _removeQueued(stillQueued);
@@ -889,6 +905,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   void _selectStyle(AiStylePreset style, AiStylePickSource source) {
     analytics.track(AiStylePickedEvent(style: style.apiValue, source: source));
     setState(() => _selectedStyle = style);
+    if (!_promptHydrated) _draftFieldsEdited.add(_DraftField.style);
     final String typed = _promptController.text.trim();
     if (typed.isEmpty || typed == _seededPrompt.trim()) {
       _shufflePrompt();
@@ -1337,9 +1354,13 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       return false;
     }
 
-    if (queued != null && !queued.chargeStarted && !await _safeEnqueueGeneration(queued.withChargeStarted())) {
-      if (mounted) setState(() => _loadingGeneration = false);
-      return false;
+    if (queued != null && !queued.chargeStarted) {
+      final bool marked = await _safeEnqueueGeneration(queued.withChargeStarted());
+      // Another account can sign in during the write, and it must not pay for this request.
+      if (!marked || !mounted || !ownsSession()) {
+        if (mounted) setState(() => _loadingGeneration = false);
+        return false;
+      }
     }
     final reservation = await CoinsService.instance.reserveForAiGeneration(
       qualityTier: qualityTier,
@@ -1736,9 +1757,16 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         ),
       );
       final bool refunded = refundOutcome == 'refunded' || refundOutcome == 'already_refunded';
+      final bool chargeRefused = error is AiGenerationApiException && error.code == 'charge_invalid';
       // The server takes a charge for 15 minutes only, so a repeat of an older one fails without a try. Its coins are
-      // back, and the request gets one more try on a new charge. When it cannot be stored, the failure shows.
-      if (queued != null && queued.chargeStarted && refunded && ownsSession() && await _requeueWithNewCharge(queued)) {
+      // back, and the request gets one more try on a new charge. When it cannot be stored, the failure shows. Any other
+      // failure was a real try, and a new charge would go into the same failure.
+      if (queued != null &&
+          queued.chargeStarted &&
+          chargeRefused &&
+          refunded &&
+          ownsSession() &&
+          await _requeueWithNewCharge(queued)) {
         generationFailed = false;
         return true;
       }
@@ -2319,7 +2347,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
                               analytics.track(AiStudioActionEvent(action: 'duo_toggled', detail: value ? 'on' : 'off')),
                             );
                             setState(() => _duoReveal = value);
-                            _onComposeDraftChanged();
+                            _onComposeDraftChanged(_DraftField.duo);
                           },
                   ),
                   if (_queuedGenerations.isNotEmpty)
@@ -2417,7 +2445,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
                 onSelected: (AiQualityTier tier) {
                   unawaited(analytics.track(AiStudioActionEvent(action: 'quality_changed', detail: tier.apiValue)));
                   setState(() => _selectedQualityTier = tier);
-                  _onComposeDraftChanged();
+                  _onComposeDraftChanged(_DraftField.quality);
                 },
               ),
             ),

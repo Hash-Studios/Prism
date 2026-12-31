@@ -425,6 +425,8 @@ class AiGenerationRepositoryImpl {
       if (shouldContinue != null && !shouldContinue()) return lastResult;
       AiChargeRecoveryResult result = await checkChargeStatus(job);
       if (result is AiChargeLegacyUnsupported) {
+        // The replay sends the generation, and the user can cancel it while the status request runs.
+        if (shouldContinue != null && !shouldContinue()) return lastResult;
         result = await _replayLegacyPendingJob(job);
       }
       lastResult = result;

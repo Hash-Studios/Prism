@@ -190,6 +190,20 @@ class _HeldLiveActivityApi extends PrismLiveActivityHostApi {
   }
 }
 
+class _HeldMarkerStore extends _MemoryDurableStore {
+  final Completer<void> release = Completer<void>();
+  bool started = false;
+
+  @override
+  Future<void> write(String key, Map<String, Object?> value) async {
+    if (value['chargeStarted'] == true) {
+      started = true;
+      await release.future;
+    }
+    await super.write(key, value);
+  }
+}
+
 class _SlowDraftStore extends _MemoryDurableStore {
   final Completer<void> release = Completer<void>();
 
@@ -1753,6 +1767,140 @@ void main() {
       expect(await repo.loadPendingJobs(userId: 'user-1'), isEmpty);
       expect(posts, isEmpty);
       expect(refunds, isEmpty, reason: 'the next try uses this charge');
+    });
+
+    testWidgets('a cancelled request with a saved recovery record is refunded and never sent', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final List<String> posts = <String>[];
+      // Its charge status answers 404, as the old worker does, so a recovery would send the generation.
+      final AiGenerationRepositoryImpl repo = echoRepo(_MemoryDurableStore(), posts);
+      await repo.enqueueGeneration(queuedItem('queued-aaa').withChargeStarted().asCancelled());
+      await repo.savePendingJob(
+        const PendingAiJob(
+          userId: 'user-1',
+          chargeTxId: 'spend_user-1_queued-aaa',
+          prompt: 'Prompt of queued-aaa',
+          stylePreset: AiStylePreset.nature,
+          qualityTier: AiQualityTier.fast,
+          targetSize: '1080x1920',
+          chargeMode: AiChargeMode.coinSpend,
+          coinsSpent: 10,
+          createdAtMs: 1,
+          operationId: 'queued-aaa',
+        ),
+      );
+      final List<Object?> refunds = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: lossySpend(answers: () => true, spends: <Object?>[], refunds: refunds),
+      );
+
+      await reconnect(tester, connectivity);
+
+      expect(posts, isEmpty);
+      expect(refunds, <Object?>['spend_user-1_queued-aaa']);
+      expect(await repo.loadPendingJobs(userId: 'user-1'), isEmpty);
+      expect(await repo.loadQueuedGenerations(userId: 'user-1'), isEmpty);
+    });
+
+    testWidgets('an account that signs in while a charge is prepared does not pay for it', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final _HeldMarkerStore store = _HeldMarkerStore();
+      final AiGenerationRepositoryImpl repo = echoRepo(store, <String>[]);
+      await repo.enqueueGeneration(queuedItem('queued-aaa'));
+      final List<Object?> spends = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: lossySpend(answers: () => true, spends: spends, refunds: <Object?>[]),
+      );
+      connectivity.setOnline(true);
+      for (int i = 0; i < 10 && !store.started; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(store.started, isTrue);
+
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'user-2'
+        ..coins = 100
+        ..loggedIn = true;
+      store.release.complete();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(spends, isEmpty);
+      expect((await repo.loadQueuedGenerations(userId: 'user-1')).single.id, 'queued-aaa');
+    });
+
+    testWidgets('a restored request that fails at the provider is not charged again at once', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient(
+          (_) async => http.Response(jsonEncode(<String, Object?>{'error': 'provider_error', 'message': 'down'}), 502),
+        ),
+        auth: _FakeAuth(),
+        localStore: _MemoryDurableStore(),
+        providerRetryDelays: const <Duration>[],
+        chargePollDelays: const <Duration>[],
+      );
+      await repo.enqueueGeneration(queuedItem('queued-aaa').withChargeStarted());
+      final List<Object?> spends = <Object?>[];
+      final List<Object?> refunds = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: lossySpend(answers: () => true, spends: spends, refunds: refunds),
+      );
+
+      await reconnect(tester, connectivity);
+
+      expect(spends, <Object?>['queued-aaa']);
+      expect(refunds, <Object?>['spend_user-1_queued-aaa']);
+    });
+
+    testWidgets('Duo turned on and off while the saved draft loads stays off', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: true);
+      addTearDown(connectivity.dispose);
+      final _SlowDraftStore store = _SlowDraftStore();
+      final AiGenerationRepositoryImpl repo = echoRepo(store, <String>[]);
+      await repo.saveComposeDraft(
+        userId: 'user-1',
+        draft: const AiComposeDraft(
+          prompt: 'Saved prompt',
+          stylePreset: AiStylePreset.ukiyoE,
+          qualityTier: AiQualityTier.balanced,
+          duoReveal: true,
+        ),
+      );
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: (String name, dynamic parameters) async => charged(parameters),
+      );
+      final Finder duo = find.byType(Switch);
+      for (int tap = 0; tap < 2; tap++) {
+        await tester.ensureVisible(duo.first);
+        await tester.tap(duo.first);
+        await tester.pumpAndSettle();
+      }
+
+      store.release.complete();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      final AiComposeDraft? draft = await repo.loadComposeDraft(userId: 'user-1');
+      expect(draft?.duoReveal, isFalse);
+      expect(draft?.qualityTier, AiQualityTier.balanced, reason: 'an untouched field is restored');
     });
 
     testWidgets('a quality picked while the saved draft loads is kept', (tester) async {
