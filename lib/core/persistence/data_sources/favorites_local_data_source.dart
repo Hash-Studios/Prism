@@ -4,9 +4,14 @@ import 'package:Prism/core/firestore/dtos/wall_doc_dto.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/local_store.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/utils/json_utils.dart';
+import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
+import 'package:Prism/features/category_feed/data/feed_item_cache_codec.dart';
+import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/logger/logger.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
@@ -34,9 +39,23 @@ class FavoritesLocalDataSource {
   /// Record key to the ID of its last confirmed operation. The record is gone by then, and a caller that still waits to
   /// send the same operation must not take it for a replaced one.
   final Map<String, String> _confirmedOperationIds = <String, String>{};
+  final Map<String, Map<String, DateTime>> _hydratedAtByScope = <String, Map<String, DateTime>>{};
+  // A membership or wallpaper replacement invalidates pending lookups for that row, not for the whole snapshot.
+  final Map<String, Map<String, Object>> _wallVersionsByScope = <String, Map<String, Object>>{};
+  final Expando<Map<String, Object>> _mergedWallVersions = Expando<Map<String, Object>>();
+  // Lookups of one row can finish out of order. The one that started from the latest merge wins.
+  final Expando<int> _mergeOrder = Expando<int>();
+  final Map<String, Map<String, int>> _hydratedOrderByScope = <String, Map<String, int>>{};
+  int _mergeSequence = 0;
+
+  @visibleForTesting
+  int get hydratedOrderCount => _hydratedOrderByScope.values.fold(0, (int count, orders) => count + orders.length);
+
+  static const DeepCollectionEquality _payloadEquality = DeepCollectionEquality();
   static int _snapshotGeneration = 0;
   static int _operationSequence = 0;
   static const int _snapshotChunkBytes = 512 * 1024;
+  static const Duration canonicalHydrationTtl = Duration(hours: 24);
 
   static const String defaultUserScope = '__global';
 
@@ -114,7 +133,33 @@ class FavoritesLocalDataSource {
     return _serialize(scope, () => _readWallSnapshot(scope));
   }
 
-  Future<List<FavouriteWallEntity>> _readWallSnapshot(String scope) async {
+  static bool _hasCanonicalPrismFields(PrismFavouriteWall wall) {
+    final PrismWallpaper w = wall.wallpaper;
+    final String? docId = w.firestoreDocumentId;
+    return w.review == true && w.thumbnailUrl.isNotEmpty && docId != null && docId.isNotEmpty && docId != wall.id;
+  }
+
+  FavouriteWallEntity _decodeSnapshotWall(String scope, Map<String, dynamic> data) {
+    final dto = FavouriteWallDocDto.fromJson(data);
+    final FavouriteWallEntity mapped = mapFavouriteWallDoc(dto, dto.id);
+    if (mapped is! PrismFavouriteWall) return mapped;
+    final DateTime? hydratedAt = DateTime.tryParse(data['hydratedAtUtc']?.toString() ?? '')?.toUtc();
+    if (hydratedAt == null || DateTime.now().toUtc().difference(hydratedAt) > canonicalHydrationTtl) return mapped;
+    final FeedItemEntity? saved = decodeFeedItem(toJsonMap(data['canonical']));
+    if (saved is! PrismFeedItem || saved.wallpaper.id != mapped.id) return mapped;
+    final hydrated = PrismFavouriteWall(
+      id: mapped.id,
+      favouritedAt: mapped.favouritedAt,
+      pinnedAt: mapped.pinnedAt,
+      syncStatus: mapped.syncStatus,
+      wallpaper: saved.wallpaper,
+    );
+    if (!_hasCanonicalPrismFields(hydrated)) return mapped;
+    (_hydratedAtByScope[scope] ??= <String, DateTime>{})[mapped.key] = hydratedAt;
+    return hydrated;
+  }
+
+  Future<List<FavouriteWallEntity>> _readRawWallSnapshot(String scope) async {
     final record = await _durable.read('$scope::snapshot');
     if (record == null) return <FavouriteWallEntity>[];
     final walls = <FavouriteWallEntity>[];
@@ -135,9 +180,14 @@ class FavoritesLocalDataSource {
     }
     for (final raw in rawWalls) {
       final data = Map<String, dynamic>.from(raw! as Map);
-      final dto = FavouriteWallDocDto.fromJson(data);
-      walls.add(mapFavouriteWallDoc(dto, dto.id));
+      walls.add(_decodeSnapshotWall(scope, data));
     }
+    return walls;
+  }
+
+  Future<List<FavouriteWallEntity>> _readWallSnapshot(String scope) async {
+    final List<FavouriteWallEntity> walls = await _readRawWallSnapshot(scope);
+    if (walls.isEmpty) return <FavouriteWallEntity>[];
     final operations = await _takeFavouriteOperations(scope);
     final withStatus = walls.map((wall) {
       final Map<String, Object?>? operation = _matchingOperation(operations[wall.key] ?? operations[wall.id], wall);
@@ -169,15 +219,32 @@ class FavoritesLocalDataSource {
     final scope = _scope(userId);
     return _serialize(scope, () async {
       final current = await _readWallSnapshot(scope);
-      await _writeWallSnapshot(scope, update(current));
+      await _writeWallSnapshot(scope, update(current), previousWalls: current);
     });
   }
 
   Future<List<FavouriteWallEntity>> mergeServerWallSnapshot(String userId, Iterable<FavouriteWallEntity> serverWalls) {
     final String scope = _scope(userId);
     return _serialize(scope, () async {
+      final List<FavouriteWallEntity> previousLocal = await _readRawWallSnapshot(scope);
+      final Map<String, PrismFavouriteWall> hydratedLocalByKey = <String, PrismFavouriteWall>{
+        for (final FavouriteWallEntity wall in previousLocal)
+          if (wall is PrismFavouriteWall && _hasCanonicalPrismFields(wall)) wall.key: wall,
+      };
+      FavouriteWallEntity preserveCanonical(FavouriteWallEntity wall) {
+        final PrismFavouriteWall? preserved = hydratedLocalByKey[wall.key];
+        if (wall is! PrismFavouriteWall || _hasCanonicalPrismFields(wall) || preserved == null) return wall;
+        return PrismFavouriteWall(
+          id: wall.id,
+          wallpaper: preserved.wallpaper,
+          favouritedAt: wall.favouritedAt,
+          pinnedAt: wall.pinnedAt,
+          syncStatus: wall.syncStatus,
+        );
+      }
+
       final Map<String, FavouriteWallEntity> desired = <String, FavouriteWallEntity>{
-        for (final wall in serverWalls) wall.key: wall,
+        for (final FavouriteWallEntity wall in serverWalls) wall.key: preserveCanonical(wall),
       };
       final operations = await _takeFavouriteOperations(scope);
       for (final entry in operations.entries) {
@@ -186,7 +253,7 @@ class FavoritesLocalDataSource {
         if (status != 'pending' && status != 'rejected') continue;
         final Object? payload = operation['wall'];
         final FavouriteWallEntity? opWall = payload is Map && payload.isNotEmpty
-            ? mapFavouriteWallDoc(FavouriteWallDocDto.fromJson(Map<String, dynamic>.from(payload)), entry.key)
+            ? mapFavouriteWallDoc(FavouriteWallDocDto.fromJson(Map<String, Object?>.from(payload)), entry.key)
             : null;
         // Operations queued by an older build use the raw wall ID; the wall payload gives the key.
         final String key = opWall?.key ?? entry.key;
@@ -198,26 +265,91 @@ class FavoritesLocalDataSource {
             desired[key] = wall.withSyncStatus(FavouriteSyncStatus.rejected);
           }
         } else if (opWall != null) {
-          final wall = opWall;
-          desired[key] = wall.withSyncStatus(
-            status == 'pending' ? FavouriteSyncStatus.pending : FavouriteSyncStatus.rejected,
-          );
+          desired[key] = preserveCanonical(
+            opWall,
+          ).withSyncStatus(status == 'pending' ? FavouriteSyncStatus.pending : FavouriteSyncStatus.rejected);
         }
       }
       final List<FavouriteWallEntity> merged = desired.values.toList()..sort(compareByCreatedAtDesc);
       await _saveWallSet(scope, merged.map((wall) => wall.key).toSet());
-      await _writeWallSnapshot(scope, merged);
+      await _writeWallSnapshot(scope, merged, previousWalls: previousLocal);
+      _mergedWallVersions[merged] = Map<String, Object>.of(_wallVersionsByScope[scope]!);
+      _mergeOrder[merged] = ++_mergeSequence;
       return merged;
     });
   }
 
-  Future<void> _writeWallSnapshot(String scope, Iterable<FavouriteWallEntity> walls) async {
-    final docs = <Map<String, Object?>>[];
-    final Set<String> seen = <String>{};
-    for (final wall in walls) {
-      if (wall.id.isEmpty || !seen.add(wall.key)) continue;
-      docs.add(_jsonFavouriteDoc(wall));
+  /// Persists canonical Prism fields hydrated during this session into the local snapshot so future cold starts only
+  /// hydrate new or expired deltas within [canonicalHydrationTtl].
+  Future<void> persistHydratedWalls(
+    String userId,
+    Iterable<FavouriteWallEntity> hydratedWalls, {
+    required List<FavouriteWallEntity> basedOn,
+  }) {
+    final String scope = _scope(userId);
+    final Map<String, Object>? expectedVersions = _mergedWallVersions[basedOn];
+    final int? order = _mergeOrder[basedOn];
+    if (expectedVersions == null || expectedVersions.isEmpty || order == null) return Future<void>.value();
+    final Map<String, PrismFavouriteWall> byKey = <String, PrismFavouriteWall>{
+      for (final FavouriteWallEntity wall in hydratedWalls)
+        if (wall is PrismFavouriteWall && _hasCanonicalPrismFields(wall)) wall.key: wall,
+    };
+    if (byKey.isEmpty) return Future<void>.value();
+    return _serialize(scope, () async {
+      final List<FavouriteWallEntity> current = await _readRawWallSnapshot(scope);
+      if (current.isEmpty) return;
+      final DateTime nowUtc = DateTime.now().toUtc();
+      final Map<String, DateTime> hydratedAtMap = _hydratedAtByScope[scope] ??= <String, DateTime>{};
+      final Map<String, int> hydratedOrder = _hydratedOrderByScope[scope] ??= <String, int>{};
+      final Set<String> accepted = <String>{};
+      bool changed = false;
+      final List<FavouriteWallEntity> updated = <FavouriteWallEntity>[];
+      for (final FavouriteWallEntity wall in current) {
+        final PrismFavouriteWall? canonical = byKey[wall.key];
+        final Object? expectedVersion = expectedVersions[wall.key];
+        final bool isCurrent =
+            canonical != null &&
+            expectedVersion != null &&
+            identical(expectedVersion, _wallVersionsByScope[scope]?[wall.key]) &&
+            order >= (hydratedOrder[wall.key] ?? 0);
+        if (isCurrent) accepted.add(wall.key);
+        if (wall is PrismFavouriteWall &&
+            isCurrent &&
+            !_payloadEquality.equals(_canonicalPayload(wall), _canonicalPayload(canonical))) {
+          hydratedAtMap[wall.key] = nowUtc;
+          changed = true;
+          updated.add(
+            PrismFavouriteWall(
+              id: wall.id,
+              wallpaper: canonical.wallpaper,
+              favouritedAt: wall.favouritedAt,
+              pinnedAt: wall.pinnedAt,
+              syncStatus: wall.syncStatus,
+            ),
+          );
+        } else {
+          updated.add(wall);
+        }
+      }
+      if (changed) {
+        await _writeWallSnapshot(scope, updated);
+      }
+      for (final String key in accepted) {
+        hydratedOrder[key] = order;
+      }
+    });
+  }
+
+  Future<void> _writeWallSnapshot(
+    String scope,
+    Iterable<FavouriteWallEntity> walls, {
+    List<FavouriteWallEntity>? previousWalls,
+  }) async {
+    final Map<String, FavouriteWallEntity> byKey = <String, FavouriteWallEntity>{};
+    for (final FavouriteWallEntity wall in walls) {
+      if (wall.id.isNotEmpty) byKey.putIfAbsent(wall.key, () => wall);
     }
+    final docs = <Map<String, Object?>>[for (final wall in byKey.values) _jsonFavouriteDoc(scope, wall)];
     final chunks = await _chunkDocs(docs);
 
     final Map<String, Object?>? previousRecord = await _durable.read('$scope::snapshot');
@@ -243,11 +375,46 @@ class FavoritesLocalDataSource {
       }
       rethrow;
     }
+    _hydratedAtByScope[scope]?.removeWhere((key, _) => !byKey.containsKey(key));
+    _hydratedOrderByScope[scope]?.removeWhere((key, _) => !byKey.containsKey(key));
+    if (previousWalls != null) {
+      final Map<String, Object> versions = _wallVersionsByScope[scope] ??= <String, Object>{};
+      final Map<String, PrismFavouriteWall> previousByKey = <String, PrismFavouriteWall>{
+        for (final FavouriteWallEntity wall in previousWalls)
+          if (wall is PrismFavouriteWall) wall.key: wall,
+      };
+      versions.removeWhere((key, _) => byKey[key] is! PrismFavouriteWall);
+      for (final PrismFavouriteWall wall in byKey.values.whereType<PrismFavouriteWall>()) {
+        final PrismFavouriteWall? previous = previousByKey[wall.key];
+        if (previous == null || !_sameWallVersion(previous, wall)) {
+          versions[wall.key] = Object();
+        } else {
+          versions.putIfAbsent(wall.key, Object.new);
+        }
+      }
+    }
     if (previousGeneration != null && previousGeneration != generation) {
       for (int index = 0; index < previousShardCount; index++) {
         await _durable.delete('$scope::snapshot:$previousGeneration:$index');
       }
     }
+  }
+
+  static Object? _canonicalPayload(PrismFavouriteWall wall) =>
+      toJsonSafe(encodeFeedItem(PrismFeedItem(id: wall.id, wallpaper: wall.wallpaper)));
+
+  static bool _sameWallVersion(PrismFavouriteWall previous, PrismFavouriteWall next) {
+    if (next.favouritedAt != null && next.favouritedAt != previous.favouritedAt) return false;
+    if (identical(previous.wallpaper, next.wallpaper)) return true;
+    if (_hasCanonicalPrismFields(previous) || _hasCanonicalPrismFields(next)) {
+      return _payloadEquality.equals(_canonicalPayload(previous), _canonicalPayload(next));
+    }
+    // Lean docs can omit dates; snapshot writes supply those defaults. Pins and sync status do not change the wall.
+    Map<String, Object?> leanPayload(PrismFavouriteWall wall) => favouriteWallToDoc(wall)
+      ..remove('favouritedAt')
+      ..remove('pinnedAt')
+      ..removeWhere((key, _) => key == 'createdAt' && next.createdAt == null);
+    return _payloadEquality.equals(leanPayload(previous), leanPayload(next));
   }
 
   Future<List<List<Map<String, Object?>>>> _chunkDocs(List<Map<String, Object?>> docs) {
@@ -409,8 +576,18 @@ class FavoritesLocalDataSource {
     return operation;
   }
 
-  Map<String, Object?> _jsonFavouriteDoc(FavouriteWallEntity wall) =>
-      _jsonDateValues(Map<String, Object?>.from(favouriteWallToDoc(wall)));
+  Map<String, Object?> _jsonFavouriteDoc(String scope, FavouriteWallEntity wall) {
+    final Map<String, Object?> base = _jsonDateValues(Map<String, Object?>.from(favouriteWallToDoc(wall)));
+    if (wall is PrismFavouriteWall && _hasCanonicalPrismFields(wall)) {
+      final DateTime hydratedAt = (_hydratedAtByScope[scope] ??= <String, DateTime>{}).putIfAbsent(
+        wall.key,
+        () => DateTime.now().toUtc(),
+      );
+      base['hydratedAtUtc'] = hydratedAt.toIso8601String();
+      base['canonical'] = _canonicalPayload(wall);
+    }
+    return base;
+  }
 
   Map<String, Object?> _jsonDateValues(Map<String, Object?> values) => <String, Object?>{
     for (final entry in values.entries)
@@ -468,6 +645,9 @@ class FavoritesLocalDataSource {
         }
       }
       _confirmedOperationIds.removeWhere((key, _) => key.startsWith(opPrefix));
+      _hydratedAtByScope.remove(scope);
+      _wallVersionsByScope.remove(scope);
+      _hydratedOrderByScope.remove(scope);
       _migratedOpsScopes.remove(scope);
       await _saveWallSet(scope, <String>{});
     });

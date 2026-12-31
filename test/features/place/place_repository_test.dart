@@ -48,6 +48,7 @@ class _SpecFirestore extends Fake implements FirestoreClient, FirestoreQueryCach
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     lastPreferCacheFirst = preferCacheFirst;
     return map(rowData, id);

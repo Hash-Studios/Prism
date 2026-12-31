@@ -395,6 +395,7 @@ class _ThrowingFirestoreClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) {
     throw StateError('offline');
   }

@@ -51,6 +51,7 @@ class _DelayedWriteFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     readTags.add(sourceTag);
     if (!readStarted.isCompleted) readStarted.complete();

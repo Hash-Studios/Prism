@@ -58,6 +58,7 @@ class _WatchingClient extends FakeFirestoreClient implements FirestoreQueryCache
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) {
     getByIdCalls.add('$collection/$id');
     getByIdPreferCacheFirst.add(preferCacheFirst);

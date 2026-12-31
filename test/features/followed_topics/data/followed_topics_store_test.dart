@@ -48,6 +48,7 @@ class _FailingWritesFirestore extends FakeFirestoreClient implements FirestoreUn
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     operations.add('$sourceTag:$collection');
     preferCacheFirstCalls.add(preferCacheFirst);

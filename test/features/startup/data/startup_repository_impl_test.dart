@@ -21,6 +21,7 @@ class _HangingFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) {
     reads++;
     return Completer<T?>().future;

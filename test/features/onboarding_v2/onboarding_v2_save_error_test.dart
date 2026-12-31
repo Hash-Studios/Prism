@@ -94,6 +94,7 @@ class _FakeFirestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) => Future<T?>.error(StateError('offline'));
 
   @override

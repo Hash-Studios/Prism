@@ -36,6 +36,7 @@ class _RecordingFirestoreClient extends FakeFirestoreClient implements Firestore
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     getByIdCalls.add((collection: collection, id: id));
     final result = await super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);

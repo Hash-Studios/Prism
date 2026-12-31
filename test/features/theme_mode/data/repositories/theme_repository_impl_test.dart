@@ -45,6 +45,7 @@ class _FailingAccountReadFirestoreClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) => throw StateError('account read failed');
 }
 
@@ -82,6 +83,7 @@ class _GatedAccountReadFirestoreClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     reading.complete();
     await gate.future;
