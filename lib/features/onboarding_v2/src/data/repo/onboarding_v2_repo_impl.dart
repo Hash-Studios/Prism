@@ -181,17 +181,17 @@ class OnboardingV2RepositoryImpl implements OnboardingV2Repository {
         return Result.error(const ServerFailure('Failed to follow creators: invalid user id'));
       }
       await Future.wait(
-        creators.where((creator) => creator.userId.isNotEmpty).map((creator) => _setFollow(creator.userId, true)),
+        // Each follow counts at once, also when another one is slow or fails. One whose reply was lost can have landed.
+        creators
+            .where((creator) => creator.userId.isNotEmpty)
+            .map((creator) => _setFollow(creator.userId, true).whenComplete(() => _forgetFollowing(currentUserId))),
       );
       followedOnServer = true;
-      _forgetFollowing(currentUserId);
       _trackCreatorFollows(creators, 'success');
       final followed = creators.map((c) => c.userId).where((id) => id.isNotEmpty).join(',');
       await _settingsLocal.set(OnboardingV2Keys.followedCreators, followed);
       return Result.success(null);
     } catch (error) {
-      // Some of the follows can have landed.
-      _forgetFollowing(currentUserId);
       if (!followedOnServer) _trackCreatorFollows(creators, 'failure');
       return Result.error(ServerFailure('Failed to follow creators: $error', code: mapFirestoreError(error).code));
     }

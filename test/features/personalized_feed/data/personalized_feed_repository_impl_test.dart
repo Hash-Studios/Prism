@@ -3635,6 +3635,42 @@ void main() {
         expect(saved.items, hasLength(12));
       });
 
+      test('a saved Following page is old while a follow change is still being saved', () async {
+        await repository.fetchFollowing(page: 1);
+        await pumpEventQueue();
+
+        final change = repository.invalidateFollowingCache(userId: 'feed-test-user');
+        final saved = await repository.readCachedFollowing();
+
+        expect(saved!.isStale, isTrue);
+        await change;
+      });
+
+      test('a second follow change that ends first does not hide the one that is still being saved', () async {
+        await repository.fetchFollowing(page: 1);
+        await pumpEventQueue();
+
+        final change = repository.invalidateFollowingCache(userId: 'feed-test-user');
+        final second = repository.invalidateFollowingCache(userId: '');
+        final saved = await repository.readCachedFollowing();
+
+        expect(saved!.isStale, isTrue);
+        await Future.wait(<Future<void>>[change, second]);
+      });
+
+      test('a saved Following page still opens when a follow change cannot be saved', () async {
+        settings = SettingsLocalDataSource(
+          FailingDeleteLocalStore('settings.personalized.following_graph.feed-test-user'),
+        );
+        repository = build();
+        await repository.fetchFollowing(page: 1);
+        await pumpEventQueue();
+
+        unawaited(repository.invalidateFollowingCache(userId: 'feed-test-user'));
+
+        expect((await repository.readCachedFollowing().timeout(const Duration(seconds: 2)))!.items, hasLength(12));
+      });
+
       test('a follow list that started to load before a follow change is not reused', () async {
         final gate = firestore.graphGate = Completer<void>();
         final loading = repository.fetchFollowing(page: 1);

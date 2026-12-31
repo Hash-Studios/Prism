@@ -146,6 +146,44 @@ void main() {
     expect(firestore.writes, isEmpty);
   });
 
+  test('each follow makes the saved follow list old while another follow is still running', () async {
+    final slow = Completer<void>();
+    final feed = _MockFeedRepository();
+    when(() => feed.invalidateFollowingCache(userId: any(named: 'userId'))).thenAnswer((_) async {});
+    getIt.registerSingleton<PersonalizedFeedRepository>(feed);
+    addTearDown(() => getIt.unregister<PersonalizedFeedRepository>());
+    repository = OnboardingV2RepositoryImpl(
+      firestore,
+      settings,
+      remoteConfig: _MockRemoteConfig(),
+      setFollow: (String uid, bool following) async {
+        if (uid == 'slow') await slow.future;
+      },
+    );
+    final result = repository.followCreators(
+      currentUserId: 'owner',
+      currentUserEmail: 'owner@example.test',
+      creators: <OnboardingStarterCreatorEntity>[
+        for (final String uid in <String>['fast', 'slow'])
+          OnboardingStarterCreatorEntity(
+            userId: uid,
+            email: uid,
+            name: uid,
+            photoUrl: '',
+            previewUrls: const <String>[],
+            rank: 1,
+            followerCount: 0,
+          ),
+      ],
+    );
+    await pumpEventQueue();
+    verify(() => feed.invalidateFollowingCache(userId: 'owner')).called(1);
+
+    slow.complete();
+    expect((await result).isSuccess, isTrue);
+    verify(() => feed.invalidateFollowingCache(userId: 'owner')).called(1);
+  });
+
   test('a user doc without the onboarding map is not completed', () async {
     firestore.docs[FirebaseCollections.usersV2] = <String, Map<String, dynamic>>{
       'u1': <String, dynamic>{

@@ -124,6 +124,9 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   List<String> _following = const <String>[];
   ({String owner, List<String> uids, DateTime at})? _followingGraph;
   int _followingGraphRevision = 0;
+
+  /// The follow changes that are still being saved. Until then, the saved Following page looks fresh.
+  Future<void>? _followingInvalidation;
   int _followingGeneration = 0;
   String? _followingScope;
   String? _followingLoadedFor;
@@ -963,7 +966,15 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   static String _followingGraphKey(String scope) => 'personalized.following_graph.$scope';
 
   @override
-  Future<void> invalidateFollowingCache({String? userId}) async {
+  Future<void> invalidateFollowingCache({String? userId}) {
+    late final Future<void> pending;
+    pending = Future.wait(<Future<void>>[?_followingInvalidation, _invalidateFollowing(userId)]).whenComplete(() {
+      if (identical(_followingInvalidation, pending)) _followingInvalidation = null;
+    });
+    return _followingInvalidation = pending;
+  }
+
+  Future<void> _invalidateFollowing(String? userId) async {
     final String scope = (userId ?? app_state.prismUser.id).trim().toLowerCase();
     _followingGraphRevision++;
     if (scope.isEmpty || _followingGraph?.owner == scope) _followingGraph = null;
@@ -1104,6 +1115,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     if (owner == 'guest') return null;
     final int generation = _followingGeneration;
     final int loadSeq = _followingLoadSeq;
+    await _followingInvalidation;
     final PersonalizedFeedPage? cached = await _readCachedFeedTab(source: 'following', scope: owner);
     if (cached == null || _cacheScope != owner || _followingGeneration != generation || _followingLoadSeq != loadSeq) {
       return null;

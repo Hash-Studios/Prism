@@ -13,10 +13,12 @@ import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/features/ai_wallpaper/domain/entities/ai_quality_tier.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
+import '../../support/test_firebase_auth.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -663,62 +665,326 @@ void main() {
     expect(service.autoRotateUnlocked, isTrue);
   });
 
-  for (final (String name, Future<Object?> Function() buy) in <(String, Future<Object?> Function())>[
+  for (final (String name, Future<Object?> Function() call) in <(String, Future<Object?> Function())>[
     ('streak freeze', service.buyStreakFreeze),
     ('collection preview', () => service.unlockPremiumPreview24hForCollection(collectionKey: 'Collection')),
+    ('daily claim', service.claimDailyLoginAndStreakIfEligible),
+    ('shop purchase', () => service.purchaseShopItem('frame-cosmos')),
+    ('quest sync', service.refreshQuests),
+    ('equip', () => service.equipCosmetic(CosmeticSlot.frame, 'frame-cosmos')),
+    ('rank reward', service.reconcileRankRewards),
+    ('upload award', service.maybeAwardFirstWallpaperUpload),
+    ('referral', () => service.processPendingReferralIfEligible(inviterUserId: 'inviter')),
+    ('AI reservation', () => service.reserveForAiGeneration(qualityTier: AiQualityTier.values.first)),
   ]) {
-    test('bootstrap reads the balance after the reply of a $name purchase is lost', () async {
-      final String userPath = 'usersv2/${backend.userId}';
-      final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
-        ..docs[userPath] = <String, Object?>{'coins': 100}
-        ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3};
-      await service.bootstrapForCurrentUser();
-      backend.onCall = (_, _) {
-        firestore.docs[userPath] = <String, Object?>{'coins': 60};
-        return Future<Object?>.error(FirebaseFunctionsException(code: 'unavailable', message: 'reply lost'));
-      };
+    // A preview and a claim wait for the read in flight themselves. The bootstrap retries the refund of an AI reservation.
+    final bool alone = const <String>{'collection preview', 'daily claim', 'AI reservation'}.contains(name);
+    for (final bool inFlight in <bool>[false, if (!alone) true]) {
+      test('bootstrap reads the server after the reply of a $name call is lost (one in flight: $inFlight)', () async {
+        final String userPath = 'usersv2/${backend.userId}';
+        final firestore = _SharedReadFirestore()
+          ..docs[userPath] = <String, Object?>{'coins': 100}
+          ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3};
+        useFirestore(firestore);
+        final Completer<void> oldRead = Completer<void>();
+        if (inFlight) firestore.userReadGate = oldRead.future;
+        final Future<void> older = service.bootstrapForCurrentUser();
+        await (inFlight ? firestore.userReadStarted.future : older);
+        backend.onCall = (_, _) {
+          firestore.docs[userPath] = <String, Object?>{'coins': 60};
+          firestore.docs['$userPath/private/economy'] = <String, Object?>{
+            'rev': 4,
+            'inventory': <String, Object?>{
+              'owned': <String>['frame-cosmos'],
+            },
+          };
+          return Future<Object?>.error(FirebaseFunctionsException(code: 'unavailable', message: 'reply lost'));
+        };
 
-      await buy();
-      await service.bootstrapForCurrentUser();
+        await call();
+        backend.onCall = (_, _) async => <String, Object?>{'currentBalance': 60};
+        final Future<void> newer = service.bootstrapForCurrentUser();
+        if (inFlight) await firestore.serverUserRead.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+        oldRead.complete();
+        await Future.wait(<Future<void>>[older, newer]);
 
-      expect(service.balanceNotifier.value, 60);
-    });
+        expect(service.balanceNotifier.value, 60);
+        expect(service.inventoryNotifier.value.owned, contains('frame-cosmos'));
+      });
+    }
   }
 
-  test('a purchase that lands after an account switch shows when the buyer comes back', () async {
+  test('an older bootstrap that ends last does not put the balance before a lost purchase back', () async {
     final String userPath = 'usersv2/${backend.userId}';
+    final Completer<Map<String, dynamic>?> oldRead = Completer<Map<String, dynamic>?>();
     final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
       ..docs[userPath] = <String, Object?>{'coins': 100}
-      ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3};
+      ..privateEconomyResponse = oldRead.future;
+    final Future<void> older = service.bootstrapForCurrentUser();
+    await firestore.privateEconomyReadStarted.future;
+    await pumpEventQueue();
+    backend.onCall = (_, _) {
+      firestore
+        ..privateEconomyResponse = null
+        ..docs[userPath] = <String, Object?>{'coins': 60}
+        ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 4};
+      return Future<Object?>.error(FirebaseFunctionsException(code: 'unavailable', message: 'reply lost'));
+    };
+    await service.purchaseShopItem('frame-cosmos');
+
     await service.bootstrapForCurrentUser();
+    expect(service.balanceNotifier.value, 60);
+    oldRead.complete(<String, dynamic>{'rev': 3});
+    await older;
+
+    expect(service.balanceNotifier.value, 60);
+  });
+
+  test('a tip shows its balance while an older bootstrap still reads the user', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    final Completer<void> oldRead = Completer<void>();
+    final firestore = _SharedReadFirestore()
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3}
+      ..userReadGate = oldRead.future;
+    useFirestore(firestore);
+    final Future<void> older = service.bootstrapForCurrentUser();
+    await firestore.userReadStarted.future;
+    backend.onCall = (_, _) async {
+      firestore.docs[userPath] = <String, Object?>{'coins': 60};
+      return <String, Object?>{'success': true, 'changed': true, 'currentBalance': 60, 'delta': -40, 'amount': 40};
+    };
+
+    final Future<Object?> tip = service.tipCreator(creatorUid: 'creator', amount: 40);
+    await firestore.serverUserRead.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+    oldRead.complete();
+    await Future.wait(<Future<Object?>>[older, tip]);
+
+    expect(service.balanceNotifier.value, 60);
+  });
+
+  test('a bootstrap in flight does not take back a bought streak freeze', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    final Completer<void> oldRead = Completer<void>();
+    final firestore = _SharedReadFirestore()
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3}
+      ..userReadGate = oldRead.future;
+    useFirestore(firestore);
+    final Future<void> older = service.bootstrapForCurrentUser();
+    await firestore.userReadStarted.future;
+    backend.onCall = (_, _) async => <String, Object?>{
+      'success': true,
+      'changed': true,
+      'currentBalance': 60,
+      'delta': -40,
+      'streakFreezes': 2,
+    };
+
+    await service.buyStreakFreeze();
+    oldRead.complete();
+    await older;
+
+    expect(service.streakNotifier.value.freezes, 2);
+  });
+
+  test('a bootstrap after a settled ad keeps the finished ad quest', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    Map<String, Object?> economy(int rev, {required bool watched}) => <String, Object?>{
+      'rev': rev,
+      'quests': <String, Object?>{
+        'dayKey': economyDayKey(DateTime.now()),
+        'bonus': <String, Object?>{
+          'id': 'ad',
+          'event': 'watch_ad',
+          'target': 1,
+          'progress': watched ? 1 : 0,
+          'claimed': watched,
+        },
+      },
+    };
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..docs['$userPath/private/economy'] = economy(3, watched: false);
+    await service.bootstrapForCurrentUser();
+    await getIt<SettingsLocalDataSource>().set(
+      'verifiedRewardSession_v1.${backend.userId}',
+      '[{"userId":"${backend.userId}","requestId":"request","sessionId":"session","placement":"test"}]',
+    );
+    backend.onCall = (_, _) async {
+      firestore.docs['$userPath/private/economy'] = economy(4, watched: true);
+      return <String, Object?>{
+        'version': 1,
+        'sessionId': 'session',
+        'status': 'settled',
+        'currentBalance': 110,
+        'rewardCoins': 10,
+      };
+    };
+
+    expect(await service.reconcileRewardedSession(), isTrue);
+    await service.bootstrapForCurrentUser();
+
+    expect(service.questsNotifier.value?.bonus?.claimed, isTrue);
+  });
+
+  test('a late AI reservation does not drop the balance read of the next account', () async {
     final Completer<Object?> reply = Completer<Object?>();
     final Completer<void> called = Completer<void>();
     backend.onCall = (_, _) {
       called.complete();
       return reply.future;
     };
-    final buyer = app_state.prismUser;
-
-    final purchase = service.purchaseShopItem('frame-cosmos');
+    final reservation = service.reserveForAiGeneration(qualityTier: AiQualityTier.values.first);
     await called.future;
+    await TestFirebaseAuth.instance.install('other-user');
     app_state.prismUser = createGuestPrismUser()
       ..id = 'other-user'
       ..loggedIn = true;
     service.resetSession();
-    firestore.docs['$userPath/private/economy'] = <String, Object?>{
-      'rev': 4,
-      'inventory': <String, Object?>{
-        'owned': <String>['frame-cosmos'],
-      },
+    final Completer<void> read = Completer<void>();
+    final firestore = _SharedReadFirestore()
+      ..docs['usersv2/other-user'] = <String, Object?>{'coins': 777}
+      ..userReadGate = read.future;
+    useFirestore(firestore);
+    final Future<void> bootstrap = service.bootstrapForCurrentUser();
+    await firestore.userReadStarted.future;
+
+    reply.complete(<String, Object?>{'success': true, 'changed': true, 'currentBalance': 60, 'delta': -40});
+    await reservation;
+    read.complete();
+    await bootstrap;
+
+    expect(service.balanceNotifier.value, 777);
+  });
+
+  test('a rank call that never answers costs one read for each bootstrap, not a loop', () async {
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+      ..docs['usersv2/${backend.userId}'] = <String, Object?>{'coins': 100, 'xp': 1000000};
+    int calls = 0;
+    backend.onCall = (_, _) {
+      calls++;
+      return Future<Object?>.error(FirebaseFunctionsException(code: 'unavailable', message: 'offline'));
     };
-    reply.complete(<String, Object?>{'success': true, 'changed': true, 'currentBalance': 90, 'delta': -10});
-    expect((await purchase).outcome.name, 'failed');
 
-    app_state.prismUser = buyer;
-    service.resetSession();
-    await service.bootstrapForCurrentUser();
+    for (int i = 0; i < 3; i++) {
+      await service.bootstrapForCurrentUser();
+    }
+    await pumpEventQueue();
 
-    expect(service.inventoryNotifier.value.owned, contains('frame-cosmos'));
+    expect((firestore.userDocReads, firestore.privateEconomyServerReads, calls), (3, 3, 3));
+  });
+
+  for (final bool returnsFirst in <bool>[false, true]) {
+    for (final (String name, Future<Object?> Function() buy, bool Function() owns)
+        in <(String, Future<Object?> Function(), bool Function())>[
+          (
+            'shop purchase',
+            () => service.purchaseShopItem('frame-cosmos'),
+            () => service.inventoryNotifier.value.owned.contains('frame-cosmos'),
+          ),
+          (
+            'pass purchase',
+            () => service.spend(CoinSpendAction.autoRotatePass7d),
+            () => service.passesNotifier.value.autoRotatePassUntil != null,
+          ),
+          ('quest sync', service.refreshQuests, () => service.inventoryNotifier.value.owned.contains('frame-cosmos')),
+          (
+            'rank reward',
+            service.reconcileRankRewards,
+            () => service.inventoryNotifier.value.owned.contains('frame-cosmos'),
+          ),
+          (
+            'equip',
+            () => service.equipCosmetic(CosmeticSlot.frame, 'frame-cosmos'),
+            () => service.inventoryNotifier.value.owned.contains('frame-cosmos'),
+          ),
+          (
+            'upload award',
+            service.maybeAwardFirstWallpaperUpload,
+            () => service.inventoryNotifier.value.owned.contains('frame-cosmos'),
+          ),
+          (
+            'referral',
+            () => service.processPendingReferralIfEligible(inviterUserId: 'inviter'),
+            () => service.balanceNotifier.value == 90,
+          ),
+        ]) {
+      test('a $name whose reply comes after a sign-out shows (buyer returns first: $returnsFirst)', () async {
+        final String userPath = 'usersv2/${backend.userId}';
+        final int until = DateTime.utc(2099).millisecondsSinceEpoch;
+        final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+          ..docs[userPath] = <String, Object?>{'coins': 100}
+          ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3};
+        await service.bootstrapForCurrentUser();
+        final Completer<Object?> reply = Completer<Object?>();
+        final Completer<void> called = Completer<void>();
+        backend.onCall = (_, _) {
+          called.complete();
+          return reply.future;
+        };
+        final buyer = app_state.prismUser;
+        Future<void> comeBack() {
+          app_state.prismUser = buyer;
+          service.resetSession();
+          return service.bootstrapForCurrentUser();
+        }
+
+        final purchase = buy();
+        await called.future;
+        app_state.prismUser = createGuestPrismUser()
+          ..id = 'other-user'
+          ..loggedIn = true;
+        service.resetSession();
+        if (returnsFirst) await comeBack();
+        firestore.docs[userPath] = <String, Object?>{'coins': 90};
+        firestore.docs['$userPath/private/economy'] = <String, Object?>{
+          'rev': 4,
+          'inventory': <String, Object?>{
+            'owned': <String>['frame-cosmos'],
+          },
+          'passes': <String, Object?>{'autoRotatePassUntil': until},
+        };
+        reply.complete(<String, Object?>{
+          'success': true,
+          'changed': true,
+          'currentBalance': 90,
+          'delta': -10,
+          'passUntil': until,
+        });
+        await purchase;
+        expect(owns(), isFalse);
+
+        returnsFirst ? await service.bootstrapForCurrentUser() : await comeBack();
+
+        expect(owns(), isTrue);
+      });
+    }
+  }
+
+  test('a bootstrap after a change does not join a run that started before it', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    final Completer<Map<String, dynamic>?> oldRead = Completer<Map<String, dynamic>?>();
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..privateEconomyResponse = oldRead.future;
+    final Future<void> older = service.bootstrapForCurrentUser();
+    await firestore.privateEconomyReadStarted.future;
+    backend.onCall = (_, _) =>
+        Future<Object?>.error(FirebaseFunctionsException(code: 'unavailable', message: 'reply lost'));
+    await service.spend(CoinSpendAction.autoRotatePass7d);
+    firestore
+      ..privateEconomyResponse = null
+      ..docs['$userPath/private/economy'] = <String, Object?>{
+        'rev': 4,
+        'passes': <String, Object?>{'autoRotatePassUntil': DateTime.utc(2099).millisecondsSinceEpoch},
+      };
+
+    final Future<void> newer = service.bootstrapForCurrentUser();
+    oldRead.complete(<String, dynamic>{'rev': 3});
+    await Future.wait(<Future<void>>[older, newer]);
+
+    expect(service.autoRotateUnlocked, isTrue);
   });
 
   test('bootstrap never rolls back an acknowledged premium pass to the saved copy', () async {
@@ -899,6 +1165,45 @@ void main() {
     await service.bootstrapForCurrentUser(forceRefresh: true);
     expect(firestore.privateEconomyServerReads, 2);
   });
+}
+
+/// Shares a user doc read in flight, as `FirestoreTrackedClient.getById` does. It never shares a server read.
+class _SharedReadFirestore extends CoinsTestFirestore implements FirestoreUnaryServerReader {
+  /// Holds the answer of a [getById], which keeps the doc as it was when the read started.
+  Future<void>? userReadGate;
+  final Completer<void> userReadStarted = Completer<void>();
+  final Completer<void> serverUserRead = Completer<void>();
+  Future<Map<String, dynamic>>? _userRead;
+
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic>, String) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+    Duration? cacheWindow,
+  }) async {
+    final Map<String, dynamic> doc = docs['$collection/$id'] ?? userData;
+    if (!userReadStarted.isCompleted) userReadStarted.complete();
+    final Future<Map<String, dynamic>> read = _userRead ??= Future<Map<String, dynamic>>(() async {
+      await userReadGate;
+      return doc;
+    }).whenComplete(() => _userRead = null);
+    return map(await read, id);
+  }
+
+  @override
+  Future<T?> getByIdUnaryServer<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic>, String) map, {
+    required String sourceTag,
+  }) async {
+    if (collection == 'usersv2' && !serverUserRead.isCompleted) serverUserRead.complete();
+    final Map<String, dynamic>? doc = docs['$collection/$id'];
+    return doc == null ? null : map(doc, id);
+  }
 }
 
 class _PausedEconomyDisk extends DurableJsonStore {
