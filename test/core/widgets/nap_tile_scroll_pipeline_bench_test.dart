@@ -225,7 +225,7 @@ void main() {
       expect(holdRings, 0);
       expect(holdOpacities, 0);
 
-      // 3. Active vsync tickers during 500ms dwell on 60 visible tiles: 60 -> 0!
+      // 3. Active vsync tickers during 1000ms dwell on 60 visible tiles: 60 -> 0!
       // Flush any single initial GridView mount post-frame (elapsed = 0ms).
       await tester.pump();
       final int tickersAt0ms = tester.binding.transientCallbackCount;
@@ -238,13 +238,14 @@ void main() {
       expect(tester.binding.hasScheduledFrame, isFalse);
       expect(fakeAnalytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
 
-      await tester.pump(const Duration(milliseconds: 249));
+      await tester.pump(const Duration(milliseconds: 749));
       expect(tester.binding.transientCallbackCount, 0);
       expect(fakeAnalytics.events.whereType<WallpaperImpressionEvent>(), isEmpty);
 
       await tester.pump(const Duration(milliseconds: 1));
       final int recordedImpressions = fakeAnalytics.events.whereType<WallpaperImpressionEvent>().length;
-      expect(recordedImpressions, tileCount);
+      // All 60 tiles finish their dwell together; the session sends events only up to its per-surface cap.
+      expect(recordedImpressions, WallpaperImpressionSession.defaultMaxTrackedPerSurface);
       expect(tester.binding.transientCallbackCount, 0);
       expect(tester.binding.hasScheduledFrame, isFalse);
 
@@ -258,7 +259,7 @@ void main() {
         'activeDwellTickers=$tickersAt250ms (was 60), '
         'idlePressControllers=$pressAnimatedBuilders (was 60), '
         'idleHoldRingControllers=$holdRings (was 60), '
-        'impressionsAt500ms=$recordedImpressions/60',
+        'impressionsAt1000ms=$recordedImpressions (capped)',
       );
     },
   );

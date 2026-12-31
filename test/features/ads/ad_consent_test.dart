@@ -746,6 +746,29 @@ void main() {
       expect(await premium.consentNotRequired(), isTrue);
     });
 
+    test('sequential ensure and consentNotRequired reuse cached UMP update per generation', () async {
+      int updates = 0;
+      final consent = AdConsent(
+        requestInfoUpdate: () async => updates++,
+        showFormIfRequired: () async {},
+        canRequestAds: () async => true,
+        showPrivacyOptions: () async {},
+        consentStatus: () async => ConsentStatus.notRequired,
+        privacyOptionsStatus: () async => PrivacyOptionsRequirementStatus.notRequired,
+      );
+
+      expect(await consent.ensure(), isTrue);
+      expect(await consent.consentNotRequired(), isTrue);
+      expect(updates, 1, reason: 'MetaAttribution.start() reuses UMP update from ensure() in the same generation');
+
+      // Reopening privacy options bumps generation and refreshes UMP on the next check.
+      await consent.showPrivacyOptions();
+      expect(await consent.consentNotRequired(), isTrue);
+      expect(updates, 2);
+      expect(await consent.ensure(), isTrue);
+      expect(updates, 2, reason: 'ensure() reuses UMP update from consentNotRequired() in the new generation');
+    });
+
     test('umpSummary does not report an allowed answer for a check the privacy options stopped', () async {
       final Completer<PrivacyOptionsRequirementStatus> read = Completer<PrivacyOptionsRequirementStatus>();
       final consent = AdConsent(

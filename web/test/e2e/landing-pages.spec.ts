@@ -37,8 +37,9 @@ async function stubNetwork(page: Page): Promise<{ sent: Sent[]; previews: string
     }
     await route.fulfill({ status: 200, body: "1" });
   });
-  await context.route("**/api/catalog/preview/*.jpg", async (route) => {
-    previews.push(new URL(route.request().url()).pathname);
+  await context.route("**/api/catalog/preview/*.jpg*", async (route) => {
+    const reqUrl = new URL(route.request().url());
+    previews.push(`${reqUrl.pathname}${reqUrl.search}`);
     await route.fulfill({ status: 200, contentType: "image/jpeg", body: JPEG });
   });
   await context.route(/^https:\/\/(play\.google\.com|apps\.apple\.com|github\.com)\//, (route) =>
@@ -82,8 +83,9 @@ test.describe("without JavaScript", () => {
     for (const [index, wall] of amoledWalls.entries()) {
       const image = images.nth(index);
       await expect(image).toHaveAttribute("src", previewPath(wall.id));
-      await expect(image).toHaveAttribute("width", "1152");
-      await expect(image).toHaveAttribute("height", "2560");
+      await expect(image).toHaveAttribute("width", "600");
+      await expect(image).toHaveAttribute("height", "1333");
+      await expect(image).toHaveAttribute("sizes", /.+/);
       await expect(image).toHaveAttribute("alt", `${wall.title}, AMOLED wallpaper by Prism Studio`);
       if (index === 0) await expect(image).not.toHaveAttribute("loading", /.*/);
       else await expect(image).toHaveAttribute("loading", "lazy");
@@ -98,7 +100,7 @@ test.describe("without JavaScript", () => {
     await expect(page.getByText("Captured on iPhone.")).toBeVisible();
     const sources = await page.locator("img").evaluateAll((els) => els.map((el) => el.getAttribute("src") ?? ""));
     expect(sources.filter((src) => src.includes("img.prismwalls.com"))).toEqual([]);
-    expect(previews.every((path) => /^\/api\/catalog\/preview\/[A-Z0-9]{10}\.jpg$/.test(path))).toBe(true);
+    expect(previews.every((path) => /^\/api\/catalog\/preview\/[A-Z0-9]{10}\.jpg\?w=600&fmt=webp$/.test(path))).toBe(true);
     await expect(page.getByRole("link", { name: "Get it on Google Play" })).toHaveAttribute("href", PLAY_URL);
     await expect(page.getByRole("link", { name: "Download on the App Store" })).toHaveAttribute("href", APP_STORE_URL);
     await expect(page.getByRole("link", { name: "Other ways to install" })).toHaveAttribute("href", "/download");

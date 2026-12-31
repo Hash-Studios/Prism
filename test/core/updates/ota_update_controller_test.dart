@@ -94,14 +94,14 @@ void main() {
     expect(started.single.toWireParameters()['trigger'], 'launch');
   });
 
-  test('a check within 4 hours of the last one does nothing', () async {
+  test('a check within 12 hours of the last one does nothing', () async {
     final FakeCodePushUpdater updater = FakeCodePushUpdater();
     final OtaUpdateController c = controller(updater);
 
     await c.check(trigger: 'launch');
     expect(updater.checkCalls, 1);
 
-    now = now.add(const Duration(hours: 3, minutes: 59));
+    now = now.add(const Duration(hours: 11, minutes: 59));
     await c.check(trigger: 'resume');
     expect(updater.checkCalls, 1);
 
@@ -110,7 +110,7 @@ void main() {
     expect(updater.checkCalls, 2);
   });
 
-  test('persists last check timestamp across restarts and respects 4-hour cooldown', () async {
+  test('persists last check timestamp across restarts and respects 12-hour cooldown', () async {
     final FakeCodePushUpdater firstUpdater = FakeCodePushUpdater();
     final OtaUpdateController first = controller(firstUpdater);
 
@@ -118,13 +118,13 @@ void main() {
     expect(firstUpdater.checkCalls, 1);
     expect(settings.get<int?>(OtaUpdateController.lastCheckKey), now.millisecondsSinceEpoch);
 
-    now = now.add(const Duration(hours: 2));
+    now = now.add(const Duration(hours: 6));
     final FakeCodePushUpdater secondUpdater = FakeCodePushUpdater();
     final OtaUpdateController second = controller(secondUpdater);
     await second.check(trigger: 'launch');
     expect(secondUpdater.checkCalls, 0);
 
-    now = now.add(const Duration(hours: 2));
+    now = now.add(const Duration(hours: 6));
     await second.check(trigger: 'resume');
     expect(secondUpdater.checkCalls, 1);
   });
@@ -181,7 +181,7 @@ void main() {
     final OtaUpdateController c = controller(updater, checkTimeout: const Duration(milliseconds: 20));
 
     await c.check(trigger: 'launch');
-    now = now.add(const Duration(hours: 4, minutes: 1));
+    now = now.add(const Duration(hours: 12, minutes: 1));
     await c.check(trigger: 'resume');
 
     expect(updater.checkCalls, 1);
@@ -199,7 +199,7 @@ void main() {
     final OtaUpdateController c = controller(updater, checkTimeout: const Duration(milliseconds: 20));
 
     await c.check(trigger: 'launch');
-    now = now.add(const Duration(hours: 4, minutes: 1));
+    now = now.add(const Duration(hours: 12, minutes: 1));
     await c.check(trigger: 'resume');
 
     expect(updater.currentCalls, 1);

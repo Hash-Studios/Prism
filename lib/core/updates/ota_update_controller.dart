@@ -19,7 +19,7 @@ class OtaUpdateController {
     void Function(int patchNumber)? tagPatch,
     DateTime Function() now = DateTime.now,
     bool Function()? isLowDataMode,
-    this.cooldown = const Duration(hours: 4),
+    this.cooldown = const Duration(hours: 12),
     this.checkTimeout = const Duration(seconds: 30),
     this.downloadTimeout = const Duration(minutes: 5),
   }) : _updater = updater,

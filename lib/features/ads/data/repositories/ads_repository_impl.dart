@@ -214,19 +214,23 @@ class AdsRepositoryImpl implements AdsRepository {
               }
               logger.d('RewardedAd failed to load: $error');
               _rewardedAd = null;
+              final AdFailureReason reason = _loadFailureReason(error);
+              final bool retryable = isRetryableLoadFailure(reason);
               failedAttempts += 1;
 
-              if (failedAttempts <= _maxFailedLoadAttempts) {
+              if (retryable && failedAttempts <= _maxFailedLoadAttempts) {
                 retry = Timer(_loadRetryDelay, () => unawaited(loadWithRetry()));
                 return;
               }
 
               logger.w(
-                'Rewarded ad failed to load after retries.',
+                retryable
+                    ? 'Rewarded ad failed to load after retries.'
+                    : 'Rewarded ad failed to load without retrying (${reason.name}).',
                 tag: 'Ads',
                 fields: {'domain': error.domain, 'code': error.code, 'message': error.message},
               );
-              fail(_loadFailureReason(error), errorCode: '${error.code}');
+              fail(reason, errorCode: '${error.code}');
             },
           ),
         );
@@ -411,12 +415,21 @@ class AdsRepositoryImpl implements AdsRepository {
     return completer.future;
   }
 
+  /// Avoids wasting wire bytes retrying permanent/connectivity failures (`noFill` or `offline`).
+  @visibleForTesting
+  static bool isRetryableLoadFailure(AdFailureReason reason) =>
+      reason != AdFailureReason.noFill && reason != AdFailureReason.offline;
+
   /// Android and iOS number the same errors differently, so the no-fill code depends on the platform.
-  static AdFailureReason _loadFailureReason(LoadAdError error) {
+  @visibleForTesting
+  static AdFailureReason loadFailureReasonForCode(int code, {required bool isAndroid}) {
     const int networkErrorCode = 2;
-    final int noFillCode = Platform.isAndroid ? 3 : 1;
-    if (error.code == networkErrorCode) return AdFailureReason.offline;
-    if (error.code == noFillCode) return AdFailureReason.noFill;
+    final int noFillCode = isAndroid ? 3 : 1;
+    if (code == networkErrorCode) return AdFailureReason.offline;
+    if (code == noFillCode) return AdFailureReason.noFill;
     return AdFailureReason.other;
   }
+
+  static AdFailureReason _loadFailureReason(LoadAdError error) =>
+      loadFailureReasonForCode(error.code, isAndroid: Platform.isAndroid);
 }

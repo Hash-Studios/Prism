@@ -345,12 +345,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 1000));
     final FakeAppAnalytics recorder = AnalyticsRuntime.changes.value as FakeAppAnalytics;
     expect(recorder.events.whereType<WallpaperImpressionEvent>(), hasLength(1));
     await tester.widget<RefreshIndicator>(find.byType(RefreshIndicator)).onRefresh();
     await tester.pumpAndSettle();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 1000));
     final List<WallpaperImpressionEvent> impressions = recorder.events.whereType<WallpaperImpressionEvent>().toList();
     expect(impressions, hasLength(1));
     expect(impressions.single.requestId, 'same-search');

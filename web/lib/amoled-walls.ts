@@ -5,11 +5,12 @@ export type StudioWall = {
 };
 
 export const ORIGINAL_SIZE = { width: 1440, height: 3200 };
-export const PREVIEW_SIZE = { width: 1152, height: 2560 };
+export const PREVIEW_SIZE = { width: 600, height: 1333 };
+export const PREVIEW_SIZES = "(min-width: 1024px) 340px, (min-width: 640px) calc(50vw - 36px), calc(40vw - 24px)";
 export const STUDIO_CREDIT = { name: "Prism Studio", href: "/creator/PrismStudio" };
 
 export function previewPath(id: string): string {
-  return `/api/catalog/preview/${id}.jpg`;
+  return `/api/catalog/preview/${id}.jpg?w=${PREVIEW_SIZE.width}&fmt=webp`;
 }
 
 export const amoledWalls: StudioWall[] = [
