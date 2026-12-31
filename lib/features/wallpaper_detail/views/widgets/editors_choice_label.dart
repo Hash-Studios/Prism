@@ -20,7 +20,7 @@ class EditorsChoiceLabel extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.auto_awesome_rounded, size: 14, color: fg),
+              Icon(PrismIcons.autoAwesome, size: 14, color: fg),
               const SizedBox(width: 4),
               Flexible(
                 child: Text(

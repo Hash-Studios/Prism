@@ -76,7 +76,7 @@ class _FullScreenImageViewState extends State<FullScreenImageView> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          const Icon(Icons.broken_image_outlined, color: Colors.white, size: 48),
+                          const Icon(PrismIcons.brokenImage, color: Colors.white, size: 48),
                           const SizedBox(height: PrismSpace.sm),
                           Text(
                             context.l10n.adminCouldNotLoadWallpaper,
@@ -103,7 +103,7 @@ class _FullScreenImageViewState extends State<FullScreenImageView> {
               child: Align(
                 alignment: Alignment.topLeft,
                 child: PrismIconButton(
-                  icon: Icons.close_rounded,
+                  icon: PrismIcons.close,
                   tooltip: context.l10n.adminClose,
                   onImage: true,
                   onPressed: () => Navigator.of(context).maybePop(),

@@ -6,7 +6,6 @@ import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/coins/economy_state.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/utils/url_launcher_compat.dart';
@@ -197,13 +196,13 @@ class _DrawBody extends StatelessWidget {
           children: <Widget>[
             if (lastWinner != null)
               PrismRow(
-                icon: Icons.emoji_events_rounded,
+                icon: PrismIcons.emojiEvents,
                 title: lastWinner,
                 subtitle: context.l10n.economyDrawLastWinner,
                 showChevron: false,
               ),
             PrismRow(
-              icon: Icons.gavel_rounded,
+              icon: PrismIcons.gavel,
               title: context.l10n.economyDrawOfficialRules,
               onTap: () {
                 PrismHaptics.tap();

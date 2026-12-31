@@ -1,10 +1,9 @@
 import 'package:Prism/core/haptics/prism_haptics.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_card.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// The result's actions: Apply as the one primary button, and save, share, submit, try another and report as icons.
 class AiResultActions extends StatelessWidget {
@@ -51,7 +50,7 @@ class AiResultActions extends StatelessWidget {
     };
     final List<Widget> secondary = <Widget>[
       if (showSave) ...<Widget>[
-        PrismIconButton(icon: Icons.download_rounded, tooltip: l10n.economyAiSave, onPressed: onSave, filled: true),
+        PrismIconButton(icon: PrismIcons.download, tooltip: l10n.economyAiSave, onPressed: onSave),
         const SizedBox(width: PrismSpace.xs),
       ],
       Semantics(
@@ -61,10 +60,9 @@ class AiResultActions extends StatelessWidget {
           alignment: Alignment.center,
           children: <Widget>[
             PrismIconButton(
-              icon: Icons.ios_share_rounded,
+              icon: PrismIcons.iosShare,
               tooltip: l10n.economyAiShare,
               onPressed: sharing ? null : tap(onShare),
-              filled: true,
             ),
             // The Stack centres the spinner. A Center would fill the Wrap's width when the icons wrap.
             if (sharing) const IgnorePointer(child: PrismLoader(size: 22)),
@@ -79,29 +77,23 @@ class AiResultActions extends StatelessWidget {
           excludeSemantics: true,
           onTap: tap(onSubmit),
           child: PrismIconButton(
-            icon: Icons.upload_rounded,
+            icon: PrismIcons.upload,
             tooltip: l10n.economyAiSubmitForReview,
             onPressed: tap(onSubmit),
-            filled: true,
           ),
         ),
       ],
       if (showRefine) ...<Widget>[
         const SizedBox(width: PrismSpace.xs),
-        PrismIconButton(
-          icon: Icons.auto_fix_high_rounded,
-          tooltip: l10n.economyAiTryAnother,
-          onPressed: tap(onRefine),
-          filled: true,
-        ),
+        PrismIconButton(icon: PrismIcons.autoFixHigh, tooltip: l10n.economyAiTryAnother, onPressed: tap(onRefine)),
       ],
       const SizedBox(width: PrismSpace.xs),
       // showContentReportSheet plays the tap haptic.
-      PrismIconButton(icon: Icons.flag_rounded, tooltip: l10n.coreReport, onPressed: onReport, filled: true),
+      PrismIconButton(icon: PrismIcons.flag, tooltip: l10n.coreReport, onPressed: onReport),
     ];
     final Widget apply = PrismButton(
       label: l10n.aiResultApply,
-      icon: Icons.wallpaper_rounded,
+      icon: PrismIcons.wallpaper,
       expand: true,
       loading: applying,
       onPressed: onApply,
@@ -169,7 +161,7 @@ class AiUnconfirmedNotice extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(PrismSpace.md, PrismSpace.xs, PrismSpace.xs, PrismSpace.xs),
       child: Row(
         children: <Widget>[
-          const Icon(Icons.info_rounded, size: 20, color: PrismColors.warning),
+          const Icon(PrismIcons.info, size: 20, color: PrismColors.warning),
           const SizedBox(width: PrismSpace.sm),
           Expanded(child: Text(l10n.economyAiSubmissionUnconfirmed, style: PrismTextStyles.body(context))),
           PrismButton(

@@ -14,10 +14,10 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 enum _Audience {
-  all('all', Icons.people_rounded),
-  premium('premium', Icons.star_rounded),
-  free('free', Icons.person_rounded),
-  custom('custom', Icons.alternate_email_rounded);
+  all('all', PrismIcons.people),
+  premium('premium', PrismIcons.starFilled),
+  free('free', PrismIcons.person),
+  custom('custom', PrismIcons.alternateEmail);
 
   const _Audience(this.value, this.icon);
 
@@ -360,12 +360,7 @@ class _NotificationSenderTabState extends State<NotificationSenderTab> {
             ),
           ),
           const SizedBox(height: PrismSpace.xl),
-          PrismButton(
-            label: context.l10n.adminSendNotification,
-            icon: Icons.send_rounded,
-            expand: true,
-            onPressed: _send,
-          ),
+          PrismButton(label: context.l10n.adminSendNotification, icon: PrismIcons.send, expand: true, onPressed: _send),
         ],
       ),
     );
@@ -407,7 +402,7 @@ class _NotificationPreviewCard extends StatelessWidget {
                 width: 36,
                 height: 36,
                 decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(PrismRadius.xs)),
-                child: Icon(Icons.notifications_rounded, color: cs.onPrimary, size: 20),
+                child: Icon(PrismIcons.notifications, color: cs.onPrimary, size: 20),
               ),
               const SizedBox(width: PrismSpace.sm),
               Expanded(

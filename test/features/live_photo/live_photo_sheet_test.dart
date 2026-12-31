@@ -8,7 +8,6 @@ import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/startup/startup_sheet.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism_sheet.dart';
-import 'package:Prism/core/widgets/prism_sheet/device_corner_radius.dart';
 import 'package:Prism/features/live_photo/biz/bloc/live_photo_bloc.j.dart';
 import 'package:Prism/features/live_photo/domain/entities/live_export.dart';
 import 'package:Prism/features/live_photo/views/live_photo_sheet.dart';
@@ -24,6 +23,7 @@ import '../../support/fake_app_analytics.dart';
 import '../../support/paywall_probe.dart';
 import '../../support/profile_user_fixture.dart';
 import 'fake_live_photo_repository.dart';
+import 'package:prism_design/prism_design.dart';
 
 const String _saveLabel = 'Save Live Photo';
 const String _sourceUrl = 'https://example.com/source.jpg';
@@ -53,7 +53,6 @@ void main() {
   late FakeAppAnalytics analytics;
 
   setUp(() {
-    PrismDeviceCornerRadius.setValueForTesting(48);
     repository = FakeLivePhotoRepository();
     analytics = FakeAppAnalytics();
     AnalyticsRuntime.instance = analytics;
@@ -101,14 +100,14 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('live-photo-style-breathe')),
-        matching: find.byIcon(Icons.lock_rounded),
+        matching: find.byIcon(PrismIcons.lock),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('live-photo-style-drift')),
-        matching: find.byIcon(Icons.lock_rounded),
+        matching: find.byIcon(PrismIcons.lock),
       ),
       findsNothing,
     );
@@ -118,7 +117,7 @@ void main() {
     await tester.pumpWidget(_host(sheetOf(bloc())));
     await openSheet(tester);
 
-    expect(find.byIcon(Icons.lock_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.lock), findsNothing);
   });
 
   testWidgets('progress shows the status, the percent and Cancel, and Cancel stops the export', (tester) async {
@@ -400,7 +399,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
 
-      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.tap(find.byIcon(PrismIcons.close));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();

@@ -11,9 +11,9 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
-import 'package:Prism/features/spin_wheel/biz/wheel_machine_controller.dart';
 import 'package:Prism/features/daily_flow/daily_moment_config.dart';
 import 'package:Prism/features/daily_flow/views/daily_moment_page.dart';
+import 'package:Prism/features/spin_wheel/biz/wheel_machine_controller.dart';
 import 'package:Prism/features/spin_wheel/domain/wheel_motion.dart';
 import 'package:Prism/features/spin_wheel/domain/wheel_prizes.dart';
 import 'package:Prism/features/spin_wheel/views/widgets/coin_burst.dart';
@@ -575,7 +575,7 @@ class _ProRow extends StatelessWidget {
       },
       child: Row(
         children: <Widget>[
-          Icon(Icons.workspace_premium_outlined, size: 20, color: cs.onSurface),
+          Icon(PrismIcons.workspacePremium, size: 20, color: cs.onSurface),
           const SizedBox(width: PrismSpace.sm),
           Expanded(
             child: Text(
@@ -583,7 +583,7 @@ class _ProRow extends StatelessWidget {
               style: PrismTextStyles.rowTitle(context).copyWith(fontSize: 14),
             ),
           ),
-          Icon(Icons.chevron_right_rounded, size: 20, color: cs.onSurface.withValues(alpha: PrismInk.iconAlpha)),
+          Icon(PrismIcons.chevronRight, size: 20, color: cs.onSurface.withValues(alpha: PrismInk.iconAlpha)),
         ],
       ),
     );

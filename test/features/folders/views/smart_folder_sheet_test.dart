@@ -227,7 +227,7 @@ void main() {
 
     final PrismChip followed = tester.widget<PrismChip>(find.byKey(const ValueKey<String>('smart-rule-followed-')));
     expect(followed.selected, isTrue);
-    expect(followed.icon, Icons.people_alt_rounded);
+    expect(followed.icon, PrismIcons.peopleAlt);
     expect(followed.leading, isNull);
   });
 

@@ -47,7 +47,7 @@ void main() {
     await pumpHeader(tester);
 
     final Finder hint = find.ancestor(of: find.text('Edit cover'), matching: find.byType(IgnorePointer)).first;
-    expect(find.byIcon(Icons.photo_camera_rounded), findsNWidgets(2));
+    expect(find.byIcon(PrismIcons.photoCamera), findsNWidgets(2));
     expect(find.text('Edit cover'), findsOneWidget);
     final Rect cover = tester.getRect(find.byKey(EditProfileHeader.changeCoverKey));
     final Rect pill = tester.getRect(hint);

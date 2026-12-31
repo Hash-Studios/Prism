@@ -171,10 +171,10 @@ void main() {
     expect(cubits.first.state.current, same(open));
     final link = find.widgetWithText(PrismRow, open.theme);
     expect(link, findsOneWidget);
-    final leading = find.descendant(of: link, matching: find.byIcon(Icons.emoji_events_rounded));
-    final chevron = find.descendant(of: link, matching: find.byIcon(Icons.chevron_right_rounded));
+    final leading = find.descendant(of: link, matching: find.byIcon(PrismIcons.emojiEvents));
+    final chevron = find.descendant(of: link, matching: find.byIcon(PrismIcons.chevronRight));
     expect(tester.getCenter(leading).dx, greaterThan(tester.getCenter(chevron).dx));
-    expect(Icons.chevron_right_rounded.matchTextDirection, isTrue);
+    expect(PrismIcons.chevronRight.matchTextDirection, isTrue);
     repo.detail = ChallengeDetail(challenge: open, entries: [], myEntryCount: 0);
     await tester.tap(link);
     await tester.pump();

@@ -8,8 +8,9 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../support/app_fonts.dart';
 
 class _NonlinearScaler extends TextScaler {
   const _NonlinearScaler();
@@ -22,11 +23,7 @@ class _NonlinearScaler extends TextScaler {
 }
 
 void main() {
-  setUpAll(() async {
-    for (final asset in <String>['assets/fonts/ProximaNova-Regular.otf', 'assets/fonts/Proxima Nova Bold.otf']) {
-      await (FontLoader('Proxima Nova')..addFont(rootBundle.load(asset))).load();
-    }
-  });
+  setUpAll(loadAppFontsForTest);
 
   Future<BuildContext> pumpHost(
     WidgetTester tester, {

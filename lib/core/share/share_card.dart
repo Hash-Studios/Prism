@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:Prism/core/analytics/events/analytics_enums.dart';
 import 'package:Prism/core/wallpaper/duo_reveal_geometry.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Fixed export sizes for the images the share sheet can send.
 enum ShareCardFormat {
@@ -132,7 +133,11 @@ class ShareCard extends StatelessWidget {
     return SizedBox.fromSize(
       size: format.size,
       child: DefaultTextStyle(
-        style: const TextStyle(fontFamily: 'Proxima Nova', color: ShareCardStyle.text, decoration: TextDecoration.none),
+        style: const TextStyle(
+          fontFamily: PrismFonts.sans,
+          color: ShareCardStyle.text,
+          decoration: TextDecoration.none,
+        ),
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
@@ -186,7 +191,7 @@ class _DuoCard extends StatelessWidget {
     child: ColoredBox(
       color: const Color(0xFF141416),
       child: DefaultTextStyle(
-        style: const TextStyle(fontFamily: 'Proxima Nova', color: ShareCardStyle.text, fontSize: 36),
+        style: const TextStyle(fontFamily: PrismFonts.sans, color: ShareCardStyle.text, fontSize: 36),
         child: Padding(
           padding: const EdgeInsets.all(48),
           child: Column(

@@ -35,13 +35,14 @@ import 'package:Prism/theme/theme.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_wavy_progress_indicator/material_wavy_progress_indicator.dart';
 
+import '../../support/app_fonts.dart';
 import '../../support/coins_test_backend.dart';
 import '../../support/favourite_test_scope.dart';
 import '../quests/fake_quests_repository.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _Session extends Fake implements SessionRepository {
   _Session(this.currentUser);
@@ -136,14 +137,7 @@ void main() {
   final CoinsService svc = CoinsService.instance;
   final int balance = svc.balanceNotifier.value;
 
-  setUpAll(() async {
-    await (FontLoader('Proxima Nova')
-          ..addFont(rootBundle.load('assets/fonts/ProximaNova-Regular.otf'))
-          ..addFont(rootBundle.load('assets/fonts/Proxima Nova Bold.otf'))
-          ..addFont(rootBundle.load('assets/fonts/Proxima Nova Extrabold.otf')))
-        .load();
-    await (FontLoader('Fraunces')..addFont(rootBundle.load('assets/fonts/Fraunces-Variable.ttf'))).load();
-  });
+  setUpAll(loadAppFontsForTest);
 
   setUp(() => DailyMomentConfig.enabledOverride = false);
 
@@ -549,7 +543,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     reduce.value = true;
     await tester.pump();
-    final opacities = find.ancestor(of: find.byIcon(Icons.check_rounded), matching: find.byType(Opacity));
+    final opacities = find.ancestor(of: find.byIcon(PrismIcons.check), matching: find.byType(Opacity));
     expect(opacities, findsNWidgets(3));
     for (final opacity in tester.widgetList<Opacity>(opacities)) {
       expect(opacity.opacity, 1);
@@ -583,7 +577,7 @@ void main() {
       expect(find.text('12'), findsOneWidget);
       expect(find.text('Best 21 days'), findsOneWidget);
       expect(find.textContaining('Today is done. Come back tomorrow for +'), findsOneWidget);
-      expect(find.byIcon(Icons.check_rounded), findsNWidgets(5));
+      expect(find.byIcon(PrismIcons.check), findsNWidgets(5));
     });
 
     testWidgets('XP card: current rank and progress ($mode)', (tester) async {
@@ -832,7 +826,7 @@ void main() {
     await _pump(tester, ThemeData.dark(), FreezeCard(onEarnCoins: () {}));
     final double cardRight = tester.getTopRight(find.byType(FreezeCard)).dx;
     final double buttonRight = tester.getTopRight(find.byType(FilledButton)).dx;
-    expect(cardRight - buttonRight, closeTo(18, 0.01));
+    expect(cardRight - buttonRight, closeTo(PrismSpace.cardPadding, 0.01));
   });
 
   for (final ThemeData theme in <ThemeData>[kLightTheme, kDarkTheme]) {
@@ -867,11 +861,11 @@ void main() {
       expect(tester.takeException(), isNull);
       final Rect card = tester.getRect(find.byType(FreezeCard));
       final Rect button = tester.getRect(find.byType(FilledButton));
-      final Rect slot = tester.getRect(find.byIcon(Icons.ac_unit_rounded).last);
+      final Rect slot = tester.getRect(find.byIcon(PrismIcons.acUnit).last);
       expect(button.top, greaterThan(slot.bottom));
-      expect(button.left - card.left, closeTo(18, 0.01));
-      expect(button.right, lessThanOrEqualTo(card.right - 18));
-      expect(button.bottom, lessThanOrEqualTo(card.bottom - 18));
+      expect(button.left - card.left, closeTo(PrismSpace.cardPadding, 0.01));
+      expect(button.right, lessThanOrEqualTo(card.right - PrismSpace.cardPadding));
+      expect(button.bottom, lessThanOrEqualTo(card.bottom - PrismSpace.cardPadding));
     });
   }
 }

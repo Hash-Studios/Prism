@@ -55,7 +55,7 @@ class WatchSetRow extends StatelessWidget {
     final WatchSetWall wall = watchSetWallOf(entity);
     return PrismRow(
       key: const ValueKey<String>('watch-set-row'),
-      icon: Icons.watch_rounded,
+      icon: PrismIcons.watch,
       title: l10n.watchSetRowTitle,
       subtitle: wall.desktop == null ? l10n.watchSetRowSubtitle : l10n.watchSetRowSubtitleDesktop,
       padding: EdgeInsets.zero,

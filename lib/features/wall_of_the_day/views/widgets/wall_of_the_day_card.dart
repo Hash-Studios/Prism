@@ -14,8 +14,6 @@ import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/animated/press_scale.dart';
-import 'package:Prism/core/widgets/prism/prism_bits.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism_image_tile.dart';
 import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
@@ -29,6 +27,7 @@ import 'package:Prism/theme/app_tokens.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:prism_design/prism_design.dart';
 
 String? _wotdFeaturedDate(DateTime? featuredDayUtc) =>
     featuredDayUtc == null ? null : featuredDayUtc.toUtc().toIso8601String().substring(0, 10);
@@ -259,7 +258,7 @@ class _WotdImageErrorState extends State<_WotdImageError> {
             unawaited(analytics.track(WotdImageFailedEvent(wallId: widget.wallId, retried: true)));
             widget.retry();
           },
-          icon: Icons.refresh_rounded,
+          icon: PrismIcons.refresh,
         ),
       ),
     );
@@ -338,7 +337,7 @@ class _PastPicksPill extends StatelessWidget {
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: cs.scrim.withValues(alpha: 0.4),
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(PrismRadius.pill),
                     border: Border.all(color: cs.onPrimary.withValues(alpha: 0.16)),
                   ),
                   child: SizedBox(
@@ -351,7 +350,7 @@ class _PastPicksPill extends StatelessWidget {
                         children: <Widget>[
                           Text(context.l10n.wallpaperWotdPastPicks, maxLines: 1, style: _pillLabelStyle(context)),
                           const SizedBox(width: 2),
-                          const Icon(Icons.chevron_right_rounded, size: 18, color: PrismColors.onPrimary),
+                          const Icon(PrismIcons.chevronRight, size: 18, color: PrismColors.onPrimary),
                         ],
                       ),
                     ),

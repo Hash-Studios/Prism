@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/analytics_enums.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
-import 'package:Prism/core/widgets/prism/prism_chip.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/wall_requests/biz/wall_request_sheet_cubit.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
@@ -17,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../../support/fake_app_analytics.dart';
 

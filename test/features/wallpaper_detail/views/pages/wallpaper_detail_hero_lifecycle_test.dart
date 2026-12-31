@@ -27,6 +27,7 @@ import 'package:Prism/features/wallpaper_detail/domain/usecases/wallpaper_views_
 import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_detail_screen.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/wallpaper_action_bar.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/theme/app_tokens.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -226,7 +227,7 @@ void main() {
       return rect;
     }
 
-    // The flying card widens its corners from the tile's 12 toward the detail card's 20.
+    // The flying card widens its corners from the tile's 20 toward the detail card's 28.
     double flightRadius() =>
         (tester.widget<ClipRRect>(find.ancestor(of: flyingImage, matching: find.byType(ClipRRect)).first).borderRadius
                 as BorderRadius)
@@ -238,7 +239,7 @@ void main() {
     expect(before.width, greaterThan(100));
     expect(before.width, lessThan(400));
     final beforeRadius = flightRadius();
-    expect(beforeRadius, inExclusiveRange(12, 20));
+    expect(beforeRadius, inExclusiveRange(PrismRadius.tile, PrismRadius.card));
     // The whole page grows with the flight while Prism confirms the wallpaper in the background.
     final actionsBefore = tester.getRect(find.byType(WallpaperActionBar));
     expect(actionsBefore.top, closeTo(before.top + before.width * 528 / 392, 0.5));
@@ -262,7 +263,7 @@ void main() {
     final after = flyingRect();
     expect(after.width, greaterThan(before.width));
     expect(after.width, lessThan(400));
-    expect(flightRadius(), inExclusiveRange(beforeRadius, 20));
+    expect(flightRadius(), inExclusiveRange(beforeRadius, PrismRadius.card));
     final actions = tester.getRect(find.byType(WallpaperActionBar));
     expect(actions.top, closeTo(after.top + after.width * 528 / 392, 0.5));
     expect(actions.top, lessThanOrEqualTo(after.bottom + 0.5));
@@ -275,7 +276,7 @@ void main() {
     expect(tester.getSize(destination), const Size(392, 528));
     expect(
       tester.widget<ClipRRect>(find.descendant(of: destination, matching: find.byType(ClipRRect)).first).borderRadius,
-      const BorderRadius.all(Radius.circular(20)),
+      const BorderRadius.all(Radius.circular(PrismRadius.card)),
     );
     verifyNever(() => prism.fetchCanonicalByDocumentId(any()));
   });

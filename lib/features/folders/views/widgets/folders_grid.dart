@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
@@ -257,7 +256,7 @@ class _FoldersGridState extends State<FoldersGrid> {
                 PrismButton(
                   key: const ValueKey<String>('folders-empty-new-smart-folder'),
                   label: l10n.foldersSmartNew,
-                  icon: Icons.auto_awesome_rounded,
+                  icon: PrismIcons.autoAwesome,
                   variant: PrismButtonVariant.ghost,
                   onPressed: () => unawaited(showSmartFolderSheet(context)),
                 ),
@@ -333,7 +332,7 @@ class _NewFolderTile extends StatelessWidget {
                   borderRadius: BorderRadius.circular(PrismRadius.sm),
                   border: Border.all(color: cs.onSurface.withValues(alpha: 0.08)),
                 ),
-                child: Icon(smart ? Icons.auto_awesome_rounded : Icons.add_rounded, size: 32, color: cs.onSurface),
+                child: Icon(smart ? PrismIcons.autoAwesome : PrismIcons.add, size: 32, color: cs.onSurface),
               ),
               const SizedBox(height: PrismSpace.xs),
               Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: PrismTextStyles.rowTitle(context)),

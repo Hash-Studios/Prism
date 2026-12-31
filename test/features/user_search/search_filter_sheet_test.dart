@@ -68,7 +68,7 @@ void main() {
     expect(result, const SearchFilters(minResolution: '1440x2560', sort: SearchSort.toplist));
   });
 
-  testWidgets('the Min resolution and Sort headings are 13 px w500, one step below the 14 px w600 chip labels', (
+  testWidgets('the Min resolution and Sort headings use caption, chips use 14 px rowTitle, title uses cardTitle', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -91,13 +91,12 @@ void main() {
     TextStyle styleOf(String text) =>
         tester.widget<RichText>(find.descendant(of: find.text(text), matching: find.byType(RichText))).text.style!;
     for (final String heading in <String>['Min resolution', 'Sort']) {
-      expect(styleOf(heading).fontSize, 13, reason: heading);
-      expect(styleOf(heading).fontWeight, FontWeight.w500, reason: heading);
+      expect(styleOf(heading).fontSize, PrismType.caption.fontSize, reason: heading);
+      expect(styleOf(heading).fontWeight, PrismType.caption.fontWeight, reason: heading);
     }
     expect(styleOf('1440p').fontSize, 14);
-    expect(styleOf('1440p').fontWeight, FontWeight.w600);
-    // The shared sheet header draws the title as a 16 px card title.
-    expect(styleOf('Filters').fontSize, 16);
+    expect(styleOf('1440p').fontWeight, PrismType.rowTitle.fontWeight);
+    expect(styleOf('Filters').fontSize, PrismType.cardTitle.fontSize);
   });
 
   testWidgets('the sheet opens on the root navigator, above a nested tab navigator', (tester) async {

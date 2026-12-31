@@ -5,7 +5,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/purchases/upload_quota.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -275,7 +274,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
         actions: [
           if (ready)
             PrismIconButton(
-              icon: Icons.ios_share_rounded,
+              icon: PrismIcons.iosShare,
               tooltip: context.l10n.challengeShare,
               onPressed: () => _share(detail.challenge, detail),
             ),
@@ -419,7 +418,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
                       PrismGroup(
                         children: [
                           PrismRow(
-                            icon: Icons.emoji_events_rounded,
+                            icon: PrismIcons.emojiEvents,
                             title: state.current!.theme,
                             subtitle: l10n.challengeUpload,
                             onTap: () => context.router.push(WeeklyChallengeRoute(challengeId: state.current!.id)),
@@ -540,7 +539,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
               Text(l10n.challengeVotes(entry.voteCount), style: PrismTextStyles.caption(context)),
               if (open && !entry.mine)
                 PrismButton(
-                  icon: entry.voted ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  icon: entry.voted ? PrismIcons.favoriteFilled : PrismIcons.favorite,
                   label: entry.voted ? l10n.challengeUnvote : l10n.challengeVote,
                   variant: PrismButtonVariant.tonal,
                   size: PrismButtonSize.compact,

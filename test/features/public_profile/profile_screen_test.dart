@@ -573,8 +573,8 @@ void main() {
     expect(find.textContaining('Following', findRichText: true), findsOneWidget);
     expect(find.textContaining('Followers', findRichText: true), findsOneWidget);
     expect(tester.getCenter(find.text('Me Myself')).dx, 400);
-    expect(find.byIcon(Icons.edit_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.menu_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.edit), findsOneWidget);
+    expect(find.byIcon(PrismIcons.menu), findsOneWidget);
     expect(find.byTooltip('Edit profile'), findsOneWidget);
     expect(find.byTooltip('Menu'), findsOneWidget);
     // Nothing from the redesign header.
@@ -1184,7 +1184,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('Ana Rivera'), findsOneWidget);
-    expect(find.byIcon(Icons.person_add_alt_1_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.personAdd), findsOneWidget);
     expect(find.widgetWithText(PrismButton, 'Follow'), findsOneWidget);
     expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Follow')).variant, PrismButtonVariant.primary);
     expect(find.byTooltip('More options'), findsOneWidget);
@@ -1230,7 +1230,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.widgetWithText(PrismButton, 'Following'), findsOneWidget);
-    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.check), findsOneWidget);
     expect(tester.widget<PrismButton>(find.widgetWithText(PrismButton, 'Following')).variant, PrismButtonVariant.tonal);
   });
 

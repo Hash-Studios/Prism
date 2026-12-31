@@ -21,7 +21,7 @@ class FillsRequestRow extends StatelessWidget {
     return PrismGroup(
       children: <Widget>[
         PrismRow(
-          icon: Icons.lightbulb_outline_rounded,
+          icon: PrismIcons.lightbulb,
           title: context.l10n.uploadFillsRequest,
           subtitle: hasRequest ? requestText : context.l10n.uploadFillsRequestHint,
           onTap: () async {
@@ -30,8 +30,9 @@ class FillsRequestRow extends StatelessWidget {
           },
           trailing: hasRequest
               ? PrismIconButton(
-                  icon: Icons.close_rounded,
+                  icon: PrismIcons.close,
                   tooltip: context.l10n.uploadFillsRequestClear,
+                  filled: false,
                   onPressed: () {
                     PrismHaptics.selection();
                     onChanged(null);

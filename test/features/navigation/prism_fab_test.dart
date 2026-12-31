@@ -3,7 +3,7 @@ import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
-import 'package:Prism/features/navigation/views/widgets/nav_glass.dart';
+import 'package:Prism/features/navigation/views/widgets/nav_surface.dart';
 import 'package:Prism/features/navigation/views/widgets/prism_fab.dart';
 import 'package:Prism/features/navigation/views/widgets/upload_bottom_panel.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/in_memory_local_store.dart';
+import 'package:prism_design/prism_design.dart';
 
 Widget _host({bool reduceMotion = false, bool tickerEnabled = true}) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -67,21 +68,21 @@ void main() {
     });
   });
 
-  testWidgets('the create button is a glass disc with an ink plus inside the brand ring', (tester) async {
+  testWidgets('the create button is a disc with an ink plus inside the brand ring', (tester) async {
     await tester.pumpWidget(_host(reduceMotion: true));
 
-    final Finder glass = find.descendant(of: find.byType(PrismFab), matching: find.byType(NavGlass));
-    expect(glass, findsOneWidget);
-    expect(tester.widget<NavGlass>(glass).circle, isTrue);
-    expect(tester.getSize(glass), const Size(56, 56));
-    final Icon plus = tester.widget<Icon>(find.descendant(of: glass, matching: find.byIcon(Icons.add_rounded)));
-    expect(plus.color, Theme.of(tester.element(glass)).colorScheme.secondary);
+    final Finder disc = find.descendant(of: find.byType(PrismFab), matching: find.byType(NavSurface));
+    expect(disc, findsOneWidget);
+    expect(tester.widget<NavSurface>(disc).circle, isTrue);
+    expect(tester.getSize(disc), const Size(56, 56));
+    final Icon plus = tester.widget<Icon>(find.descendant(of: disc, matching: find.byIcon(PrismIcons.add)));
+    expect(plus.color, Theme.of(tester.element(disc)).colorScheme.onSurface);
 
     final ClipPath ring = tester.widget<ClipPath>(
       find.ancestor(of: find.byType(RotationTransition), matching: find.byType(ClipPath)).first,
     );
     final Path clip = ring.clipper!.getClip(const Size(56, 56));
-    expect(clip.contains(const Offset(28, 28)), isFalse, reason: 'the centre is glass, not rainbow art');
+    expect(clip.contains(const Offset(28, 28)), isFalse, reason: 'the centre is plain, not rainbow art');
     expect(clip.contains(const Offset(28 + 23, 28)), isTrue, reason: 'the ring band shows the rainbow art');
   });
 

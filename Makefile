@@ -1,4 +1,4 @@
-.PHONY: public-apk setup setup-dev ensure-fvm get doppler-check doppler-login secrets-print update-flutter format fmt format-check analyze analytics-gen analytics-guard analytics-check firestore-guard rules-test no-dynamic-guard no-shape-parse-guard guard-test env-guard system-ui-guard ui-rules-guard docs-paths-check secrets-guard version-sync version-guard file-gen pigeon-gen run build build-aab release-android release-ios patch patch-list patch-promote patch-rollback ensure-shorebird size-android sentry-size-upload attach ios-setup build-ios build-ipa ci test cloudflare-worker-check find-unused find-unused-html find-unused-ci gradle-reset functions-env functions-secrets-sync functions-deploy deploy-drift hooks repo-assets-check store-listings-check
+.PHONY: public-apk setup setup-dev ensure-fvm get doppler-check doppler-login secrets-print update-flutter format fmt format-check analyze analytics-gen analytics-guard analytics-check firestore-guard rules-test no-dynamic-guard no-shape-parse-guard guard-test env-guard system-ui-guard design-tokens-check design-lint design-lint-baseline design-lint-test docs-paths-check secrets-guard version-sync version-guard file-gen pigeon-gen run build build-aab release-android release-ios patch patch-list patch-promote patch-rollback ensure-shorebird size-android sentry-size-upload attach ios-setup build-ios build-ipa ci test cloudflare-worker-check find-unused find-unused-html find-unused-ci gradle-reset functions-env functions-secrets-sync functions-deploy deploy-drift hooks repo-assets-check store-listings-check
 
 DART_FORMAT_LINE_LENGTH ?= 120
 DART_FORMAT_PATHS ?= lib test
@@ -118,6 +118,8 @@ setup-dev: ensure-fvm doppler-check
 
 get: ensure-fvm
 	@$(FLUTTER) pub get
+	@# Keep the analyzer plugin's package config current before parallel readers run in CI.
+	@if [ -d packages/prism_lint ]; then (cd packages/prism_lint && $(DART) pub get >/dev/null); fi
 	@# A fresh checkout has no lib/firebase_options.dart (ignored by git). Tests and analysis need at least the stub.
 	@if [ -d lib ] && [ ! -f lib/firebase_options.dart ] && [ -x tool/write_firebase_options_stub.sh ]; then tool/write_firebase_options_stub.sh; fi
 
@@ -187,7 +189,7 @@ no-shape-parse-guard:
 
 guard-test:
 	@bash tool/search_guard_test.sh
-	@MAKEFLAGS= STATIC_EXTRA= python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.ui_rules_guard_test tool.docs_paths_check_test tool.pre_push_hook_test tool.dartgo_test tool.heavy_test tool.check_store_listings_test
+	@MAKEFLAGS= STATIC_EXTRA= python3 -m unittest tool.release_tools_test tool.release_workflows_test tool.ios_ci_signing_test tool.app_size_workflow_test tool.ci_workflow_test tool.shorebird_ota_test tool.public_apk_test tool.deploy_drift_test tool.contract_checks_test tool.docs_paths_check_test tool.pre_push_hook_test tool.dartgo_test tool.heavy_test tool.check_store_listings_test
 	@node --test tool/ai_style_samples.test.mjs tool/shared_folders_qa.test.mjs
 
 .PHONY: notification-contract-fixture-test
@@ -200,9 +202,22 @@ env-guard: system-ui-guard
 system-ui-guard:
 	@bash ./tool/system_ui_guard.sh
 
-# UI rules of the design system (banned widgets, raw colours, IconButton tooltips), with a per-file baseline.
-ui-rules-guard:
-	@python3 tool/ui_rules_guard.py
+# The generated tokens must match design/tokens.json.
+design-tokens-check:
+	@python3 design/build.py --check
+
+# The rules of packages/prism_lint, with a per-file baseline that only shrinks. The same rules show in the editor.
+design-lint: ensure-fvm
+	@if [ ! -f packages/prism_lint/.dart_tool/package_config.json ] || [ packages/prism_lint/pubspec.yaml -nt packages/prism_lint/.dart_tool/package_config.json ]; then (cd packages/prism_lint && $(DART) pub get >/dev/null); fi
+	@$(DART) run packages/prism_lint/bin/prism_lint.dart $(DESIGN_LINT_FLAGS)
+
+design-lint-baseline:
+	@$(MAKE) --no-print-directory design-lint DESIGN_LINT_FLAGS=--update-baseline
+
+# Tests of the lint rules. The tests of packages/prism_design are in test/design_system, with the versions the app ships.
+design-lint-test: ensure-fvm
+	@if [ ! -f packages/prism_lint/.dart_tool/package_config.json ] || [ packages/prism_lint/pubspec.yaml -nt packages/prism_lint/.dart_tool/package_config.json ]; then (cd packages/prism_lint && $(DART) pub get >/dev/null); fi
+	@cd packages/prism_lint && $(DART) test
 
 # Every repo path that an agent doc names must exist, so a doc cannot go stale in silence.
 docs-paths-check:
@@ -479,7 +494,7 @@ duo-check:
 # These rewrite generated files, so they must finish before a check reads the tree.
 STATIC_WRITERS := get l10n-gen-check analytics-schema-check
 # These only read the tree, so they can run together. A check that writes to the tree belongs above.
-STATIC_READERS := guard-test analyze dart-tool-tests format-check l10n-audit-check env-guard secrets-guard version-guard duo-check no-dynamic-guard firestore-guard no-shape-parse-guard ui-rules-guard docs-paths-check find-unused-ci cloudflare-worker-check
+STATIC_READERS := guard-test analyze dart-tool-tests format-check l10n-audit-check env-guard secrets-guard version-guard duo-check no-dynamic-guard firestore-guard no-shape-parse-guard design-tokens-check design-lint design-lint-test docs-paths-check find-unused-ci cloudflare-worker-check
 
 .PHONY: ci-static ci-static-parallel ci-static-readers test-shard
 ci-static: $(STATIC_WRITERS) $(STATIC_READERS)

@@ -5,7 +5,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/personalization/taste_signals.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -393,7 +392,7 @@ class _FolderSheetState extends State<FolderSheet> {
     if (state.status == LoadStatus.failure || state.membershipStatus[_key] == LoadStatus.failure) {
       return <Widget>[
         PrismInlineState(
-          icon: Icons.cloud_off_rounded,
+          icon: PrismIcons.cloudOff,
           title: l10n.foldersSaveFailed,
           actionLabel: l10n.wallpaperTryAgain,
           onAction: () => unawaited(_load()),
@@ -487,7 +486,8 @@ class _FolderSheetState extends State<FolderSheet> {
                   suffix: _name.text.isEmpty
                       ? null
                       : PrismIconButton(
-                          icon: Icons.cancel_rounded,
+                          filled: false,
+                          icon: PrismIcons.cancelFilled,
                           tooltip: l10n.foldersClearName,
                           iconSize: 20,
                           color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -595,7 +595,6 @@ class _FolderSheetHeader extends StatelessWidget {
     PrismIconButton button(IconData icon, String tooltip, VoidCallback? onPressed) => PrismIconButton(
       icon: icon,
       tooltip: tooltip,
-      filled: true,
       size: PrismBottomSheet.closeButtonSize,
       iconSize: 20,
       onPressed: onPressed,
@@ -622,7 +621,7 @@ class _FolderSheetHeader extends StatelessWidget {
             child: Row(
               children: <Widget>[
                 if (subpage) ...<Widget>[
-                  button(Icons.arrow_back_rounded, context.l10n.coreBack, onBack),
+                  button(PrismIcons.arrowBack, context.l10n.coreBack, onBack),
                   const SizedBox(width: PrismSpace.xs),
                 ],
                 Expanded(
@@ -638,7 +637,7 @@ class _FolderSheetHeader extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: PrismSpace.xs),
-                button(Icons.close_rounded, context.l10n.actionClose, () {
+                button(PrismIcons.close, context.l10n.actionClose, () {
                   PrismHaptics.tap();
                   onClose();
                 }),
@@ -692,7 +691,7 @@ class _CreateFolderTile extends StatelessWidget {
         color: cs.onSurface.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(PrismRadius.xs),
       ),
-      child: Icon(Icons.add_rounded, size: 22, color: cs.onSurface),
+      child: Icon(PrismIcons.add, size: 22, color: cs.onSurface),
     );
   }
 }
@@ -755,7 +754,7 @@ class _CheckBox extends StatelessWidget {
         child: AnimatedOpacity(
           duration: duration,
           opacity: checked ? 1 : 0,
-          child: Icon(Icons.check_rounded, size: 18, color: cs.onPrimary),
+          child: Icon(PrismIcons.check, size: 18, color: cs.onPrimary),
         ),
       ),
     );

@@ -14,7 +14,6 @@ import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wall_live.dart';
-import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/live_wallpaper/domain/entities/live_apply_outcome.dart';
 import 'package:Prism/features/live_wallpaper/domain/entities/live_capabilities.dart';
@@ -477,7 +476,7 @@ class _LiveSaveVideoButtonState extends State<LiveSaveVideoButton> {
     // A bare spinner would collapse the pill in the crowded action bar, so the busy state keeps a label.
     return PrismButton(
       label: _busy ? context.l10n.liveWallPreparing : context.l10n.liveWallSaveVideo,
-      icon: Icons.video_file_outlined,
+      icon: PrismIcons.videoFile,
       variant: PrismButtonVariant.tonal,
       size: PrismButtonSize.compact,
       onPressed: _busy ? null : _run,
@@ -496,7 +495,7 @@ class LiveNote extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Icon(Icons.info_outline_rounded, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+        Icon(PrismIcons.info, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
         const SizedBox(width: PrismSpace.xs),
         Expanded(child: Text(text, style: PrismTextStyles.body(context))),
       ],

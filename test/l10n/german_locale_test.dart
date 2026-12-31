@@ -1,7 +1,6 @@
 import 'dart:math';
 
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/data/categories/category_definition.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
@@ -11,21 +10,12 @@ import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_primar
 import 'package:Prism/features/wallpaper_upload/views/widgets/upload_preview_row.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
+import 'package:prism_design/prism_design.dart';
 
-Future<void> _loadBundledFont() async {
-  final List<(String, String)> fonts = <(String, String)>[
-    ('Satoshi', 'assets/fonts/Satoshi-Regular.otf'),
-    ('Fraunces', 'assets/fonts/Fraunces-Variable.ttf'),
-    ('Proxima Nova', 'assets/fonts/ProximaNova-Regular.otf'),
-  ];
-  for (final (String family, String asset) in fonts) {
-    await (FontLoader(family)..addFont(rootBundle.load(asset))).load();
-  }
-}
+import '../support/app_fonts.dart';
 
 Future<void> _pumpAt320(WidgetTester tester, Widget home) async {
   tester.view.physicalSize = const Size(320, 640);
@@ -35,7 +25,7 @@ Future<void> _pumpAt320(WidgetTester tester, Widget home) async {
   await tester.pumpWidget(
     MaterialApp(
       locale: const Locale('de', 'DE'),
-      theme: ThemeData(fontFamily: 'Proxima Nova'),
+      theme: ThemeData(fontFamily: PrismFonts.sans),
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       builder: (BuildContext context, Widget? child) => MediaQuery(
@@ -49,7 +39,7 @@ Future<void> _pumpAt320(WidgetTester tester, Widget home) async {
 }
 
 void main() {
-  setUpAll(_loadBundledFont);
+  setUpAll(loadAppFontsForTest);
 
   testWidgets('device locale resolution respects preference order and falls back to English', (
     WidgetTester tester,

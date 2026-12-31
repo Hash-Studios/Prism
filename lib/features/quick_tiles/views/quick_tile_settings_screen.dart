@@ -20,7 +20,6 @@ import 'package:Prism/features/ios_shortcuts/data/native_asset_paths_store.dart'
 import 'package:Prism/features/quick_tiles/data/quick_tile_defaults.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
-import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, visibleForTesting;
@@ -328,9 +327,9 @@ class _TileCard extends StatelessWidget {
               WallpaperTarget.both => context.l10n.wallpaperQuickTargetBoth,
             },
             iconOf: (t) => switch (t) {
-              WallpaperTarget.home => Icons.home_rounded,
-              WallpaperTarget.lock => Icons.lock_rounded,
-              WallpaperTarget.both => Icons.layers_rounded,
+              WallpaperTarget.home => PrismIcons.home,
+              WallpaperTarget.lock => PrismIcons.lock,
+              WallpaperTarget.both => PrismIcons.layers,
             },
             onChanged: onChanged,
           ),
@@ -338,7 +337,7 @@ class _TileCard extends StatelessWidget {
             const SizedBox(height: PrismSpace.md),
             PrismButton(
               label: context.l10n.wallpaperQuickAddAction,
-              icon: Icons.add_rounded,
+              icon: PrismIcons.add,
               variant: PrismButtonVariant.tonal,
               size: PrismButtonSize.compact,
               onPressed: onAddToQuickSettings,

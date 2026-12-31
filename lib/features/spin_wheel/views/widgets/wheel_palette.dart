@@ -2,8 +2,8 @@ import 'dart:math' as math;
 
 import 'package:Prism/core/coins/spin_wheel.dart';
 import 'package:Prism/theme/app_tokens.dart';
-import 'package:Prism/theme/prism_color_scheme.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// The gold of the bezel, the pegs, the pointer and the SPIN button: shades of [PrismColors.warning].
 class WheelGold {

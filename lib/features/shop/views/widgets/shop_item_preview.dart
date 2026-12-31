@@ -184,7 +184,7 @@ class _FramePreview extends StatelessWidget {
             padding: EdgeInsets.all(style.width),
             child: DecoratedBox(
               decoration: BoxDecoration(shape: BoxShape.circle, color: scheme.surface),
-              child: Icon(Icons.person_rounded, size: size * 0.5, color: scheme.onSurfaceVariant),
+              child: Icon(PrismIcons.person, size: size * 0.5, color: scheme.onSurfaceVariant),
             ),
           ),
         ),

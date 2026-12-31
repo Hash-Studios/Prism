@@ -4,7 +4,6 @@ import 'dart:ui' as ui;
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/readability/data/readability_render.dart';
 import 'package:Prism/features/readability/data/readability_tips.dart';
@@ -76,7 +75,7 @@ class ReadabilityChip extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Icon(Icons.contrast_rounded, size: 16, color: scheme.primary),
+                      Icon(PrismIcons.contrast, size: 16, color: scheme.primary),
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(
@@ -381,7 +380,7 @@ class _ReadabilityTipsRowState extends State<ReadabilityTipsRow> {
 
   @override
   Widget build(BuildContext context) => PrismSwitchRow(
-    icon: Icons.contrast_rounded,
+    icon: PrismIcons.contrast,
     title: context.l10n.settingsReadabilityTipsTitle,
     subtitle: context.l10n.settingsReadabilityTipsBody,
     value: _on,

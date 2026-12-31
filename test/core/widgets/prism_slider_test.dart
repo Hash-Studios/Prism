@@ -1,7 +1,7 @@
-import 'package:Prism/core/widgets/prism/prism_slider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   group('PrismSlider semantics', () {

@@ -1,3 +1,4 @@
+import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
 import 'package:Prism/features/wallpaper_upload/views/widgets/fills_request_row.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -82,6 +83,7 @@ void main() {
 
     expect(find.text('Neon city at night'), findsOneWidget);
     expect(find.text('Optional. Pick the request this wall answers.'), findsNothing);
+    expect(tester.widget<PrismIconButton>(find.byType(PrismIconButton)).filled, isFalse);
     await tester.tap(find.byTooltip('Remove request'));
     await tester.pump();
 

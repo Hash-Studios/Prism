@@ -9,6 +9,7 @@ import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.da
 import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
 import 'package:Prism/features/personalized_feed/views/widgets/feed_wall_tile.dart';
 import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/theme/app_tokens.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -63,6 +64,6 @@ void main() {
   testWidgets('a home grid tile has rounded corners', (tester) async {
     await pumpTile(tester, const FeedWallTile(item: _item, index: 0, crossAxisCount: 3, memCacheHeight: 400));
 
-    expect(tileRadius(tester), BorderRadius.circular(12));
+    expect(tileRadius(tester), BorderRadius.circular(PrismRadius.tile));
   });
 }

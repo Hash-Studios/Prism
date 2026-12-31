@@ -192,7 +192,7 @@ class _FollowButtonState extends State<_FollowButton> {
               child: PrismButton(
                 key: ValueKey<bool>(following),
                 label: following ? l10n.topicFollowing : l10n.topicFollow,
-                icon: following ? Icons.check_rounded : Icons.add_rounded,
+                icon: following ? PrismIcons.check : PrismIcons.add,
                 variant: following ? PrismButtonVariant.tonal : PrismButtonVariant.primary,
                 size: PrismButtonSize.compact,
                 onPressed: _signingIn ? null : () => unawaited(_toggle(wantFollow: wantFollow)),

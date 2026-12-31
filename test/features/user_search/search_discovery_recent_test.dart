@@ -11,6 +11,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import '../creator_directory/creator_directory_test_support.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _MockSearchDiscoveryBloc extends MockBloc<SearchDiscoveryEvent, SearchDiscoveryState>
     implements SearchDiscoveryBloc {}
@@ -188,7 +189,7 @@ void main() {
 
       expect(find.text('Depth Effect'), findsOneWidget);
       expect(find.text('Subject in front of the clock'), findsOneWidget);
-      expect(find.byIcon(Icons.layers_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.layers), findsOneWidget);
       expect(find.bySemanticsLabel('Depth Effect, subject in front of the clock'), findsOneWidget);
       expect(
         tester.getTopLeft(find.text('Depth Effect')).dy,
@@ -206,7 +207,7 @@ void main() {
       await pumpDiscovery(tester);
 
       expect(find.text('Depth Effect'), findsNothing);
-      expect(find.byIcon(Icons.layers_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.layers), findsNothing);
       expect(find.text('Find creators'), findsOneWidget);
     });
   });
@@ -218,7 +219,7 @@ void main() {
 
       expect(find.text('Spatial'), findsOneWidget);
       expect(find.text('Walls with clear 3D depth'), findsOneWidget);
-      expect(find.byIcon(Icons.view_in_ar_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.viewInAr), findsOneWidget);
       expect(find.bySemanticsLabel('Spatial, walls with clear 3D depth'), findsOneWidget);
       expect(tester.getTopLeft(find.text('Spatial')).dy, greaterThan(tester.getTopLeft(find.text('Depth Effect')).dy));
 
@@ -233,7 +234,7 @@ void main() {
       await pumpDiscovery(tester);
 
       expect(find.text('Spatial'), findsNothing);
-      expect(find.byIcon(Icons.view_in_ar_rounded), findsNothing);
+      expect(find.byIcon(PrismIcons.viewInAr), findsNothing);
       expect(find.text('Find creators'), findsOneWidget);
     });
   });

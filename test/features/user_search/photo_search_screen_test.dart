@@ -258,7 +258,7 @@ void main() {
     await pumpScreen(tester);
 
     expect(find.byTooltip('Search by photo'), findsOneWidget);
-    expect(find.byIcon(Icons.image_search_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.imageSearch), findsOneWidget);
   });
 
   testWidgets('a guest picks a photo and sees colour matches with the guest note', (tester) async {

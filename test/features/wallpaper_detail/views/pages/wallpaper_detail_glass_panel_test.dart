@@ -141,7 +141,7 @@ void main() {
     final clip = tester.widget<ClipRRect>(
       find.descendant(of: find.byType(ShakeOnce), matching: find.byType(ClipRRect)).first,
     );
-    expect(clip.borderRadius, const BorderRadius.all(Radius.circular(20)));
+    expect(clip.borderRadius, const BorderRadius.all(Radius.circular(PrismRadius.card)));
     final back = tester.getRect(find.byTooltip('Back'));
     final clock = tester.getRect(find.byTooltip('Preview on your screen'));
     expect(back, Rect.fromLTWH(card.left + 12, card.top + 12, 44, 44));

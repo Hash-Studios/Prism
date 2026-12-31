@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/constants/app_constants.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/personalization/personalized_interests_catalog.dart';
@@ -276,7 +275,7 @@ class _PersonalizedFeedSettingsSheetState extends State<PersonalizedFeedSettings
               label: context.l10n.tasteQuizRetake,
               variant: PrismButtonVariant.ghost,
               size: PrismButtonSize.compact,
-              icon: Icons.compare_rounded,
+              icon: PrismIcons.compare,
               loading: _loadingQuiz,
               onPressed: _saving ? null : _retakeQuiz,
             ),
@@ -409,7 +408,7 @@ class _PersonalizedFeedSettingsSheetState extends State<PersonalizedFeedSettings
         alignment: AlignmentDirectional.centerStart,
         child: PrismChip(
           label: context.l10n.wallpaperFeedHideAi,
-          icon: Icons.auto_awesome_rounded,
+          icon: PrismIcons.autoAwesome,
           selected: _hideAi,
           onTap: () => setState(() => _hideAi = !_hideAi),
         ),

@@ -1363,6 +1363,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(ModerationDangerButton, 'Reject'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ModerationDangerButton, 'Reject'));
     await tester.pumpAndSettle();
 

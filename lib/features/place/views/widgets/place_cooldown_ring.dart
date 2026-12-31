@@ -111,7 +111,7 @@ class _PlaceCooldownRingState extends State<PlaceCooldownRing> with SingleTicker
       ),
     );
     final Widget centre = ready
-        ? Icon(Icons.check_rounded, color: cs.primary, size: widget.size * 0.4)
+        ? Icon(PrismIcons.check, color: cs.primary, size: widget.size * 0.4)
         : FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(_format(remaining), style: PrismTextStyles.rowTitle(context)),

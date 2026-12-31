@@ -20,7 +20,7 @@ class ProProfileBadge extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(Icons.workspace_premium_rounded, size: 14, color: cs.onPrimaryContainer),
+              Icon(PrismIcons.workspacePremium, size: 14, color: cs.onPrimaryContainer),
               const SizedBox(width: PrismSpace.xxs),
               Flexible(
                 child: Text(

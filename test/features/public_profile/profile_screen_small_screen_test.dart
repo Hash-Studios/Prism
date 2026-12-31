@@ -10,7 +10,6 @@ import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/features/public_profile/biz/bloc/public_profile_bloc.j.dart';
 import 'package:Prism/features/public_profile/domain/entities/public_profile_entity.dart';
 import 'package:Prism/features/public_profile/domain/entities/public_profile_wall_entity.dart';
@@ -30,7 +29,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
+import '../../support/app_fonts.dart';
 import '../../support/fake_app_analytics.dart';
 import '../../support/fake_user_block_repository.dart';
 import '../../support/favourite_test_scope.dart';
@@ -160,8 +161,7 @@ void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     // Match the shipped label metrics. Ahem makes the Stats label cover the Back button at 2x text.
-    final FontLoader fonts = FontLoader('Proxima Nova')..addFont(rootBundle.load('assets/fonts/Proxima Nova Bold.otf'));
-    await fonts.load();
+    await loadAppFontsForTest();
   });
   setUpFavouriteCounts();
   setUp(() => getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(InMemoryLocalStore())));
@@ -258,8 +258,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.text(_longName), findsWidgets);
-      expect(find.byIcon(Icons.card_giftcard_rounded), findsOneWidget);
-      expect(find.byIcon(Icons.person_add_alt_1_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.cardGiftcard), findsOneWidget);
+      expect(find.byIcon(PrismIcons.personAdd), findsOneWidget);
       expect(find.byWidgetPredicate((Widget widget) => widget is PopupMenuButton), findsOneWidget);
       final Finder follow = find.widgetWithText(PrismButton, 'Follow');
       await tester.ensureVisible(follow);
@@ -319,7 +319,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(find.text(_longName), findsWidgets);
-      expect(find.byIcon(Icons.edit_rounded), findsOneWidget);
+      expect(find.byIcon(PrismIcons.edit), findsOneWidget);
       for (final String tooltip in <String>['Edit profile', 'Stats', 'Menu']) {
         final Finder target = find.byTooltip(tooltip);
         expect(target.hitTestable(), findsOneWidget, reason: 'must stay tappable: $tooltip');

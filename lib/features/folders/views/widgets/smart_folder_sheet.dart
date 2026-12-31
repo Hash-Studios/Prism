@@ -4,7 +4,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/color/prism_palette.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
@@ -363,9 +362,9 @@ class SmartRuleBuilder extends StatelessWidget {
         _RuleGroup(
           title: l10n.foldersSmartKindOnly,
           chips: <Widget>[
-            chip(const SmartRule(SmartRuleKind.followed), icon: Icons.people_alt_rounded),
-            chip(const SmartRule(SmartRuleKind.desktop), icon: Icons.desktop_windows_rounded),
-            chip(const SmartRule(SmartRuleKind.editorsChoice), icon: Icons.workspace_premium_rounded),
+            chip(const SmartRule(SmartRuleKind.followed), icon: PrismIcons.peopleAlt),
+            chip(const SmartRule(SmartRuleKind.desktop), icon: PrismIcons.desktopWindows),
+            chip(const SmartRule(SmartRuleKind.editorsChoice), icon: PrismIcons.workspacePremium),
           ],
         ),
       ],
@@ -401,7 +400,7 @@ class _BlockedNote extends StatelessWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Icon(Icons.info_outline_rounded, size: 16, color: cs.onSurface),
+                    Icon(PrismIcons.info, size: 16, color: cs.onSurface),
                     const SizedBox(width: PrismSpace.xs),
                     Expanded(
                       child: Text(text, style: PrismTextStyles.caption(context).copyWith(color: cs.onSurface)),

@@ -22,7 +22,6 @@ import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/depth_tag.dart';
-import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_tile.dart';
@@ -184,7 +183,7 @@ class _Depth {
 
   void _expectTagsClear() {
     final List<Rect> marks = <Rect>[
-      for (final Element e in find.byIcon(Icons.favorite_rounded).evaluate())
+      for (final Element e in find.byIcon(PrismIcons.favoriteFilled).evaluate())
         tester.getRect(find.byElementPredicate((x) => x == e)),
       for (final Element e in find.byType(PremiumStarBadge).evaluate())
         tester.getRect(find.byElementPredicate((x) => x == e)),

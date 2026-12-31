@@ -2,6 +2,7 @@ import 'package:Prism/features/public_profile/views/widgets/pro_profile_badge.da
 import 'package:Prism/l10n/generated/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 Future<void> _pump(WidgetTester tester, {required TextScaler scaler, required double boxSize}) async {
   await tester.pumpWidget(
@@ -30,7 +31,7 @@ void main() {
 
     expect(find.text('Pro'), findsOneWidget);
     expect(find.bySemanticsLabel('Prism Pro member'), findsOneWidget);
-    expect(find.byIcon(Icons.workspace_premium_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.workspacePremium), findsOneWidget);
     semantics.dispose();
   });
 

@@ -3,6 +3,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 Widget _host(
   Widget child, {
@@ -353,12 +354,12 @@ void main() {
           );
 
           expect(tester.takeException(), isNull);
-          expect(find.byIcon(Icons.flashlight_on_rounded), findsOneWidget);
-          expect(find.byIcon(Icons.camera_alt_rounded), findsOneWidget);
+          expect(find.byIcon(PrismIcons.flashlightOn), findsOneWidget);
+          expect(find.byIcon(PrismIcons.cameraAlt), findsOneWidget);
           for (final IconData icon in const <IconData>[
-            Icons.wb_sunny_rounded,
-            Icons.directions_walk_rounded,
-            Icons.battery_full_rounded,
+            PrismIcons.wbSunny,
+            PrismIcons.directionsWalk,
+            PrismIcons.batteryFull,
           ]) {
             expect(find.byIcon(icon), findsOneWidget);
           }

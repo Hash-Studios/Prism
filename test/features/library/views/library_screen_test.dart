@@ -29,7 +29,6 @@ import 'package:Prism/features/wallpaper_history/views/widgets/applied_wallpaper
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
-import 'package:Prism/theme/theme.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -231,7 +230,7 @@ void main() {
     await pumpLibrary(tester);
 
     expect(find.text('Library'), findsOneWidget);
-    expect(tester.widgetList<Tab>(find.byType(Tab)).map((tab) => tab.text), <String>[
+    expect(tester.widgetList<Tab>(find.byType(Tab)).map((tab) => (tab.child! as Text).data), <String>[
       'Favourites',
       'Folders',
       'Downloads',
@@ -247,7 +246,7 @@ void main() {
         await pumpLibrary(tester);
 
         expect(find.widgetWithText(Tab, 'History'), findsOneWidget);
-        expect(tester.widgetList<Tab>(find.byType(Tab)).map((tab) => tab.text), <String>[
+        expect(tester.widgetList<Tab>(find.byType(Tab)).map((tab) => (tab.child! as Text).data), <String>[
           'Favourites',
           'Folders',
           'Downloads',
@@ -470,7 +469,7 @@ void main() {
 
   // The expected colours come from the same helpers the screen uses, so the test catches a swapped colour.
   for (final String name in <String>['Frost White', 'AMOLED']) {
-    testWidgets('$name: the selected tab label is the readable accent, the others the soft ink, both 15 px', (
+    testWidgets('$name: the selected tab label is onPrimaryContainer, the others onSurfaceVariant, both button size', (
       tester,
     ) async {
       final PrismThemeOption option = <PrismThemeOption>[
@@ -487,10 +486,10 @@ void main() {
       final TextStyle selected = labelOf('Favourites');
       final TextStyle unselected = labelOf('Downloads');
 
-      expect(selected.color, prismReadableAccent(theme));
-      expect(unselected.color, prismSoftInk(theme));
-      expect(selected.fontSize, 15);
-      expect(unselected.fontSize, 15);
+      expect(selected.color, theme.colorScheme.onPrimaryContainer);
+      expect(unselected.color, theme.colorScheme.onSurfaceVariant);
+      expect(selected.fontSize, PrismType.button.fontSize);
+      expect(unselected.fontSize, PrismType.button.fontSize);
     });
   }
 
@@ -502,12 +501,13 @@ void main() {
     double labelScale(String tab) => tester
         .widget<RichText>(find.descendant(of: find.widgetWithText(Tab, tab), matching: find.byType(RichText)))
         .textScaler
-        .scale(15);
+        .scale(PrismType.button.fontSize!);
 
-    expect(labelScale('Favourites'), 22.5);
-    expect(labelScale('Downloads'), 22.5);
-    expect(labelScale('History'), 22.5);
-    expect(tester.getSize(find.byType(TabBar)).height, 48);
+    expect(labelScale('Favourites'), PrismType.button.fontSize! * 1.5);
+    expect(labelScale('Downloads'), PrismType.button.fontSize! * 1.5);
+    expect(labelScale('History'), PrismType.button.fontSize! * 1.5);
+    // PrismTabBar uses TabBar's default 2 px indicatorWeight alongside its 48 px Tab height.
+    expect(tester.getSize(find.byType(Tab).first).height, 48);
     expect(find.widgetWithText(Tab, 'Folders'), findsOneWidget);
     expect(find.widgetWithText(Tab, 'History'), findsOneWidget);
     expect(tester.takeException(), isNull);

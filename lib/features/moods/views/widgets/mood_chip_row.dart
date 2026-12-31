@@ -36,7 +36,7 @@ class MoodChipRow extends StatelessWidget {
             height: prismTapTarget(context),
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: PrismFeedLayout.gridSpacing + PrismSpace.xxs),
+              padding: const EdgeInsets.symmetric(horizontal: PrismSpace.page),
               itemCount: visible.length + (leading == null ? 0 : 1),
               separatorBuilder: (_, _) => const SizedBox(width: 6),
               itemBuilder: (context, index) {

@@ -372,7 +372,7 @@ class _DownloadButtonState extends State<DownloadButton> {
         cost: cost,
         onTap: _handleTap,
         isLoading: isLoading,
-        child: const Icon(Icons.download_rounded),
+        child: const Icon(PrismIcons.download),
       );
     }
     final String text;

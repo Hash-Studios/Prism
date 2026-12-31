@@ -6,7 +6,6 @@ import 'package:Prism/core/analytics/trackers/content_load_tracker.dart';
 import 'package:Prism/core/analytics/trackers/scroll_milestone_tracker.dart';
 import 'package:Prism/core/analytics/trackers/wallpaper_impression.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -235,7 +234,7 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
       if (seeMoreLoader) return const Center(child: PrismLoader());
       if (_loadMoreFailed) {
         return PrismInlineState(
-          icon: Icons.error_outline_rounded,
+          icon: PrismIcons.error,
           title: context.l10n.wallpaperFeedWallsLoadError,
           actionLabel: context.l10n.wallpaperTryAgain,
           onAction: () => unawaited(_loadMore()),
@@ -264,7 +263,7 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
       }
       if (collectionHasMore) {
         return PrismInlineState(
-          icon: Icons.auto_awesome_rounded,
+          icon: PrismIcons.autoAwesome,
           title: context.l10n.wallpaperCollectionsEmptyTitle,
           body: context.l10n.wallpaperCollectionsEmptyBody,
           actionLabel: context.l10n.wallpaperTryAgain,
@@ -273,7 +272,7 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
       }
       return Center(
         child: PrismInlineState(
-          icon: Icons.auto_awesome_rounded,
+          icon: PrismIcons.autoAwesome,
           title: context.l10n.feedNoHumanWalls,
           actionLabel: context.l10n.feedShowAiWalls,
           onAction: _showAiAgain,
@@ -353,12 +352,7 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
             bottom: MediaQuery.paddingOf(context).bottom + PrismSpace.md,
           ),
           itemCount: walls.length + (showFooter ? 1 : 0),
-          gridDelegate: PrismWallGrid.delegate(
-            context,
-            footerHeight: favouriteFooterHeight,
-            columns: columns,
-            aspectRatio: 0.6625,
-          ),
+          gridDelegate: PrismWallGrid.delegate(context, columns: columns, aspectRatio: 0.6625),
           itemBuilder: (context, index) {
             if (index == walls.length && showFooter) {
               return SeeMoreButton(
@@ -398,7 +392,7 @@ class _CollectionViewGridState extends State<CollectionViewGrid> {
                   color: cs.onSurface.withValues(alpha: 0.06),
                   borderRadius: PrismWallGrid.tileRadius,
                 ),
-                child: Center(child: Icon(Icons.broken_image_outlined, color: cs.onSurface.withValues(alpha: 0.4))),
+                child: Center(child: Icon(PrismIcons.brokenImage, color: cs.onSurface.withValues(alpha: 0.4))),
               );
             }
             final FeedItemEntity entity = _entityFor(wall, wallId);

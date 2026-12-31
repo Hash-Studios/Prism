@@ -1,11 +1,9 @@
 import 'dart:async';
 
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/content_report/content_report_sheet.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/l10n/l10n.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:flutter/material.dart';
 
 /// Moderator-facing text. Not localized on purpose.
@@ -58,7 +56,7 @@ class AiGeneratedTag extends StatelessWidget {
                 : PrismGroup(
                     children: <Widget>[
                       PrismRow(
-                        icon: JamIcons.flag,
+                        icon: PrismIcons.flag,
                         title: sheetContext.l10n.wallpaperAiReportWrongLabel,
                         onTap: () {
                           Navigator.of(sheetContext).pop();
@@ -98,7 +96,7 @@ class AiGeneratedTag extends StatelessWidget {
           child: Align(
             alignment: Alignment.centerLeft,
             widthFactor: 1,
-            child: PrismTag(label: label, icon: Icons.auto_awesome_rounded),
+            child: PrismTag(label: label, icon: PrismIcons.autoAwesome),
           ),
         ),
       ),

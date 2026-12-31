@@ -1,7 +1,6 @@
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/widgets/live_tag.dart';
-import 'package:Prism/core/widgets/prism_sheet/device_corner_radius.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/favourite_walls/domain/repositories/favourite_walls_repository.dart';
 import 'package:Prism/features/folders/biz/folder_discover_cubit.dart';
@@ -51,8 +50,6 @@ const DiscoverFolder _discoverFolder = DiscoverFolder(
 );
 
 void main() {
-  setUp(() => PrismDeviceCornerRadius.setValueForTesting(48));
-
   testWidgets(
     'ReleaseTimeRow meets the tap target, label and contrast guidelines in every theme, text size and direction',
     (tester) async {

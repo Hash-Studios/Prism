@@ -116,7 +116,7 @@ class QuestTile extends StatelessWidget {
                   const SizedBox(width: PrismSpace.xxs),
                   // A row that opens nothing keeps the space, so the rewards line up down the group.
                   Icon(
-                    Icons.chevron_right_rounded,
+                    PrismIcons.chevronRight,
                     size: 20,
                     color: onTap == null
                         ? Colors.transparent
@@ -156,7 +156,7 @@ class _Leading extends StatelessWidget {
         switchInCurve: PrismCurves.enter,
         switchOutCurve: PrismCurves.exitReverse,
         child: Icon(
-          done ? Icons.check_rounded : icon,
+          done ? PrismIcons.check : icon,
           key: ValueKey<bool>(done),
           size: 18,
           color: done ? Colors.white : cs.onSurface,

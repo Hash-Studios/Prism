@@ -7,6 +7,7 @@ import 'package:Prism/features/onboarding_v2/src/theme/onboarding_theme.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 class CreatorCard extends StatelessWidget {
   const CreatorCard({super.key, required this.creator, required this.isSelected, required this.onToggle});
@@ -77,12 +78,7 @@ class _CardContent extends StatelessWidget {
                 child: creator.photoUrl.isEmpty
                     ? Text(
                         creator.name.isNotEmpty ? creator.name[0].toUpperCase() : '?',
-                        style: const TextStyle(
-                          fontFamily: OnboardingTypography.sans,
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16,
-                        ),
+                        style: PrismType.cardTitle.copyWith(color: Colors.white),
                       )
                     : null,
               ),
@@ -96,22 +92,15 @@ class _CardContent extends StatelessWidget {
                     if (creator.name.isNotEmpty)
                       Text(
                         creator.name,
-                        style: const TextStyle(
-                          fontFamily: OnboardingTypography.sans,
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
+                        style: PrismType.caption.copyWith(color: Colors.white, fontWeight: FontWeight.w700),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     Text(
                       context.l10n.onboardingFollowerCount(creator.followerCount),
-                      style: TextStyle(
-                        fontFamily: OnboardingTypography.sans,
-                        color: Colors.white.withValues(alpha: 0.55),
-                        fontSize: 12,
-                      ),
+                      style: PrismType.caption.copyWith(fontSize: 12, color: Colors.white.withValues(alpha: 0.55)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
@@ -158,18 +147,14 @@ class _FollowButton extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       decoration: BoxDecoration(
         color: isSelected ? accent : Colors.white.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(PrismRadius.tile),
       ),
       child: AnimatedSwitcher(
         duration: context.motion(const Duration(milliseconds: 140)),
         child: Text(
           isSelected ? context.l10n.onboardingFollowing : context.l10n.onboardingFollow,
           key: ValueKey(isSelected),
-          style: OnboardingTypography.cta.copyWith(
-            color: Colors.white,
-            fontSize: 13,
-            fontFamily: OnboardingTypography.sans,
-          ),
+          style: OnboardingTypography.cta.copyWith(color: Colors.white, fontSize: 13),
         ),
       ),
     );
@@ -183,7 +168,7 @@ class _PreviewTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const radius = BorderRadius.all(Radius.circular(10));
+    const radius = BorderRadius.all(Radius.circular(PrismRadius.xs));
     return ClipRRect(
       borderRadius: radius,
       child: url != null
@@ -202,7 +187,7 @@ class _PreviewTile extends StatelessWidget {
   static final _emptyTile = DecoratedBox(
     decoration: BoxDecoration(
       color: Colors.white.withValues(alpha: 0.08),
-      borderRadius: const BorderRadius.all(Radius.circular(10)),
+      borderRadius: const BorderRadius.all(Radius.circular(PrismRadius.xs)),
     ),
   );
 }

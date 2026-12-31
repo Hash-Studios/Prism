@@ -9,6 +9,7 @@ import 'package:Prism/logger/logger.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Phone pitch and roll in radians, from CoreMotion on iOS and the rotation-vector sensor on Android.
 /// The stream errors with code `NO_SENSOR` when the phone has no such sensor.
@@ -307,13 +308,13 @@ class _DragHint extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return DecoratedBox(
-      decoration: BoxDecoration(color: scheme.inverseSurface, borderRadius: BorderRadius.circular(999)),
+      decoration: BoxDecoration(color: scheme.inverseSurface, borderRadius: BorderRadius.circular(PrismRadius.pill)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(Icons.swipe_rounded, size: 18, color: scheme.onInverseSurface),
+            Icon(PrismIcons.swipe, size: 18, color: scheme.onInverseSurface),
             const SizedBox(width: 8),
             Text(label, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: scheme.onInverseSurface)),
           ],

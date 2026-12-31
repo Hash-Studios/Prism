@@ -176,11 +176,11 @@ _ChangeType _inferChangeType(String text) {
 IconData _iconForType(_ChangeType type) {
   switch (type) {
     case _ChangeType.feature:
-      return Icons.auto_awesome_rounded;
+      return PrismIcons.autoAwesome;
     case _ChangeType.fix:
-      return Icons.bug_report_rounded;
+      return PrismIcons.bugReport;
     case _ChangeType.improvement:
-      return Icons.bolt_rounded;
+      return PrismIcons.boltFilled;
   }
 }
 
