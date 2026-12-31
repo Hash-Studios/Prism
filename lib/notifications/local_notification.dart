@@ -20,7 +20,7 @@ class LocalNotification {
   final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin = FlutterLocalNotificationsPlugin();
   // The live `_MyAppState` sets these. RestartWidget re-creates that state, and the new one replaces them.
   Future<void> Function(Map<String, dynamic> data)? onPushTap;
-  VoidCallback? onForegroundPush;
+  VoidCallback? onPushReceived;
   bool _listeningForPush = false;
   bool _launchHandled = false;
   LocalNotification() {
@@ -54,17 +54,20 @@ class LocalNotification {
       if (message.data['route']?.toString() == 'wall_of_the_day') unawaited(WidgetChannel.reloadWallOfTheDay());
       final AppLocalizations messages = await localizations();
       await showPushNotification(message, localizations: messages);
-      onForegroundPush?.call();
+      onPushReceived?.call();
     });
-    FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) => unawaited(onPushTap?.call(message.data)));
+    FirebaseMessaging.onMessageOpenedApp.listen(_openFcmPush);
   }
 
   Future<void> routeInitialMessage({FirebaseMessaging? messaging}) async {
     final RemoteMessage? message = await (messaging ?? FirebaseMessaging.instance).getInitialMessage();
     if (message == null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(onPushTap?.call(message.data));
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openFcmPush(message));
+  }
+
+  void _openFcmPush(RemoteMessage message) {
+    onPushReceived?.call();
+    unawaited(onPushTap?.call(message.data));
   }
 
   Future<void> fetchNotificationData() async {

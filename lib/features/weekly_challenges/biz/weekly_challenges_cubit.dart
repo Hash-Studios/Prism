@@ -35,7 +35,7 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
       bool wasUnknown = repository.cacheScope.blocked is UnknownBlockedCreators;
       _blocks = repository.watchBlockedCreators().listen((blocked) {
         _refreshVisibility();
-        // Nothing saved could paint, and a finished load hid every entry. The repository joins a call in flight.
+        // A load with unknown blocks could not show any entries.
         if (wasUnknown && blocked is KnownBlockedCreators && !isClosed) unawaited(_reload?.call());
         wasUnknown = blocked is UnknownBlockedCreators;
       });

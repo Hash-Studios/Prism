@@ -80,6 +80,7 @@ class WallCommentsCubit extends Cubit<WallCommentsState> {
   StreamSubscription<BlockedCreators>? _blockSub;
   int _mutationVersion = 0;
   int _loadVersion = 0;
+  Future<void>? _firstPage;
 
   /// The last post that failed. Sending the same text again reuses its request id, so a post that did land
   /// before a timeout is not written twice.
@@ -96,7 +97,15 @@ class WallCommentsCubit extends Cubit<WallCommentsState> {
         '${List<String>.generate(16, (_) => random.nextInt(36).toRadixString(36)).join()}';
   }
 
-  Future<void> load() async {
+  Future<void> load() {
+    final Future<void> request = _loadFirstPage();
+    _firstPage = request;
+    return request.whenComplete(() {
+      if (identical(_firstPage, request)) _firstPage = null;
+    });
+  }
+
+  Future<void> _loadFirstPage() async {
     final int loadVersion = ++_loadVersion;
     final int mutationVersion = _mutationVersion;
     bool paintedCached = false;
@@ -116,7 +125,8 @@ class WallCommentsCubit extends Cubit<WallCommentsState> {
       }
     }
     if (!paintedCached) {
-      emit(state.copyWith(status: CommentsStatus.loading, loadingMore: false));
+      final bool hasVisibleRows = state.comments.any((c) => !c.pending);
+      emit(state.copyWith(status: hasVisibleRows ? CommentsStatus.ready : CommentsStatus.loading, loadingMore: false));
     }
     try {
       final page = await _repository.fetchPage(wallId);
@@ -136,7 +146,7 @@ class WallCommentsCubit extends Cubit<WallCommentsState> {
       if (isClosed || loadVersion != _loadVersion) return;
       if (mapFirestoreError(error).code == 'permission-denied') {
         _discardServerComments();
-      } else if (!paintedCached || !WallCommentsRepository.isTransientReadError(error)) {
+      } else if (state.status != CommentsStatus.ready || !WallCommentsRepository.isTransientReadError(error)) {
         emit(state.copyWith(status: CommentsStatus.failed));
       }
     }
@@ -152,9 +162,15 @@ class WallCommentsCubit extends Cubit<WallCommentsState> {
   );
 
   Future<void> loadMore() async {
+    if (state.status != CommentsStatus.ready || !state.hasMore || state.loadingMore) return;
+    final int loadVersion = _loadVersion;
+    final Future<void>? firstPage = _firstPage;
+    if (firstPage != null) {
+      await firstPage;
+      if (isClosed || loadVersion != _loadVersion) return;
+    }
     final WallComment? after = state.comments.where((c) => !c.pending).lastOrNull;
     if (state.status != CommentsStatus.ready || !state.hasMore || state.loadingMore || after == null) return;
-    final int loadVersion = _loadVersion;
     final int mutationVersion = _mutationVersion;
     emit(state.copyWith(loadingMore: true));
     try {

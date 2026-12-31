@@ -1087,6 +1087,23 @@ test("reconciling an approved title edit bumps the challenge revision and return
   assert.equal(fresh.entries[0].title, "New title");
 });
 
+test("a description-only edit invalidates detail and history validators", async (t) => {
+  setup(t, {"walls/w1": wall({desc: "Old description"})});
+  const winnerEntryId = await approved();
+  await db.doc(`weeklyChallenges/${CH}`).update({state: "archived", winnerEntryId});
+  const detail = await getChallenge(CH, "voter", "top");
+  const history = await listWeeklyChallenges.run({data: {kind: "past"}} as never);
+
+  await db.doc("walls/w1").update({desc: "New description"});
+  const freshDetail = await getChallenge(CH, "voter", "top", undefined, detail.revision);
+  const freshHistory = await listWeeklyChallenges.run({data: {kind: "past", ifRevision: history.revision}} as never);
+
+  assert.ok("entries" in freshDetail);
+  assert.notEqual(freshDetail.revision, detail.revision);
+  assert.ok(freshHistory.challenges?.[0].winner);
+  assert.notEqual(freshHistory.revision, history.revision);
+});
+
 test("a creator block invalidates both detail and history validators for that viewer", async (t) => {
   setup(t, {"walls/w1": wall()});
   const winnerEntryId = await approved();

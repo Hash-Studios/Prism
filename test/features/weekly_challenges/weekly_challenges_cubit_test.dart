@@ -471,20 +471,20 @@ void main() {
       final blocks = FakeUserBlockRepository.pending();
       final calls = <String>[];
       final remote = Completer<Object?>();
-      final cubit = WeeklyChallengesCubit(
-        WeeklyChallengesRepositoryImpl.withCaller(
-          WallRemixRepository(FakeFirestoreClient(), blocks),
-          ChallengeAdmissionTracker(InMemoryLocalStore()),
-          (name, _) {
-            calls.add(name);
-            return remote.future;
-          },
-          store: store,
-        ),
+      final repository = WeeklyChallengesRepositoryImpl.withCaller(
+        WallRemixRepository(FakeFirestoreClient(), blocks),
+        ChallengeAdmissionTracker(InMemoryLocalStore()),
+        (name, _) {
+          calls.add(name);
+          return remote.future;
+        },
+        store: store,
       );
+      final cubit = WeeklyChallengesCubit(repository);
       addTearDown(cubit.close);
-      unawaited(openChip ? cubit.loadOpen() : cubit.load('2026-10-26'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final initial = openChip ? cubit.loadOpen() : cubit.load('2026-10-26');
+      await waitUntil(() => calls.isNotEmpty);
+      expect(calls, isNotEmpty);
       expect(cubit.state.current ?? cubit.state.detail, isNull);
 
       blocks.completeInitial({});
@@ -496,10 +496,78 @@ void main() {
         expect(cubit.state.detail?.entries, hasLength(1));
         expect(calls.toSet(), hasLength(calls.length));
       }
+      final settled = openChip
+          ? repository.list(past: false)
+          : Future.wait([
+              repository.get('2026-10-26', ChallengeSort.top),
+              expectLater(repository.list(past: true), throwsA(isA<ChallengeException>())),
+            ]);
       remote.completeError(FirebaseFunctionsException(code: 'unavailable', message: 'offline'));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await settled;
+      await initial;
+      expect(calls.toSet(), hasLength(calls.length));
       expect(openChip ? cubit.state.current?.winner : cubit.state.detail?.entries.single, isNotNull);
     });
+  }
+
+  for (final openChip in [false, true]) {
+    for (final callableFirst in [false, true]) {
+      test('recovers after a block timeout (openChip=$openChip, callableFirst=$callableFirst)', () async {
+        final blocks = FakeUserBlockRepository.pending()..timeOutInitialLoad();
+        final pending = Completer<Object?>();
+        final started = Completer<void>();
+        final target = openChip ? 'listWeeklyChallenges' : 'getWeeklyChallenge';
+        int targetCalls = 0;
+        final response = {
+          'challenges': [challengeMap(winner: row('wall'))],
+          'challenge': challengeMap(winner: row('wall')),
+          'entries': [row('wall'), row('blocked-wall', creator: 'blocked')],
+          'myEntryCount': 0,
+        };
+        final firestore = FakeFirestoreClient(
+          onQuery: (_) => [
+            (id: 'wall', data: {'id': 'logical-wall', 'creatorUid': 'creator', 'review': true}),
+          ],
+        );
+        final cubit = WeeklyChallengesCubit(
+          WeeklyChallengesRepositoryImpl.withCaller(
+            WallRemixRepository(firestore, blocks),
+            ChallengeAdmissionTracker(InMemoryLocalStore()),
+            (name, _) async {
+              if (name != target || ++targetCalls != 1) return response;
+              started.complete();
+              return pending.future;
+            },
+            firestoreClient: firestore,
+          ),
+        );
+        addTearDown(cubit.close);
+        final loaded = openChip ? cubit.loadOpen() : cubit.load('2026-10-26');
+        await started.future;
+
+        if (callableFirst) {
+          pending.complete(response);
+          await loaded;
+          expect(openChip ? cubit.state.current?.winner : cubit.state.detail?.challenge.winner, isNull);
+        }
+        // Subscribe before publishing blocks. The second loading state is emitted before the recovery request.
+        final recovering = cubit.stream.where((state) => state.loading).skip(callableFirst ? 0 : 1).first;
+        blocks.completeInitial({'blocked'});
+        await recovering;
+        if (!callableFirst) pending.complete(response);
+        await loaded;
+        await waitUntil(() => !cubit.state.loading);
+
+        expect(cubit.state.failed, isFalse);
+        expect(targetCalls, 2);
+        if (openChip) {
+          expect(cubit.state.current?.winner?.id, 'wall');
+        } else {
+          expect(cubit.state.detail?.entries.map((entry) => entry.id), ['wall']);
+          expect(cubit.state.detail?.challenge.winner?.id, 'wall');
+        }
+      });
+    }
   }
 
   test('entries hidden by a block list that was not there in time come back when it loads', () async {

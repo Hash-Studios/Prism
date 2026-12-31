@@ -22,7 +22,7 @@ const Duration _syncCooldown = Duration(seconds: 45);
 const Duration _persistedSyncCooldown = Duration(minutes: 30);
 
 /// [asksServer] is false for a run that a cooldown can end without a query.
-typedef _SyncRun = ({Future<void> done, bool asksServer});
+typedef _SyncRun = ({Future<void> done, bool asksServer, bool force});
 
 final Map<String, _SyncRun> _syncInFlightByKey = <String, _SyncRun>{};
 final Map<String, DateTime> _lastSyncEndedAtByKey = <String, DateTime>{};
@@ -175,7 +175,11 @@ InAppNotificationEntity _toEntity(Map<String, Object?> raw) {
   );
 }
 
-Future<void> syncInAppNotificationsFromRemote({bool force = false, bool fromPush = false}) async {
+Future<void> syncInAppNotificationsFromRemote({
+  bool force = false,
+  bool fromPush = false,
+  bool fromInbox = false,
+}) async {
   if (!app_state.prismUser.loggedIn) {
     logger.d('Skipping in-app notification sync — user not signed in');
     return;
@@ -193,16 +197,17 @@ Future<void> syncInAppNotificationsFromRemote({bool force = false, bool fromPush
   bool startedAfterThisCall = false;
   while (existing != null) {
     await existing.done;
-    // An earlier query may not have seen this push yet.
-    if (!fromPush || sessionGeneration != _notificationSessionGeneration || gateKey != _notificationSyncGateKey()) {
+    if (sessionGeneration != _notificationSessionGeneration || gateKey != _notificationSyncGateKey()) return;
+    if (fromPush) {
+      // An earlier query may not have seen this push yet. Several pushes can share the next one.
+      if (startedAfterThisCall && existing.asksServer) return;
+    } else if (force ? existing.force : !fromInbox || existing.asksServer) {
       return;
     }
-    // Several pushes that wait for one query share the next one.
-    if (startedAfterThisCall && existing.asksServer) return;
     startedAfterThisCall = true;
     existing = _syncInFlightByKey[gateKey];
   }
-  final bool skipCooldown = force || fromPush;
+  final bool skipCooldown = force || fromPush || fromInbox;
   final DateTime now = DateTime.now();
   final DateTime? lastEnd = _lastSyncEndedAtByKey[gateKey];
   if (!skipCooldown && lastEnd != null && now.difference(lastEnd) < _syncCooldown) {
@@ -221,7 +226,7 @@ Future<void> syncInAppNotificationsFromRemote({bool force = false, bool fromPush
     }
   }
 
-  final _SyncRun run = (done: runOne(), asksServer: skipCooldown);
+  final _SyncRun run = (done: runOne(), asksServer: skipCooldown, force: force);
   _syncInFlightByKey[gateKey] = run;
   try {
     await run.done;

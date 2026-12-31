@@ -63,7 +63,8 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
   }) async {
     final session = _captureSession();
     try {
-      if (syncRemote) await syncInAppNotificationsFromRemote(force: force);
+      // The app can open normally after a background push without receiving a Dart callback for it.
+      if (syncRemote) await syncInAppNotificationsFromRemote(force: force, fromInbox: true);
       if (!await pruneBlockedNotificationsCache(notificationsLocal: _notificationsLocal)) {
         return Result.error(const NotificationsBlockListUnavailable());
       }

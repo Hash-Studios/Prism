@@ -291,7 +291,7 @@ void main() {
       expect(revalidated.single.id, 'r1');
       expect(sent.last['ifHash'], 'hash-abc');
 
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(await store.read('tab:|top'), isNotNull);
       final WallRequestsRepositoryImpl offlineRepo = WallRequestsRepositoryImpl.withCaller(
         (_, _) async => throw FirebaseFunctionsException(code: 'unavailable', message: 'offline'),
         clock: () => now,
@@ -362,8 +362,71 @@ void main() {
       expect(offline.voteCount, 8);
     });
 
+    test('a confirmed vote keeps a disk-only tab patched when its disk write fails', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-requests-vote-write-failure');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('requests', directory: dir);
+      await store.write('tab:|new', {
+        'requests': [
+          {..._requestMap(), 'voted': false},
+        ],
+        'hash': 'old',
+      });
+      final repo = WallRequestsRepositoryImpl.withCaller((name, args) async {
+        if (name == 'setWallRequestVote') return {'voteCount': 8};
+        expect(args.containsKey('ifHash'), isFalse);
+        throw FirebaseFunctionsException(code: 'unavailable', message: 'offline');
+      }, store: DurableJsonStore('requests', directory: dir, maxStoreBytesLimit: 1));
+
+      expect(await repo.setVote('r1', vote: true), 8);
+      final cached = (await repo.readCached(WallRequestTab.newest))!.single;
+      expect(cached.voted, isTrue);
+      expect(cached.voteCount, 8);
+      expect((await store.read('tab:|new'))?['hash'], 'old');
+      expect((await repo.list(WallRequestTab.newest, forceRefresh: true)).single.voteCount, 8);
+    });
+
+    test('a hide clears other viewers on disk and fences an in-flight guest list', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-requests-hide');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('requests', directory: dir);
+      final previous = app_state.prismUser;
+      addTearDown(() => app_state.prismUser = previous);
+      final guest = app_constants.createGuestPrismUser();
+      app_state.prismUser = guest;
+      await store.write('tab:previous-viewer|top', {
+        'requests': [_requestMap()],
+      });
+      final stale = Completer<Object?>();
+      final started = Completer<void>();
+      final repo = WallRequestsRepositoryImpl.withCaller((name, _) async {
+        if (name == 'setWallRequestHidden') return null;
+        if (!started.isCompleted) {
+          started.complete();
+          return stale.future;
+        }
+        return {'requests': <Object?>[]};
+      }, store: store);
+
+      final before = repo.list(WallRequestTab.top);
+      await started.future;
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'admin'
+        ..loggedIn = true;
+      await repo.setHidden('r1', hidden: true);
+      app_state.prismUser = guest;
+      stale.complete({
+        'requests': [_requestMap()],
+      });
+      await before;
+
+      expect(await repo.readCached(WallRequestTab.top), isNull);
+      expect(await store.read('tab:previous-viewer|top'), isNull);
+      expect(await repo.list(WallRequestTab.top), isEmpty);
+    });
+
     for (final mutation in ['vote', 'create', 'hide']) {
-      test('a late $mutation changes only the originating viewer cache', () async {
+      test('a late $mutation invalidates its proper viewer scope', () async {
         final dir = Directory.systemTemp.createTempSync('prism-requests-viewers');
         addTearDown(() => dir.deleteSync(recursive: true));
         final store = DurableJsonStore('requests', directory: dir);
@@ -400,8 +463,13 @@ void main() {
         });
         await write;
 
-        expect((await repo.readCached(WallRequestTab.top))?.single.voted, isFalse);
-        expect(await store.read('tab:|top'), isNotNull);
+        if (mutation == 'hide') {
+          expect(await repo.readCached(WallRequestTab.top), isNull);
+          expect(await store.read('tab:|top'), isNull);
+        } else {
+          expect((await repo.readCached(WallRequestTab.top))?.single.voted, isFalse);
+          expect(await store.read('tab:|top'), isNotNull);
+        }
         app_state.prismUser = viewer;
         if (mutation == 'vote') {
           expect((await repo.readCached(WallRequestTab.top))?.single.voteCount, 8);

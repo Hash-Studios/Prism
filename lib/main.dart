@@ -1262,7 +1262,7 @@ class _MyAppState extends State<_MyApp> with WidgetsBindingObserver {
     NotificationRouteMapper.onMeasuredTap = NotificationSignals.instance.onTap;
     localNotification
       ..onPushTap = _handlePushTap
-      ..onForegroundPush = () =>
+      ..onPushReceived = () =>
           unawaited(syncInAppNotificationsFromRemote(fromPush: true).then((_) => _reloadInAppNotificationsFromCache()));
     toasts.overlayResolver = () => _appRouter.navigatorKey.currentState?.overlay;
     PaywallOrchestrator.instance.navigatorContext = () => _appRouter.navigatorKey.currentContext;

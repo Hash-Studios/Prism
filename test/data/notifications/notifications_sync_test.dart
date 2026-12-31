@@ -448,6 +448,34 @@ void main() {
     expect(client.querySpecs, hasLength(1));
   });
 
+  test('a forced refresh still queries when it joins a cooldown-only resume', () async {
+    local.lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 10));
+    final resume = syncInAppNotificationsFromRemote();
+    final refresh = syncInAppNotificationsFromRemote(force: true);
+    await Future.wait([resume, refresh]);
+
+    expect(client.querySpecs.single.sourceTag, 'notifications.force_backfill');
+  });
+
+  test('opening the inbox normally after a background push fetches only newer notifications', () async {
+    final lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 10));
+    local.lastFetch = lastFetch;
+    final repo = NotificationsRepositoryImpl(local, tombstones);
+    final resume = syncInAppNotificationsFromRemote();
+    final pushedAt = lastFetch.add(const Duration(minutes: 1));
+    client.onQuery = (_) => [(id: 'push', data: _remoteDoc('pushed', pushedAt))];
+
+    final cached = await repo.fetchNotifications(syncRemote: false);
+    expect(cached.data, isEmpty);
+    expect(client.querySpecs, isEmpty);
+
+    final refreshed = await repo.fetchNotifications(syncRemote: true);
+    await resume;
+    expect(client.querySpecs.single.sourceTag, 'notifications.latest');
+    expect(client.querySpecs.single.filters.firstWhere((filter) => filter.field == 'createdAt').value, lastFetch);
+    expect(refreshed.data?.single.title, 'pushed');
+  });
+
   test('offline, an empty SDK cache cannot clear the inbox or move the last fetch time', () async {
     final DateTime lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 35));
     await syncInAppNotificationsFromRemote(force: true);

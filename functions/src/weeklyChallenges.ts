@@ -25,7 +25,7 @@ type Snap = admin.firestore.DocumentSnapshot;
 type Tx = admin.firestore.Transaction;
 export type ChallengeState = "scheduled" | "open" | "voting_closed" | "winner_picked" | "archived";
 export type EntryView = {id: string; wallId: string; wallLogicalId: string; creatorUid: string; creatorName: string;
-  thumbUrl: string; title: string; voteCount: number; approvedAtMs: number; voted: boolean; mine: boolean};
+  thumbUrl: string; title: string; wallRevision: string | null; voteCount: number; approvedAtMs: number; voted: boolean; mine: boolean};
 export type ChallengeView = {id: string; theme: string; state: ChallengeState; opensAtMs: number; closesAtMs: number;
   winner: EntryView | null; reservedDate: string | null; noWinner: boolean};
 
@@ -120,9 +120,13 @@ export function rankEntries(a: {id: string; data: Data}, b: {id: string; data: D
   return int(b.data.voteCount) - int(a.data.voteCount) ||
     compareTimestamp(a.data.approvedAt, b.data.approvedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
-function entryView(entryId: string, entry: Data, wall: Data, viewer: string, voted: boolean): EntryView {
+function entryView(entryId: string, entry: Data, snapshot: Snap, viewer: string, voted: boolean): EntryView {
+  const wall = snapshot.data() ?? {};
+  const updated = snapshot.updateTime;
   return {id: entryId, wallId: entry.wallId, wallLogicalId: str(wall.id), creatorUid: entry.creatorUid,
     creatorName: str(wall.by), thumbUrl: str(wall.wallpaper_thumb), title: str(wall.title),
+    // Include the whole wall version because clients also cache fields outside this view.
+    wallRevision: updated ? `${updated.seconds}:${updated.nanoseconds}` : null,
     voteCount: int(entry.voteCount), approvedAtMs: millis(entry.approvedAt), voted, mine: entry.creatorUid === viewer};
 }
 
@@ -280,7 +284,7 @@ async function viewChallenge(snap: Snap, viewer: string): Promise<ChallengeView>
       const entry = await tx.get(entryRef(snap.id, c.winnerEntryId));
       const e = entry.data();
       const wall = e ? await visible(tx, e, viewer) : null;
-      return wall && e ? entryView(entry.id, e, wall.data() ?? {}, viewer, false) : null;
+      return wall && e ? entryView(entry.id, e, wall, viewer, false) : null;
     }, {readOnly: true});
   }
   return {id: snap.id, theme: str(c.theme), state: c.state, opensAtMs: millis(c.opensAt), closesAtMs: millis(c.closesAt),
@@ -322,7 +326,7 @@ export async function getChallenge(
       const e = entry.data();
       const wall = e ? await visible(tx, e, viewer) : null;
       const vote = viewer ? await tx.get(row.ref.collection("challengeVotes").doc(viewer)) : null;
-      return wall && e ? entryView(row.id, e, wall.data() ?? {}, viewer, vote?.exists ?? false) : null;
+      return wall && e ? entryView(row.id, e, wall, viewer, vote?.exists ?? false) : null;
     }, {readOnly: true});
     if (result) entries.push(result);
   }

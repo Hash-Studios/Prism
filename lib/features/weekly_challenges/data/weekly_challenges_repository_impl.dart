@@ -24,6 +24,9 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
+typedef _BlockOutcome = ({BlockedCreators? blocked, Object? error});
+typedef _ChallengeRequest<T> = ({Future<T> result, BlockedCreators initialBlocks, Future<_BlockOutcome> blocks});
+
 @LazySingleton(as: WeeklyChallengesRepository)
 class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
   WeeklyChallengesRepositoryImpl(
@@ -66,9 +69,9 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
       _firestoreClient ?? (getIt.isRegistered<FirestoreClient>() ? getIt<FirestoreClient>() : null);
 
   final Map<String, _CachedEntry<List<WeeklyChallenge>>> _listCache = <String, _CachedEntry<List<WeeklyChallenge>>>{};
-  final Map<String, Future<List<WeeklyChallenge>>> _inFlightLists = <String, Future<List<WeeklyChallenge>>>{};
+  final Map<String, _ChallengeRequest<List<WeeklyChallenge>>> _inFlightLists = {};
   final Map<String, _CachedEntry<ChallengeDetail>> _detailCache = <String, _CachedEntry<ChallengeDetail>>{};
-  final Map<String, Future<ChallengeDetail>> _inFlightDetails = <String, Future<ChallengeDetail>>{};
+  final Map<String, _ChallengeRequest<ChallengeDetail>> _inFlightDetails = {};
   final Map<String, _CachedWall> _approvedWallCache = <String, _CachedWall>{};
   final Map<String, Future<PrismWallpaper?>> _inFlightWalls = <String, Future<PrismWallpaper?>>{};
 
@@ -261,15 +264,33 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     return entry.copyWith(wall: wall);
   }
 
-  Future<({BlockedCreators? blocked, Object? error})> _startBlockedCreatorsLoad() =>
-      _walls.loadBlockedCreators().then<({BlockedCreators? blocked, Object? error})>(
-        (BlockedCreators blocked) => (blocked: blocked, error: null),
-        onError: (Object error) => (blocked: null, error: error),
-      );
+  Future<_BlockOutcome> _startBlockedCreatorsLoad() => _walls.loadBlockedCreators().then<_BlockOutcome>(
+    (BlockedCreators blocked) => (blocked: blocked, error: null),
+    onError: (Object error) => (blocked: null, error: error),
+  );
+
+  Future<T>? _join<T>(
+    Map<String, _ChallengeRequest<T>> inFlight,
+    String key,
+    ({String viewer, BlockedCreators blocked}) scope,
+    Future<T> Function() restart,
+  ) {
+    final _ChallengeRequest<T>? existing = inFlight[key];
+    if (existing == null) return null;
+    if (existing.initialBlocks == scope.blocked) return existing.result;
+    // A pending block load can still supply the new list without repeating the callable.
+    return existing.blocks.then((outcome) {
+      _checkVisibility(scope.viewer, scope.blocked);
+      if (outcome.blocked == scope.blocked) return existing.result;
+      if (identical(inFlight[key]?.result, existing.result)) inFlight.remove(key);
+      return restart();
+    });
+  }
 
   @override
   Future<List<WeeklyChallenge>> list({required bool past, bool forceRefresh = false}) {
-    final String viewer = _viewerUid;
+    final scope = cacheScope;
+    final String viewer = scope.viewer;
     final String key = '$viewer|${past ? 'past' : 'open'}';
     final DateTime now = _clock();
     if (!forceRefresh) {
@@ -278,16 +299,22 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
         return Future<List<WeeklyChallenge>>.value(filterChallenges(cached.value, cached.blocked));
       }
     }
-    final Future<List<WeeklyChallenge>>? existing = _inFlightLists[key];
+    final Future<List<WeeklyChallenge>>? existing = _join(
+      _inFlightLists,
+      key,
+      scope,
+      () => list(past: past, forceRefresh: forceRefresh),
+    );
     if (existing != null) return existing;
 
+    final Future<_BlockOutcome> blockedFuture = _startBlockedCreatorsLoad();
     late final Future<List<WeeklyChallenge>> request;
-    request = _loadList(past: past, viewer: viewer, cacheKey: key).whenComplete(() {
-      if (identical(_inFlightLists[key], request)) {
+    request = _loadList(past: past, viewer: viewer, cacheKey: key, blockedFuture: blockedFuture).whenComplete(() {
+      if (identical(_inFlightLists[key]?.result, request)) {
         _inFlightLists.remove(key);
       }
     });
-    _inFlightLists[key] = request;
+    _inFlightLists[key] = (result: request, initialBlocks: scope.blocked, blocks: blockedFuture);
     return request;
   }
 
@@ -295,8 +322,8 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     required bool past,
     required String viewer,
     required String cacheKey,
+    required Future<_BlockOutcome> blockedFuture,
   }) async {
-    final Future<({BlockedCreators? blocked, Object? error})> blockedFuture = _startBlockedCreatorsLoad();
     final _CachedEntry<List<WeeklyChallenge>>? priorMem = _listCache[cacheKey];
     final _DiskSnapshot<List<WeeklyChallenge>>? priorDisk = priorMem == null ? await _readDiskList(cacheKey) : null;
     final List<WeeklyChallenge>? priorList = priorMem?.value ?? priorDisk?.value;
@@ -326,7 +353,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
       } while (cursor != null);
     } on ChallengeException catch (e) {
       if (e.error == ChallengeError.unknown && priorList != null) {
-        final ({BlockedCreators? blocked, Object? error}) blockedOutcome = await blockedFuture;
+        final _BlockOutcome blockedOutcome = await blockedFuture;
         final BlockedCreators? blocked = blockedOutcome.blocked;
         if (blocked is KnownBlockedCreators && _walls.blockedCreators == blocked && _viewerUid == viewer) {
           return filterChallenges(priorList, blocked);
@@ -335,7 +362,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
       rethrow;
     }
 
-    final ({BlockedCreators? blocked, Object? error}) blockedOutcome = await blockedFuture;
+    final _BlockOutcome blockedOutcome = await blockedFuture;
     if (blockedOutcome.error != null) throw const ChallengeException(ChallengeError.unknown);
     final BlockedCreators blocked = blockedOutcome.blocked!;
     if (notModified && priorList != null) {
@@ -391,7 +418,8 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
 
   @override
   Future<ChallengeDetail> get(String challengeId, ChallengeSort sort, {bool forceRefresh = false}) {
-    final String viewer = _viewerUid;
+    final scope = cacheScope;
+    final String viewer = scope.viewer;
     final String sortKey = sort == ChallengeSort.top ? 'top' : 'new';
     final String key = '$viewer|$challengeId|$sortKey';
     final DateTime now = _clock();
@@ -401,9 +429,16 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
         return Future<ChallengeDetail>.value(filterDetail(cached.value, cached.blocked));
       }
     }
-    final Future<ChallengeDetail>? existing = _inFlightDetails[key];
+    final Future<ChallengeDetail>? existing = _join(
+      _inFlightDetails,
+      key,
+      scope,
+      () => get(challengeId, sort, forceRefresh: forceRefresh),
+    );
     if (existing != null) return existing;
 
+    // Overlap block-list hydration with the callable.
+    final Future<_BlockOutcome> blockedFuture = _startBlockedCreatorsLoad();
     late final Future<ChallengeDetail> request;
     request =
         _loadDetail(
@@ -412,12 +447,13 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
           viewer: viewer,
           cacheKey: key,
           generation: _detailGeneration(key),
+          blockedFuture: blockedFuture,
         ).whenComplete(() {
-          if (identical(_inFlightDetails[key], request)) {
+          if (identical(_inFlightDetails[key]?.result, request)) {
             _inFlightDetails.remove(key);
           }
         });
-    _inFlightDetails[key] = request;
+    _inFlightDetails[key] = (result: request, initialBlocks: scope.blocked, blocks: blockedFuture);
     return request;
   }
 
@@ -427,9 +463,8 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     required String viewer,
     required String cacheKey,
     required int generation,
+    required Future<_BlockOutcome> blockedFuture,
   }) async {
-    // Overlap block-list hydration with the Cloud Function callable to eliminate a sequential round-trip.
-    final Future<({BlockedCreators? blocked, Object? error})> blockedFuture = _startBlockedCreatorsLoad();
     final _CachedEntry<ChallengeDetail>? priorMem = _detailCache[cacheKey];
     final _DiskSnapshot<ChallengeDetail>? priorDisk = priorMem == null ? await _readDiskDetail(cacheKey) : null;
     final ChallengeDetail? priorDetail = priorMem?.value ?? priorDisk?.value;
@@ -461,7 +496,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
       } while (cursor != null);
     } on ChallengeException catch (e) {
       if (e.error == ChallengeError.unknown && priorDetail != null) {
-        final ({BlockedCreators? blocked, Object? error}) blockedOutcome = await blockedFuture;
+        final _BlockOutcome blockedOutcome = await blockedFuture;
         final BlockedCreators? blocked = blockedOutcome.blocked;
         if (blocked is KnownBlockedCreators && _walls.blockedCreators == blocked && _viewerUid == viewer) {
           return filterDetail(priorDetail, blocked);
@@ -471,7 +506,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
     }
 
     if (notModified && priorDetail != null) {
-      final ({BlockedCreators? blocked, Object? error}) blockedOutcome = await blockedFuture;
+      final _BlockOutcome blockedOutcome = await blockedFuture;
       if (blockedOutcome.error != null) throw const ChallengeException(ChallengeError.unknown);
       final BlockedCreators blocked = blockedOutcome.blocked!;
       _checkVisibility(viewer, blocked);
@@ -489,7 +524,7 @@ class WeeklyChallengesRepositoryImpl implements WeeklyChallengesRepository {
 
     final admitted = (body['myAdmittedWallIds'] as List?)?.whereType<String>().toList() ?? <String>[];
     final Future<void> admissionFuture = _admission.confirm(challengeId, admitted).catchError((Object _) {});
-    final ({BlockedCreators? blocked, Object? error}) blockedOutcome = await blockedFuture;
+    final _BlockOutcome blockedOutcome = await blockedFuture;
     if (blockedOutcome.error != null) throw const ChallengeException(ChallengeError.unknown);
     final BlockedCreators blocked = blockedOutcome.blocked!;
 

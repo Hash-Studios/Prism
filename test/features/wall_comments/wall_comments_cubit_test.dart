@@ -81,6 +81,34 @@ void main() {
     });
   });
 
+  test('pagination waits for the refreshed first page and uses its cursor', () async {
+    final refresh = Completer<CommentPage>();
+    final querying = Completer<void>();
+    final cached = _twenty();
+    final repo = FakeWallCommentsRepository()
+      ..onReadCached = (() async => pageOf(cached))
+      ..onFetch = (_, afterId) {
+        if (afterId != null) return Future.value(pageOf([cached.last, commentFor('c21')]));
+        querying.complete();
+        return refresh.future;
+      };
+    final cubit = _cubit(repo);
+    final load = cubit.load();
+    await querying.future;
+    expect(cubit.state.status, CommentsStatus.ready);
+    expect(cubit.state.comments, cached);
+
+    final paging = cubit.loadMore();
+    expect(repo.fetchAfterIds, [null]);
+    expect(cubit.state.comments, cached);
+    refresh.complete(pageOf([commentFor('new'), ...cached.take(19)]));
+    await Future.wait([load, paging]);
+
+    expect(repo.fetchAfterIds, [null, 'c19']);
+    expect(cubit.state.comments.map((c) => c.id), ['new', ...cached.map((c) => c.id), 'c21']);
+    expect(cubit.state.hasMore, isFalse);
+  });
+
   test('a completed post stays visible while a delayed cached page and offline fetch finish', () async {
     final cache = Completer<CommentPage?>();
     final querying = Completer<void>();
@@ -99,9 +127,11 @@ void main() {
 
     cache.complete(pageOf([commentFor('cached')]));
     await querying.future;
+    expect(cubit.state.status, CommentsStatus.ready);
     expect(cubit.state.comments.map((c) => c.id), contains('posted'));
     fetch.completeError(FirestoreError(code: 'unavailable', message: 'offline'));
     await load;
+    expect(cubit.state.status, CommentsStatus.ready);
     expect(cubit.state.comments.map((c) => c.id), contains('posted'));
   });
 
