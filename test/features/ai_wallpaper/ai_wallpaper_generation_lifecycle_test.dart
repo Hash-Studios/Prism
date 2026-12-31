@@ -1995,6 +1995,38 @@ void main() {
     expect(repository.chargeTxIds, isEmpty);
   });
 
+  testWidgets('a Duo prompt with angle brackets is refused before any coins move', (tester) async {
+    final toastCalls = <MethodCall>[];
+    final spends = <String>[];
+    final repository = _FakeAiGenerationRepository(_record(), generation: () async => _record(id: 'generated-1'));
+    await setUpPage(
+      tester,
+      (name, parameters) async {
+        if (name == 'spendCoins') spends.add(name);
+        return coinReply(name);
+      },
+      repository: repository,
+      toastCalls: toastCalls,
+    );
+    const String refusal = 'That prompt is not allowed. Change it and try again. No coins were used.';
+    await tester.ensureVisible(find.byType(Switch));
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+
+    toastCalls.clear();
+    await tester.enterText(find.byType(TextField).at(0), 'a tiny fox');
+    await tester.enterText(find.byType(TextField).at(1), '<Pikachu>');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Generate'));
+    await tester.tap(find.text('Generate'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 1400));
+
+    expect(toastMessages(toastCalls), <String>[refusal]);
+    expect(spends, isEmpty);
+    expect(repository.chargeTxIds, isEmpty);
+  });
+
   testWidgets('a signed-out user gets the sign-in prompt and its sheet, not a toast', (tester) async {
     final toastCalls = <MethodCall>[];
     await setUpPage(

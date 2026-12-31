@@ -1,4 +1,4 @@
-import {DUO_REVEAL_SPEC as spec, hasBannedDuoPhrase} from './duo_reveal_spec';
+import {DUO_REVEAL_SPEC as spec} from './duo_reveal_spec';
 
 export interface DuoPromptFields {
   format: 'duo-reveal';
@@ -11,7 +11,7 @@ export function parseDuoPrompt(body: Record<string, unknown>): DuoPromptFields |
   const field = (value: unknown): string | null => {
     if (typeof value !== 'string') return null;
     const text = value.trim();
-    return text.length >= 1 && text.length <= 160 && !hasBannedDuoPhrase(text) && !/[<>]/.test(text) ? text : null;
+    return text.length >= 1 && text.length <= 160 && !/[<>]/.test(text) ? text : null;
   };
   const foldedPrompt = field(body.foldedPrompt);
   const revealedPrompt = field(body.revealedPrompt);

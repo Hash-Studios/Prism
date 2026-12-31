@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
-import {DUO_REVEAL_SPEC as spec, hasBannedDuoPhrase} from "../duo_reveal_spec";
+import {DUO_REVEAL_SPEC as spec} from "../duo_reveal_spec";
 import {DUO_SERIES, DUO_SUBJECT_PAIRS} from "../studio/duo";
 import {buildDailyPlan, studioPrompt} from "../studio/plan";
 import {sizeCheck} from "../studio/gates";
@@ -21,21 +21,12 @@ test("Duo manual plan has 24 unique original pairs, never scheduled by weights",
     assert.deepEqual(item.tags.slice(0, 2), ["duo", "duo-reveal"]);
     assert.ok(item.prompt.includes("2670x1878"));
     assert.ok(!item.prompt.includes("Vertical phone"));
-    assert.equal(hasBannedDuoPhrase(item.prompt), false);
   }
 });
 
-test("Duo catalog checks tags, titles, palette and full Unicode phrases", () => {
-  for (const text of ["ＳＴＡＲ　ＷＡＲＳ", "mickey-mouse", "Ta\u200bylor Swift", "pokémon"]) {
-    assert.equal(hasBannedDuoPhrase(text), true, text);
-  }
-  assert.equal(hasBannedDuoPhrase("a batmanlike rock and a sonic wave"), false);
-  const subject = DUO_SERIES.subjects[0];
-  const palette = DUO_SERIES.palettes[0];
-  for (const replacement of [{title: "Mickey Mouse"}, {tags: ["star wars"]}, {foldedPrompt: "Pikachu"}]) {
-    assert.throws(() => studioPrompt(DUO_SERIES, {...subject, ...replacement}, palette), /banned phrase/);
-  }
-  assert.throws(() => studioPrompt(DUO_SERIES, subject, {...palette, prompt: "Disney"}), /banned phrase/);
+test("Duo prompts may name characters and brands", () => {
+  const subject = {...DUO_SERIES.subjects[0], title: "Mickey Mouse", tags: ["star wars"], prompt: "Pikachu"};
+  assert.ok(studioPrompt(DUO_SERIES, subject, DUO_SERIES.palettes[0]).startsWith("Pikachu, "));
 });
 
 test("Duo size gate does not weaken portrait gates", () => {
