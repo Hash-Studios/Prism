@@ -21,6 +21,7 @@ class _ConfigFirestore extends Fake implements FirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     cacheReads++;
     if (cacheFails) throw StateError('cache unavailable');

@@ -160,5 +160,6 @@ class _OfflineFirestore extends CoinsTestFirestore {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => throw StateError('offline');
 }

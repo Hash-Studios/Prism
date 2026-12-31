@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:Prism/core/constants/app_constants.dart';
@@ -38,6 +39,7 @@ import 'package:Prism/features/personalized_feed/domain/repositories/personalize
 import 'package:Prism/features/pexels_feed/domain/repositories/pexels_wallpaper_repository.dart';
 import 'package:Prism/features/prism_feed/data/dtos/prism_wall_doc_dto.dart';
 import 'package:Prism/features/prism_feed/data/mappers/prism_wall_doc_mapper.dart';
+import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/wallhaven_feed/domain/repositories/wallhaven_wallpaper_repository.dart';
 import 'package:Prism/logger/logger.dart';
@@ -78,6 +80,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   final Map<String, String> _selectedVariantGroups = <String, String>{};
 
   static const int _cacheTtlHours = 2;
+  static const int _popularCacheTtlHours = 6;
+  static const Duration _followingGraphTtl = Duration(minutes: 10);
   static const int _cacheCap = 48;
   static const int _cachedPageSize = 24;
   static const int _popularLimit = 40;
@@ -118,6 +122,16 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   List<PersonalizedInterest> _catalog = const <PersonalizedInterest>[];
   List<String> _interests = const <String>[];
   List<String> _following = const <String>[];
+  ({String owner, List<String> uids, DateTime at})? _followingGraph;
+  int _followingGraphRevision = 0;
+
+  /// The follow changes that are still being saved. Until then, the saved Following page looks fresh.
+  Future<void>? _followingInvalidation;
+
+  /// Accounts whose saved follow list or saved Following page is older than a follow change, with the revision of that
+  /// change. An entry goes when the device saved the change or new server data.
+  final Map<String, int> _oldFollowingGraphs = <String, int>{};
+  final Map<String, int> _oldFollowingPages = <String, int>{};
   int _followingGeneration = 0;
   String? _followingScope;
   String? _followingLoadedFor;
@@ -215,7 +229,20 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         _now().difference(primed.at) >= _primedTtl) {
       return null;
     }
-    return (await _resolvePageOne(primed, strictPrime: true)).data;
+    final PersonalizedFeedPage? page = (await _resolvePageOne(primed, strictPrime: true)).data;
+    if (page == null) return null;
+    return PersonalizedFeedPage(
+      items: page.items,
+      hasMore: page.hasMore,
+      usedKeys: page.usedKeys,
+      isStale: page.isStale,
+      fromCache: page.fromCache,
+      onStartupAccepted: () {
+        if (!identical(_primed, primed) || primed.generation != _feedGeneration) return;
+        primed.claimed = true;
+        _bootstrapScope = null;
+      },
+    );
   }
 
   Future<PersonalizedFeedPage?> _readCachedPage(String scope, {Future<FeedSnapshot?>? snapshot}) async {
@@ -486,7 +513,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       );
       final Future<List<RankingCandidate>> gemsPool = _pool(
         CandidatePool.gems,
-        _randomWallSlice(sourceTag: 'personalized.gems', limit: 30),
+        _randomWallSlice(sourceTag: 'personalized.gems', limit: 15),
         onSuccess: () => successfulSources++,
         onFailure: sourceFailures.add,
       );
@@ -505,7 +532,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         }
 
         final Future<Map<String, dynamic>> userDocFuture = loadUserDoc();
-        final Future<List<String>> followingFuture = isGuest
+        final Future<List<String>?> followingFuture = isGuest
             ? Future.value(const <String>[])
             : _loadFollowingUids(userId);
         final bool maySeedTaste = !isGuest && !_tasteSignals.isSeeded;
@@ -529,14 +556,14 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
           return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
         }
         final List<String> interests = _resolveInterests(userDoc, catalog);
-        final List<String> following = await followingFuture;
+        final List<String>? following = await followingFuture;
         if (!isCurrentSession() || !isCurrentPrime() || !isCurrentGeneration()) {
           return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
         }
         _catalog = catalog;
         _interests = interests;
-        _following = following;
-        _followingLoadedFor = isGuest ? null : cacheScope;
+        _following = following ?? const <String>[];
+        _followingLoadedFor = isGuest || following == null ? null : cacheScope;
         _bootstrapScope = cacheScope;
       }
 
@@ -552,6 +579,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       final FeedMix mix = FeedMix.parse(_settingsLocal.get<String>(personalizedFeedMixLocalKey, defaultValue: ''));
 
       final List<String> tasteCategories = _tasteCategories(profile);
+      final bool lowData = LowDataMode.enabled.value;
       final List<List<RankingCandidate>> pools = await Future.wait(<Future<List<RankingCandidate>>>[
         _pool(
           CandidatePool.following,
@@ -573,14 +601,14 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         _fetchExternal(
           WallpaperSource.wallhaven,
           refresh: request.refresh,
-          maxQueries: 3,
+          maxQueries: lowData ? 1 : 3,
           onSuccess: () => successfulSources++,
           onFailure: sourceFailures.add,
         ),
         _fetchExternal(
           WallpaperSource.pexels,
           refresh: request.refresh,
-          maxQueries: 2,
+          maxQueries: lowData ? 1 : 2,
           onSuccess: () => successfulSources++,
           onFailure: sourceFailures.add,
         ),
@@ -916,6 +944,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       userId,
       (data, _) => data,
       sourceTag: 'personalized.user_doc_by_id',
+      cacheWindow: const Duration(minutes: 5),
     );
     if (doc != null) {
       return doc;
@@ -939,20 +968,109 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     return PersonalizedInterestsCatalog.defaultSelection(catalog);
   }
 
-  Future<List<String>> _loadFollowingUids(String userId) async {
+  static String _followingGraphKey(String scope) => 'personalized.following_graph.$scope';
+
+  @override
+  Future<void> invalidateFollowingCache({String? userId}) {
+    late final Future<void> pending;
+    pending = Future.wait(<Future<void>>[?_followingInvalidation, _invalidateFollowing(userId)]).whenComplete(() {
+      if (identical(_followingInvalidation, pending)) _followingInvalidation = null;
+    });
+    return _followingInvalidation = pending;
+  }
+
+  Future<void> _invalidateFollowing(String? userId) async {
+    final String scope = (userId ?? app_state.prismUser.id).trim().toLowerCase();
+    final int revision = ++_followingGraphRevision;
+    if (scope.isEmpty || _followingGraph?.owner == scope) _followingGraph = null;
+    if (scope.isNotEmpty) {
+      _oldFollowingGraphs[scope] = revision;
+      _oldFollowingPages[scope] = revision;
+      try {
+        await _settingsLocal.delete(_followingGraphKey(scope));
+        if (_oldFollowingGraphs[scope] == revision) _oldFollowingGraphs.remove(scope);
+      } catch (error) {
+        logger.w('[PersonalizedFeed] following graph cache invalidation failed: $error');
+      }
+      try {
+        // The saved page is from the old follow list. It stays for offline use, and the next open loads a new one.
+        final FeedSnapshot? saved = await _feedCacheLocal.read(source: 'following', scope: scope);
+        if (saved != null) {
+          await _feedCacheLocal.write(source: 'following', scope: scope, ttlHours: 0, payload: saved.payload);
+        }
+        if (_oldFollowingPages[scope] == revision) _oldFollowingPages.remove(scope);
+      } catch (error) {
+        logger.w('[PersonalizedFeed] saved Following page invalidation failed: $error');
+      }
+    }
+  }
+
+  ({List<String> uids, bool isFresh})? _readCachedFollowingGraph(String scope) {
+    try {
+      final String raw = _settingsLocal.get<String>(_followingGraphKey(scope), defaultValue: '');
+      if (raw.isEmpty) return null;
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final Map<String, dynamic> payload = toJsonMap(decoded);
+      final Object? rawAtMs = payload['atMs'];
+      if (rawAtMs is! int) return null;
+      final DateTime cachedAt = DateTime.fromMillisecondsSinceEpoch(rawAtMs, isUtc: true);
+      final List<String> uids = _toStringList(payload['uids']).toList()..sort();
+      final bool isFresh = _now().toUtc().difference(cachedAt) < _followingGraphTtl;
+      return (uids: uids, isFresh: isFresh);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeCachedFollowingGraph(String scope, List<String> uids, {required int revision}) async {
+    try {
+      await _settingsLocal.set(
+        _followingGraphKey(scope),
+        jsonEncode(<String, Object?>{'atMs': _now().toUtc().millisecondsSinceEpoch, 'uids': uids}),
+      );
+      if (revision == _followingGraphRevision) _oldFollowingGraphs.remove(scope);
+    } catch (error) {
+      logger.w('[PersonalizedFeed] following graph cache write failed: $error');
+    }
+  }
+
+  /// The UIDs that [userId] follows. Null when the server did not answer and no list is saved. An empty list is read
+  /// again each time, because the starter follows of a new account arrive after the first load.
+  Future<List<String>?> _loadFollowingUids(String userId, {bool forceRefresh = false}) async {
+    final String scope = userId.trim().toLowerCase();
+    if (scope.isEmpty) return const <String>[];
+    if (!forceRefresh) {
+      final graph = _followingGraph;
+      if (graph != null &&
+          graph.owner == scope &&
+          graph.uids.isNotEmpty &&
+          _now().difference(graph.at) < _followingGraphTtl) {
+        return graph.uids;
+      }
+      final disk = _oldFollowingGraphs.containsKey(scope) ? null : _readCachedFollowingGraph(scope);
+      if (disk != null && disk.isFresh && disk.uids.isNotEmpty) return disk.uids;
+    }
+    final int revision = _followingGraphRevision;
     try {
       final rows = await _firestoreClient.query<String>(
         FirestoreQuerySpec(
           collection: FirebaseCollections.profileFollowing(userId),
           sourceTag: 'personalized.following_uids',
-          cachePolicy: FirestoreCachePolicy.networkOnly,
+          // The answer is saved, so an incomplete SDK disk cache must not give it.
+          cachePolicy: FirestoreCachePolicy.serverOnly,
         ),
         (_, docId) => docId,
       );
-      return rows.toSet().toList()..sort();
+      final List<String> sorted = rows.toSet().toList()..sort();
+      if (revision == _followingGraphRevision) {
+        _followingGraph = (owner: scope, uids: sorted, at: _now());
+        unawaited(_writeCachedFollowingGraph(scope, sorted, revision: revision));
+      }
+      return sorted;
     } catch (error) {
       logger.w('[PersonalizedFeed] following graph read failed: $error');
-      return const <String>[];
+      return _readCachedFollowingGraph(scope)?.uids;
     }
   }
 
@@ -1006,13 +1124,45 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       (_followingLoadedFor == owner && owner != 'guest' ? _following : const <String>[]).toSet().toList()..sort();
 
   @override
-  Future<Result<PersonalizedFeedPage>> fetchFollowing({required int page}) async {
+  Future<PersonalizedFeedPage?> readCachedFollowing() async {
     final String owner = _cacheScope;
+    if (owner == 'guest') return null;
+    final int generation = _followingGeneration;
+    final int loadSeq = _followingLoadSeq;
+    await _followingInvalidation;
+    final int graphRevision = _followingGraphRevision;
+    final PersonalizedFeedPage? cached = await _readCachedFeedTab(source: 'following', scope: owner);
+    if (cached == null || _cacheScope != owner || _followingGeneration != generation || _followingLoadSeq != loadSeq) {
+      return null;
+    }
+    // Page two must rebuild from the saved first page, not from a previous screen's live cursors.
+    _followingGeneration++;
+    _followingLoadSeq++;
+    _followingScope = null;
+    _followingChunks = <_CreatorChunk>[];
+    final bool isOld = graphRevision != _followingGraphRevision || _oldFollowingPages.containsKey(owner);
+    return isOld
+        ? PersonalizedFeedPage(items: cached.items, hasMore: cached.hasMore, isStale: true, fromCache: true)
+        : cached;
+  }
+
+  @override
+  Future<Result<PersonalizedFeedPage>> fetchFollowing({
+    required int page,
+    bool forceRefresh = false,
+    bool allowSavedFallback = true,
+  }) async {
+    final String owner = _cacheScope;
+    final int graphRevision = _followingGraphRevision;
     if (owner != 'guest' && (page == 1 || _followingLoadedFor != owner)) {
       final int loadSeq = ++_followingLoadSeq;
-      final following = await _loadFollowingUids(app_state.prismUser.id.trim());
+      final following = await _loadFollowingUids(app_state.prismUser.id.trim(), forceRefresh: forceRefresh);
       if (_cacheScope != owner || loadSeq != _followingLoadSeq) {
         return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
+      }
+      if (following == null) {
+        const Failure failure = ServerFailure('Failed to fetch following feed: the follow list did not load');
+        return page == 1 && allowSavedFallback ? _savedTabOr(failure, readCachedFollowing) : Result.error(failure);
       }
       _following = following;
       _followingLoadedFor = owner;
@@ -1035,7 +1185,9 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       final Future<BlockedCreators>? blockedFuture = chunks.isEmpty ? null : _userBlockRepository.loadBlockedCreators();
       blockedFuture?.ignore();
       final rows = <_WallRow>[];
-      while (rows.length < _followingPageSize) {
+      // Without the cursors of the pages before it, as after a saved first page, a later page starts at the first wall.
+      final int rowTarget = resetChunks ? page * _followingPageSize : _followingPageSize;
+      while (rows.length < rowTarget) {
         await Future.wait(
           chunks.mapIndexed((index, chunk) async {
             if (chunk.buffer.isNotEmpty || !chunk.hasMore) return;
@@ -1053,7 +1205,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
                 ],
                 startAfterDocId: chunk.cursor,
                 limit: _followingPageSize,
-                cachePolicy: page == 1 ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
+                // Offline, an incomplete SDK disk cache would replace the saved page or end the list early.
+                cachePolicy: FirestoreCachePolicy.serverOnly,
               ),
               _toWallRow,
             );
@@ -1082,21 +1235,35 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       }
       _followingScope = scope;
       _followingChunks = chunks;
-      return Result.success(
-        PersonalizedFeedPage(
-          items: AiContentFilter.filterFeedItems(
-            AnimeContentFilter.filterFeedItems(
-              BlockedCreatorsFilter.filterFeedItems(_dedupeByCanonicalKey(rows), blocked),
-              showAnime: AnimeContentFilter.showsAnime(_settingsLocal),
-            ),
-            showAi: AiContentFilter.showsAi(_settingsLocal),
-          ),
-          hasMore: chunks.any((chunk) => chunk.buffer.isNotEmpty || chunk.hasMore),
+      final List<FeedItemEntity> items = _dedupeByCanonicalKey(rows);
+      final List<FeedItemEntity> visibleItems = AiContentFilter.filterFeedItems(
+        AnimeContentFilter.filterFeedItems(
+          BlockedCreatorsFilter.filterFeedItems(items, blocked),
+          showAnime: AnimeContentFilter.showsAnime(_settingsLocal),
         ),
+        showAi: AiContentFilter.showsAi(_settingsLocal),
       );
+      final bool hasMore = chunks.any((chunk) => chunk.buffer.isNotEmpty || chunk.hasMore);
+      if (page == 1 && owner != 'guest' && blocked is KnownBlockedCreators) {
+        unawaited(
+          _writeCachedFeedTab(
+            source: 'following',
+            scope: owner,
+            items: items.take(_cacheCap).toList(growable: false),
+            hasMore: hasMore,
+            ttlHours: graphRevision == _followingGraphRevision ? _cacheTtlHours : 0,
+          ).then((bool saved) {
+            if (saved && graphRevision == _followingGraphRevision) _oldFollowingPages.remove(owner);
+          }),
+        );
+      }
+      return Result.success(PersonalizedFeedPage(items: visibleItems, hasMore: hasMore));
     } catch (error, stackTrace) {
       logger.e('[PersonalizedFeed] following failed', error: error, stackTrace: stackTrace);
-      return Result.error(ServerFailure('Failed to fetch following feed: $error'));
+      final Failure failure = ServerFailure('Failed to fetch following feed: $error');
+      return page == 1 && owner != 'guest' && allowSavedFallback && isCurrent()
+          ? _savedTabOr(failure, readCachedFollowing)
+          : Result.error(failure);
     }
   }
 
@@ -1110,7 +1277,10 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   );
 
   @override
-  Future<Result<PersonalizedFeedPage>> fetchPopular() async {
+  Future<PersonalizedFeedPage?> readCachedPopular() => _readCachedFeedTab(source: 'popular', scope: 'global');
+
+  @override
+  Future<Result<PersonalizedFeedPage>> fetchPopular({bool forceRefresh = false, bool allowSavedFallback = true}) async {
     try {
       final Future<BlockedCreators> blockedFuture = _userBlockRepository.loadBlockedCreators();
       blockedFuture.ignore();
@@ -1121,6 +1291,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
           'current',
           (data, _) => data,
           sourceTag: 'popular.current',
+          cacheWindow: forceRefresh ? null : const Duration(minutes: 5),
         );
         ids = _toStringList(doc?['wallIds']);
       } catch (error) {
@@ -1133,6 +1304,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
             sourceTag: 'popular.stats',
             orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'views', descending: true)],
             limit: _popularLimit,
+            cachePolicy: FirestoreCachePolicy.serverOnly,
           ),
           (_, docId) => docId,
         );
@@ -1151,7 +1323,8 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
                     FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: chunk),
                   ],
                   limit: chunk.length,
-                  cachePolicy: FirestoreCachePolicy.memoryFirst,
+                  // The answer is saved as fresh, so an incomplete SDK disk cache must not give it.
+                  cachePolicy: FirestoreCachePolicy.serverOnly,
                 ),
               ),
             ),
@@ -1166,18 +1339,93 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       if (blocked is UnknownBlockedCreators && visible.length != items.length) {
         return Result.error(const ServerFailure('Failed to fetch popular feed: blocked accounts did not load'));
       }
-      return Result.success(
-        PersonalizedFeedPage(
-          items: AiContentFilter.filterFeedItems(
-            AnimeContentFilter.filterFeedItems(visible, showAnime: AnimeContentFilter.showsAnime(_settingsLocal)),
-            showAi: AiContentFilter.showsAi(_settingsLocal),
-          ),
-          hasMore: false,
-        ),
+      final List<FeedItemEntity> filtered = AiContentFilter.filterFeedItems(
+        AnimeContentFilter.filterFeedItems(visible, showAnime: AnimeContentFilter.showsAnime(_settingsLocal)),
+        showAi: AiContentFilter.showsAi(_settingsLocal),
       );
+      if (blocked is KnownBlockedCreators) {
+        unawaited(
+          _writeCachedFeedTab(
+            source: 'popular',
+            scope: 'global',
+            items: items.take(_popularLimit).toList(growable: false),
+            hasMore: false,
+            ttlHours: _popularCacheTtlHours,
+          ),
+        );
+      }
+      return Result.success(PersonalizedFeedPage(items: filtered, hasMore: false));
     } catch (error, stackTrace) {
       logger.e('[PersonalizedFeed] popular failed', error: error, stackTrace: stackTrace);
-      return Result.error(ServerFailure('Failed to fetch popular feed: $error'));
+      final Failure failure = ServerFailure('Failed to fetch popular feed: $error');
+      return allowSavedFallback ? _savedTabOr(failure, readCachedPopular) : Result.error(failure);
+    }
+  }
+
+  /// The saved tab as a stale page, or [failure] when it has no walls to show.
+  Future<Result<PersonalizedFeedPage>> _savedTabOr(
+    Failure failure,
+    Future<PersonalizedFeedPage?> Function() readCachedPage,
+  ) async {
+    final PersonalizedFeedPage? cached = await readCachedPage();
+    return cached == null
+        ? Result.error(failure)
+        : Result.success(
+            PersonalizedFeedPage(items: cached.items, hasMore: cached.hasMore, isStale: true, fromCache: true),
+          );
+  }
+
+  Future<PersonalizedFeedPage?> _readCachedFeedTab({required String source, required String scope}) async {
+    try {
+      final FeedSnapshot? saved = await _feedCacheLocal.read(source: source, scope: scope);
+      if (saved == null || saved.payload is! Map) return null;
+      final Map<String, dynamic> payload = toJsonMap(saved.payload);
+      final Object? rawItems = payload['items'];
+      if (rawItems is! List) return null;
+      final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
+      final bool showAnime = AnimeContentFilter.showsAnime(_settingsLocal);
+      final bool showAi = AiContentFilter.showsAi(_settingsLocal);
+      final List<FeedItemEntity> allowed = rawItems
+          .whereType<Map>()
+          .map((entry) => decodeFeedItem(toJsonMap(entry)))
+          .whereType<FeedItemEntity>()
+          .where((item) => !AnimeContentFilter.hidesFeedItem(item, showAnime: showAnime))
+          .where((item) => !AiContentFilter.hidesFeedItem(item, showAi: showAi))
+          .toList(growable: false);
+      final List<FeedItemEntity> items = BlockedCreatorsFilter.filterFeedItems(allowed, blocked);
+      // An unknown block list hides every creator's walls. The rest is not the saved page, so load it again.
+      if (items.isEmpty || (blocked is UnknownBlockedCreators && items.length != allowed.length)) return null;
+      return PersonalizedFeedPage(
+        items: items,
+        hasMore: payload['hasMore'] == true,
+        isStale: saved.isStale,
+        fromCache: true,
+      );
+    } catch (error) {
+      logger.w('[PersonalizedFeed] $source cache read failed: $error');
+      return null;
+    }
+  }
+
+  /// Saves [items] before the block, anime and AI filters. [_readCachedFeedTab] applies the filters of the reader.
+  Future<bool> _writeCachedFeedTab({
+    required String source,
+    required String scope,
+    required List<FeedItemEntity> items,
+    required bool hasMore,
+    required int ttlHours,
+  }) async {
+    try {
+      await _feedCacheLocal.write(
+        source: source,
+        scope: scope,
+        ttlHours: ttlHours,
+        payload: <String, Object?>{'hasMore': hasMore, 'items': items.map(encodeFeedItem).toList(growable: false)},
+      );
+      return true;
+    } catch (error) {
+      logger.w('[PersonalizedFeed] $source cache write failed: $error');
+      return false;
     }
   }
 
@@ -1189,7 +1437,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       sourceTag: 'personalized.fresh',
       filters: <FirestoreFilter>[FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true)],
       orderBy: <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
-      limit: 24,
+      limit: 16,
       cachePolicy: FirestoreCachePolicy.memoryFirst,
     ),
   );
@@ -1210,7 +1458,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     final List<List<FeedItemEntity>> slices = await Future.wait(
       categories
           .take(2)
-          .map((category) => _randomWallSlice(sourceTag: 'personalized.taste', limit: 12, category: category)),
+          .map((category) => _randomWallSlice(sourceTag: 'personalized.taste', limit: 8, category: category)),
     );
     return slices.expand((slice) => slice).toList(growable: false);
   }
@@ -1440,8 +1688,7 @@ class _PrimedPage {
 
   String key;
 
-  /// Set once a refresh of the screen started or joined this page. Null for a prime that nobody uses yet. See
-  /// `_refreshKey`.
+  /// Set when a screen refresh starts or joins this page. Null for a prime that has not joined a refresh.
   String? refreshKey;
   final DateTime at;
   final Future<Result<PersonalizedFeedPage>> page;

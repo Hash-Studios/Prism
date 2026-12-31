@@ -61,6 +61,7 @@ class _LoggingFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) {
     if (readError != null) return Future<T?>.error(readError!);
     if (failReads) return Future<T?>.error(StateError('offline'));

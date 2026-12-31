@@ -125,7 +125,7 @@ function filesFor(shareId: string, rendered: {original: Buffer; wide: Buffer; th
 }
 
 const PRIVATE_OBJECT = /^desktop-originals\/[A-Za-z0-9_-]{1,200}\/[a-f0-9]{64}\.jpg$/;
-const PREVIEW_OBJECT = /^previews\/desktop-[a-f0-9]{64}\.jpg$/;
+const PREVIEW_OBJECT = /^previews\/desktop-[a-f0-9]{64}\.(?:jpg|webp)$/;
 
 /** The stored objects a submission or a companion manifest names, limited to this wall's desktop layout. */
 function objectsOf(shareId: string, data: admin.firestore.DocumentData | undefined): StoredObject[] {

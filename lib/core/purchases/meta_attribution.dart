@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
-import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/purchases/meta_ads_flag.dart';
 import 'package:Prism/env/env.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
@@ -50,8 +48,6 @@ class MetaAttribution {
     required Future<void> Function() collectDeviceIdentifiers,
     DateTime Function() now = DateTime.now,
     void Function(MetaGate gate)? reportGate,
-    SettingsLocalDataSource? Function()? settings,
-    Future<String> Function()? customerId,
   }) : _flagEnabled = flagEnabled,
        _configured = configured,
        _tracking = tracking,
@@ -63,17 +59,9 @@ class MetaAttribution {
        _setAttributes = setAttributes,
        _collectDeviceIdentifiers = collectDeviceIdentifiers,
        _now = now,
-       _reportGate = reportGate ?? _ignoreGate,
-       _settings = settings,
-       _customerId = customerId;
+       _reportGate = reportGate ?? _ignoreGate;
 
   static void _ignoreGate(MetaGate gate) {}
-
-  static SettingsLocalDataSource? _defaultSettings() {
-    if (!getIt.isRegistered<SettingsLocalDataSource>()) return null;
-    final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
-    return settings.isOpen ? settings : null;
-  }
 
   static final bool _ios = !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -89,16 +77,10 @@ class MetaAttribution {
     setAttributes: Purchases.setAttributes,
     collectDeviceIdentifiers: Purchases.collectDeviceIdentifiers,
     reportGate: _platformReportGate,
-    settings: _defaultSettings,
-    customerId: () => Purchases.appUserID,
   );
 
   /// Request removal of every ID that can qualify a customer for Meta delivery.
   static const Map<String, String> _clearedKeys = <String, String>{r'$fbAnonId': '', r'$gpsAdId': '', r'$idfa': ''};
-
-  /// Holds the last customer whose identifiers were cleared. One value for the install, so an allowed launch can
-  /// remove it without knowing which customer the identifiers reach.
-  static const String _clearedCustomerKey = 'meta_attribution.clearedCustomer';
 
   final Future<bool> Function() _flagEnabled;
   final bool Function() _configured;
@@ -112,10 +94,6 @@ class MetaAttribution {
   final Future<void> Function() _collectDeviceIdentifiers;
   final DateTime Function() _now;
   final void Function(MetaGate gate) _reportGate;
-  final SettingsLocalDataSource? Function()? _settings;
-
-  /// The current RevenueCat customer. Each logout makes a new anonymous one, so an account ID cannot stand in for it.
-  final Future<String> Function()? _customerId;
 
   /// Meta's own session timeout: a return within it is the same session, not a new app open.
   static const Duration _sessionTimeout = Duration(seconds: 60);
@@ -198,37 +176,14 @@ class MetaAttribution {
     }
   }
 
-  /// Empty when the customer is unknown. Then the clear always runs and is not remembered.
-  Future<String> _currentCustomer() async {
-    try {
-      return (await _customerId?.call())?.trim() ?? '';
-    } catch (_) {
-      return '';
-    }
-  }
-
   Future<void> _tagOnce() async {
     final MetaGate gate = await _gate.future;
-    final SettingsLocalDataSource? settings = _settings?.call();
-    final String cleared = settings?.get<String>(_clearedCustomerKey, defaultValue: '') ?? '';
     if (gate == MetaGate.allowed) {
-      // Before the identifiers go out, so no run can leave them set on a customer that is marked as cleared.
-      if (cleared.isNotEmpty &&
-          !await _safely('reset the cleared marker', () => settings!.delete(_clearedCustomerKey))) {
-        return;
-      }
       final String id = _anonymousId;
       if (id.isNotEmpty) await _safely('set the Meta anonymous ID', () => _setFBAnonymousID(id));
       await _safely('collect device identifiers', _collectDeviceIdentifiers);
     } else if (gate.refused) {
-      final String customer = await _currentCustomer();
-      if (customer.isNotEmpty && customer == cleared) return;
-      if (!await _safely('clear the Meta identifiers', () => _setAttributes(_clearedKeys))) return;
-      if (settings == null || customer.isEmpty) return;
-      // An account switch during the write sends the clear to the new customer, so this one is not marked.
-      if (await _currentCustomer() == customer && settings.isOpen) {
-        unawaited(settings.set(_clearedCustomerKey, customer).catchError((Object _) {}));
-      }
+      await _safely('clear the Meta identifiers', () => _setAttributes(_clearedKeys));
     }
   }
 
@@ -268,13 +223,11 @@ class MetaAttribution {
     }
   }
 
-  static Future<bool> _safely(String action, Future<void> Function() call) async {
+  static Future<void> _safely(String action, Future<void> Function() call) async {
     try {
       await call();
-      return true;
     } catch (error, stackTrace) {
       logger.w('Could not $action.', tag: 'MetaAttribution', error: _describe(error), stackTrace: stackTrace);
-      return false;
     }
   }
 

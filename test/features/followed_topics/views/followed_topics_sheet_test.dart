@@ -31,6 +31,7 @@ class _HoldingReadsFirestore extends TransactionFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     if (sourceTag == 'followed_topics.load') await sessionGate?.future;
     return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
@@ -147,7 +148,7 @@ void main() {
       await seedTopics(<String>['category:Pastel', 'mood:dreamy']);
       await openSheet(tester);
       firestore.sessionGate = Completer<void>();
-      final Future<void> refreshing = store.refresh();
+      final Future<void> refreshing = store.refresh(force: true);
       await tester.pump();
 
       tester.semantics.tap(find.semantics.byLabel('Unfollow Pastel'));
@@ -190,7 +191,7 @@ void main() {
       await seedTopics(<String>['category:Pastel', 'mood:dreamy']);
       await openSheet(tester);
       firestore.sessionGate = Completer<void>();
-      final Future<void> refreshing = store.refresh();
+      final Future<void> refreshing = store.refresh(force: true);
       await tester.pump();
       tester.semantics.tap(find.semantics.byLabel('Unfollow Pastel'));
       await tester.pump();

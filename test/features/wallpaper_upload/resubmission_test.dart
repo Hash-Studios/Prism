@@ -39,6 +39,7 @@ class _Firestore extends Mock implements FirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     this.collection = collection;
     tag = sourceTag;

@@ -212,6 +212,8 @@ void main() {
       await tester.pump();
 
       expect(calls, contains('purchaseShopItem'));
+      // The purchase toast closes on a timer.
+      await tester.pump(const Duration(seconds: 2));
     });
 
     testWidgets('with too few coins it offers a video and Earn coins instead of Buy', (tester) async {

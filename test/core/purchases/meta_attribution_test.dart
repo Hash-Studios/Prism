@@ -1,13 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/purchases/meta_ads_flag.dart';
 import 'package:Prism/core/purchases/meta_attribution.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-
-import '../../support/in_memory_local_store.dart';
 
 class _Fake {
   _Fake({
@@ -214,176 +211,6 @@ void main() {
     expect(await eea.meta.gate, MetaGate.consentRequired);
     expect(eea.metaCalls, isEmpty);
     expect(eea.rcCalls, <String>[_cleared]);
-  });
-
-  test('persisted attribution-cleared marker skips redundant RevenueCat clear POSTs per customer', () async {
-    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
-    final List<String> clears = <String>[];
-    bool failClear = true;
-    String customer = 'u1';
-
-    MetaAttribution makeRefused() => MetaAttribution(
-      flagEnabled: () async => true,
-      configured: () => true,
-      tracking: () async => false,
-      adIdAllowed: () async => true,
-      consentNotRequired: () async => true,
-      activateSdk: () async => 'anon',
-      logAppOpen: () async {},
-      setFBAnonymousID: (String _) async {},
-      setAttributes: (Map<String, String> attrs) async {
-        clears.add(attrs.keys.join(','));
-        if (failClear) throw PlatformException(code: 'offline');
-      },
-      collectDeviceIdentifiers: () async {},
-      settings: () => settings,
-      customerId: () async => customer,
-    );
-
-    // Failed clear must not persist the marker so a later launch retries.
-    final MetaAttribution failedRun = makeRefused();
-    await failedRun.start();
-    await failedRun.tagCustomer();
-    expect(clears, hasLength(1));
-
-    // Successful clear persists the marker for u1.
-    failClear = false;
-    final MetaAttribution firstSuccess = makeRefused();
-    await firstSuccess.start();
-    await firstSuccess.tagCustomer();
-    expect(clears, hasLength(2));
-
-    // Subsequent cold launch for u1 skips redundant RevenueCat setAttributes POST.
-    final MetaAttribution nextLaunch = makeRefused();
-    await nextLaunch.start();
-    await nextLaunch.tagCustomer();
-    expect(clears, hasLength(2));
-
-    // A different account still gets cleared once.
-    customer = 'u2';
-    await nextLaunch.tagCustomer();
-    await nextLaunch.tagCustomer();
-    expect(clears, hasLength(3));
-    customer = 'u1';
-
-    // If tracking is later allowed for u1, the cleared marker resets so a future refusal clears again.
-    final MetaAttribution allowedRun = MetaAttribution(
-      flagEnabled: () async => true,
-      configured: () => true,
-      tracking: () async => true,
-      adIdAllowed: () async => true,
-      consentNotRequired: () async => true,
-      activateSdk: () async => 'anon-2',
-      logAppOpen: () async {},
-      setFBAnonymousID: (String _) async {},
-      setAttributes: (Map<String, String> _) async {},
-      collectDeviceIdentifiers: () async {},
-      settings: () => settings,
-      customerId: () async => customer,
-    );
-    await allowedRun.start();
-    await allowedRun.tagCustomer();
-
-    final MetaAttribution refusedAgain = makeRefused();
-    await refusedAgain.start();
-    await refusedAgain.tagCustomer();
-    expect(clears, hasLength(4));
-  });
-
-  test('an account switch during the clear leaves the first customer unmarked', () async {
-    final SettingsLocalDataSource settings = SettingsLocalDataSource(InMemoryLocalStore());
-    final List<String> cleared = <String>[];
-    String customer = 'u1';
-    bool switchDuringClear = true;
-    final MetaAttribution meta = MetaAttribution(
-      flagEnabled: () async => true,
-      configured: () => true,
-      tracking: () async => false,
-      adIdAllowed: () async => true,
-      consentNotRequired: () async => true,
-      activateSdk: () async => 'anon',
-      logAppOpen: () async {},
-      setFBAnonymousID: (String _) async {},
-      setAttributes: (Map<String, String> _) async {
-        if (switchDuringClear) customer = 'u2';
-        switchDuringClear = false;
-        cleared.add(customer);
-      },
-      collectDeviceIdentifiers: () async {},
-      settings: () => settings,
-      customerId: () async => customer,
-    );
-    await meta.start();
-    await meta.tagCustomer();
-    expect(cleared, <String>['u2']);
-
-    customer = 'u1';
-    await meta.tagCustomer();
-    expect(cleared, <String>['u2', 'u1']);
-  });
-
-  group('a refused launch still clears a customer that was cleared before', () {
-    late InMemoryLocalStore store;
-    late List<String> sent;
-    late String customer;
-    late bool customerKnown;
-    void Function()? duringSend;
-
-    setUp(() {
-      store = InMemoryLocalStore();
-      sent = <String>[];
-      customer = 'u1';
-      customerKnown = true;
-      duringSend = null;
-    });
-
-    Future<void> launch({required bool allowed}) async {
-      final MetaAttribution meta = MetaAttribution(
-        flagEnabled: () async => true,
-        configured: () => true,
-        tracking: () async => allowed,
-        adIdAllowed: () async => true,
-        consentNotRequired: () async => true,
-        activateSdk: () async => 'anon',
-        logAppOpen: () async {},
-        setFBAnonymousID: (String _) async {
-          duringSend?.call();
-          sent.add('set $customer');
-        },
-        setAttributes: (Map<String, String> _) async => sent.add('clear $customer'),
-        collectDeviceIdentifiers: () async {},
-        settings: () => SettingsLocalDataSource(store),
-        customerId: () async => customerKnown ? customer : throw PlatformException(code: 'unknown'),
-      );
-      await meta.start();
-      await meta.tagCustomer();
-    }
-
-    test('when the allowed launch could not read the customer', () async {
-      await launch(allowed: false);
-      customerKnown = false;
-      await launch(allowed: true);
-      customerKnown = true;
-      await launch(allowed: false);
-      expect(sent, <String>['clear u1', 'set u1', 'clear u1']);
-    });
-
-    test('when the identifiers landed on it during an account switch', () async {
-      customer = 'u2';
-      await launch(allowed: false);
-      customer = 'u1';
-      duringSend = () => customer = 'u2';
-      await launch(allowed: true);
-      await launch(allowed: false);
-      expect(sent, <String>['clear u2', 'set u2', 'clear u2']);
-    });
-
-    test('and no identifier goes out while the marker cannot be reset', () async {
-      await launch(allowed: false);
-      store = _UndeletableStore()..data.addAll(store.data);
-      await launch(allowed: true);
-      expect(sent, <String>['clear u1']);
-    });
   });
 
   test('a failed clear never escapes', () async {
@@ -662,9 +489,4 @@ void main() {
     }
     expect(users, <String>['lib/core/purchases/meta_attribution.dart']);
   });
-}
-
-class _UndeletableStore extends InMemoryLocalStore {
-  @override
-  Future<void> delete(String key) async => throw StateError('delete failed for $key');
 }

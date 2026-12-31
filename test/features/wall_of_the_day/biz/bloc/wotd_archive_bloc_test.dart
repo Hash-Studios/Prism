@@ -43,7 +43,9 @@ void main() {
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 
   test('started loads the picks', () async {
-    when(() => fetch(any())).thenAnswer((_) async => Result.success(<WotdPastPick>[_pick('a'), _pick('b')]));
+    when(
+      () => fetch(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) async => Result.success(<WotdPastPick>[_pick('a'), _pick('b')]));
 
     bloc.add(const WotdArchiveEvent.started());
     await settle();
@@ -53,7 +55,9 @@ void main() {
   });
 
   test('a failed first load is a failure with no picks', () async {
-    when(() => fetch(any())).thenAnswer((_) async => Result.error(const ServerFailure('offline')));
+    when(
+      () => fetch(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) async => Result.error(const ServerFailure('offline')));
 
     bloc.add(const WotdArchiveEvent.started());
     await settle();
@@ -64,10 +68,14 @@ void main() {
   });
 
   test('a failed refresh keeps the picks on screen', () async {
-    when(() => fetch(any())).thenAnswer((_) async => Result.success(<WotdPastPick>[_pick('a')]));
+    when(
+      () => fetch(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) async => Result.success(<WotdPastPick>[_pick('a')]));
     bloc.add(const WotdArchiveEvent.started());
     await settle();
-    when(() => fetch(any())).thenAnswer((_) async => Result.error(const ServerFailure('offline')));
+    when(
+      () => fetch(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) async => Result.error(const ServerFailure('offline')));
 
     bloc.add(const WotdArchiveEvent.refreshRequested());
     await settle();
@@ -76,12 +84,28 @@ void main() {
     expect(bloc.state.picks.map((pick) => pick.wallpaper.id), <String>['a']);
   });
 
+  test('only a refresh skips the saved archive', () async {
+    when(
+      () => fetch(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) async => Result.success(<WotdPastPick>[_pick('a')]));
+
+    bloc.add(const WotdArchiveEvent.started());
+    await settle();
+    verify(() => fetch(any())).called(1);
+
+    bloc.add(const WotdArchiveEvent.refreshRequested());
+    await settle();
+    verify(() => fetch(any(), forceRefresh: true)).called(1);
+  });
+
   test('a refresh shows loading but keeps the old picks until the new ones arrive', () async {
-    when(() => fetch(any())).thenAnswer((_) async => Result.success(<WotdPastPick>[_pick('a')]));
+    when(
+      () => fetch(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) async => Result.success(<WotdPastPick>[_pick('a')]));
     bloc.add(const WotdArchiveEvent.started());
     await settle();
     final Completer<Result<List<WotdPastPick>>> slow = Completer<Result<List<WotdPastPick>>>();
-    when(() => fetch(any())).thenAnswer((_) => slow.future);
+    when(() => fetch(any(), forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) => slow.future);
 
     bloc.add(const WotdArchiveEvent.refreshRequested());
     await settle();
@@ -97,7 +121,9 @@ void main() {
     final Completer<Result<List<WotdPastPick>>> first = Completer<Result<List<WotdPastPick>>>();
     final Completer<Result<List<WotdPastPick>>> second = Completer<Result<List<WotdPastPick>>>();
     int calls = 0;
-    when(() => fetch(any())).thenAnswer((_) => ++calls == 1 ? first.future : second.future);
+    when(
+      () => fetch(any(), forceRefresh: any(named: 'forceRefresh')),
+    ).thenAnswer((_) => ++calls == 1 ? first.future : second.future);
 
     bloc.add(const WotdArchiveEvent.started());
     await settle();

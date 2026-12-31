@@ -25,6 +25,8 @@ export const DESKTOP_WIDE_SIZE = {width: 2560, height: 1440} as const;
 export const DESKTOP_THUMB_SIZE = {width: 960, height: 600} as const;
 export const DESKTOP_JPEG_QUALITY = 90;
 export const DESKTOP_THUMB_QUALITY = 80;
+export const DESKTOP_THUMB_WEBP_QUALITY = 82;
+const DESKTOP_THUMB_OBJECT = /^previews\/desktop-[a-f0-9]{64}\.(?:jpg|webp)$/;
 /** What the Worker reserves from the Studio budget per image (FAL_MODELS in infra/cloudflare/worker/src/ai.ts). */
 export const DESKTOP_MODEL_COST_USD: Readonly<Record<string, number>> = {
   "openai/gpt-image-2.5/sunburst/text-to-image": 0.07,
@@ -123,21 +125,30 @@ export async function renderDesktop(bytes: Buffer): Promise<{original: Buffer; w
     width: DESKTOP_WIDE_SIZE.width, height: DESKTOP_WIDE_SIZE.height}).jpeg({quality: DESKTOP_JPEG_QUALITY, mozjpeg: true})
     .toBuffer();
   const thumb = await sharp(cover).resize(DESKTOP_THUMB_SIZE.width, DESKTOP_THUMB_SIZE.height)
-    .jpeg({quality: DESKTOP_THUMB_QUALITY, mozjpeg: true}).toBuffer();
+    .webp({quality: DESKTOP_THUMB_WEBP_QUALITY}).toBuffer();
   return {original, wide, thumb};
 }
 
 export const desktopObjectName = (shareId: string, sha: string) => `desktop-originals/${shareId}/${sha}.jpg`;
-export const desktopThumbObject = (shareId: string, sha: string) =>
-  `previews/desktop-${createHash("sha256").update(`${shareId}\0${sha}`).digest("hex")}.jpg`;
+export const desktopThumbObject = (shareId: string, sha: string, ext: "jpg" | "webp" = "jpg") =>
+  `previews/desktop-${createHash("sha256").update(`${shareId}\0${sha}`).digest("hex")}.${ext}`;
 
-export function desktopThumbUrl(shareId: string, sha: string): string {
+export function desktopThumbUrl(shareId: string, sha: string, ext: "jpg" | "webp" = "jpg"): string {
   const base = r2Env("R2_PREVIEW_BASE_URL");
   if (!base) throw new PermanentError("desktop_storage", "R2_PREVIEW_BASE_URL is not configured.");
-  return `${base.replace(/\/$/, "")}/${desktopThumbObject(shareId, sha)}`;
+  return `${base.replace(/\/$/, "")}/${desktopThumbObject(shareId, sha, ext)}`;
 }
 
-type Claim = {attempts: number} | Exclude<DesktopOutcome, "ready" | "rejected" | "deferred">;
+type StoredObject = {kind: "private" | "preview"; object: string};
+
+type Claim = {attempts: number; pending: StoredObject[]} | Exclude<DesktopOutcome, "ready" | "rejected" | "deferred">;
+
+/** The uploaded or planned objects that a manifest still has to link or delete. */
+function pendingOf(manifest: admin.firestore.DocumentData | undefined): StoredObject[] {
+  return Array.isArray(manifest?.pendingObjects) ? manifest.pendingObjects.filter((item) =>
+    (item?.kind === "private" && /^desktop-originals\/[A-Za-z0-9_-]{1,200}\/[a-f0-9]{64}\.jpg$/.test(str(item.object))) ||
+    (item?.kind === "preview" && DESKTOP_THUMB_OBJECT.test(str(item.object)))) : [];
+}
 
 async function claim(ref: admin.firestore.DocumentReference, wallPath: string, wall: admin.firestore.DocumentData,
   generationId: string, nowMs: number): Promise<Claim> {
@@ -165,7 +176,7 @@ async function claim(ref: admin.firestore.DocumentReference, wallPath: string, w
     }
     tx.set(ref, {status: "generating", attempts, wallPath, generationId, claimedAt: admin.firestore.Timestamp.fromMillis(nowMs),
       updatedAt}, {merge: true});
-    return {attempts};
+    return {attempts, pending: pendingOf(data)};
   });
 }
 
@@ -204,10 +215,11 @@ async function cleanupTerminalArtifacts(ref: admin.firestore.DocumentReference,
   if (!["ready", "rejected", "failed"].includes(str(manifest.status))) return;
   const workerKey = str(manifest.workerKey);
   if (workerKey) await clearWorkerAsset(ref, deps, workerKey);
-  if (manifest.status === "ready") return;
-  const pending = Array.isArray(manifest.pendingObjects) ? manifest.pendingObjects.filter((item) =>
-    (item?.kind === "private" && /^desktop-originals\/[A-Za-z0-9_-]{1,200}\/[a-f0-9]{64}\.jpg$/.test(str(item.object))) ||
-    (item?.kind === "preview" && /^previews\/desktop-[a-f0-9]{64}\.jpg$/.test(str(item.object)))) : [];
+  // desktopSubmissions.ts clears a creator companion's retired files, because an open submission can share them.
+  if (manifest.status === "ready" && manifest.source === "creator") return;
+  const linked = manifest.status === "ready" ?
+    [manifest.original?.object, manifest.wide?.object, manifest.thumb?.object] : [];
+  const pending = pendingOf(manifest).filter((item) => !linked.includes(item.object));
   if (pending.length === 0) return;
   await deleteObjects(pending);
   await db.runTransaction(async (tx) => {
@@ -219,7 +231,7 @@ async function cleanupTerminalArtifacts(ref: admin.firestore.DocumentReference,
   });
 }
 
-async function deleteObjects(objects: Array<{kind: "private" | "preview"; object: string}>): Promise<void> {
+async function deleteObjects(objects: StoredObject[]): Promise<void> {
   const storage = new R2Storage();
   for (const {kind, object} of objects) {
     await storage.delete(kind, object);
@@ -263,9 +275,9 @@ export async function makeDesktopCompanion(wallPath: string, deps: DesktopDeps):
     }
     return claimed;
   }
-  const {attempts} = claimed;
+  const {attempts, pending: earlier} = claimed;
   let workerKey = "";
-  let pendingObjects: Array<{kind: "private" | "preview"; object: string}> = [];
+  let pendingObjects: StoredObject[] = [];
   try {
     const image = await generate(deps, generationId, {prompt: eligible.prompt,
       model: eligible.model, width: DESKTOP_SIZE.width, height: DESKTOP_SIZE.height, ...(seed === undefined ? {} : {seed})});
@@ -290,20 +302,26 @@ export async function makeDesktopCompanion(wallPath: string, deps: DesktopDeps):
       ...DESKTOP_SIZE, bytes: rendered.original.length};
     const wide: DesktopObject = {object: desktopObjectName(shareId, wideSha), sha256: wideSha, ...DESKTOP_WIDE_SIZE,
       bytes: rendered.wide.length};
-    const thumbUrl = desktopThumbUrl(shareId, thumbSha);
+    const thumbObject = desktopThumbObject(shareId, thumbSha, "webp");
+    const thumbUrl = desktopThumbUrl(shareId, thumbSha, "webp");
     if (!isPreviewUrl(thumbUrl)) throw new PermanentError("desktop_storage", "The desktop thumbnail URL is not public.");
+    const used = [original.object, wide.object, thumbObject];
+    // An earlier attempt can have uploaded under other names, such as a JPEG thumbnail. Keep those until deleted.
+    const obsolete = earlier.filter((item) => !used.includes(item.object));
     pendingObjects = [
       {kind: "private" as const, object: original.object},
       {kind: "private" as const, object: wide.object},
-      {kind: "preview" as const, object: desktopThumbObject(shareId, thumbSha)},
+      {kind: "preview" as const, object: thumbObject},
+      ...obsolete,
     ];
     if (!await release(ref, attempts, {pendingObjects})) throw new TransientError("desktop: companion claim was lost.");
     const storage = new R2Storage();
-    for (const [kind, object, body] of [["private", original.object, rendered.original],
-      ["private", wide.object, rendered.wide], ["preview", desktopThumbObject(shareId, thumbSha), rendered.thumb]] as const) {
+    for (const [kind, object, body, contentType] of [["private", original.object, rendered.original, "image/jpeg"],
+      ["private", wide.object, rendered.wide, "image/jpeg"],
+      ["preview", thumbObject, rendered.thumb, "image/webp"]] as const) {
       if (!await release(ref, attempts, {})) throw new TransientError("desktop: companion claim was lost.");
       const digest = sha256(body);
-      if (!await storage.put(kind, object, body, {sha256: digest}, "image/jpeg")) {
+      if (!await storage.put(kind, object, body, {sha256: digest}, contentType)) {
         const head = await storage.head(kind, object);
         if (head?.sha256 !== digest || head.size !== body.length) {
           throw new TransientError(`desktop: could not verify stored object ${object}`);
@@ -324,8 +342,9 @@ export async function makeDesktopCompanion(wallPath: string, deps: DesktopDeps):
       }
       tx.set(ref, {status: "ready", wallPath, model: eligible.model, prompt: eligible.prompt,
         ...(seed === undefined ? {} : {seed}), costUsd: desktopCostUsd(eligible.model), original, wide,
-        thumb: {object: desktopThumbObject(shareId, thumbSha), sha256: thumbSha, url: thumbUrl, ...DESKTOP_THUMB_SIZE},
-        pendingObjects: admin.firestore.FieldValue.delete(), variant, error: admin.firestore.FieldValue.delete(), updatedAt: now},
+        thumb: {object: thumbObject, sha256: thumbSha, url: thumbUrl, ...DESKTOP_THUMB_SIZE},
+        pendingObjects: obsolete.length > 0 ? obsolete : admin.firestore.FieldValue.delete(), variant,
+        error: admin.firestore.FieldValue.delete(), updatedAt: now},
       {merge: true});
       tx.update(wallRef, {desktopVariant: variant});
       return "linked" as const;
@@ -355,15 +374,14 @@ export async function makeDesktopCompanion(wallPath: string, deps: DesktopDeps):
     if (error instanceof TransientError) logger.warn("desktop: companion will retry.", {shareId, attempts, message});
     throw error;
   } finally {
-    if (workerKey) {
-      const latest = (await ref.get()).data();
-      if (latest && ["ready", "rejected", "failed"].includes(str(latest.status))) {
-        await cleanupTerminalArtifacts(ref, deps, latest);
-      } else if (!latest || latest.status === "deleting") {
-        // Deletion can retire an expired owner. Clean its late artifacts, but never a newer owner's objects.
-        await deleteAsset(deps, workerKey);
-        await deleteObjects(pendingObjects);
-      }
+    // Without a workerKey this attempt made nothing, but a terminal result still leaves an earlier attempt's files.
+    const latest = (await ref.get()).data();
+    if (latest && ["ready", "rejected", "failed"].includes(str(latest.status))) {
+      await cleanupTerminalArtifacts(ref, deps, latest);
+    } else if (workerKey && (!latest || latest.status === "deleting")) {
+      // Deletion can retire an expired owner. Clean its late artifacts, but never a newer owner's objects.
+      await deleteAsset(deps, workerKey);
+      await deleteObjects(pendingObjects);
     }
   }
 }
@@ -412,13 +430,13 @@ export async function removeDesktopCompanion(shareId: string, deps: Pick<Desktop
     if (object.startsWith(`desktop-originals/${shareId}/`)) objects.push({kind: "private", object});
   }
   const thumb = str(manifest.thumb?.object);
-  if (/^previews\/desktop-[a-f0-9]{64}\.jpg$/.test(thumb)) objects.push({kind: "preview", object: thumb});
+  if (DESKTOP_THUMB_OBJECT.test(thumb)) objects.push({kind: "preview", object: thumb});
   if (Array.isArray(manifest.pendingObjects)) {
     for (const item of manifest.pendingObjects) {
       if (item?.kind === "private" && str(item.object).startsWith(`desktop-originals/${shareId}/`) &&
           /^desktop-originals\/[A-Za-z0-9_-]{1,200}\/[a-f0-9]{64}\.jpg$/.test(str(item.object))) {
         objects.push({kind: "private", object: str(item.object)});
-      } else if (item?.kind === "preview" && /^previews\/desktop-[a-f0-9]{64}\.jpg$/.test(str(item.object))) {
+      } else if (item?.kind === "preview" && DESKTOP_THUMB_OBJECT.test(str(item.object))) {
         objects.push({kind: "preview", object: str(item.object)});
       }
     }

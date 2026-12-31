@@ -51,6 +51,7 @@ class FirestoreQuerySpec {
     this.isStream = false,
     this.cachePolicy = FirestoreCachePolicy.networkOnly,
     this.dedupeWindowMs = 0,
+    this.allowPartialDiskPage = false,
   });
 
   final String collection;
@@ -63,6 +64,7 @@ class FirestoreQuerySpec {
   final bool isStream;
   final FirestoreCachePolicy cachePolicy;
   final int dedupeWindowMs;
+  final bool allowPartialDiskPage;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'collection': collection,
@@ -75,6 +77,7 @@ class FirestoreQuerySpec {
     'isStream': isStream,
     'cachePolicy': cachePolicy.name,
     'dedupeWindowMs': dedupeWindowMs,
+    if (allowPartialDiskPage) 'allowPartialDiskPage': true,
   };
 
   Map<String, Object?> _toCacheKeyJson() => <String, Object?>{
