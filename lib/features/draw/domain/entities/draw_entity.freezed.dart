@@ -14,7 +14,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$DrawEntity {
 
- String get weekKey; String get status; DateTime get closesAt; int get tickets; int get participants; int get prizeProMonths; String get prizeItemId; String? get winnerName; String? get winnerUid;
+ String get weekKey; String get status; DateTime get closesAt; int get tickets; int get participants; int get prizeProMonths; String get prizeItemId; String? get winnerName;
 /// Create a copy of DrawEntity
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -25,16 +25,16 @@ $DrawEntityCopyWith<DrawEntity> get copyWith => _$DrawEntityCopyWithImpl<DrawEnt
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DrawEntity&&(identical(other.weekKey, weekKey) || other.weekKey == weekKey)&&(identical(other.status, status) || other.status == status)&&(identical(other.closesAt, closesAt) || other.closesAt == closesAt)&&(identical(other.tickets, tickets) || other.tickets == tickets)&&(identical(other.participants, participants) || other.participants == participants)&&(identical(other.prizeProMonths, prizeProMonths) || other.prizeProMonths == prizeProMonths)&&(identical(other.prizeItemId, prizeItemId) || other.prizeItemId == prizeItemId)&&(identical(other.winnerName, winnerName) || other.winnerName == winnerName)&&(identical(other.winnerUid, winnerUid) || other.winnerUid == winnerUid));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DrawEntity&&(identical(other.weekKey, weekKey) || other.weekKey == weekKey)&&(identical(other.status, status) || other.status == status)&&(identical(other.closesAt, closesAt) || other.closesAt == closesAt)&&(identical(other.tickets, tickets) || other.tickets == tickets)&&(identical(other.participants, participants) || other.participants == participants)&&(identical(other.prizeProMonths, prizeProMonths) || other.prizeProMonths == prizeProMonths)&&(identical(other.prizeItemId, prizeItemId) || other.prizeItemId == prizeItemId)&&(identical(other.winnerName, winnerName) || other.winnerName == winnerName));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,weekKey,status,closesAt,tickets,participants,prizeProMonths,prizeItemId,winnerName,winnerUid);
+int get hashCode => Object.hash(runtimeType,weekKey,status,closesAt,tickets,participants,prizeProMonths,prizeItemId,winnerName);
 
 @override
 String toString() {
-  return 'DrawEntity(weekKey: $weekKey, status: $status, closesAt: $closesAt, tickets: $tickets, participants: $participants, prizeProMonths: $prizeProMonths, prizeItemId: $prizeItemId, winnerName: $winnerName, winnerUid: $winnerUid)';
+  return 'DrawEntity(weekKey: $weekKey, status: $status, closesAt: $closesAt, tickets: $tickets, participants: $participants, prizeProMonths: $prizeProMonths, prizeItemId: $prizeItemId, winnerName: $winnerName)';
 }
 
 
@@ -45,7 +45,7 @@ abstract mixin class $DrawEntityCopyWith<$Res>  {
   factory $DrawEntityCopyWith(DrawEntity value, $Res Function(DrawEntity) _then) = _$DrawEntityCopyWithImpl;
 @useResult
 $Res call({
- String weekKey, String status, DateTime closesAt, int tickets, int participants, int prizeProMonths, String prizeItemId, String? winnerName, String? winnerUid
+ String weekKey, String status, DateTime closesAt, int tickets, int participants, int prizeProMonths, String prizeItemId, String? winnerName
 });
 
 
@@ -62,7 +62,7 @@ class _$DrawEntityCopyWithImpl<$Res>
 
 /// Create a copy of DrawEntity
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? weekKey = null,Object? status = null,Object? closesAt = null,Object? tickets = null,Object? participants = null,Object? prizeProMonths = null,Object? prizeItemId = null,Object? winnerName = freezed,Object? winnerUid = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? weekKey = null,Object? status = null,Object? closesAt = null,Object? tickets = null,Object? participants = null,Object? prizeProMonths = null,Object? prizeItemId = null,Object? winnerName = freezed,}) {
   return _then(_self.copyWith(
 weekKey: null == weekKey ? _self.weekKey : weekKey // ignore: cast_nullable_to_non_nullable
 as String,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
@@ -72,7 +72,6 @@ as int,participants: null == participants ? _self.participants : participants //
 as int,prizeProMonths: null == prizeProMonths ? _self.prizeProMonths : prizeProMonths // ignore: cast_nullable_to_non_nullable
 as int,prizeItemId: null == prizeItemId ? _self.prizeItemId : prizeItemId // ignore: cast_nullable_to_non_nullable
 as String,winnerName: freezed == winnerName ? _self.winnerName : winnerName // ignore: cast_nullable_to_non_nullable
-as String?,winnerUid: freezed == winnerUid ? _self.winnerUid : winnerUid // ignore: cast_nullable_to_non_nullable
 as String?,
   ));
 }
@@ -158,10 +157,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String weekKey,  String status,  DateTime closesAt,  int tickets,  int participants,  int prizeProMonths,  String prizeItemId,  String? winnerName,  String? winnerUid)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String weekKey,  String status,  DateTime closesAt,  int tickets,  int participants,  int prizeProMonths,  String prizeItemId,  String? winnerName)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _DrawEntity() when $default != null:
-return $default(_that.weekKey,_that.status,_that.closesAt,_that.tickets,_that.participants,_that.prizeProMonths,_that.prizeItemId,_that.winnerName,_that.winnerUid);case _:
+return $default(_that.weekKey,_that.status,_that.closesAt,_that.tickets,_that.participants,_that.prizeProMonths,_that.prizeItemId,_that.winnerName);case _:
   return orElse();
 
 }
@@ -179,10 +178,10 @@ return $default(_that.weekKey,_that.status,_that.closesAt,_that.tickets,_that.pa
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String weekKey,  String status,  DateTime closesAt,  int tickets,  int participants,  int prizeProMonths,  String prizeItemId,  String? winnerName,  String? winnerUid)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String weekKey,  String status,  DateTime closesAt,  int tickets,  int participants,  int prizeProMonths,  String prizeItemId,  String? winnerName)  $default,) {final _that = this;
 switch (_that) {
 case _DrawEntity():
-return $default(_that.weekKey,_that.status,_that.closesAt,_that.tickets,_that.participants,_that.prizeProMonths,_that.prizeItemId,_that.winnerName,_that.winnerUid);case _:
+return $default(_that.weekKey,_that.status,_that.closesAt,_that.tickets,_that.participants,_that.prizeProMonths,_that.prizeItemId,_that.winnerName);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -199,10 +198,10 @@ return $default(_that.weekKey,_that.status,_that.closesAt,_that.tickets,_that.pa
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String weekKey,  String status,  DateTime closesAt,  int tickets,  int participants,  int prizeProMonths,  String prizeItemId,  String? winnerName,  String? winnerUid)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String weekKey,  String status,  DateTime closesAt,  int tickets,  int participants,  int prizeProMonths,  String prizeItemId,  String? winnerName)?  $default,) {final _that = this;
 switch (_that) {
 case _DrawEntity() when $default != null:
-return $default(_that.weekKey,_that.status,_that.closesAt,_that.tickets,_that.participants,_that.prizeProMonths,_that.prizeItemId,_that.winnerName,_that.winnerUid);case _:
+return $default(_that.weekKey,_that.status,_that.closesAt,_that.tickets,_that.participants,_that.prizeProMonths,_that.prizeItemId,_that.winnerName);case _:
   return null;
 
 }
@@ -214,7 +213,7 @@ return $default(_that.weekKey,_that.status,_that.closesAt,_that.tickets,_that.pa
 
 
 class _DrawEntity implements DrawEntity {
-  const _DrawEntity({required this.weekKey, required this.status, required this.closesAt, required this.tickets, required this.participants, required this.prizeProMonths, required this.prizeItemId, this.winnerName, this.winnerUid});
+  const _DrawEntity({required this.weekKey, required this.status, required this.closesAt, required this.tickets, required this.participants, required this.prizeProMonths, required this.prizeItemId, this.winnerName});
   
 
 @override final  String weekKey;
@@ -225,7 +224,6 @@ class _DrawEntity implements DrawEntity {
 @override final  int prizeProMonths;
 @override final  String prizeItemId;
 @override final  String? winnerName;
-@override final  String? winnerUid;
 
 /// Create a copy of DrawEntity
 /// with the given fields replaced by the non-null parameter values.
@@ -237,16 +235,16 @@ _$DrawEntityCopyWith<_DrawEntity> get copyWith => __$DrawEntityCopyWithImpl<_Dra
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DrawEntity&&(identical(other.weekKey, weekKey) || other.weekKey == weekKey)&&(identical(other.status, status) || other.status == status)&&(identical(other.closesAt, closesAt) || other.closesAt == closesAt)&&(identical(other.tickets, tickets) || other.tickets == tickets)&&(identical(other.participants, participants) || other.participants == participants)&&(identical(other.prizeProMonths, prizeProMonths) || other.prizeProMonths == prizeProMonths)&&(identical(other.prizeItemId, prizeItemId) || other.prizeItemId == prizeItemId)&&(identical(other.winnerName, winnerName) || other.winnerName == winnerName)&&(identical(other.winnerUid, winnerUid) || other.winnerUid == winnerUid));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DrawEntity&&(identical(other.weekKey, weekKey) || other.weekKey == weekKey)&&(identical(other.status, status) || other.status == status)&&(identical(other.closesAt, closesAt) || other.closesAt == closesAt)&&(identical(other.tickets, tickets) || other.tickets == tickets)&&(identical(other.participants, participants) || other.participants == participants)&&(identical(other.prizeProMonths, prizeProMonths) || other.prizeProMonths == prizeProMonths)&&(identical(other.prizeItemId, prizeItemId) || other.prizeItemId == prizeItemId)&&(identical(other.winnerName, winnerName) || other.winnerName == winnerName));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,weekKey,status,closesAt,tickets,participants,prizeProMonths,prizeItemId,winnerName,winnerUid);
+int get hashCode => Object.hash(runtimeType,weekKey,status,closesAt,tickets,participants,prizeProMonths,prizeItemId,winnerName);
 
 @override
 String toString() {
-  return 'DrawEntity(weekKey: $weekKey, status: $status, closesAt: $closesAt, tickets: $tickets, participants: $participants, prizeProMonths: $prizeProMonths, prizeItemId: $prizeItemId, winnerName: $winnerName, winnerUid: $winnerUid)';
+  return 'DrawEntity(weekKey: $weekKey, status: $status, closesAt: $closesAt, tickets: $tickets, participants: $participants, prizeProMonths: $prizeProMonths, prizeItemId: $prizeItemId, winnerName: $winnerName)';
 }
 
 
@@ -257,7 +255,7 @@ abstract mixin class _$DrawEntityCopyWith<$Res> implements $DrawEntityCopyWith<$
   factory _$DrawEntityCopyWith(_DrawEntity value, $Res Function(_DrawEntity) _then) = __$DrawEntityCopyWithImpl;
 @override @useResult
 $Res call({
- String weekKey, String status, DateTime closesAt, int tickets, int participants, int prizeProMonths, String prizeItemId, String? winnerName, String? winnerUid
+ String weekKey, String status, DateTime closesAt, int tickets, int participants, int prizeProMonths, String prizeItemId, String? winnerName
 });
 
 
@@ -274,7 +272,7 @@ class __$DrawEntityCopyWithImpl<$Res>
 
 /// Create a copy of DrawEntity
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? weekKey = null,Object? status = null,Object? closesAt = null,Object? tickets = null,Object? participants = null,Object? prizeProMonths = null,Object? prizeItemId = null,Object? winnerName = freezed,Object? winnerUid = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? weekKey = null,Object? status = null,Object? closesAt = null,Object? tickets = null,Object? participants = null,Object? prizeProMonths = null,Object? prizeItemId = null,Object? winnerName = freezed,}) {
   return _then(_DrawEntity(
 weekKey: null == weekKey ? _self.weekKey : weekKey // ignore: cast_nullable_to_non_nullable
 as String,status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
@@ -284,7 +282,6 @@ as int,participants: null == participants ? _self.participants : participants //
 as int,prizeProMonths: null == prizeProMonths ? _self.prizeProMonths : prizeProMonths // ignore: cast_nullable_to_non_nullable
 as int,prizeItemId: null == prizeItemId ? _self.prizeItemId : prizeItemId // ignore: cast_nullable_to_non_nullable
 as String,winnerName: freezed == winnerName ? _self.winnerName : winnerName // ignore: cast_nullable_to_non_nullable
-as String?,winnerUid: freezed == winnerUid ? _self.winnerUid : winnerUid // ignore: cast_nullable_to_non_nullable
 as String?,
   ));
 }

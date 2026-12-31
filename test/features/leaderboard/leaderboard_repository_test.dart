@@ -4,8 +4,6 @@ import 'dart:io';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
-import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
@@ -15,13 +13,9 @@ import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/leaderboard/biz/bloc/leaderboard_bloc.j.dart';
 import 'package:Prism/features/leaderboard/data/repositories/leaderboard_repository_impl.dart';
 import 'package:Prism/features/leaderboard/domain/entities/leaderboard_entry.dart';
-import 'package:Prism/features/leaderboard/domain/week_key.dart';
-import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_firestore_client.dart';
-import '../../support/fake_user_block_repository.dart';
-import '../../support/offline_block_list.dart';
 import '../../support/wait_until.dart';
 
 class _NeverQueryClient extends FakeFirestoreClient {
@@ -95,11 +89,7 @@ void main() {
   late LeaderboardRepositoryImpl repository;
   late Directory directory;
 
-  late FakeUserBlockRepository blocks;
-
   setUp(() {
-    blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{});
-    getIt.registerSingleton<UserBlockRepository>(blocks);
     firestore = _MetadataFirestoreClient();
     directory = Directory.systemTemp.createTempSync('prism-leaderboard-test');
     repository = LeaderboardRepositoryImpl(firestore, store: DurableJsonStore('leaderboard', directory: directory));
@@ -112,32 +102,9 @@ void main() {
   });
 
   tearDown(() async {
-    await getIt.reset();
     app_state.prismUser = app_constants.createGuestPrismUser();
     CoinsService.instance.xpNotifier.value = XpStatus.empty();
     directory.deleteSync(recursive: true);
-  });
-
-  test('both saved boards apply the current block list without deleting the saved rows', () async {
-    final store = DurableJsonStore('leaderboard', directory: directory);
-    final rows = [_boardRow('blocked', 100), _boardRow('visible', 80)];
-    await store.write('global', <String, Object?>{'entries': rows});
-    await store.write('friends-public-v2:me', <String, Object?>{'cacheVersion': 2, 'weekKey': _week, 'entries': rows});
-    blocks.completeInitial(<String>{'blocked'});
-    expect((await repository.readCachedGlobal())!.map((entry) => entry.uid), ['visible']);
-    expect((await repository.readCachedFriends(_week))!.map((entry) => entry.uid), ['visible']);
-
-    firestore.queryError = FirestoreError(code: 'unavailable', message: 'offline');
-    expect((await repository.fetchGlobal()).data!.map((entry) => entry.uid), ['visible']);
-    expect((await repository.fetchFriends([], _week)).data!.map((entry) => entry.uid), ['visible']);
-
-    blocks.emitUnknown();
-    blocks.timeOutInitialLoad();
-    expect(await repository.readCachedGlobal(), isEmpty);
-    expect(await repository.readCachedFriends(_week), isEmpty);
-
-    blocks.completeInitial(<String>{});
-    expect((await repository.readCachedGlobal())!.map((entry) => entry.uid), ['blocked', 'visible']);
   });
 
   group('fetchGlobal', () {
@@ -395,74 +362,17 @@ void main() {
     });
   });
 
-  group('block list', () {
-    Future<void> save() async {
-      final store = DurableJsonStore('leaderboard', directory: directory);
-      final rows = [_boardRow('ana', 100), _boardRow('ben', 80)];
-      await store.write('global', <String, Object?>{'entries': rows});
-      await store.write('friends-public-v2:me', <String, Object?>{
-        'cacheVersion': 2,
-        'weekKey': isoWeekKey(DateTime.now().toUtc()),
-        'entries': rows,
-      });
-    }
-
-    test('an unknown list is a failure, not an empty board', () async {
-      blocks
-        ..emitUnknown()
-        ..timeOutInitialLoad();
-      firestore.docs[FirebaseCollections.leaderboards] = {
-        'current': <String, dynamic>{
-          'weekKey': _week,
-          'entries': [_boardRow('ana', 100)],
-        },
-      };
-      expect((await repository.fetchGlobal()).isFailure, isTrue);
-      expect((await repository.fetchFriends(const [], _week)).isFailure, isTrue);
-      await save();
-      firestore.queryError = FirestoreError(code: 'unavailable', message: 'offline');
-      expect((await repository.fetchGlobal()).isFailure, isTrue);
-
-      final bloc = LeaderboardBloc(repository);
-      addTearDown(bloc.close);
-      bloc.add(const LeaderboardEvent.started());
-      expect(
-        (await bloc.stream.firstWhere((s) => s.friendsStatus.index > LoadStatus.loading.index)).friendsStatus,
-        LoadStatus.failure,
-      );
-      blocks.completeInitial(<String>{});
-      await waitUntil(() => bloc.state.friendsStatus == LoadStatus.success);
-      expect(bloc.state.friendsStatus, LoadStatus.success);
-      expect(bloc.state.friends.map((entry) => entry.uid), <String>['ana', 'ben']);
-    });
-
-    test('a block made while the boards are open hides that person on both', () async {
-      await save();
-      firestore.queryError = FirestoreError(code: 'unavailable', message: 'offline');
-      final bloc = LeaderboardBloc(repository);
-      addTearDown(bloc.close);
-      bloc.add(const LeaderboardEvent.started());
-      await bloc.stream.firstWhere((s) => s.globalStatus == LoadStatus.success);
-      await waitUntil(() => bloc.state.friends.length == 2);
-      expect(bloc.state.friends, hasLength(2));
-
-      blocks.completeInitial(<String>{'ana'});
-      await waitUntil(() => bloc.state.friends.length == 1);
-      expect(bloc.state.tab, LeaderboardTab.friends);
-      expect(bloc.state.friends.map((entry) => entry.uid), <String>['ben']);
-      expect(bloc.state.global.map((entry) => entry.uid), isNot(contains('ana')));
-    });
-
-    test('a list on disk lets the saved boards paint while the server list never answers', () async {
-      await save();
-      await getIt.unregister<UserBlockRepository>();
-      getIt.registerSingleton<UserBlockRepository>(await offlineBlockList('me', <String>{'ana'}));
-      const limit = Duration(seconds: 2);
-      expect((await repository.readCachedGlobal().timeout(limit))!.single.uid, 'ben');
-      expect(
-        (await repository.readCachedFriends(isoWeekKey(DateTime.now().toUtc())).timeout(limit))!.single.uid,
-        'ben',
-      );
-    });
+  test('a tab picked while the saved friends are read stays picked', () async {
+    final bloc = LeaderboardBloc(repository);
+    addTearDown(bloc.close);
+    bloc.add(const LeaderboardEvent.started());
+    await Future<void>.value();
+    bloc.add(const LeaderboardEvent.tabChanged(LeaderboardTab.global));
+    await waitUntil(
+      () =>
+          bloc.state.friendsStatus.index > LoadStatus.loading.index &&
+          bloc.state.globalStatus.index > LoadStatus.loading.index,
+    );
+    expect(bloc.state.tab, LeaderboardTab.global);
   });
 }

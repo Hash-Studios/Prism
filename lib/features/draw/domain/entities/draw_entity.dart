@@ -13,6 +13,5 @@ abstract class DrawEntity with _$DrawEntity {
     required int prizeProMonths,
     required String prizeItemId,
     String? winnerName,
-    String? winnerUid,
   }) = _DrawEntity;
 }

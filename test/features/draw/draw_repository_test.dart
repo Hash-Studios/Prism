@@ -2,24 +2,16 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
-import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
-import 'package:Prism/core/utils/status.dart';
-import 'package:Prism/features/draw/biz/bloc/draw_bloc.j.dart';
 import 'package:Prism/features/draw/data/repositories/draw_repository_impl.dart';
 import 'package:Prism/features/draw/domain/entities/draw_entity.dart';
-import 'package:Prism/features/leaderboard/domain/week_key.dart';
-import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_firestore_client.dart';
-import '../../support/fake_user_block_repository.dart';
-import '../../support/offline_block_list.dart';
-import '../../support/wait_until.dart';
 
 class _NeverCompletingQueryClient extends FakeFirestoreClient {
   @override
@@ -65,21 +57,6 @@ class _MetadataFirestoreClient extends FakeFirestoreClient {
   }
 }
 
-class _SlowTicketClient extends _MetadataFirestoreClient {
-  final Completer<void> asked = Completer<void>();
-  final Completer<void> answer = Completer<void>();
-
-  @override
-  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
-    if (spec.sourceTag == 'draw.tickets') {
-      if (!asked.isCompleted) asked.complete();
-      await answer.future;
-      return <T>[];
-    }
-    return super.query(spec, map);
-  }
-}
-
 class _BlockingTicketStore extends DurableJsonStore {
   _BlockingTicketStore(Directory directory) : super('draws', directory: directory);
 
@@ -103,11 +80,7 @@ void main() {
   late DrawRepositoryImpl repository;
   late Directory directory;
 
-  late FakeUserBlockRepository blocks;
-
   setUp(() {
-    blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{});
-    getIt.registerSingleton<UserBlockRepository>(blocks);
     firestore = _MetadataFirestoreClient();
     directory = Directory.systemTemp.createTempSync('prism-draw-test');
     repository = DrawRepositoryImpl(firestore, store: DurableJsonStore('draws', directory: directory));
@@ -117,7 +90,6 @@ void main() {
   });
 
   tearDown(() async {
-    await getIt.reset();
     app_state.prismUser = app_constants.createGuestPrismUser();
     directory.deleteSync(recursive: true);
   });
@@ -171,28 +143,6 @@ void main() {
     expect(spec.sourceTag, 'draw.last');
     expect(spec.filters.single.value, 'settled');
     expect((spec.orderBy.single.field, spec.orderBy.single.descending, spec.limit), ('settledAt', true, 1));
-  });
-
-  test('the saved winner name is hidden while blocked or while the block list is unknown', () async {
-    firestore.onQuery = (_) => [
-      (
-        id: '2026-W41',
-        data: <String, Object?>{'status': 'settled', 'winnerName': 'Ana', 'winnerUid': 'ana', 'closesAt': 1},
-      ),
-    ];
-    expect((await repository.fetchLastSettled()).data!.winnerName, 'Ana');
-
-    blocks.completeInitial(<String>{'ana'});
-    expect((await repository.readCachedLastSettled())!.winnerName, isNull);
-    firestore.queryError = FirestoreError(code: 'unavailable', message: 'offline');
-    expect((await repository.fetchLastSettled()).data!.winnerName, isNull);
-
-    blocks.emitUnknown();
-    blocks.timeOutInitialLoad();
-    expect((await repository.readCachedLastSettled())!.winnerName, isNull);
-
-    blocks.completeInitial(<String>{});
-    expect((await repository.readCachedLastSettled())!.winnerName, 'Ana');
   });
 
   test('fetchLastSettled is null when nothing settled', () async {
@@ -332,81 +282,5 @@ void main() {
     );
     expect((await restarted.readCachedCurrent('2026-W42'))?.tickets, 12);
     expect(await restarted.readCachedMyTickets('2026-W42', 'u1'), 4);
-  });
-
-  group('block list', () {
-    final String week = isoWeekKey(DateTime.now().toUtc());
-    Future<void> save() async {
-      final store = DurableJsonStore('draws', directory: directory);
-      Map<String, Object?> draw(String weekKey, String? winner) => <String, Object?>{
-        'draw': <String, Object?>{
-          'weekKey': weekKey,
-          'status': winner == null ? 'open' : 'settled',
-          'closesAt': 1,
-          'tickets': 4,
-          'participants': 3,
-          'winnerName': winner,
-          'winnerUid': winner?.toLowerCase(),
-        },
-      };
-      await store.write('current', draw(week, null));
-      await store.write('settled', draw('2026-W01', 'Ana'));
-    }
-
-    test('a list on disk lets the saved draw and winner paint while the server list never answers', () async {
-      await save();
-      await getIt.unregister<UserBlockRepository>();
-      getIt.registerSingleton<UserBlockRepository>(await offlineBlockList('u1', <String>{'other'}));
-      const limit = Duration(seconds: 2);
-      expect((await repository.readCachedCurrent(week).timeout(limit))!.tickets, 4);
-      expect((await repository.readCachedLastSettled().timeout(limit))!.winnerName, 'Ana');
-    });
-
-    test('the saved draw does not wait for a slow list that only the last winner needs', () async {
-      await save();
-      blocks.emitUnknown();
-      final bloc = DrawBloc(
-        DrawRepositoryImpl(_NeverCompletingQueryClient(), store: DurableJsonStore('draws', directory: directory)),
-      );
-      addTearDown(bloc.close);
-      bloc.add(const DrawEvent.started());
-      final painted = await bloc.stream
-          .firstWhere((s) => s.status == LoadStatus.success)
-          .timeout(const Duration(seconds: 2));
-      expect(painted.draw!.tickets, 4);
-      expect(painted.lastWinner?.winnerName, isNull);
-
-      blocks.completeInitial(<String>{});
-      await waitUntil(() => bloc.state.lastWinner?.winnerName == 'Ana');
-      expect(bloc.state.lastWinner!.winnerName, 'Ana');
-      blocks.completeInitial(<String>{'ana'});
-      await waitUntil(() => bloc.state.lastWinner != null && bloc.state.lastWinner!.winnerName == null);
-      expect(bloc.state.lastWinner!.winnerName, isNull);
-    });
-
-    test('a block made between the winner read and the ticket read hides the winner', () async {
-      firestore = _SlowTicketClient();
-      firestore.onQuery = (_) => [
-        (
-          id: '2026-W41',
-          data: <String, dynamic>{'status': 'settled', 'winnerName': 'Ana', 'winnerUid': 'ana', 'closesAt': 1},
-        ),
-      ];
-      final bloc = DrawBloc(DrawRepositoryImpl(firestore, store: DurableJsonStore('draws', directory: directory)));
-      addTearDown(bloc.close);
-      bloc.add(const DrawEvent.started());
-      await (firestore as _SlowTicketClient).asked.future;
-      final store = DurableJsonStore('draws', directory: directory);
-      while (await store.read('settled') == null) {
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-      }
-      await pumpEventQueue();
-      blocks.completeInitial(<String>{'ana'});
-      await pumpEventQueue();
-      (firestore as _SlowTicketClient).answer.complete();
-      await bloc.stream.firstWhere((s) => s.status == LoadStatus.success);
-      await pumpEventQueue();
-      expect(bloc.state.lastWinner?.winnerName, isNull);
-    });
   });
 }

@@ -225,7 +225,6 @@ void main() {
     CoinsService.instance.dropsUnlockedNotifier.value = const <String, DropUnlock>{
       'A': DropUnlock(wallId: 'A', weekKey: '2026-W41', url: 'https://full.test/A.jpg'),
     };
-    getIt.registerSingleton<UserBlockRepository>(FakeUserBlockRepository.pending()..completeInitial(<String>{}));
     final client = _OfflineDropsClient();
     bloc = DropsBloc(DropsRepositoryImpl(client, store: store));
 
@@ -520,11 +519,11 @@ void main() {
     expect(analytics.events.whereType<DropViewedEvent>(), hasLength(1));
   });
 
-  group('block changes on an open page', () {
+  group('a saved live Drop', () {
     late FakeUserBlockRepository blocks;
     late Directory directory;
     setUp(() async {
-      directory = Directory.systemTemp.createTempSync('prism-drops-open-block');
+      directory = Directory.systemTemp.createTempSync('prism-drops-saved-live');
       final live = dropEntity();
       final store = DurableJsonStore('drops', directory: directory);
       await store.write('recent', <String, Object?>{
@@ -533,6 +532,8 @@ void main() {
             'weekKey': live.weekKey,
             'startsAt': live.startsAt.millisecondsSinceEpoch,
             'endsAt': live.endsAt.millisecondsSinceEpoch,
+            'priceWall': 30,
+            'pricePack': 100,
             'walls': [
               <String, Object?>{'id': 'A', 'creatorUid': 'ana'},
               <String, Object?>{'id': 'B', 'creatorUid': 'ben'},
@@ -540,7 +541,7 @@ void main() {
           },
         ],
       });
-      blocks = FakeUserBlockRepository.pending();
+      blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{'ana'});
       getIt.registerSingleton<UserBlockRepository>(blocks);
       app_state.prismUser = app_constants.createGuestPrismUser()
         ..id = 'viewer'
@@ -550,22 +551,26 @@ void main() {
     });
     tearDown(() => directory.deleteSync(recursive: true));
 
-    test('a new block hides the walls of that creator', () async {
-      blocks.completeInitial(<String>{});
-      expect((await loaded()).drop!.walls, hasLength(2));
-      blocks.completeInitial(<String>{'ana'});
-      await waitUntil(() => bloc.state.status == LoadStatus.success && bloc.state.drop?.walls.length == 1);
-      expect(bloc.state.status, LoadStatus.success);
-      expect(bloc.state.drop!.walls.map((wall) => wall.id), <String>['B']);
+    // The server sells every locked wall in a pack, so a hidden wall would make the quote too low.
+    test('a pack is quoted for every locked wall, also when one of the creators is blocked', () async {
+      final DropEntity drop = (await loaded()).drop!;
+      expect(drop.walls, hasLength(2));
+      expect(bloc.state.lockedWalls, hasLength(2));
+      expect(drop.packPrice(remaining: bloc.state.lockedWalls.length, isPro: false), 60);
     });
 
-    test('a list that loads after its wait ended brings the saved Drop back', () async {
-      blocks.timeOutInitialLoad();
-      expect((await loaded()).status, LoadStatus.failure);
-      blocks.completeInitial(<String>{});
-      await waitUntil(() => bloc.state.status == LoadStatus.success);
-      expect(bloc.state.status, LoadStatus.success);
-      expect(bloc.state.drop!.walls, hasLength(2));
+    test('a wall that syncs as owned during the disk read is not shown as locked', () async {
+      final states = <DropsState>[];
+      final subscription = bloc.stream.listen(states.add);
+      addTearDown(subscription.cancel);
+      bloc.add(const DropsEvent.started());
+      await Future<void>.value();
+      CoinsService.instance.dropsUnlockedNotifier.value = <String, DropUnlock>{
+        'A': DropUnlock(wallId: 'A', weekKey: dropEntity().weekKey, url: 'https://full.test/A.jpg'),
+      };
+      await waitUntil(() => bloc.state.drop != null);
+      expect(bloc.state.lockedWalls.map((wall) => wall.id), <String>['B']);
+      expect(states.last.unlocked.keys, <String>['A']);
     });
   });
 }

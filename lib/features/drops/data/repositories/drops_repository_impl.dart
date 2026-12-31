@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:Prism/core/constants/app_functions.dart';
-import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -9,17 +8,13 @@ import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/firestore/firestore_server_read.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
-import 'package:Prism/core/state/app_state.dart' as app_state;
-import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/drops/data/drop_mapper.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/drops/domain/repositories/drops_repository.dart';
-import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart' show HttpsCallableResult;
 import 'package:injectable/injectable.dart';
-import 'package:rxdart/rxdart.dart';
 
 typedef _DropSnapshot = ({DropEntity drop, DateTime? fetchedAt});
 
@@ -47,16 +42,9 @@ class DropsRepositoryImpl implements DropsRepository {
   static const String _liveFailure = "Couldn't load this week's Drop. Check your connection and try again.";
   static const String _weekFailure = "Couldn't load this Drop. Check your connection and try again.";
 
-  /// Fires after each change of the block list, with whether the list was unknown before. Null without a block list.
-  Stream<bool>? watchBlockChanges() => getIt.isRegistered<UserBlockRepository>()
-      ? getIt<UserBlockRepository>().watchBlockedCreators().distinct().pairwise().map(
-          (change) => change.first is UnknownBlockedCreators,
-        )
-      : null;
-
   Future<DropEntity?> readCachedLive(DateTime now) async {
     try {
-      return await _visibleDrop(_liveFrom(await _readRecent(), now));
+      return _liveFrom(await _readRecent(), now);
     } on Object {
       return null;
     }
@@ -64,7 +52,7 @@ class DropsRepositoryImpl implements DropsRepository {
 
   Future<DropEntity?> readCachedByWeekKey(String weekKey) async {
     try {
-      return await _visibleDrop((await _readByWeekKey(weekKey))?.drop);
+      return (await _readByWeekKey(weekKey))?.drop;
     } on Object {
       return null;
     }
@@ -75,11 +63,9 @@ class DropsRepositoryImpl implements DropsRepository {
     if (wanted.isEmpty) return const <DropEntity>[];
     try {
       final List<_DropSnapshot> saved = await _readRecent();
-      final BlockedCreators blocked = await _loadBlocks();
       return saved
           .where((snapshot) => wanted.contains(snapshot.drop.weekKey))
-          .map((snapshot) => _filterWalls(snapshot.drop, blocked))
-          .nonNulls
+          .map((snapshot) => snapshot.drop)
           .toList(growable: false)
         ..sort((a, b) => b.weekKey.compareTo(a.weekKey));
     } on Object {
@@ -114,35 +100,6 @@ class DropsRepositoryImpl implements DropsRepository {
   Future<_DropSnapshot?> _readByWeekKey(String weekKey) async =>
       (await _readRecent()).where((snapshot) => snapshot.drop.weekKey == weekKey).firstOrNull;
 
-  static Future<BlockedCreators> _loadBlocks() async {
-    if (!app_state.prismUser.loggedIn) return KnownBlockedCreators(const <String>[]);
-    final String uid = app_state.prismUser.id;
-    final UserBlockRepository blocks = getIt<UserBlockRepository>();
-    await blocks.loadBlockedCreators();
-    if (!app_state.prismUser.loggedIn || app_state.prismUser.id != uid) return const UnknownBlockedCreators();
-    return blocks.blockedCreators;
-  }
-
-  static Future<DropEntity?> _visibleDrop(DropEntity? drop) async =>
-      drop == null ? null : _filterWalls(drop, await _loadBlocks());
-
-  /// An unknown block list hides the Drop. That is a failed load, not the answer that there is no Drop.
-  static Future<Result<DropEntity?>> _visibleResult(DropEntity? drop, String message) async {
-    if (drop == null) return Result.success(null);
-    final BlockedCreators blocked = await _loadBlocks();
-    return blocked is KnownBlockedCreators
-        ? Result.success(_filterWalls(drop, blocked))
-        : Result.error(ServerFailure(message));
-  }
-
-  static DropEntity? _filterWalls(DropEntity drop, BlockedCreators blocked) {
-    if (blocked is! KnownBlockedCreators) return null;
-    if (blocked.uids.isEmpty) return drop;
-    final List<DropWall> walls = drop.walls.where((wall) => !blocked.blocks(wall.creatorUid)).toList(growable: false);
-    if (walls.length == drop.walls.length) return drop;
-    return walls.isEmpty ? null : _copyDrop(drop, walls: walls);
-  }
-
   @override
   Future<Result<DropEntity?>> fetchLive(DateTime now) async {
     final DateTime readStartedAt = _now();
@@ -171,7 +128,7 @@ class DropsRepositoryImpl implements DropsRepository {
       try {
         await _rememberLive(drop, now, readStartedAt);
       } on Object {}
-      return await _visibleResult(live, _liveFailure);
+      return Result.success(live);
     } catch (error, stackTrace) {
       logger.e('[DropsRepository] fetchLive failed', error: error, stackTrace: stackTrace);
       try {
@@ -195,7 +152,7 @@ class DropsRepositoryImpl implements DropsRepository {
       try {
         final _DropSnapshot? cached = await _readByWeekKey(weekKey);
         if (cached != null && _isFreshEnded(cached, _now())) {
-          return await _visibleResult(cached.drop, _weekFailure);
+          return Result.success(cached.drop);
         }
       } on Object {
         // A snapshot read failure must not prevent the server read.
@@ -215,13 +172,13 @@ class DropsRepositoryImpl implements DropsRepository {
       try {
         await _remember(drop, weekKey, readStartedAt);
       } on Object {}
-      return await _visibleResult(drop, _weekFailure);
+      return Result.success(drop);
     } catch (error, stackTrace) {
       logger.e('[DropsRepository] fetchByWeekKey failed', error: error, stackTrace: stackTrace);
       try {
         if (_isTransient(error)) {
           final _DropSnapshot? cached = await _readByWeekKey(weekKey);
-          if (cached != null) return await _visibleResult(cached.drop, _weekFailure);
+          if (cached != null) return Result.success(cached.drop);
         }
       } on Object {}
       if (_isPermissionDenied(error)) {
@@ -264,19 +221,19 @@ class DropsRepositoryImpl implements DropsRepository {
     final int index = recent.indexWhere((snapshot) => snapshot.drop.weekKey == weekKey);
     if (index < 0) return;
     final _DropSnapshot snapshot = recent[index];
-    recent[index] = (drop: _copyDrop(snapshot.drop, title: title), fetchedAt: snapshot.fetchedAt);
+    recent[index] = (drop: _withTitle(snapshot.drop, title), fetchedAt: snapshot.fetchedAt);
     await _writeRecent(recent);
   });
 
-  static DropEntity _copyDrop(DropEntity drop, {String? title, List<DropWall>? walls}) => DropEntity(
+  static DropEntity _withTitle(DropEntity drop, String title) => DropEntity(
     weekKey: drop.weekKey,
-    title: title ?? drop.title,
+    title: title,
     startsAt: drop.startsAt,
     endsAt: drop.endsAt,
     priceWall: drop.priceWall,
     pricePack: drop.pricePack,
     count: drop.count,
-    walls: walls ?? drop.walls,
+    walls: drop.walls,
     collectors: drop.collectors,
   );
 

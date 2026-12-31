@@ -24,46 +24,6 @@ class DrawBloc extends Bloc<DrawEvent, DrawState> {
     on<_Started>((_, emit) => _load(emit, paintCacheFirst: true));
     on<_Refreshed>(_onRefreshed);
     on<_TicketRequested>(_onTicketRequested);
-    on<_BlocksChanged>(_onBlocksChanged);
-    if (_repository case final DrawRepositoryImpl repository) {
-      _blocks = repository.watchBlockChanges()?.listen((_) {
-        if (!isClosed) add(const _BlocksChanged());
-      });
-    }
-  }
-
-  StreamSubscription<bool>? _blocks;
-  int _blocksVersion = 0;
-
-  @override
-  Future<void> close() async {
-    await _blocks?.cancel();
-    return super.close();
-  }
-
-  Future<void> _onBlocksChanged(_BlocksChanged _, Emitter<DrawState> emit) async {
-    _blocksVersion++;
-    await _repaintWinners(emit);
-  }
-
-  /// Only the winner names depend on the block list, and the saved copies hold them.
-  Future<void> _repaintWinners(Emitter<DrawState> emit) async {
-    final DrawEntity? draw = state.draw;
-    final DrawRepository repository = _repository;
-    if (draw == null || repository is! DrawRepositoryImpl) return;
-    emit(state.copyWith(draw: draw.copyWith(winnerName: null, winnerUid: null), lastWinner: null));
-    final int blocksVersion = _blocksVersion;
-    final (DrawEntity? current, DrawEntity? settled) = await (
-      repository.readCachedCurrent(draw.weekKey),
-      repository.readCachedLastSettled(),
-    ).wait;
-    if (emit.isDone || blocksVersion != _blocksVersion) return;
-    emit(
-      state.copyWith(
-        draw: state.draw?.copyWith(winnerName: current?.winnerName, winnerUid: current?.winnerUid),
-        lastWinner: settled ?? state.lastWinner,
-      ),
-    );
   }
 
   Future<void> _onRefreshed(_Refreshed event, Emitter<DrawState> emit) async {
@@ -87,7 +47,6 @@ class DrawBloc extends Bloc<DrawEvent, DrawState> {
     final String weekKey = isoWeekKey(DateTime.now().toUtc());
     final String uid = app_state.prismUser.id;
     bool paintedCached = state.draw != null;
-    final int blocksVersion = _blocksVersion;
     if (paintCacheFirst && !paintedCached && _repository is DrawRepositoryImpl) {
       final cached = await (
         _repository.readCachedCurrent(weekKey),
@@ -147,14 +106,7 @@ class DrawBloc extends Bloc<DrawEvent, DrawState> {
       _viewTracked = true;
       unawaited(analytics.track(DrawActionEvent(action: 'page_viewed', weekKey: draw.weekKey, myTickets: myTickets)));
     }
-    if (blocksVersion == _blocksVersion) {
-      emit(state.copyWith(status: LoadStatus.success, draw: draw, lastWinner: results.$2.data, myTickets: myTickets));
-      return;
-    }
-    // A winner that was read before a block can still be in these results.
-    draw = draw.copyWith(winnerName: null, winnerUid: null);
-    emit(state.copyWith(status: LoadStatus.success, draw: draw, lastWinner: null, myTickets: myTickets));
-    await _repaintWinners(emit);
+    emit(state.copyWith(status: LoadStatus.success, draw: draw, lastWinner: results.$2.data, myTickets: myTickets));
   }
 
   Future<void> _onTicketRequested(_TicketRequested event, Emitter<DrawState> emit) async {
@@ -213,8 +165,4 @@ class DrawBloc extends Bloc<DrawEvent, DrawState> {
       emit(state.copyWith(busy: false, purchase: result));
     }
   }
-}
-
-class _BlocksChanged with _$DrawEvent implements DrawEvent {
-  const _BlocksChanged();
 }
