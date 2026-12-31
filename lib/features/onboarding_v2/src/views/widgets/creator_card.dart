@@ -99,6 +99,8 @@ class _CardContent extends StatelessWidget {
                     Text(
                       context.l10n.onboardingFollowerCount(creator.followerCount),
                       style: PrismType.caption.copyWith(fontSize: 12, color: Colors.white.withValues(alpha: 0.55)),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),

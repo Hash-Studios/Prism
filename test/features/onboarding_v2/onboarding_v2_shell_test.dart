@@ -22,13 +22,17 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
 import 'package:Prism/features/ai_wallpaper/views/widgets/ai_pickers.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
+import 'package:Prism/features/onboarding_v2/src/domain/entities/onboarding_starter_creator_entity.dart';
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/waiting_link.dart';
 import 'package:Prism/features/onboarding_v2/src/views/onboarding_v2_shell.dart';
 import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wallpaper_vm.j.dart';
+import 'package:Prism/features/onboarding_v2/src/views/widgets/creator_card.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_copy.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_primary_button.dart';
+import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_progress_indicator.dart';
+import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_skip_button.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/welcome_background.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -36,6 +40,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -165,6 +170,7 @@ void main() {
     Future<WaitingLink?> Function(DeepLinkActionEntity? action)? resolveLink,
     Size size = const Size(393, 852),
     FakeViewPadding padding = FakeViewPadding.zero,
+    double textScale = 1,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -177,6 +183,10 @@ void main() {
         locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: OnboardingV2Shell(resolveLink: resolveLink),
       ),
     );
@@ -730,17 +740,89 @@ void main() {
       final Rect hint = tester.getRect(find.byType(OnboardingHelperText));
       expect(hint.bottom, lessThanOrEqualTo(size.height - padding.bottom));
       expect(hint.top, greaterThanOrEqualTo(tester.getRect(find.byType(OnboardingPrimaryButton)).bottom));
-
-      await emit(tester, OnboardingV2State.initial().copyWith(step: OnboardingV2Step.aiGenerate));
-      await tester.pump(const Duration(seconds: 1));
-      final Finder prompt = find.ancestor(
-        of: find.text(OnboardingV2State.initial().aiData.prompt),
-        matching: find.byType(Container),
+      final RenderParagraph helperParagraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.byType(OnboardingHelperText), matching: find.byType(RichText)),
       );
+      final TextPainter helperPainter = TextPainter(
+        text: helperParagraph.text,
+        textAlign: helperParagraph.textAlign,
+        textDirection: helperParagraph.textDirection,
+        textScaler: helperParagraph.textScaler,
+      )..layout(maxWidth: helperParagraph.constraints.maxWidth);
+      addTearDown(helperPainter.dispose);
+      expect(helperPainter.height, lessThanOrEqualTo(helperParagraph.size.height + 0.5));
+
+      final String promptText = OnboardingV2Config.aiOnboardingPrompts(
+        lookupAppLocalizations(locale),
+        AiStylePreset.abstract,
+      ).first;
+      await emit(
+        tester,
+        OnboardingV2State.initial().copyWith(
+          step: OnboardingV2Step.aiGenerate,
+          aiData: OnboardingAiData(
+            prompt: promptText,
+            stylePreset: AiStylePreset.abstract,
+            status: AiGenerateStatus.idle,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      final Finder prompt = find.ancestor(of: find.text(promptText), matching: find.byType(Container));
       expect(tester.getRect(prompt.first).bottom, lessThanOrEqualTo(tester.getRect(find.byType(AiStylePicker)).top));
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('a selected starter pack creator card does not overflow at 1.3x text in hi', (tester) async {
+    await tester.runAsync(loadAppFontsForTest);
+    final OnboardingV2State starterPack = OnboardingV2State.initial().copyWith(
+      step: OnboardingV2Step.starterPack,
+      steps: OnboardingV2Step.values,
+      loadStatus: LoadStatus.success,
+      starterPackData: const OnboardingStarterPackData(
+        creators: <OnboardingStarterCreatorEntity>[
+          OnboardingStarterCreatorEntity(
+            userId: 'u0',
+            email: 'creator@example.com',
+            name: 'Creator Name',
+            photoUrl: '',
+            previewUrls: <String>[],
+            rank: 0,
+            followerCount: 12345,
+          ),
+        ],
+        selectedEmails: <String>{'u0'},
+      ),
+    );
+    await pumpShell(tester, starterPack, locale: const Locale('hi'), size: const Size(320, 700), textScale: 1.3);
+
+    expect(tester.takeException(), isNull);
+    final Finder previewRow = find.descendant(of: find.byType(CreatorCard), matching: find.byType(Row)).last;
+    expect(tester.getRect(previewRow).height, greaterThan(0));
+  });
+
+  testWidgets('skip does not overlap the progress dots at 1.3x text in de', (tester) async {
+    await tester.runAsync(loadAppFontsForTest);
+    final OnboardingV2State interests = OnboardingV2State.initial().copyWith(
+      step: OnboardingV2Step.interests,
+      steps: OnboardingV2Step.values,
+      loadStatus: LoadStatus.success,
+      interestsData: const OnboardingInterestsData(
+        available: <String>['Space', 'Nature', 'Anime', 'Cars'],
+        selected: <String>[],
+        categoryImages: <String, String>{},
+      ),
+    );
+    await pumpShell(tester, interests, locale: const Locale('de'), size: const Size(360, 700), textScale: 1.3);
+
+    final Rect progress = tester.getRect(find.byType(OnboardingProgressIndicator));
+    final Rect skip = tester.getRect(
+      find.descendant(of: find.byType(OnboardingSkipButton), matching: find.byType(Text)),
+    );
+    expect(skip.left, greaterThanOrEqualTo(progress.right));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('a finished AI wallpaper stays on screen for a moment before the next step', (tester) async {
     final aiStep = OnboardingV2State.initial().copyWith(step: OnboardingV2Step.aiGenerate);
