@@ -19,7 +19,19 @@ import {parseStudioSource, STUDIO_ASSET_BASE, verifiedStudioSource} from "./stud
 const MAX_BYTES = 15 * 1024 * 1024;
 const IMAGE_PATH = /\.(?:jpe?g|png|webp|gif)$/i;
 const NO_COMMIT = "0".repeat(40);
+export const AI_FEED_THUMB_WIDTH = 400;
+export const AI_FEED_THUMB_QUALITY = 82;
 const digest = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
+
+/** Downscales and WebP-encodes a community AI feed thumbnail so previews stay compact while originals stay full-size. */
+export async function optimizeAiFeedThumb(bytes: Buffer): Promise<Buffer> {
+  const {default: sharp} = await import("sharp");
+  return sharp(bytes, {limitInputPixels: 100000000, animated: false})
+    .rotate()
+    .resize({width: AI_FEED_THUMB_WIDTH, withoutEnlargement: true})
+    .webp({quality: AI_FEED_THUMB_QUALITY})
+    .toBuffer();
+}
 
 /** A failure a retry cannot fix (bad URL, unproven owner, changed bytes). Every other error is treated as transient. */
 export class PermanentConversionError extends Error {}
@@ -41,6 +53,7 @@ export type OwnershipProof = {uid: string | null; legacyEligible: boolean; studi
 export type MigrationDeps = {
   prove: (original: GithubAsset, thumb: GithubAsset, row: WallInventory) => Promise<OwnershipProof>;
   fetchBytes: (asset: GithubAsset) => Promise<Buffer>;
+  optimizeAiThumb?: (bytes: Buffer) => Promise<Buffer>;
   retain: (asset: GithubAsset & {uid: string; bytes: Buffer; sourceKind?: "studio" | "ai"; uploadId?: string}) =>
     Promise<StoredMigrationAsset>;
   verify: (asset: StoredMigrationAsset, size: number) => Promise<void>;
@@ -425,7 +438,8 @@ export async function convertWall(row: WallInventory, options: MigrationOptions,
   result.status = "in-progress";
   await progress();
   if (!await revalidate(row.original, row.thumb)) return;
-  const [originalBytes, thumbBytes] = await Promise.all([deps.fetchBytes(row.original), deps.fetchBytes(row.thumb)]);
+  const [originalBytes, rawThumbBytes] = await Promise.all([deps.fetchBytes(row.original), deps.fetchBytes(row.thumb)]);
+  const thumbBytes = ai && deps.optimizeAiThumb ? await deps.optimizeAiThumb(rawThumbBytes) : rawThumbBytes;
   expectedOriginal = {...row.original, gitSha: row.original.gitSha || gitBlobSha(originalBytes)};
   expectedThumb = {...row.thumb, gitSha: row.thumb.gitSha || gitBlobSha(thumbBytes)};
   if (!await revalidate(row.original, row.thumb)) return;
@@ -495,6 +509,7 @@ export function conversionDeps(apply: boolean, r2: R2Storage | null, firestore: 
       return {uid: null, legacyEligible: first.legacyEligible && second.legacyEligible};
     },
     fetchBytes: fetchAsset,
+    optimizeAiThumb: optimizeAiFeedThumb,
     retain: delivery.retainUpload,
     verify: (asset, size) => readback(asset, size, delivery.verifyStoredUpload),
     revalidate: async (wall, original, thumb) => {
