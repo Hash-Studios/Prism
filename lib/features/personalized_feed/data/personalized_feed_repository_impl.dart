@@ -127,6 +127,11 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
 
   /// The follow changes that are still being saved. Until then, the saved Following page looks fresh.
   Future<void>? _followingInvalidation;
+
+  /// Accounts whose saved follow list or saved Following page is older than a follow change, with the revision of that
+  /// change. An entry goes when the device saved the change or new server data.
+  final Map<String, int> _oldFollowingGraphs = <String, int>{};
+  final Map<String, int> _oldFollowingPages = <String, int>{};
   int _followingGeneration = 0;
   String? _followingScope;
   String? _followingLoadedFor;
@@ -976,18 +981,26 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
 
   Future<void> _invalidateFollowing(String? userId) async {
     final String scope = (userId ?? app_state.prismUser.id).trim().toLowerCase();
-    _followingGraphRevision++;
+    final int revision = ++_followingGraphRevision;
     if (scope.isEmpty || _followingGraph?.owner == scope) _followingGraph = null;
     if (scope.isNotEmpty) {
+      _oldFollowingGraphs[scope] = revision;
+      _oldFollowingPages[scope] = revision;
       try {
         await _settingsLocal.delete(_followingGraphKey(scope));
+        if (_oldFollowingGraphs[scope] == revision) _oldFollowingGraphs.remove(scope);
+      } catch (error) {
+        logger.w('[PersonalizedFeed] following graph cache invalidation failed: $error');
+      }
+      try {
         // The saved page is from the old follow list. It stays for offline use, and the next open loads a new one.
         final FeedSnapshot? saved = await _feedCacheLocal.read(source: 'following', scope: scope);
         if (saved != null) {
           await _feedCacheLocal.write(source: 'following', scope: scope, ttlHours: 0, payload: saved.payload);
         }
+        if (_oldFollowingPages[scope] == revision) _oldFollowingPages.remove(scope);
       } catch (error) {
-        logger.w('[PersonalizedFeed] following graph cache invalidation failed: $error');
+        logger.w('[PersonalizedFeed] saved Following page invalidation failed: $error');
       }
     }
   }
@@ -1010,12 +1023,13 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     }
   }
 
-  Future<void> _writeCachedFollowingGraph(String scope, List<String> uids) async {
+  Future<void> _writeCachedFollowingGraph(String scope, List<String> uids, {required int revision}) async {
     try {
       await _settingsLocal.set(
         _followingGraphKey(scope),
         jsonEncode(<String, Object?>{'atMs': _now().toUtc().millisecondsSinceEpoch, 'uids': uids}),
       );
+      if (revision == _followingGraphRevision) _oldFollowingGraphs.remove(scope);
     } catch (error) {
       logger.w('[PersonalizedFeed] following graph cache write failed: $error');
     }
@@ -1034,7 +1048,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
           _now().difference(graph.at) < _followingGraphTtl) {
         return graph.uids;
       }
-      final ({List<String> uids, bool isFresh})? disk = _readCachedFollowingGraph(scope);
+      final disk = _oldFollowingGraphs.containsKey(scope) ? null : _readCachedFollowingGraph(scope);
       if (disk != null && disk.isFresh && disk.uids.isNotEmpty) return disk.uids;
     }
     final int revision = _followingGraphRevision;
@@ -1051,7 +1065,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       final List<String> sorted = rows.toSet().toList()..sort();
       if (revision == _followingGraphRevision) {
         _followingGraph = (owner: scope, uids: sorted, at: _now());
-        unawaited(_writeCachedFollowingGraph(scope, sorted));
+        unawaited(_writeCachedFollowingGraph(scope, sorted, revision: revision));
       }
       return sorted;
     } catch (error) {
@@ -1116,6 +1130,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     final int generation = _followingGeneration;
     final int loadSeq = _followingLoadSeq;
     await _followingInvalidation;
+    final int graphRevision = _followingGraphRevision;
     final PersonalizedFeedPage? cached = await _readCachedFeedTab(source: 'following', scope: owner);
     if (cached == null || _cacheScope != owner || _followingGeneration != generation || _followingLoadSeq != loadSeq) {
       return null;
@@ -1125,7 +1140,10 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     _followingLoadSeq++;
     _followingScope = null;
     _followingChunks = <_CreatorChunk>[];
-    return cached;
+    final bool isOld = graphRevision != _followingGraphRevision || _oldFollowingPages.containsKey(owner);
+    return isOld
+        ? PersonalizedFeedPage(items: cached.items, hasMore: cached.hasMore, isStale: true, fromCache: true)
+        : cached;
   }
 
   @override
@@ -1234,7 +1252,9 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
             items: items.take(_cacheCap).toList(growable: false),
             hasMore: hasMore,
             ttlHours: graphRevision == _followingGraphRevision ? _cacheTtlHours : 0,
-          ),
+          ).then((bool saved) {
+            if (saved && graphRevision == _followingGraphRevision) _oldFollowingPages.remove(owner);
+          }),
         );
       }
       return Result.success(PersonalizedFeedPage(items: visibleItems, hasMore: hasMore));
@@ -1388,7 +1408,7 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
   }
 
   /// Saves [items] before the block, anime and AI filters. [_readCachedFeedTab] applies the filters of the reader.
-  Future<void> _writeCachedFeedTab({
+  Future<bool> _writeCachedFeedTab({
     required String source,
     required String scope,
     required List<FeedItemEntity> items,
@@ -1402,8 +1422,10 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         ttlHours: ttlHours,
         payload: <String, Object?>{'hasMore': hasMore, 'items': items.map(encodeFeedItem).toList(growable: false)},
       );
+      return true;
     } catch (error) {
       logger.w('[PersonalizedFeed] $source cache write failed: $error');
+      return false;
     }
   }
 

@@ -1078,12 +1078,7 @@ class CoinsService with WidgetsBindingObserver {
       return StreakStatus.empty;
     }
     final String userId = app_state.prismUser.id;
-    final Map<String, dynamic>? userData = await firestoreClient.getById<Map<String, dynamic>>(
-      FirebaseCollections.usersV2,
-      userId,
-      (data, _) => data,
-      sourceTag: 'coins.refresh_streak',
-    );
+    final Map<String, dynamic>? userData = await _readUserDoc(userId, sourceTag: 'coins.refresh_streak');
     if (!_canMutateCoins() || userId != app_state.prismUser.id) return StreakStatus.empty;
     if (userData == null) {
       return streakNotifier.value;
@@ -1325,7 +1320,11 @@ class CoinsService with WidgetsBindingObserver {
         final int rewardCoins = parseIntOr(data['rewardCoins']);
         if (status == 'settled' && rewardCoins <= 0) continue;
         final bool firstSettlement = !rewardSessionSettled(sessionId);
-        if (status == 'settled') await _settings.set('settledRewardSession.$owner.$sessionId', rewardCoins);
+        if (status == 'settled') {
+          // Before the receipt writes: one that fails must not leave the saved economy fresh.
+          unawaited(_recordEconomyMutation(owner));
+          await _settings.set('settledRewardSession.$owner.$sessionId', rewardCoins);
+        }
         if (!_isCurrentOwner(owner, generation)) break;
         await _editRewardSessions(
           owner,
@@ -1343,7 +1342,6 @@ class CoinsService with WidgetsBindingObserver {
           _lastConfirmedRewardCoins = rewardCoins;
           _lastConfirmedRewardOwner = owner;
           if (firstSettlement) {
-            unawaited(_recordEconomyMutation(owner));
             _noteAdWatched();
             _markBonusQuestDone(QuestEvent.watchAd);
             if (CoinEventReceipt.tryParse(data['coinEvent']) case final CoinEventReceipt event) {
@@ -2304,12 +2302,7 @@ class CoinsService with WidgetsBindingObserver {
       return false;
     }
     final String userId = app_state.prismUser.id;
-    final Map<String, dynamic>? userData = await firestoreClient.getById<Map<String, dynamic>>(
-      FirebaseCollections.usersV2,
-      userId,
-      (data, _) => data,
-      sourceTag: 'coins.preview.check',
-    );
+    final Map<String, dynamic>? userData = await _readUserDoc(userId, sourceTag: 'coins.preview.check');
     if (userData == null) {
       return false;
     }
@@ -2820,7 +2813,8 @@ class CoinsService with WidgetsBindingObserver {
   // Coin economy v2: private economy state, quests, spin, shop, drops, boosts, gifts, draw.
 
   Future<_PrivateEconomyRead> _readPrivateEconomy(String userId) {
-    final String key = '$userId:$_economySessionGeneration:$_economyMutationGeneration';
+    // A grant can change only the balance here and still change the private economy on the server.
+    final String key = '$userId:$_economySessionGeneration:$_economyMutationGeneration:$_balanceMutationGeneration';
     final Future<_PrivateEconomyRead>? existing = _inFlightPrivateEconomyReads[key];
     if (existing != null) return existing;
     late final Future<_PrivateEconomyRead> request;

@@ -18,7 +18,29 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/coins_test_backend.dart';
+import '../../support/in_memory_local_store.dart';
 import '../../support/test_firebase_auth.dart';
+
+/// Refuses to change the key that contains [failing].
+class _FailingWritesStore extends InMemoryLocalStore {
+  String? failing;
+
+  void _check(String key) {
+    if (failing != null && key.contains(failing!)) throw StateError('no space for $key');
+  }
+
+  @override
+  Future<void> set(String key, Object? value) async {
+    _check(key);
+    await super.set(key, value);
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    _check(key);
+    await super.delete(key);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -826,6 +848,86 @@ void main() {
     await service.bootstrapForCurrentUser();
 
     expect(service.questsNotifier.value?.bonus?.claimed, isTrue);
+  });
+
+  test('a bootstrap after a spend does not share the user read of an older streak refresh', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    final Completer<void> oldRead = Completer<void>();
+    final firestore = _SharedReadFirestore()
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3}
+      ..userReadGate = oldRead.future;
+    useFirestore(firestore);
+    final Future<void> streak = service.refreshStreakStatus();
+    await firestore.userReadStarted.future;
+    backend.onCall = (_, _) async {
+      firestore.docs[userPath] = <String, Object?>{'coins': 90};
+      return <String, Object?>{'success': true, 'changed': true, 'currentBalance': 90, 'delta': -10};
+    };
+    await service.spend(CoinSpendAction.autoRotatePass7d);
+
+    final Future<void> bootstrap = service.bootstrapForCurrentUser();
+    await firestore.serverUserRead.future.timeout(const Duration(seconds: 2), onTimeout: () {});
+    oldRead.complete();
+    await Future.wait(<Future<void>>[streak, bootstrap]);
+
+    expect(service.balanceNotifier.value, 90);
+  });
+
+  test('a refresh after a balance-only grant does not share an older private read', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    final Completer<Map<String, dynamic>?> oldRead = Completer<Map<String, dynamic>?>();
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..privateEconomyResponse = oldRead.future;
+    final Future<void> older = service.bootstrapForCurrentUser();
+    await firestore.privateEconomyReadStarted.future;
+    firestore
+      ..privateEconomyResponse = null
+      ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 4, 'dailyFreeSaveDay': '2026-12-31'};
+
+    service.applyServerBalance(100, ownerId: backend.userId);
+    final Future<int> refresh = service.refreshBalance();
+    // The refresh first reads the saved copies from the disk.
+    final Stopwatch waited = Stopwatch()..start();
+    while (firestore.privateEconomyServerReads < 2 && waited.elapsed < const Duration(seconds: 5)) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(firestore.privateEconomyServerReads, 2, reason: 'the older read has the state before the grant');
+    oldRead.complete(<String, dynamic>{'rev': 3});
+    await Future.wait(<Future<Object?>>[older, refresh]);
+
+    expect(service.dailyFreeSaveDayNotifier.value, '2026-12-31');
+  });
+
+  test('a settled ad makes the saved economy old even when its receipt cannot be saved', () async {
+    final String userPath = 'usersv2/${backend.userId}';
+    final CoinsTestFirestore firestore = useFirestore(CoinsTestFirestore())
+      ..docs[userPath] = <String, Object?>{'coins': 100}
+      ..docs['$userPath/private/economy'] = <String, Object?>{'rev': 3};
+    await service.bootstrapForCurrentUser();
+    final int reads = firestore.privateEconomyServerReads;
+    final String key = 'verifiedRewardSession_v1.${backend.userId}';
+    final _FailingWritesStore store = _FailingWritesStore();
+    getIt.unregister<SettingsLocalDataSource>();
+    getIt.registerSingleton<SettingsLocalDataSource>(SettingsLocalDataSource(store));
+    await getIt<SettingsLocalDataSource>().set(
+      key,
+      '[{"userId":"${backend.userId}","requestId":"request","sessionId":"session","placement":"test"}]',
+    );
+    store.failing = key;
+    backend.onCall = (_, _) async => <String, Object?>{
+      'version': 1,
+      'sessionId': 'session',
+      'status': 'settled',
+      'currentBalance': 100,
+      'rewardCoins': 10,
+    };
+
+    await service.reconcileRewardedSession();
+    await service.bootstrapForCurrentUser();
+
+    expect(firestore.privateEconomyServerReads, greaterThan(reads));
   });
 
   test('a late AI reservation does not drop the balance read of the next account', () async {

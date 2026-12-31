@@ -3668,7 +3668,27 @@ void main() {
 
         unawaited(repository.invalidateFollowingCache(userId: 'feed-test-user'));
 
-        expect((await repository.readCachedFollowing().timeout(const Duration(seconds: 2)))!.items, hasLength(12));
+        final saved = await repository.readCachedFollowing().timeout(const Duration(seconds: 2));
+        expect(saved!.items, hasLength(12));
+        expect(saved.isStale, isTrue);
+
+        firestore.followed['feed-test-user'] = <String>['b-uid'];
+        final fresh = await repository.fetchFollowing(page: 1);
+        expect(fresh.data!.items.first.id, 'b-uid-0', reason: 'the follow list that could not be deleted is old');
+        await pumpEventQueue();
+        expect((await repository.readCachedFollowing())!.isStale, isFalse);
+      });
+
+      test('a follow change during the read of the saved Following page makes that page old', () async {
+        await repository.fetchFollowing(page: 1);
+        await pumpEventQueue();
+
+        final reading = repository.readCachedFollowing();
+        await Future<void>.value();
+        final change = repository.invalidateFollowingCache(userId: 'feed-test-user');
+
+        expect((await reading)!.isStale, isTrue);
+        await change;
       });
 
       test('a follow list that started to load before a follow change is not reused', () async {
