@@ -8,6 +8,7 @@ import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
 import 'package:Prism/features/favourite_walls/domain/repositories/favourite_walls_repository.dart';
+import 'package:Prism/features/folders/data/repositories/public_folders_repository_impl.dart';
 import 'package:Prism/features/folders/data/wall_traits_source.dart';
 import 'package:Prism/features/folders/domain/entities/discover_folder.dart';
 import 'package:Prism/features/folders/domain/entities/folder_entity.dart';
@@ -156,6 +157,15 @@ class FolderDiscoverCubit extends Cubit<FolderDiscoverState> {
     if (_viewerId != viewer) {
       _resetForViewer(viewer);
       emit(const FolderDiscoverState());
+    }
+    if (state.status != FolderDiscoverStatus.ready && _folders is PublicFoldersRepositoryImpl) {
+      final FolderDiscoverLists? cached = await _folders.readCachedDiscover();
+      if (isClosed || load != _load || _currentViewer != viewer) return;
+      if (cached != null) {
+        _all = cached;
+        emit(state.copyWith(status: FolderDiscoverStatus.ready));
+        _show();
+      }
     }
     if (state.status != FolderDiscoverStatus.ready) emit(state.copyWith(status: FolderDiscoverStatus.loading));
     final (Result<FolderDiscoverLists> lists, Result<Set<String>> followed, BlockedCreators _) = await (

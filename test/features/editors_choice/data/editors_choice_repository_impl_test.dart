@@ -1,5 +1,10 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/features/editors_choice/biz/editors_choice_cubit.dart';
 import 'package:Prism/features/editors_choice/data/editors_choice_repository_impl.dart';
@@ -10,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../support/fake_firestore_client.dart';
 import '../../../support/fake_user_block_repository.dart';
 import '../../../support/in_memory_local_store.dart';
+import '../../../support/offline_sdk_firestore_client.dart';
 
 Map<String, dynamic> _wall(
   String id, {
@@ -31,6 +37,28 @@ Map<String, dynamic> _wall(
   'dropWeek': null,
   'editorsChoiceAt': withPickTime ? '2026-10-30T10:00:00Z' : null,
 };
+
+class _PendingPicksClient extends FakeFirestoreClient {
+  final reply = Completer<List<FakeDocRow>>();
+  int queries = 0;
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, Object?>, String) map) async {
+    queries++;
+    return (await reply.future).map((row) => map(row.data, row.id)).toList();
+  }
+}
+
+class _RacingPicksClient extends FakeFirestoreClient {
+  final smaller = Completer<List<FakeDocRow>>();
+  final larger = Completer<List<FakeDocRow>>();
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, Object?>, String) map) async {
+    final rows = await (spec.limit == 60 ? smaller : larger).future;
+    return rows.map((row) => map(row.data, row.id)).toList();
+  }
+}
 
 void main() {
   late FakeFirestoreClient client;
@@ -176,5 +204,177 @@ void main() {
         throwsA(isA<FirebaseFunctionsException>()),
       );
     });
+  });
+
+  for (final bool unknown in <bool>[false, true]) {
+    test('cached picks use blocks after the disk read (unknown: $unknown)', () async {
+      final Directory dir = Directory.systemTemp.createTempSync('prism-picks-blocks');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final started = Completer<void>();
+      final resume = Completer<void>();
+      final store = DurableJsonStore(
+        'picks',
+        directory: dir,
+        beforeReadContents: (_) async {
+          started.complete();
+          await resume.future;
+        },
+      );
+      client.onQuery = (_) => <FakeDocRow>[(id: 'A', data: _wall('A'))];
+      await EditorsChoiceRepositoryImpl(client, blocks, settings, store: store).fetchPicks(limit: 10);
+
+      final reader = EditorsChoiceRepositoryImpl(client, blocks, settings, store: store);
+      final pending = reader.readCachedPicks(limit: 10);
+      await started.future;
+      if (unknown) {
+        blocks.emitUnknown();
+      } else {
+        blocks.completeInitial(<String>{'creator-id'});
+      }
+      resume.complete();
+
+      expect(await pending, unknown ? isNull : isEmpty);
+    });
+  }
+
+  test('a fetch started before removing a pick cannot restore either snapshot', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-picks-mutation');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = DurableJsonStore('picks', directory: dir);
+    final pendingClient = _PendingPicksClient();
+    final repo = EditorsChoiceRepositoryImpl(
+      pendingClient,
+      blocks,
+      settings,
+      store: store,
+      caller: (_, _) async => null,
+    );
+    final pending = repo.fetchPicks(limit: 10);
+    await repo.setPick(wallDocId: 'A', picked: false);
+    pendingClient.reply.complete(<FakeDocRow>[(id: 'A', data: _wall('A'))]);
+    await pending;
+
+    final restarted = EditorsChoiceRepositoryImpl(client, blocks, settings, store: store);
+    final disk = await restarted.readCachedPicks(limit: 10);
+    final memoryOrDisk = await repo.readCachedPicks(limit: 10);
+    expect((disk, memoryOrDisk), (null, null));
+  });
+
+  group('disk SWR and memory cache', () {
+    test('the smaller query finishing last cannot replace the larger saved snapshot until expiry', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-picks-race');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('picks', directory: dir);
+      final racing = _RacingPicksClient();
+      DateTime now = DateTime.utc(2026);
+      final repo = EditorsChoiceRepositoryImpl(racing, blocks, settings, store: store, now: () => now);
+      final smaller = repo.fetchPicks(limit: 30);
+      final larger = repo.fetchPicks(limit: 60);
+      final rows = <FakeDocRow>[for (int i = 0; i < 100; i++) (id: 'wall-$i', data: _wall('wall-$i'))];
+      racing.larger.complete(rows);
+      expect(await larger, hasLength(60));
+      racing.smaller.complete(rows.take(40).toList());
+      expect(await smaller, hasLength(30));
+      expect(await repo.readCachedPicks(limit: 60), hasLength(60));
+
+      final restarted = EditorsChoiceRepositoryImpl(client, blocks, settings, store: store);
+      expect(await restarted.readCachedPicks(limit: 60), hasLength(60));
+
+      now = now.add(const Duration(minutes: 6));
+      expect(await repo.fetchPicks(limit: 30), hasLength(30));
+      expect(await restarted.readCachedPicks(limit: 60), hasLength(40));
+    });
+
+    test('caches picks in memory within TTL and serves disk snapshot offline', () async {
+      final Directory dir = Directory.systemTemp.createTempSync('prism-editors-choice-test');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final DurableJsonStore store = DurableJsonStore('editors_choice', directory: dir);
+      DateTime now = DateTime.utc(2026, 11, 1, 12);
+      client.onQuery = (_) => <FakeDocRow>[(id: 'A', data: _wall('A'))];
+      final EditorsChoiceRepositoryImpl repo = EditorsChoiceRepositoryImpl(
+        client,
+        blocks,
+        settings,
+        store: store,
+        now: () => now,
+      );
+
+      expect((await repo.fetchPicks(limit: 10)).single.id, 'A');
+      expect(client.querySpecs, hasLength(1));
+
+      // Within 5m TTL, repeat fetch hits memory cache (0 Firestore reads).
+      now = now.add(const Duration(minutes: 2));
+      expect((await repo.fetchPicks(limit: 10)).single.id, 'A');
+      expect(client.querySpecs, hasLength(1));
+
+      // Restarted offline repository serves persisted disk snapshot immediately.
+      final FakeFirestoreClient offline = FakeFirestoreClient()
+        ..queryError = FirestoreError(code: 'unavailable', message: 'offline');
+      final EditorsChoiceRepositoryImpl restarted = EditorsChoiceRepositoryImpl(
+        offline,
+        blocks,
+        settings,
+        store: store,
+        now: () => now,
+      );
+      expect((await restarted.readCachedPicks(limit: 10))?.single.id, 'A');
+      expect((await restarted.fetchPicks(limit: 10)).single.id, 'A');
+    });
+  });
+
+  test('an incomplete SDK cache offline cannot replace the saved picks', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-picks-sdk-cache');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('editors_choice', directory: dir);
+    final sdk = OfflineSdkFirestoreClient(onQuery: (_) => <FakeDocRow>[(id: 'A', data: _wall('A'))])..online = true;
+    EditorsChoiceRepositoryImpl open() => EditorsChoiceRepositoryImpl(sdk, blocks, settings, store: store);
+    await open().fetchPicks(limit: 10);
+
+    sdk
+      ..online = false
+      ..onQuery = (_) => const <FakeDocRow>[];
+    expect((await open().fetchPicks(limit: 10)).single.id, 'A');
+    expect((await open().readCachedPicks(limit: 10))!.single.id, 'A');
+  });
+
+  test('a block made while the picks are open hides that creator', () async {
+    client.onQuery = (_) => <FakeDocRow>[
+      (id: 'A', data: _wall('A')),
+      (id: 'B', data: _wall('B')..['creatorUid'] = 'other'),
+    ];
+    final EditorsChoiceCubit cubit = EditorsChoiceCubit(repository());
+    addTearDown(cubit.close);
+    await cubit.load(limit: 10);
+    expect((cubit.state as EditorsChoiceLoaded).walls, hasLength(2));
+
+    blocks.completeInitial(<String>{'creator-id'});
+    await pumpEventQueue();
+
+    expect((cubit.state as EditorsChoiceLoaded).walls.map((w) => w.id), <String>['B']);
+    expect(client.querySpecs, hasLength(1));
+  });
+
+  test('saved picks paint when the block list loads, before the server answers', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-picks-start');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('editors_choice', directory: dir);
+    client.onQuery = (_) => <FakeDocRow>[(id: 'A', data: _wall('A'))];
+    await EditorsChoiceRepositoryImpl(client, blocks, settings, store: store).fetchPicks(limit: 10);
+
+    final starting = FakeUserBlockRepository.pending();
+    final server = _PendingPicksClient();
+    final EditorsChoiceCubit cubit = EditorsChoiceCubit(
+      EditorsChoiceRepositoryImpl(server, starting, settings, store: store),
+    );
+    addTearDown(cubit.close);
+    unawaited(cubit.load(limit: 10));
+    await pumpEventQueue();
+    expect(cubit.state, isA<EditorsChoiceLoading>());
+
+    final painted = cubit.stream.firstWhere((s) => s is EditorsChoiceLoaded);
+    starting.completeInitial(<String>{});
+    expect(((await painted.timeout(const Duration(seconds: 2))) as EditorsChoiceLoaded).walls.single.id, 'A');
+    await pumpEventQueue();
+    expect(server.queries, 1);
   });
 }

@@ -77,6 +77,15 @@ class OfflineWallpaperCatalog {
     await _ensureLoaded();
     final String normalizedQuery = query.trim().toLowerCase();
     if (normalizedQuery.isEmpty || limit <= 0) return const <FeedItemEntity>[];
+    return _search(normalizedQuery, limit);
+  }
+
+  Future<List<FeedItemEntity>> browse() async {
+    await _ensureLoaded();
+    return _search('', maxRecords);
+  }
+
+  Future<List<FeedItemEntity>> _search(String normalizedQuery, int limit) async {
     final List<_CatalogRecord> matches =
         _records.values.where((record) => record.searchText.contains(normalizedQuery)).toList(growable: false)
           ..sort((a, b) => b.savedAtUtc.compareTo(a.savedAtUtc));

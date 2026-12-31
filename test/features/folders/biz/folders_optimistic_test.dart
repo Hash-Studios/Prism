@@ -28,6 +28,8 @@ class _GatedFoldersRepository implements FoldersRepository {
   int fetchItemsCalls = 0;
 
   Completer<Result<void>>? createGate;
+  Completer<void>? reloadGate;
+  final Map<String, Completer<Result<void>>> renameGates = {};
   Completer<Result<void>>? renameGate;
   Completer<Result<void>>? deleteGate;
   Completer<Result<void>>? removeGate;
@@ -48,6 +50,7 @@ class _GatedFoldersRepository implements FoldersRepository {
   @override
   Future<Result<List<FolderEntity>>> fetchFolders(String userId) async {
     fetchFoldersCalls++;
+    await reloadGate?.future;
     return Result.success(folders.where((f) => f.roleOf(userId) != null).toList());
   }
 
@@ -78,6 +81,8 @@ class _GatedFoldersRepository implements FoldersRepository {
   @override
   Future<Result<void>> renameFolder(FolderEntity folder) async {
     if (renameGate case final Completer<Result<void>> gate) return gate.future;
+    final Result<void>? result = await renameGates[folder.name]?.future;
+    if (result != null && result.isFailure) return result;
     folders = folders.map((f) => f.id == folder.id ? folder : f).toList();
     return Result.success<void>(null);
   }
@@ -121,11 +126,12 @@ class _GatedFoldersRepository implements FoldersRepository {
 
 class _GatedPublicFoldersRepository implements PublicFoldersRepository {
   Completer<Result<bool>>? setPublicGate;
+  Future<Result<bool>> Function(bool)? onSetPublic;
 
   @override
   Future<Result<bool>> setPublic(String folderId, {required bool isPublic}) async {
     if (setPublicGate case final Completer<Result<bool>> gate) return gate.future;
-    return Result.success(isPublic);
+    return await onSetPublic?.call(isPublic) ?? Result.success(isPublic);
   }
 
   @override
@@ -254,6 +260,99 @@ void main() {
     expect(bloc.state.items.containsKey('new-1'), isFalse);
     expect(bloc.state.itemsStatus.containsKey('new-1'), isFalse);
     expect(bloc.state.failure?.message, 'write rejected');
+  });
+
+  test('a folder deleted while a create fails stays deleted', () async {
+    final repo = _GatedFoldersRepository()..folders = <FolderEntity>[_folder('a')];
+    final bloc = FoldersBloc(repo, _GatedPublicFoldersRepository());
+    addTearDown(bloc.close);
+    await bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id));
+
+    final gate = Completer<Result<void>>();
+    repo.createGate = gate;
+    final Future<bool> created = bloc.run((id) => FoldersEvent.createRequested(name: 'Night', operationId: id));
+    await pumpEventQueue();
+    final Future<bool> deleted = bloc.run((id) => FoldersEvent.deleteRequested(folderId: 'a', operationId: id));
+    gate.complete(Result.error<void>(const ServerFailure('write rejected')));
+
+    expect(await created, isFalse);
+    expect(await deleted, isTrue);
+    expect(bloc.state.folder('a'), isNull);
+  });
+
+  for (final bool lastSucceeds in <bool>[true, false]) {
+    test('replayed renames end at the last saved name (last write succeeds: $lastSucceeds)', () async {
+      final repo = _GatedFoldersRepository()..folders = [_folder('a', name: 'A')];
+      final bloc = FoldersBloc(repo, _GatedPublicFoldersRepository());
+      addTearDown(bloc.close);
+      Future<bool> load() => bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id));
+      Future<bool> rename(String name) =>
+          bloc.run((id) => FoldersEvent.renameRequested(folderId: 'a', name: name, operationId: id));
+      await load();
+      final reloadGate = repo.reloadGate = Completer<void>();
+      final bGate = repo.renameGates['B'] = Completer<Result<void>>();
+      final dGate = repo.renameGates['D'] = Completer<Result<void>>();
+      final loading = load();
+      await pumpEventQueue();
+      final b = rename('B');
+      final c = rename('C');
+      await pumpEventQueue();
+      expect(bloc.state.folder('a')?.name, 'C');
+
+      reloadGate.complete();
+      expect(await loading, isTrue);
+      await pumpEventQueue();
+      expect(bloc.state.folder('a')?.name, 'B');
+      final d = rename('D');
+      await pumpEventQueue();
+      expect(bloc.state.folder('a')?.name, 'D');
+      bGate.complete(Result.success(null));
+      expect(await b, isTrue);
+      expect(await c, isTrue);
+      dGate.complete(lastSucceeds ? Result.success(null) : Result.error(const ServerFailure('rejected')));
+      expect(await d, lastSucceeds);
+
+      expect(repo.folders.single.name, lastSucceeds ? 'D' : 'C');
+      expect(bloc.state.folder('a')?.name, repo.folders.single.name);
+    });
+  }
+
+  test('replayed visibility writes leave the last saved visibility on screen', () async {
+    final repo = _GatedFoldersRepository()..folders = [_folder('a', isPublic: true)];
+    final firstWrite = Completer<Result<bool>>();
+    bool saved = true;
+    int writes = 0;
+    final publicRepo = _GatedPublicFoldersRepository()
+      ..onSetPublic = (value) async {
+        if (writes++ == 0) await firstWrite.future;
+        saved = value;
+        return Result.success(value);
+      };
+    final bloc = FoldersBloc(repo, publicRepo);
+    addTearDown(bloc.close);
+    Future<bool> load() => bloc.run((id) => FoldersEvent.started(userId: 'u1', operationId: id));
+    Future<bool> toggle(bool value) =>
+        bloc.run((id) => FoldersEvent.visibilityRequested(folderId: 'a', isPublic: value, operationId: id));
+    await load();
+    final reloadGate = repo.reloadGate = Completer<void>();
+    final loading = load();
+    await pumpEventQueue();
+    final first = toggle(false);
+    final second = toggle(true);
+    await pumpEventQueue();
+
+    reloadGate.complete();
+    expect(await loading, isTrue);
+    await pumpEventQueue();
+    final last = toggle(false);
+    await pumpEventQueue();
+    firstWrite.complete(Result.success(false));
+    expect(await first, isTrue);
+    expect(await second, isTrue);
+    expect(await last, isTrue);
+
+    expect(saved, isFalse);
+    expect(bloc.state.folder('a')?.isPublic, saved);
   });
 
   test('renameRequested emits optimistically at 0ms and rolls back prior name on failure', () async {

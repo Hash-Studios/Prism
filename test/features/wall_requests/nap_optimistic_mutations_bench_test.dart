@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/notifications_local_data_source.dart';
@@ -20,6 +21,7 @@ import 'package:Prism/features/in_app_notifications/domain/usecases/notification
 import 'package:Prism/features/theme_mode/biz/bloc/theme_bloc.j.dart';
 import 'package:Prism/features/theme_mode/data/repositories/theme_repository_impl.dart';
 import 'package:Prism/features/theme_mode/domain/usecases/theme_usecases.dart';
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/wall_requests/biz/wall_requests_cubit.dart';
 import 'package:Prism/features/wall_requests/data/wall_requests_repository_impl.dart';
 import 'package:Prism/features/wall_requests/domain/entities/wall_request.dart';
@@ -29,6 +31,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/fake_firestore_client.dart';
+import '../../support/fake_user_block_repository.dart';
 import '../../support/in_memory_local_store.dart';
 import '../../support/profile_user_fixture.dart';
 
@@ -97,7 +100,10 @@ class _DelayedNotificationsRepo implements NotificationsRepository {
   List<InAppNotificationEntity> items;
 
   @override
-  Future<Result<List<InAppNotificationEntity>>> fetchNotifications({required bool syncRemote}) async {
+  Future<Result<List<InAppNotificationEntity>>> fetchNotifications({
+    required bool syncRemote,
+    bool force = false,
+  }) async {
     return Result.success(List<InAppNotificationEntity>.of(items));
   }
 
@@ -249,6 +255,8 @@ void main() {
     expect(optimisticRpcCount, 0);
 
     // 3. WallRequestsRepositoryImpl 60s TTL cache for fulfill picker re-open
+    getIt.registerSingleton<UserBlockRepository>(FakeUserBlockRepository.pending()..completeInitial({}));
+    addTearDown(() => getIt.unregister<UserBlockRepository>());
     int pickerCalls = 0;
     final WallRequestsRepositoryImpl cachedWallRepo = WallRequestsRepositoryImpl.withCaller((name, data) async {
       pickerCalls++;

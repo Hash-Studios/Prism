@@ -304,6 +304,8 @@ void main() {
     testWidgets('an FCM cold launch keeps gallery wall ids for push routing', (tester) async {
       final notification = LocalNotification();
       final received = <Map<String, dynamic>>[];
+      var revalidations = 0;
+      notification.onPushReceived = () => revalidations++;
       notification.onPushTap = (data) async => received.add(data);
       await tester.pumpWidget(const MaterialApp(home: SizedBox()));
 
@@ -317,6 +319,7 @@ void main() {
       expect(received, isEmpty);
 
       await tester.pump();
+      expect(revalidations, 1);
 
       expect(received, <Map<String, dynamic>>[
         <String, dynamic>{'route': 'wall_of_the_day', 'wall_id': 'w1', 'wall_ids': 'w1,w2,w3'},
@@ -393,19 +396,21 @@ void main() {
       final notification = LocalNotification();
       final firstTaps = <Map<String, dynamic>>[];
       final taps = <Map<String, dynamic>>[];
-      var foregroundPushes = 0;
+      var receivedPushes = 0;
       notification
         ..onPushTap = ((data) async => firstTaps.add(data))
-        ..onForegroundPush = (() => foregroundPushes += 100)
+        ..onPushReceived = (() => receivedPushes += 100)
         ..listenForPushMessages(localizations: () async => l10n);
 
       // RestartWidget: the new app state sets its callbacks and listens again.
       notification
         ..onPushTap = ((data) async => taps.add(data))
-        ..onForegroundPush = (() => foregroundPushes++)
+        ..onPushReceived = (() => receivedPushes++)
         ..listenForPushMessages(localizations: () async => l10n);
 
       FirebaseMessagingPlatform.onMessageOpenedApp.add(const RemoteMessage(data: <String, dynamic>{'route': 'wall'}));
+      await tester.pump();
+      expect(receivedPushes, 1);
       FirebaseMessagingPlatform.onMessage.add(
         const RemoteMessage(
           notification: RemoteNotification(title: 'New wall', body: 'Tap to see it'),
@@ -417,7 +422,7 @@ void main() {
       expect(taps, <Map<String, dynamic>>[
         <String, dynamic>{'route': 'wall'},
       ]);
-      expect(foregroundPushes, 1);
+      expect(receivedPushes, 2);
       expect(shown, 1);
     });
   });
@@ -456,7 +461,7 @@ void main() {
       final errors = <Object>[];
       await runZonedGuarded(() async {
         notification
-          ..onForegroundPush = (() => foregroundPushes++)
+          ..onPushReceived = (() => foregroundPushes++)
           ..listenForPushMessages(localizations: () async => l10n);
         FirebaseMessagingPlatform.onMessage.add(push);
         await tester.pumpAndSettle();

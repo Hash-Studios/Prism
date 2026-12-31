@@ -125,11 +125,11 @@ return ticketRequested(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  started,TResult Function()?  refreshed,TResult Function()?  ticketRequested,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  started,TResult Function( Completer<void>? completion)?  refreshed,TResult Function()?  ticketRequested,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started();case _Refreshed() when refreshed != null:
-return refreshed();case _TicketRequested() when ticketRequested != null:
+return refreshed(_that.completion);case _TicketRequested() when ticketRequested != null:
 return ticketRequested();case _:
   return orElse();
 
@@ -148,11 +148,11 @@ return ticketRequested();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  started,required TResult Function()  refreshed,required TResult Function()  ticketRequested,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  started,required TResult Function( Completer<void>? completion)  refreshed,required TResult Function()  ticketRequested,}) {final _that = this;
 switch (_that) {
 case _Started():
 return started();case _Refreshed():
-return refreshed();case _TicketRequested():
+return refreshed(_that.completion);case _TicketRequested():
 return ticketRequested();case _:
   throw StateError('Unexpected subclass');
 
@@ -170,11 +170,11 @@ return ticketRequested();case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  started,TResult? Function()?  refreshed,TResult? Function()?  ticketRequested,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  started,TResult? Function( Completer<void>? completion)?  refreshed,TResult? Function()?  ticketRequested,}) {final _that = this;
 switch (_that) {
 case _Started() when started != null:
 return started();case _Refreshed() when refreshed != null:
-return refreshed();case _TicketRequested() when ticketRequested != null:
+return refreshed(_that.completion);case _TicketRequested() when ticketRequested != null:
 return ticketRequested();case _:
   return null;
 
@@ -219,33 +219,67 @@ String toString() {
 
 
 class _Refreshed implements DrawEvent {
-  const _Refreshed();
+  const _Refreshed({this.completion});
   
 
+ final  Completer<void>? completion;
 
-
+/// Create a copy of DrawEvent
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$RefreshedCopyWith<_Refreshed> get copyWith => __$RefreshedCopyWithImpl<_Refreshed>(this, _$identity);
 
 
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Refreshed);
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Refreshed&&(identical(other.completion, completion) || other.completion == completion));
 }
 
 
 @override
-int get hashCode => runtimeType.hashCode;
+int get hashCode => Object.hash(runtimeType,completion);
 
 @override
 String toString() {
-  return 'DrawEvent.refreshed()';
+  return 'DrawEvent.refreshed(completion: $completion)';
 }
 
 
 }
 
+/// @nodoc
+abstract mixin class _$RefreshedCopyWith<$Res> implements $DrawEventCopyWith<$Res> {
+  factory _$RefreshedCopyWith(_Refreshed value, $Res Function(_Refreshed) _then) = __$RefreshedCopyWithImpl;
+@useResult
+$Res call({
+ Completer<void>? completion
+});
 
 
+
+
+}
+/// @nodoc
+class __$RefreshedCopyWithImpl<$Res>
+    implements _$RefreshedCopyWith<$Res> {
+  __$RefreshedCopyWithImpl(this._self, this._then);
+
+  final _Refreshed _self;
+  final $Res Function(_Refreshed) _then;
+
+/// Create a copy of DrawEvent
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? completion = freezed,}) {
+  return _then(_Refreshed(
+completion: freezed == completion ? _self.completion : completion // ignore: cast_nullable_to_non_nullable
+as Completer<void>?,
+  ));
+}
+
+
+}
 
 /// @nodoc
 

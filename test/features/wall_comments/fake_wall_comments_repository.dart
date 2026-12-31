@@ -30,6 +30,11 @@ class FakeWallCommentsRepository implements WallCommentsRepository {
   final List<PendingAdd> adds = <PendingAdd>[];
   final List<PendingDelete> deletes = <PendingDelete>[];
 
+  Future<CommentPage?> Function()? onReadCached;
+
+  @override
+  Future<CommentPage?> readCachedFirstPage(String wallId) async => onReadCached?.call();
+
   @override
   Future<CommentPage> fetchPage(String wallId, {WallComment? after}) {
     final String? afterId = after?.id;

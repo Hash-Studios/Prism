@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_firestore_client.dart';
 import '../../support/fake_user_block_repository.dart';
+import '../../support/offline_sdk_firestore_client.dart';
 
 class _MemoryNotificationsLocal extends NotificationsLocalDataSource {
   _MemoryNotificationsLocal() : super();
@@ -389,8 +390,49 @@ void main() {
     expect(local.lastFetch!.isBefore(now.add(const Duration(seconds: 1))), isTrue);
   });
 
-  test('a startup sync fetches only newer notifications when the last fetch was over 5 minutes ago', () async {
-    final DateTime lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 10));
+  test('a startup sync skips the fetch when the last fetch was under 30 minutes ago', () async {
+    local.lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 10));
+
+    await syncInAppNotificationsFromRemote();
+
+    expect(client.querySpecs, isEmpty);
+  });
+
+  test('a foreground push bypasses cooldowns but fetches only newer notifications', () async {
+    final lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 10));
+    local.lastFetch = lastFetch;
+    await syncInAppNotificationsFromRemote();
+    expect(client.querySpecs, isEmpty);
+
+    final pushedAt = lastFetch.add(const Duration(minutes: 1));
+    client.onQuery = (_) => [(id: 'push', data: _remoteDoc('pushed', pushedAt))];
+    await syncInAppNotificationsFromRemote(fromPush: true);
+
+    expect(client.querySpecs.single.sourceTag, 'notifications.latest');
+    expect(client.querySpecs.single.filters.firstWhere((filter) => filter.field == 'createdAt').value, lastFetch);
+    expect(local.items.single.title, 'pushed');
+  });
+
+  test('a foreground push during an in-flight query gets its own incremental read', () async {
+    local.lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 35));
+    late Future<void> pushSync;
+    client.onQuery = (_) {
+      if (client.querySpecs.length == 1) {
+        pushSync = syncInAppNotificationsFromRemote(fromPush: true);
+        return [];
+      }
+      return [(id: 'push', data: _remoteDoc('pushed', DateTime.now().toUtc()))];
+    };
+
+    await syncInAppNotificationsFromRemote();
+    await pushSync;
+
+    expect(client.querySpecs.map((spec) => spec.sourceTag), ['notifications.latest', 'notifications.latest']);
+    expect(local.items.single.title, 'pushed');
+  });
+
+  test('a startup sync fetches only newer notifications when the last fetch was over 30 minutes ago', () async {
+    final DateTime lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 35));
     local.lastFetch = lastFetch;
 
     await syncInAppNotificationsFromRemote();
@@ -398,11 +440,81 @@ void main() {
     expect(client.querySpecs.single.sourceTag, 'notifications.latest');
   });
 
-  test('a forced sync fetches even when the last fetch was under 5 minutes ago', () async {
+  test('a forced sync fetches even when the last fetch was under 30 minutes ago', () async {
     local.lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
 
     await syncInAppNotificationsFromRemote(force: true);
 
+    expect(client.querySpecs, hasLength(1));
+  });
+
+  test('a forced refresh still queries when it joins a cooldown-only resume', () async {
+    local.lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 10));
+    final resume = syncInAppNotificationsFromRemote();
+    final refresh = syncInAppNotificationsFromRemote(force: true);
+    await Future.wait([resume, refresh]);
+
+    expect(client.querySpecs.single.sourceTag, 'notifications.force_backfill');
+  });
+
+  test('opening the inbox normally after a background push fetches only newer notifications', () async {
+    final lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 10));
+    local.lastFetch = lastFetch;
+    final repo = NotificationsRepositoryImpl(local, tombstones);
+    final resume = syncInAppNotificationsFromRemote();
+    final pushedAt = lastFetch.add(const Duration(minutes: 1));
+    client.onQuery = (_) => [(id: 'push', data: _remoteDoc('pushed', pushedAt))];
+
+    final cached = await repo.fetchNotifications(syncRemote: false);
+    expect(cached.data, isEmpty);
+    expect(client.querySpecs, isEmpty);
+
+    final refreshed = await repo.fetchNotifications(syncRemote: true);
+    await resume;
+    expect(client.querySpecs.single.sourceTag, 'notifications.latest');
+    expect(client.querySpecs.single.filters.firstWhere((filter) => filter.field == 'createdAt').value, lastFetch);
+    expect(refreshed.data?.single.title, 'pushed');
+  });
+
+  test('offline, an empty SDK cache cannot clear the inbox or move the last fetch time', () async {
+    final DateTime lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 35));
+    await syncInAppNotificationsFromRemote(force: true);
+    expect(local.items, hasLength(2));
+    local.lastFetch = lastFetch;
+    await getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(OfflineSdkFirestoreClient());
+
+    await syncInAppNotificationsFromRemote(force: true);
+    expect(local.items, hasLength(2));
+    clearInAppNotificationSyncGateAll();
+    await syncInAppNotificationsFromRemote();
+    expect(local.lastFetch, lastFetch);
+  });
+
+  test('pushes that arrive during one query share one later query', () async {
+    local.lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 35));
+    final List<Future<void>> pushes = <Future<void>>[];
+    client.onQuery = (_) {
+      if (client.querySpecs.length == 1) {
+        for (int i = 0; i < 5; i++) {
+          pushes.add(syncInAppNotificationsFromRemote(fromPush: true));
+        }
+      }
+      return [];
+    };
+
+    await syncInAppNotificationsFromRemote();
+    await Future.wait(pushes);
+
+    expect(client.querySpecs, hasLength(2));
+  });
+
+  test('a push gets its own query when a cooled-down sync ran after it arrived', () async {
+    local.lastFetch = DateTime.now().toUtc();
+    final Future<void> running = syncInAppNotificationsFromRemote();
+    final Future<void> push = syncInAppNotificationsFromRemote(fromPush: true);
+    await running;
+    await push;
     expect(client.querySpecs, hasLength(1));
   });
 }

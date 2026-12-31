@@ -50,19 +50,23 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
   ) async {
     if (!_isCurrent(session)) return _sessionChanged();
     if (!await pruneBlockedNotificationsCache(notificationsLocal: _notificationsLocal)) {
-      return Result.error(const ServerFailure('Unable to read notifications: blocked accounts did not load'));
+      return Result.error(const NotificationsBlockListUnavailable());
     }
     if (!_isCurrent(session)) return _sessionChanged();
     return _successIfCurrent(session, await _readAll(session));
   }
 
   @override
-  Future<Result<List<InAppNotificationEntity>>> fetchNotifications({required bool syncRemote}) async {
+  Future<Result<List<InAppNotificationEntity>>> fetchNotifications({
+    required bool syncRemote,
+    bool force = false,
+  }) async {
     final session = _captureSession();
     try {
-      if (syncRemote) await syncInAppNotificationsFromRemote(force: true);
+      // The app can open normally after a background push without receiving a Dart callback for it.
+      if (syncRemote) await syncInAppNotificationsFromRemote(force: force, fromInbox: true);
       if (!await pruneBlockedNotificationsCache(notificationsLocal: _notificationsLocal)) {
-        return Result.error(const ServerFailure('Unable to fetch notifications: blocked accounts did not load'));
+        return Result.error(const NotificationsBlockListUnavailable());
       }
       return _successIfCurrent(session, await _readAll(session));
     } catch (error) {

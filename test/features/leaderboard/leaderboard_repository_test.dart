@@ -9,11 +9,14 @@ import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/features/leaderboard/biz/bloc/leaderboard_bloc.j.dart';
 import 'package:Prism/features/leaderboard/data/repositories/leaderboard_repository_impl.dart';
 import 'package:Prism/features/leaderboard/domain/entities/leaderboard_entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_firestore_client.dart';
+import '../../support/wait_until.dart';
 
 class _NeverQueryClient extends FakeFirestoreClient {
   @override
@@ -98,7 +101,7 @@ void main() {
     CoinsService.instance.xpNotifier.value = XpStatus(xp: 700, weekXp: 50, rank: EconomyConfig.current.rankFor(700));
   });
 
-  tearDown(() {
+  tearDown(() async {
     app_state.prismUser = app_constants.createGuestPrismUser();
     CoinsService.instance.xpNotifier.value = XpStatus.empty();
     directory.deleteSync(recursive: true);
@@ -338,5 +341,38 @@ void main() {
         expect(firestore.querySpecs.where((spec) => spec.collection == 'leaderboards'), hasLength(2));
       },
     );
+
+    test('readCachedGlobal and readCachedFriends return persisted snapshots immediately', () async {
+      firestore.onQuery = (spec) => spec.collection == 'profiles/me/following' ? [_follow('a')] : const [];
+      firestore.docs['leaderboards'] = <String, Map<String, dynamic>>{
+        'current': <String, dynamic>{
+          'weekKey': _week,
+          'entries': <Map<String, dynamic>>[_boardRow('a', 80)],
+        },
+      };
+      await repository.fetchGlobal();
+      await repository.fetchFriends(const <String>[], _week);
+
+      final LeaderboardRepositoryImpl restarted = LeaderboardRepositoryImpl(
+        _NeverQueryClient(),
+        store: DurableJsonStore('leaderboard', directory: directory),
+      );
+      expect((await restarted.readCachedGlobal())?.single.uid, 'a');
+      expect((await restarted.readCachedFriends(_week))?.map((e) => e.uid), containsAll(<String>['a', 'me']));
+    });
+  });
+
+  test('a tab picked while the saved friends are read stays picked', () async {
+    final bloc = LeaderboardBloc(repository);
+    addTearDown(bloc.close);
+    bloc.add(const LeaderboardEvent.started());
+    await Future<void>.value();
+    bloc.add(const LeaderboardEvent.tabChanged(LeaderboardTab.global));
+    await waitUntil(
+      () =>
+          bloc.state.friendsStatus.index > LoadStatus.loading.index &&
+          bloc.state.globalStatus.index > LoadStatus.loading.index,
+    );
+    expect(bloc.state.tab, LeaderboardTab.global);
   });
 }

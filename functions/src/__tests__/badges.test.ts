@@ -229,7 +229,7 @@ test("checkBadges: awards coin badges once, credits coins and writes the ledger"
   t.mock.method(Date, "now", () => 1_700_000_000_000 + 61_000);
   const second = await call();
   assert.deepEqual(second.newBadges, []);
-  assert.equal(second.badges.length, 3);
+  assert.equal(second.badges?.length, 3);
   assert.equal(store.user.coins, 210);
   assert.equal(Object.keys(store.ledger).length, 3);
 });
@@ -302,7 +302,7 @@ test("checkBadges: fixed badge XP unlocks rank atomically and keeps historical b
   assert.equal(first.xpAwarded, 25);
   assert.equal(first.xp, 524);
   assert.equal(store.get("usersv2/u1")?.coins, 125);
-  assert.deepEqual(first.badges[0], historicalBadge);
+  assert.deepEqual(first.badges?.[0], historicalBadge);
   const privateData = store.get("usersv2/u1/private/economy");
   assert.equal(privateData?.rev, 5);
   const owned = (privateData?.inventory as {owned: Record<string, number>}).owned;
@@ -544,7 +544,7 @@ test("checkBadges: cooldown returns the current profile", async (t) => {
   const result = await call();
 
   assert.deepEqual(result.newBadges, []);
-  assert.deepEqual(result.badges.map((badge) => badge.id), ["week_warrior"]);
+  assert.deepEqual((result.badges ?? []).map((badge) => badge.id), ["week_warrior"]);
   assert.equal(result.currentBalance, 35);
 });
 
@@ -708,4 +708,35 @@ test("checkBadges: the Place flag is not read when pixel_artist is already owned
   fakeDb(t, store, {});
   await call();
   assert.equal(reads, 0);
+});
+
+test("checkBadges: returns compact unchanged response when ifBadgeIds matches and strips empty fields", async (t) => {
+  const store = baseStore();
+  const now = 1_700_000_000_000;
+  t.mock.method(Date, "now", () => now);
+  store.user.badges = [{
+    id: "week_warrior", name: "Week Warrior", description: "Reach a 7 day streak",
+    awardedAt: "2026-01-01T00:00:00.000Z", imageUrl: "", color: "", url: "",
+  }];
+  store.user.coins = 35;
+  store.rate = {lastAt: now};
+  fakeDb(t, store, {});
+
+  // Shipped client without ifBadgeIds gets compacted badges (no empty imageUrl/color/url).
+  const legacy = await call();
+  assert.deepEqual(legacy.newBadges, []);
+  const firstBadge = (legacy.badges as Record<string, unknown>[])[0];
+  assert.equal("imageUrl" in firstBadge, false);
+  assert.equal("color" in firstBadge, false);
+  assert.equal("url" in firstBadge, false);
+
+  // New client passing matching ifBadgeIds omits the badges array completely.
+  const compact = await checkBadges.run({
+    auth: {uid: "u1", token: {email: "a@b.c"}},
+    data: {ifBadgeIds: ["week_warrior"]},
+  } as Parameters<typeof checkBadges.run>[0]);
+  assert.deepEqual(compact.newBadges, []);
+  assert.equal(compact.unchanged, true);
+  assert.equal("badges" in compact, false);
+  assert.equal(compact.currentBalance, 35);
 });

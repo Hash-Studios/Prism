@@ -6,6 +6,7 @@ import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
+import 'package:Prism/features/folders/data/repositories/folders_repository_impl.dart';
 import 'package:Prism/features/folders/domain/entities/folder_edit.dart';
 import 'package:Prism/features/folders/domain/entities/folder_entity.dart';
 import 'package:Prism/features/folders/domain/entities/folder_section.dart';
@@ -46,6 +47,9 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
   final Queue<_FolderSession> _eventSessions = Queue<_FolderSession>();
   final Map<int, Completer<bool>> _operations = <int, Completer<bool>>{};
 
+  /// Goes up each time server folders replace the ones in the state.
+  int _foldersRevision = 0;
+
   @override
   void add(FoldersEvent event) {
     if (isClosed) return super.add(event);
@@ -82,12 +86,23 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
   /// Every event runs in order, so two writes never compute counts and covers from the same old folder.
   Future<void> _serial(FoldersEvent event, Emitter<FoldersState> emit) async {
     final _FolderSession session = _eventSessions.removeFirst();
-    final _PreQueueOptimistic? preQueue = _applyOptimisticBeforeQueue(event, emit, session);
+    _PreQueueOptimistic? preQueue = _applyOptimisticBeforeQueue(event, emit, session);
+    final (String, Type)? editKey = switch (event) {
+      _RenameRequested(:final folderId) when preQueue != null => (folderId, _RenameRequested),
+      _VisibilityRequested(:final folderId) when preQueue != null => (folderId, _VisibilityRequested),
+      _ => null,
+    };
+    if (editKey != null) session.latestFolderEdits[editKey] = event;
+    final int foldersRevision = _foldersRevision;
     final Future<void> previous = session.queueTail;
     final Completer<void> done = Completer<void>();
     session.queueTail = done.future;
     try {
       await session.wait(previous);
+      // A reload or a rollback that ended while this event waited can put the old folder back, so apply the edit again.
+      if (_foldersRevision != foldersRevision || event is _DeleteRequested || event is _FolderLeft) {
+        preQueue = _applyOptimisticBeforeQueue(event, emit, session) ?? preQueue;
+      }
       switch (event) {
         case _Started():
           await _onStarted(event, emit, session);
@@ -131,6 +146,9 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
     } on _FolderSessionCancelled {
       // A request already sent to Firestore may finish, but cannot update another session or start more writes.
     } finally {
+      if (editKey != null && identical(session.latestFolderEdits[editKey], event)) {
+        session.latestFolderEdits.remove(editKey);
+      }
       done.complete();
     }
   }
@@ -289,7 +307,12 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
         queuedWriteFailure: null,
       ),
     );
+    if (state.folders.isEmpty && _repository is FoldersRepositoryImpl) {
+      final List<FolderEntity>? cached = await session.wait(_repository.readCachedFolders(event.userId));
+      if (cached != null) emit(state.copyWith(status: LoadStatus.success, folders: _sorted(cached)));
+    }
     final Result<List<FolderEntity>> result = await session.wait(_repository.fetchFolders(event.userId));
+    if (result.isSuccess) _foldersRevision++;
     result.fold(
       onSuccess: (folders) => emit(
         state.copyWith(
@@ -302,6 +325,7 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
           membershipStatus: const {},
         ),
       ),
+      // Offline, the repository answers from its snapshot, so a failure here is a real one.
       onFailure: (failure) => emit(state.copyWith(status: LoadStatus.failure, failure: failure)),
     );
     _finish(emit, event.operationId, failure: result.failure);
@@ -310,6 +334,25 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
   Future<void> _onFolderOpened(_FolderOpened event, Emitter<FoldersState> emit, _FolderSession session) async {
     final String id = event.folderId;
     emit(state.copyWith(itemsStatus: <String, LoadStatus>{...state.itemsStatus, id: LoadStatus.loading}));
+    if (!state.items.containsKey(id) && state.userId.isNotEmpty && _repository is FoldersRepositoryImpl) {
+      final List<FolderItem>? cachedItems = await session.wait(_repository.readCachedItems(id, userId: state.userId));
+      if (cachedItems != null) {
+        // The page shows these walls at once. The status stays loading, so no edit starts from an old snapshot.
+        final List<FavouriteWallEntity> walls = <FavouriteWallEntity>[for (final FolderItem i in cachedItems) i.wall];
+        emit(
+          state.copyWith(
+            items: <String, List<FavouriteWallEntity>>{...state.items, id: walls},
+            itemSections: <String, Map<String, String>>{
+              ...state.itemSections,
+              id: <String, String>{
+                for (final FolderItem item in cachedItems)
+                  if (item.sectionId case final String sectionId) folderItemKey(item.wall): sectionId,
+              },
+            },
+          ),
+        );
+      }
+    }
     // Only fetch all folders when the list isn't loaded yet, the folder isn't known, or an explicit refresh was requested.
     final bool known = state.folder(id) != null;
     final bool shouldFetchFolders =
@@ -322,6 +365,7 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
         return;
       }
       if (folders.data case final List<FolderEntity> list) {
+        _foldersRevision++;
         emit(state.copyWith(status: LoadStatus.success, folders: _sorted(list)));
       }
       // Still not in the list: the folder is someone else's or gone. The page shows its public projection, if any.
@@ -480,12 +524,21 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
       emit(state.copyWith(folders: _replace(renamed)));
     }
     final Result<void> result = await session.wait(_repository.renameFolder(renamed));
-    if (result.isFailure) {
-      final FolderEntity? latest = state.folder(event.folderId);
-      if (latest != null && latest.name == renamed.name) {
+    final FolderEntity? latest = state.folder(event.folderId);
+    if (latest != null) {
+      if (result.isFailure && latest.name == renamed.name) {
         emit(
           state.copyWith(
             folders: _replace(latest.copyWith(name: prior.name, updatedAt: prior.updatedAt)),
+          ),
+        );
+      } else if (result.isSuccess &&
+          latest.name != renamed.name &&
+          session.isLatestFolderEdit(event.folderId, _RenameRequested, event)) {
+        // A replay while this rename waited may have replaced its optimistic name.
+        emit(
+          state.copyWith(
+            folders: _replace(latest.copyWith(name: renamed.name, updatedAt: renamed.updatedAt)),
           ),
         );
       }
@@ -514,10 +567,17 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
       if (latest != null && latest.isPublic == event.isPublic) {
         emit(state.copyWith(folders: _replace(latest.copyWith(isPublic: prior.isPublic))));
       }
-    } else if (result.data case final bool serverIsPublic when serverIsPublic != event.isPublic) {
+    } else if (result.data case final bool serverIsPublic) {
       final FolderEntity? latest = state.folder(event.folderId);
-      if (latest != null) {
+      if (latest != null &&
+          latest.isPublic != serverIsPublic &&
+          session.isLatestFolderEdit(event.folderId, _VisibilityRequested, event)) {
         emit(state.copyWith(folders: _replace(latest.copyWith(isPublic: serverIsPublic))));
+      }
+      if (_repository is FoldersRepositoryImpl) {
+        await session.wait(
+          _repository.saveCachedVisibility(prior.id, userId: session.userId, isPublic: serverIsPublic),
+        );
       }
     }
     _finish(emit, event.operationId, failure: result.failure);
@@ -567,6 +627,7 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
     String folderId,
     FolderEntity priorFolder,
     FolderEntity? optimisticFolder,
+    // Only walls the server sent. Saved walls from before a failed open can be old.
     List<FavouriteWallEntity>? priorLoaded,
     FavouriteWallEntity wall,
     DateTime now,
@@ -669,7 +730,7 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
       folderId,
       folder,
       optimisticNext,
-      loaded,
+      state.itemsStatus[folderId] == LoadStatus.success ? loaded : null,
       wall,
       now,
       state.userId,
@@ -841,7 +902,7 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
           id,
           priorFoldersById[id]!,
           optimisticRemoved[id],
-          priorItemsById[id],
+          state.itemsStatus[id] == LoadStatus.success ? priorItemsById[id] : null,
           event.wall,
           now,
           userId,
@@ -1082,6 +1143,8 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
     final Result<void> result = await session.wait(shared.leave(id));
     if (result.isFailure) {
       emit(_restoreRemovedFolder(rollbackPatch));
+    } else if (_repository is FoldersRepositoryImpl) {
+      await session.wait(_repository.removeCachedFolder(id, userId: session.userId));
     }
     _finish(emit, event.operationId, failure: result.failure);
   }
@@ -1189,6 +1252,12 @@ class _FolderSession {
   final int writeBoundary;
   final Completer<void> cancelled = Completer<void>();
   Future<void> queueTail = Future<void>.value();
+  final Map<(String, Type), FoldersEvent> latestFolderEdits = <(String, Type), FoldersEvent>{};
+
+  bool isLatestFolderEdit(String folderId, Type type, FoldersEvent event) {
+    final FoldersEvent? latest = latestFolderEdits[(folderId, type)];
+    return latest == null || identical(latest, event);
+  }
 
   void ensureActive() {
     if (cancelled.isCompleted) throw const _FolderSessionCancelled();

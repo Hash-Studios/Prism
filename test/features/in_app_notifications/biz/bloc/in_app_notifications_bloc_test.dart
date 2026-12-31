@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/usecase/usecase.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notifications_bloc.j.dart';
 import 'package:Prism/features/in_app_notifications/domain/entities/in_app_notification_entity.dart';
+import 'package:Prism/features/in_app_notifications/domain/repositories/notifications_repository.dart';
 import 'package:Prism/features/in_app_notifications/domain/usecases/notifications_usecases.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -76,11 +79,39 @@ void main() {
     restoreUseCase = _MockRestoreNotificationsUseCase();
   });
 
+  test('started paints cached local notifications before the non-forced remote sync finishes', () async {
+    final remoteStarted = Completer<void>();
+    final remote = Completer<Result<List<InAppNotificationEntity>>>();
+    const localParams = FetchNotificationsParams(syncRemote: false);
+    const remoteParams = FetchNotificationsParams(syncRemote: true);
+    when(() => fetchUseCase(localParams)).thenAnswer((_) async => Result.success([unread, second]));
+    when(() => fetchUseCase(remoteParams)).thenAnswer((_) {
+      remoteStarted.complete();
+      return remote.future;
+    });
+    final bloc = buildBloc();
+    addTearDown(bloc.close);
+
+    bloc.add(const InAppNotificationsEvent.started(syncRemote: true));
+    await remoteStarted.future;
+    final beforeRemote = bloc.state;
+    final afterRemote = bloc.stream.firstWhere((s) => s.items.length == 1);
+    remote.complete(Result.success([second]));
+
+    expect(beforeRemote, seeded);
+    expect(await afterRemote, loaded([second]));
+    verify(() => fetchUseCase(localParams)).called(1);
+    verify(() => fetchUseCase(remoteParams)).called(1);
+  });
+
   blocTest<InAppNotificationsBloc, InAppNotificationsState>(
-    'started loads notifications through a loading state and counts the unread ones',
+    'started shows loading when local inbox is empty before remote sync',
     build: () {
       when(
-        () => fetchUseCase(any()),
+        () => fetchUseCase(any(that: isA<FetchNotificationsParams>().having((p) => p.syncRemote, 'syncRemote', false))),
+      ).thenAnswer((_) async => Result.success(const <InAppNotificationEntity>[]));
+      when(
+        () => fetchUseCase(any(that: isA<FetchNotificationsParams>().having((p) => p.syncRemote, 'syncRemote', true))),
       ).thenAnswer((_) async => Result.success(<InAppNotificationEntity>[unread, second]));
       return buildBloc();
     },
@@ -89,9 +120,41 @@ void main() {
       InAppNotificationsState.initial().copyWith(status: LoadStatus.loading, actionStatus: ActionStatus.inProgress),
       seeded,
     ],
+  );
+
+  blocTest<InAppNotificationsBloc, InAppNotificationsState>(
+    'refreshRequested passes force=true on explicit pull-to-refresh',
+    build: () {
+      when(
+        () => fetchUseCase(any()),
+      ).thenAnswer((_) async => Result.success(<InAppNotificationEntity>[unread, second]));
+      return buildBloc();
+    },
+    act: (bloc) => bloc.add(const InAppNotificationsEvent.refreshRequested()),
     verify: (_) => verify(
-      () => fetchUseCase(any(that: isA<FetchNotificationsParams>().having((p) => p.syncRemote, 'syncRemote', true))),
+      () => fetchUseCase(
+        any(
+          that: isA<FetchNotificationsParams>()
+              .having((p) => p.syncRemote, 'syncRemote', true)
+              .having((p) => p.force, 'force', true),
+        ),
+      ),
     ).called(1),
+  );
+
+  blocTest<InAppNotificationsBloc, InAppNotificationsState>(
+    'a local reload with unknown blocks hides the previously cached inbox',
+    build: () {
+      when(() => fetchUseCase(any())).thenAnswer((_) async => Result.error(const NotificationsBlockListUnavailable()));
+      return buildBloc();
+    },
+    seed: () => seeded,
+    act: (bloc) => bloc.add(const InAppNotificationsEvent.localReloadRequested()),
+    verify: (bloc) {
+      expect(bloc.state.items, isEmpty);
+      expect(bloc.state.unreadCount, 0);
+      expect(bloc.state.status, LoadStatus.failure);
+    },
   );
 
   blocTest<InAppNotificationsBloc, InAppNotificationsState>(

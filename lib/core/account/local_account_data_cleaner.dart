@@ -20,6 +20,8 @@ import 'package:Prism/features/creator_directory/data/creator_directory_reposito
 import 'package:Prism/features/creator_directory/domain/creator_directory_repository.dart';
 import 'package:Prism/features/draw/data/repositories/draw_repository_impl.dart';
 import 'package:Prism/features/favourite_walls/data/guest_favourites_store.dart';
+import 'package:Prism/features/folders/data/repositories/folders_repository_impl.dart';
+import 'package:Prism/features/folders/domain/repositories/folders_repository.dart';
 import 'package:Prism/features/ios_shortcuts/data/native_asset_paths_store.dart';
 import 'package:Prism/features/ios_shortcuts/data/shortcuts_favourites_store.dart';
 import 'package:Prism/features/ios_shortcuts/data/shortcuts_folders_store.dart';
@@ -145,6 +147,8 @@ class LocalAccountDataCleaner {
         if (directory is CreatorDirectoryRepositoryImpl) await directory.clearForUser(userId);
       },
     ),
+    for (final String store in _savedScreenStores)
+      (name: store, run: (String userId) => _clearSavedScreens(store, userId)),
     (name: 'notification inbox', run: (String userId) => getIt<NotificationsLocalDataSource>().clearForUser(userId)),
     (name: 'notification tombstones', run: (String userId) => getIt<NotificationTombstones>().clearForUser(userId)),
     (name: 'upload drafts', run: (String userId) => UploadDraftStore().clearForUser(userId)),
@@ -190,6 +194,33 @@ class LocalAccountDataCleaner {
     if (currentPairOwner() == owner) await settings!.delete('dayNight.pair');
     if (!belongsToDeletedOwner()) return;
     await NativeAssetPathsStore.replaceGroup('daynight', const <String, String>{});
+  }
+
+  static const List<String> _savedScreenStores = <String>[
+    'folders_snapshots',
+    'public_folders_snapshots',
+    'wall_requests_snapshots',
+    'weekly_challenges_snapshots',
+  ];
+
+  /// Their keys name the owner second, such as `items:<userId>:<folderId>` or `tab:<userId>|<tab>`.
+  static Future<void> _clearSavedScreens(String storeName, String userId) async {
+    final String owner = userId.trim();
+    if (owner.isEmpty) return;
+    if (storeName == 'folders_snapshots' && getIt.isRegistered<FoldersRepository>()) {
+      if (getIt<FoldersRepository>() case final FoldersRepositoryImpl repository) {
+        await repository.clearCachedForUser(owner);
+        return;
+      }
+    }
+    final DurableJsonStore store = DurableJsonStore(storeName);
+    final records = await store.readAll();
+    await store.deleteBatch(
+      records.keys.where((String key) {
+        final List<String> parts = key.split(RegExp('[:|]'));
+        return parts.length > 1 && parts[1] == owner;
+      }),
+    );
   }
 
   static Future<void> _clearOwnerRecords(String storeName, String userId) async {

@@ -7,6 +7,7 @@ import {
   createWallRequestCallable,
   fillRequestFromWall,
   listWallRequests,
+  listWallRequestsCallable,
   notifyRequestFilled,
   parseCreateInput,
   publicRequestText,
@@ -1088,4 +1089,25 @@ test("the callable uses server time and checks account age before Firestore", as
     data: {requestId: "r1", vote: true, nowMs: NOW + 100 * DAY},
   } as never), {code: "failed-precondition", message: "account-too-new"});
   assert.equal(collection.mock.callCount(), 0);
+});
+
+test("listWallRequestsCallable returns hash and honors ifHash with notModified", async (t) => {
+  installFakeDb(t, {
+    "wallRequests/r1": request("neon city rain", "u2"),
+  });
+  const first = await listWallRequestsCallable.run({
+    auth: {uid: "u1", token: {}},
+    data: {tab: "new"},
+  } as never) as {requests?: unknown[]; hash?: string; notModified?: boolean};
+  assert.equal(first.requests?.length, 1);
+  assert.equal(typeof first.hash, "string");
+  assert.ok((first.hash ?? "").length > 0);
+
+  const second = await listWallRequestsCallable.run({
+    auth: {uid: "u1", token: {}},
+    data: {tab: "new", ifHash: first.hash},
+  } as never) as {requests?: unknown[]; hash?: string; notModified?: boolean};
+  assert.equal(second.notModified, true);
+  assert.equal(second.hash, first.hash);
+  assert.equal("requests" in second, false);
 });

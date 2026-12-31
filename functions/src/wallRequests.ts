@@ -650,7 +650,13 @@ export const listWallRequestsCallable = onCall({region: CALLABLE_REGIONS, cors: 
   async (request: CallableRequest<unknown>) => {
     const tab = tabFrom(field(request.data, "tab"));
     const isAdmin = Boolean(request.auth) && await isAdminCaller(request.auth);
-    return {requests: await listWallRequests(request.auth?.uid ?? "", tab, isAdmin)};
+    const requests = await listWallRequests(request.auth?.uid ?? "", tab, isAdmin);
+    const hash = createHash("sha256").update(JSON.stringify(requests)).digest("hex").slice(0, 16);
+    const ifHash = field(request.data, "ifHash");
+    if (typeof ifHash === "string" && ifHash === hash) {
+      return {notModified: true, hash};
+    }
+    return {requests, hash};
   });
 
 export const setWallRequestHiddenCallable = onCall({...ADMIN_CALLABLE, region: CALLABLE_REGIONS, cors: true},

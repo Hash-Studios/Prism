@@ -42,22 +42,50 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
   static final Map<String, Future<void>> _friendPersistenceTails = <String, Future<void>>{};
   static int _boardCacheEpoch = 0;
 
-  ({Map<String, dynamic>? data, DateTime cachedAt, int epoch})? _cachedBoard;
-  Future<Map<String, dynamic>?>? _inflightBoard;
+  ({Map<String, Object?>? data, DateTime cachedAt, int epoch})? _cachedBoard;
+  Future<Map<String, Object?>?>? _inflightBoard;
   int _inflightBoardEpoch = -1;
 
-  Future<Map<String, dynamic>?> _fetchCurrentBoardDoc({required String sourceTag}) {
-    final int epoch = _boardCacheEpoch;
-    final ({Map<String, dynamic>? data, DateTime cachedAt, int epoch})? cached = _cachedBoard;
-    if (cached != null && cached.epoch == epoch && _now().difference(cached.cachedAt) < _boardCacheTtl) {
-      return Future<Map<String, dynamic>?>.value(cached.data);
+  Future<List<LeaderboardEntry>?> readCachedGlobal() async {
+    final String myId = app_state.prismUser.id;
+    try {
+      final Object? raw = (await _store.read(_globalKey))?['entries'];
+      if (raw is! List) return null;
+      return raw.whereType<Map>().take(_maxEntries).map((item) => _fromStored(item, myId)).toList(growable: false);
+    } on Object {
+      return null;
     }
-    final Future<Map<String, dynamic>?>? inflight = _inflightBoard;
+  }
+
+  Future<List<LeaderboardEntry>?> readCachedFriends(String currentWeekKey) async {
+    final String myId = app_state.prismUser.loggedIn ? app_state.prismUser.id : '';
+    if (myId.isEmpty) return null;
+    final int generation = _friendGenerations[myId] ?? 0;
+    try {
+      final Object? raw = await _store.read('friends-public-v2:$myId');
+      if (!_isFriendRequestCurrent(myId, generation)) return null;
+      if (raw is Map && raw['weekKey'] == currentWeekKey && raw['cacheVersion'] == 2) {
+        final Object? rows = raw['entries'];
+        if (rows is List) {
+          return rows.whereType<Map>().take(_maxEntries).map((item) => _fromStored(item, myId)).toList(growable: false);
+        }
+      }
+    } on Object {}
+    return null;
+  }
+
+  Future<Map<String, Object?>?> _fetchCurrentBoardDoc({required String sourceTag}) {
+    final int epoch = _boardCacheEpoch;
+    final ({Map<String, Object?>? data, DateTime cachedAt, int epoch})? cached = _cachedBoard;
+    if (cached != null && cached.epoch == epoch && _now().difference(cached.cachedAt) < _boardCacheTtl) {
+      return Future<Map<String, Object?>?>.value(cached.data);
+    }
+    final Future<Map<String, Object?>?>? inflight = _inflightBoard;
     if (inflight != null && _inflightBoardEpoch == epoch) {
       return inflight;
     }
-    final Future<Map<String, dynamic>?> future = _firestoreClient
-        .getFromServer<Map<String, dynamic>>(
+    final Future<Map<String, Object?>?> future = _firestoreClient
+        .getFromServer<Map<String, Object?>>(
           FirebaseCollections.leaderboards,
           'current',
           (data, _) => data,
@@ -65,7 +93,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
           timeout: _readTimeout,
         )
         .timeout(_readTimeout)
-        .then((Map<String, dynamic>? data) {
+        .then((Map<String, Object?>? data) {
           if (_boardCacheEpoch == epoch) {
             _cachedBoard = (data: data, cachedAt: _now(), epoch: epoch);
           }
@@ -83,7 +111,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
     final String ownerAtStart = app_state.prismUser.id;
     try {
       final String myId = ownerAtStart;
-      final Map<String, dynamic>? boardDoc = await _fetchCurrentBoardDoc(sourceTag: 'leaderboard.global');
+      final Map<String, Object?>? boardDoc = await _fetchCurrentBoardDoc(sourceTag: 'leaderboard.global');
       final Object? raw = boardDoc?['entries'];
       final List<LeaderboardEntry> entries = raw is List
           ? raw.map((Object? e) => _fromBoardEntry(toJsonMap(e), myId)).toList(growable: false)
@@ -110,7 +138,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
       if (_isTransient(e) && raw is List) {
         final String myId = app_state.prismUser.id;
         return Result.success(
-          raw.whereType<Map>().take(_maxEntries).map((Map item) => _fromStored(item, myId)).toList(),
+          raw.whereType<Map>().take(_maxEntries).map((item) => _fromStored(item, myId)).toList(growable: false),
         );
       }
       if (_isPermissionDenied(e)) {
@@ -146,7 +174,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
           )
           .timeout(_readTimeout)
           .then(_normalizeUids);
-      final Map<String, dynamic>? boardDoc = followedUids.isEmpty
+      final Map<String, Object?>? boardDoc = followedUids.isEmpty
           ? null
           : await _fetchCurrentBoardDoc(sourceTag: 'leaderboard.friends');
       final List<LeaderboardEntry> publishedEntries = boardDoc == null || boardDoc['weekKey'] != currentWeekKey
@@ -225,7 +253,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
         final Object? rows = raw['entries'];
         if (rows is List) {
           return Result.success(
-            rows.whereType<Map>().take(_maxEntries).map((Map item) => _fromStored(item, activeUid)).toList(),
+            rows.whereType<Map>().take(_maxEntries).map((item) => _fromStored(item, activeUid)).toList(growable: false),
           );
         }
       }
@@ -247,7 +275,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
     return byXp != 0 ? byXp : a.uid.compareTo(b.uid);
   }
 
-  static LeaderboardEntry _fromBoardEntry(Map<String, dynamic> raw, String myId) {
+  static LeaderboardEntry _fromBoardEntry(Map<String, Object?> raw, String myId) {
     final String uid = raw['uid']?.toString() ?? '';
     return LeaderboardEntry(
       uid: uid,

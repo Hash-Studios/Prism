@@ -3,6 +3,7 @@ import 'package:Prism/core/usecase/usecase.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/in_app_notifications/domain/entities/in_app_notification_entity.dart';
+import 'package:Prism/features/in_app_notifications/domain/repositories/notifications_repository.dart';
 import 'package:Prism/features/in_app_notifications/domain/usecases/notifications_usecases.dart';
 import 'package:bloc/bloc.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -67,12 +68,27 @@ class InAppNotificationsBloc extends Bloc<InAppNotificationsEvent, InAppNotifica
     return result;
   }
 
-  Future<void> _onStarted(_Started event, Emitter<InAppNotificationsState> emit) {
-    return _fetch(syncRemote: event.syncRemote, emit: emit);
+  Future<void> _onStarted(_Started event, Emitter<InAppNotificationsState> emit) async {
+    if (!event.syncRemote) {
+      return _fetch(syncRemote: false, force: false, emit: emit);
+    }
+    // Paint the local inbox immediately before remote sync so offline/slow opens show cached items at 0ms.
+    final Result<List<InAppNotificationEntity>> local = await _serializeMutation(
+      () => _fetchNotificationsUseCase(const FetchNotificationsParams(syncRemote: false)),
+    );
+    if (local.failure is NotificationsBlockListUnavailable || (local.data?.isNotEmpty ?? false)) {
+      _apply(local, emit);
+    } else {
+      emit(state.copyWith(status: LoadStatus.loading, actionStatus: ActionStatus.inProgress, failure: null));
+    }
+    final Result<List<InAppNotificationEntity>> remote = await _serializeMutation(
+      () => _fetchNotificationsUseCase(const FetchNotificationsParams(syncRemote: true)),
+    );
+    _apply(remote, emit, failLoad: true);
   }
 
   Future<void> _onRefreshRequested(_RefreshRequested event, Emitter<InAppNotificationsState> emit) {
-    return _fetch(syncRemote: true, emit: emit);
+    return _fetch(syncRemote: true, force: true, emit: emit);
   }
 
   Future<void> _onLocalReloadRequested(_LocalReloadRequested event, Emitter<InAppNotificationsState> emit) async {
@@ -82,10 +98,14 @@ class InAppNotificationsBloc extends Bloc<InAppNotificationsEvent, InAppNotifica
     _apply(result, emit);
   }
 
-  Future<void> _fetch({required bool syncRemote, required Emitter<InAppNotificationsState> emit}) async {
+  Future<void> _fetch({
+    required bool syncRemote,
+    required bool force,
+    required Emitter<InAppNotificationsState> emit,
+  }) async {
     emit(state.copyWith(status: LoadStatus.loading, actionStatus: ActionStatus.inProgress, failure: null));
     final Result<List<InAppNotificationEntity>> result = await _serializeMutation(
-      () => _fetchNotificationsUseCase(FetchNotificationsParams(syncRemote: syncRemote)),
+      () => _fetchNotificationsUseCase(FetchNotificationsParams(syncRemote: syncRemote, force: force)),
     );
     _apply(result, emit, failLoad: true);
   }
@@ -235,13 +255,19 @@ class InAppNotificationsBloc extends Bloc<InAppNotificationsEvent, InAppNotifica
           ),
         );
       },
-      onFailure: (failure) => emit(
-        state.copyWith(
-          status: failLoad ? LoadStatus.failure : state.status,
-          actionStatus: ActionStatus.failure,
-          failure: failure,
-        ),
-      ),
+      onFailure: (failure) {
+        final bool hideItems = failure is NotificationsBlockListUnavailable;
+        if (hideItems) _loadGeneration++;
+        emit(
+          state.copyWith(
+            status: failLoad || hideItems ? LoadStatus.failure : state.status,
+            actionStatus: ActionStatus.failure,
+            items: hideItems ? const <InAppNotificationEntity>[] : state.items,
+            unreadCount: hideItems ? 0 : state.unreadCount,
+            failure: failure,
+          ),
+        );
+      },
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
@@ -6,22 +7,40 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
+import 'package:Prism/core/firestore/firestore_error.dart';
+import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/drops/biz/bloc/drops_bloc.j.dart';
+import 'package:Prism/features/drops/data/repositories/drops_repository_impl.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/drops/domain/repositories/drops_repository.dart';
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../support/coins_test_backend.dart';
 import '../../../support/fake_app_analytics.dart';
+import '../../../support/fake_firestore_client.dart';
+import '../../../support/fake_user_block_repository.dart';
 import '../../../support/in_memory_local_store.dart';
+import '../../../support/wait_until.dart';
 import '../drop_fixtures.dart';
 
 class _MockRepository extends Mock implements DropsRepository {}
+
+class _MockDiskDropsRepository extends Mock implements DropsRepositoryImpl {}
+
+class _OfflineDropsClient extends FakeFirestoreClient {
+  @override
+  Stream<({List<T> items, bool isFromCache})> watchQueryWithMetadata<T>(
+    FirestoreQuerySpec spec,
+    T Function(Map<String, Object?>, String) map,
+  ) => Stream.error(FirestoreError(code: 'unavailable', message: 'offline'));
+}
 
 class _FailingUnlockStore extends InMemoryLocalStore {
   @override
@@ -183,6 +202,78 @@ void main() {
     expect(state.drop, old);
     expect(state.isLive, isFalse);
     verifyNever(() => repository.fetchLive(any()));
+  });
+
+  test('an owned past Drop paints before the live read and stays visible when offline', () async {
+    final old = dropEntity(weekKey: '2026-W41', endsIn: const Duration(days: -2));
+    final directory = Directory.systemTemp.createTempSync('prism-offline-vault-test');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final store = DurableJsonStore('drops', directory: directory);
+    await store.write('recent', <String, Object?>{
+      'drops': [
+        <String, Object?>{
+          'weekKey': old.weekKey,
+          'startsAt': old.startsAt.millisecondsSinceEpoch,
+          'endsAt': old.endsAt.millisecondsSinceEpoch,
+          'walls': [
+            <String, Object?>{'id': 'A'},
+          ],
+        },
+      ],
+    });
+    await bloc.close();
+    CoinsService.instance.dropsUnlockedNotifier.value = const <String, DropUnlock>{
+      'A': DropUnlock(wallId: 'A', weekKey: '2026-W41', url: 'https://full.test/A.jpg'),
+    };
+    final client = _OfflineDropsClient();
+    bloc = DropsBloc(DropsRepositoryImpl(client, store: store));
+
+    final firstPaint = bloc.stream.first;
+    bloc.add(const DropsEvent.started());
+    final painted = await firstPaint;
+    expect(painted.status, LoadStatus.success);
+    expect(painted.vault.single.weekKey, old.weekKey);
+    await pumpEventQueue();
+    expect(bloc.state.status, LoadStatus.success);
+
+    bloc.add(const DropsEvent.refreshed());
+    await pumpEventQueue();
+    expect(bloc.state.status, LoadStatus.success);
+    expect(bloc.state.vault.single.weekKey, old.weekKey);
+  });
+
+  test('vault rows update when the server revalidates an already visible title', () async {
+    final old = dropEntity(weekKey: '2026-W41', endsIn: const Duration(days: -2));
+    final renamed = DropEntity(
+      weekKey: old.weekKey,
+      title: 'Renamed',
+      startsAt: old.startsAt,
+      endsAt: old.endsAt,
+      priceWall: old.priceWall,
+      pricePack: old.pricePack,
+      count: old.count,
+      walls: old.walls,
+    );
+    final diskRepo = _MockDiskDropsRepository();
+    final liveRead = Completer<Result<DropEntity?>>();
+    when(() => diskRepo.readCachedLive(any())).thenAnswer((_) async => null);
+    when(() => diskRepo.readCachedPast(any())).thenAnswer((_) async => [old]);
+    when(() => diskRepo.fetchLive(any())).thenAnswer((_) => liveRead.future);
+    when(() => diskRepo.cachedWeeksNeedingRefresh()).thenAnswer((_) async => {old.weekKey});
+    when(() => diskRepo.fetchByWeekKey(old.weekKey)).thenAnswer((_) async => Result.success(renamed));
+    await bloc.close();
+    CoinsService.instance.dropsUnlockedNotifier.value = const <String, DropUnlock>{
+      'A': DropUnlock(wallId: 'A', weekKey: '2026-W41', url: 'https://full.test/A.jpg'),
+    };
+    bloc = DropsBloc(diskRepo);
+
+    final painted = bloc.stream.firstWhere((state) => state.vault.isNotEmpty);
+    bloc.add(const DropsEvent.started());
+    expect((await painted).vault.single.title, old.title);
+    liveRead.complete(Result.success(null));
+    await pumpEventQueue();
+
+    expect(bloc.state.vault.single.title, 'Renamed');
   });
 
   test('a failed load of the live Drop is a failure', () async {
@@ -426,5 +517,60 @@ void main() {
     bloc.add(const DropsEvent.refreshed());
     await pumpEventQueue();
     expect(analytics.events.whereType<DropViewedEvent>(), hasLength(1));
+  });
+
+  group('a saved live Drop', () {
+    late FakeUserBlockRepository blocks;
+    late Directory directory;
+    setUp(() async {
+      directory = Directory.systemTemp.createTempSync('prism-drops-saved-live');
+      final live = dropEntity();
+      final store = DurableJsonStore('drops', directory: directory);
+      await store.write('recent', <String, Object?>{
+        'drops': [
+          <String, Object?>{
+            'weekKey': live.weekKey,
+            'startsAt': live.startsAt.millisecondsSinceEpoch,
+            'endsAt': live.endsAt.millisecondsSinceEpoch,
+            'priceWall': 30,
+            'pricePack': 100,
+            'walls': [
+              <String, Object?>{'id': 'A', 'creatorUid': 'ana'},
+              <String, Object?>{'id': 'B', 'creatorUid': 'ben'},
+            ],
+          },
+        ],
+      });
+      blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{'ana'});
+      getIt.registerSingleton<UserBlockRepository>(blocks);
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'viewer'
+        ..loggedIn = true;
+      await bloc.close();
+      bloc = DropsBloc(DropsRepositoryImpl(_OfflineDropsClient(), store: store));
+    });
+    tearDown(() => directory.deleteSync(recursive: true));
+
+    // The server sells every locked wall in a pack, so a hidden wall would make the quote too low.
+    test('a pack is quoted for every locked wall, also when one of the creators is blocked', () async {
+      final DropEntity drop = (await loaded()).drop!;
+      expect(drop.walls, hasLength(2));
+      expect(bloc.state.lockedWalls, hasLength(2));
+      expect(drop.packPrice(remaining: bloc.state.lockedWalls.length, isPro: false), 60);
+    });
+
+    test('a wall that syncs as owned during the disk read is not shown as locked', () async {
+      final states = <DropsState>[];
+      final subscription = bloc.stream.listen(states.add);
+      addTearDown(subscription.cancel);
+      bloc.add(const DropsEvent.started());
+      await Future<void>.value();
+      CoinsService.instance.dropsUnlockedNotifier.value = <String, DropUnlock>{
+        'A': DropUnlock(wallId: 'A', weekKey: dropEntity().weekKey, url: 'https://full.test/A.jpg'),
+      };
+      await waitUntil(() => bloc.state.drop != null);
+      expect(bloc.state.lockedWalls.map((wall) => wall.id), <String>['B']);
+      expect(states.last.unlocked.keys, <String>['A']);
+    });
   });
 }

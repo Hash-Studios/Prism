@@ -295,5 +295,60 @@ void main() {
 
       expect(result.isFailure, isTrue);
     });
+
+    test('caches wallpaper_stats counts for 60s and coalesces concurrent reads', () async {
+      DateTime now = DateTime.utc(2026, 12, 1, 12);
+      int getByIdCalls = 0;
+      final _CountingStatsFirestore counting = _CountingStatsFirestore(
+        onGetById: () => getByIdCalls++,
+        docs: <String, Map<String, Map<String, dynamic>>>{
+          'wallpaper_stats': <String, Map<String, dynamic>>{
+            'ABC12': <String, dynamic>{'sets': 17, 'tippers': 3},
+          },
+        },
+      );
+      final FirebaseViewStatsRepository cachedRepo = FirebaseViewStatsRepository(counting, now: () => now);
+
+      final results = await Future.wait([
+        cachedRepo.fetchWallpaperCounts('abc12'),
+        cachedRepo.fetchWallpaperCounts('ABC12'),
+      ]);
+      expect(results.map((r) => r.data), <WallpaperCounts?>[(sets: 17, tippers: 3), (sets: 17, tippers: 3)]);
+      expect(getByIdCalls, 1);
+
+      now = now.add(const Duration(seconds: 30));
+      expect((await cachedRepo.fetchWallpaperCounts('abc12')).data, (sets: 17, tippers: 3));
+      expect(getByIdCalls, 1);
+
+      now = now.add(const Duration(seconds: 31));
+      expect((await cachedRepo.fetchWallpaperCounts('abc12')).data, (sets: 17, tippers: 3));
+      expect(getByIdCalls, 2);
+    });
   });
+}
+
+class _CountingStatsFirestore extends FakeFirestoreClient {
+  _CountingStatsFirestore({required this.onGetById, super.docs});
+
+  final void Function() onGetById;
+
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, dynamic> data, String docId) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+    Duration? cacheWindow,
+  }) {
+    onGetById();
+    return super.getById(
+      collection,
+      id,
+      map,
+      sourceTag: sourceTag,
+      preferCacheFirst: preferCacheFirst,
+      cacheWindow: cacheWindow,
+    );
+  }
 }

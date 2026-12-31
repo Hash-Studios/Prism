@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
@@ -8,8 +10,10 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/draw/biz/bloc/draw_bloc.j.dart';
+import 'package:Prism/features/draw/data/repositories/draw_repository_impl.dart';
 import 'package:Prism/features/draw/domain/entities/draw_entity.dart';
 import 'package:Prism/features/draw/domain/repositories/draw_repository.dart';
+import 'package:Prism/features/leaderboard/domain/week_key.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -17,6 +21,8 @@ import '../../support/coins_test_backend.dart';
 import '../../support/fake_app_analytics.dart';
 
 class _MockRepository extends Mock implements DrawRepository {}
+
+class _MockDiskRepository extends Mock implements DrawRepositoryImpl {}
 
 final DrawEntity _draw = DrawEntity(
   weekKey: '2026-W42',
@@ -98,6 +104,41 @@ void main() {
     final DrawTicketBoughtEvent event = analytics.events.whereType<DrawTicketBoughtEvent>().single;
     expect((event.weekKey, event.tickets), ('2026-W42', 3));
     await bloc.close();
+  });
+
+  test('a delayed first load cannot undo a purchase made after the ticket read', () async {
+    final week = isoWeekKey(DateTime.now().toUtc());
+    final draw = _draw.copyWith(weekKey: week);
+    final winner = _draw.copyWith(status: 'settled', winnerName: 'Ana');
+    final diskRepo = _MockDiskRepository();
+    final ticketRead = Completer<void>();
+    final pendingWinner = Completer<Result<DrawEntity?>>();
+    when(() => diskRepo.readCachedCurrent(week)).thenAnswer((_) async => draw);
+    when(() => diskRepo.readCachedLastSettled()).thenAnswer((_) async => null);
+    when(() => diskRepo.readCachedMyTickets(week, backend.userId)).thenAnswer((_) async => 0);
+    when(() => diskRepo.fetchCurrent(week)).thenAnswer((_) async => Result.success(draw));
+    when(() => diskRepo.fetchLastSettled()).thenAnswer((_) => pendingWinner.future);
+    when(() => diskRepo.fetchMyTickets(week, backend.userId)).thenAnswer((_) async {
+      ticketRead.complete();
+      return Result.success(0);
+    });
+    backend.onCall = (_, _) async => _bought(1)..['weekKey'] = week;
+    final bloc = DrawBloc(diskRepo);
+    addTearDown(bloc.close);
+
+    bloc.add(const DrawEvent.started());
+    await ticketRead.future;
+    expect((bloc.state.status, bloc.state.myTickets), (LoadStatus.success, 0));
+
+    final purchased = bloc.stream.firstWhere((s) => s.purchase?.outcome == DrawTicketOutcome.bought);
+    bloc.add(const DrawEvent.ticketRequested());
+    expect((await purchased).myTickets, 1);
+
+    final refreshed = bloc.stream.firstWhere((s) => s.lastWinner == winner);
+    pendingWinner.complete(Result.success(winner));
+    final state = await refreshed;
+    expect(state.myTickets, 1);
+    expect((state.draw!.tickets, state.draw!.participants), (5, 4));
   });
 
   test('the bought event carries what the server charged, not the cached price', () async {

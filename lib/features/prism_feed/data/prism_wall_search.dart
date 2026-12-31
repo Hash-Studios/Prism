@@ -29,7 +29,7 @@ class PrismWallSearch {
   static const int _maxTerms = 10;
 
   /// A colour or a depth tier is checked after the query, so the query asks for more walls to keep enough matches.
-  static const int _localFilterOverfetch = 4;
+  static const int _localFilterOverfetch = 2;
   static const String _failedPrecondition = 'failed-precondition';
 
   static const FirestoreFilter _depthFilter = FirestoreFilter(

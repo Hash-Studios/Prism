@@ -25,7 +25,7 @@ type Snap = admin.firestore.DocumentSnapshot;
 type Tx = admin.firestore.Transaction;
 export type ChallengeState = "scheduled" | "open" | "voting_closed" | "winner_picked" | "archived";
 export type EntryView = {id: string; wallId: string; wallLogicalId: string; creatorUid: string; creatorName: string;
-  thumbUrl: string; title: string; voteCount: number; approvedAtMs: number; voted: boolean; mine: boolean};
+  thumbUrl: string; title: string; wallRevision: string | null; voteCount: number; approvedAtMs: number; voted: boolean; mine: boolean};
 export type ChallengeView = {id: string; theme: string; state: ChallengeState; opensAtMs: number; closesAtMs: number;
   winner: EntryView | null; reservedDate: string | null; noWinner: boolean};
 
@@ -52,6 +52,16 @@ function id(raw: unknown): string {
     throw new HttpsError("invalid-argument", "Invalid challenge or entry ID.");
   }
   return raw;
+}
+function revisionInput(raw: unknown): string | undefined {
+  if (raw == null) return undefined;
+  if (typeof raw !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(raw)) {
+    throw new HttpsError("invalid-argument", "Invalid revision.");
+  }
+  return raw;
+}
+function viewRevision(view: unknown): string {
+  return createHash("sha256").update(JSON.stringify(view)).digest("hex");
 }
 function millis(value: unknown): number {
   return value instanceof admin.firestore.Timestamp ? value.toMillis() : 0;
@@ -97,7 +107,7 @@ function gateKey(wall: Snap): string {
   const w = wall.data();
   return createHash("sha256").update(JSON.stringify(w ? [w.review, w.rejected, w.moderation, w.challengeId, w.email, w.creatorUid, w.originalProtected,
     w.collections, w.creatorPrice, w.is_streak_exclusive, w.dropReserved, w.dropWeek, w.id, w.originalObjectId,
-    w.wallpaper_url, w.wallpaper_path, w.wallpaper_sha, w.thumb_path, w.thumb_sha] : null)).digest("hex");
+    w.wallpaper_url, w.wallpaper_path, w.wallpaper_sha, w.thumb_path, w.thumb_sha, w.title, w.by, w.wallpaper_thumb] : null)).digest("hex");
 }
 function moderation(wall: Snap): string {
   if (!wall.exists) return "withdrawn";
@@ -110,9 +120,13 @@ export function rankEntries(a: {id: string; data: Data}, b: {id: string; data: D
   return int(b.data.voteCount) - int(a.data.voteCount) ||
     compareTimestamp(a.data.approvedAt, b.data.approvedAt) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
-function entryView(entryId: string, entry: Data, wall: Data, viewer: string, voted: boolean): EntryView {
+function entryView(entryId: string, entry: Data, snapshot: Snap, viewer: string, voted: boolean): EntryView {
+  const wall = snapshot.data() ?? {};
+  const updated = snapshot.updateTime;
   return {id: entryId, wallId: entry.wallId, wallLogicalId: str(wall.id), creatorUid: entry.creatorUid,
     creatorName: str(wall.by), thumbUrl: str(wall.wallpaper_thumb), title: str(wall.title),
+    // Include the whole wall version because clients also cache fields outside this view.
+    wallRevision: updated ? `${updated.seconds}:${updated.nanoseconds}` : null,
     voteCount: int(entry.voteCount), approvedAtMs: millis(entry.approvedAt), voted, mine: entry.creatorUid === viewer};
 }
 
@@ -270,13 +284,30 @@ async function viewChallenge(snap: Snap, viewer: string): Promise<ChallengeView>
       const entry = await tx.get(entryRef(snap.id, c.winnerEntryId));
       const e = entry.data();
       const wall = e ? await visible(tx, e, viewer) : null;
-      return wall && e ? entryView(entry.id, e, wall.data() ?? {}, viewer, false) : null;
+      return wall && e ? entryView(entry.id, e, wall, viewer, false) : null;
     }, {readOnly: true});
   }
   return {id: snap.id, theme: str(c.theme), state: c.state, opensAtMs: millis(c.opensAt), closesAtMs: millis(c.closesAt),
     winner, reservedDate: c.reservedDate ?? null, noWinner: c.noWinner === true};
 }
-export async function getChallenge(challengeId: string, viewer: string, sort: "top" | "new", cursor?: string) {
+export type ChallengeDetailResult = {
+  challenge: ChallengeView;
+  entries: EntryView[];
+  nextCursor: string | null;
+  myEntryCount: number;
+  myAdmittedWallIds: string[];
+  revision: string;
+};
+export type NotModifiedResult = {notModified: true; revision: string};
+export async function getChallenge(
+  challengeId: string, viewer: string, sort: "top" | "new", cursor?: string,
+): Promise<ChallengeDetailResult>;
+export async function getChallenge(
+  challengeId: string, viewer: string, sort: "top" | "new", cursor: string | undefined, ifRevision: string | undefined,
+): Promise<ChallengeDetailResult | NotModifiedResult>;
+export async function getChallenge(
+  challengeId: string, viewer: string, sort: "top" | "new", cursor?: string, ifRevision?: string,
+): Promise<ChallengeDetailResult | NotModifiedResult> {
   const snap = await challenges().doc(id(challengeId)).get();
   if (!snap.exists) throw new HttpsError("not-found", "challenge-missing");
   let query = snap.ref.collection("entries").where("state", "==", "approved");
@@ -295,16 +326,22 @@ export async function getChallenge(challengeId: string, viewer: string, sort: "t
       const e = entry.data();
       const wall = e ? await visible(tx, e, viewer) : null;
       const vote = viewer ? await tx.get(row.ref.collection("challengeVotes").doc(viewer)) : null;
-      return wall && e ? entryView(row.id, e, wall.data() ?? {}, viewer, vote?.exists ?? false) : null;
+      return wall && e ? entryView(row.id, e, wall, viewer, vote?.exists ?? false) : null;
     }, {readOnly: true});
     if (result) entries.push(result);
   }
   const member = viewer ? await snap.ref.collection("members").doc(viewer).get() : null;
   const mine = viewer ? await snap.ref.collection("entries").where("creatorUid", "==", viewer).limit(3).get() : null;
-  return {challenge: await viewChallenge(snap, viewer), entries,
+  const body = {challenge: await viewChallenge(snap, viewer), entries,
     nextCursor: rows.length === PAGE ? rows[rows.length - 1].id : null,
     myEntryCount: int(member?.data()?.count),
     myAdmittedWallIds: mine?.docs.map((r) => str(r.data().wallId)) ?? []};
+  const revision = viewRevision([int(snap.data()?.revision), body]);
+  // Clients cache all pages together. A detail page cannot validate later pages' visibility.
+  if (!cursor && body.nextCursor == null && ifRevision === revision) {
+    return {notModified: true, revision};
+  }
+  return {...body, revision};
 }
 
 export async function fallbackTheme(opens: number): Promise<{theme: string; sourceId: string} | null> {
@@ -679,21 +716,39 @@ export async function removeChallengeVotesForAccount(uid: string): Promise<void>
 export const listWeeklyChallenges = onCall({region: CALLABLE_REGIONS, cors: true, maxInstances: 2}, async (request) => {
   const kind = request.data?.kind;
   if (kind !== "open" && kind !== "past") throw new HttpsError("invalid-argument", "Invalid challenge kind.");
+  const ifRevision = revisionInput(request.data?.ifRevision);
+  const viewer = request.auth?.uid ?? "";
+  const cursorId = request.data?.cursor == null ? undefined : id(request.data.cursor);
   let query = challenges().where("state", "in", kind === "open" ? ["scheduled", "open"] :
     ["voting_closed", "winner_picked", "archived"]).orderBy("opensAt", "desc");
-  if (request.data?.cursor != null) {
-    const cursor = await challenges().doc(id(request.data.cursor)).get();
+  if (cursorId) {
+    const cursor = await challenges().doc(cursorId).get();
     if (!cursor.exists) throw new HttpsError("invalid-argument", "Invalid cursor.");
     query = query.startAfter(cursor);
   }
-  const rows = (await query.limit(20).get()).docs;
-  return {challenges: await Promise.all(rows.map((d) => viewChallenge(d, request.auth?.uid ?? ""))),
-    nextCursor: rows.length === 20 ? rows[rows.length - 1].id : null};
+  const pageSize = 20;
+  const rows = (await query.limit(pageSize).get()).docs;
+  const views = await Promise.all(rows.map((d) => viewChallenge(d, viewer)));
+  const nextCursor = rows.length === pageSize ? rows[rows.length - 1].id : null;
+  const fingerprint = (d: Snap, view: ChallengeView) => [int(d.data()?.revision), view];
+  const snapshot = rows.map((d, index) => fingerprint(d, views[index]));
+  if (!cursorId && nextCursor) {
+    // The first page's validator represents the whole list, including later winners' current visibility.
+    const rest = await all(query.startAfter(rows[rows.length - 1]));
+    for (let offset = 0; offset < rest.length; offset += pageSize) {
+      snapshot.push(...await Promise.all(rest.slice(offset, offset + pageSize)
+        .map(async (d) => fingerprint(d, await viewChallenge(d, viewer)))));
+    }
+  }
+  const revision = viewRevision(snapshot);
+  if (!cursorId && ifRevision === revision) return {notModified: true, revision};
+  return {challenges: views, nextCursor, revision};
 });
 export const getWeeklyChallenge = onCall({region: CALLABLE_REGIONS, cors: true}, async (request) => {
   if (request.data?.sort !== "top" && request.data?.sort !== "new") throw new HttpsError("invalid-argument", "Invalid sort.");
   return getChallenge(id(request.data?.challengeId), request.auth?.uid ?? "", request.data.sort,
-    request.data?.cursor == null ? undefined : id(request.data.cursor));
+    request.data?.cursor == null ? undefined : id(request.data.cursor),
+    revisionInput(request.data?.ifRevision));
 });
 export const setChallengeVote = onCall({region: CALLABLE_REGIONS, cors: true}, async (request) => {
   const uid = accountUid(request.auth);

@@ -1,10 +1,23 @@
 import 'dart:async';
+import 'dart:io';
+
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/features/wall_remix/data/wall_remix_repository.dart';
+import 'package:Prism/features/weekly_challenges/biz/challenge_admission_tracker.dart';
 import 'package:Prism/features/weekly_challenges/biz/weekly_challenges_cubit.dart';
+import 'package:Prism/features/weekly_challenges/data/weekly_challenges_repository_impl.dart';
 import 'package:Prism/features/weekly_challenges/domain/entities/weekly_challenge.dart';
 import 'package:Prism/features/weekly_challenges/domain/repositories/weekly_challenges_repository.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import '../../support/fake_app_analytics.dart';
+import '../../support/fake_firestore_client.dart';
+import '../../support/fake_user_block_repository.dart';
+import '../../support/in_memory_local_store.dart';
+import '../../support/wait_until.dart';
+import 'weekly_challenges_repository_test.dart' show challengeMap, row;
 
 WeeklyChallenge challenge({ChallengeState state = ChallengeState.open}) => WeeklyChallenge(
   id: '2026-10-26',
@@ -66,6 +79,56 @@ void main() {
     await cubit.close();
     AnalyticsRuntime.reset();
   });
+  for (final openChip in [false, true]) {
+    test('a block change after cached paint hides rows even when refresh fails (openChip=$openChip)', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-challenges-painted');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('challenges', directory: dir);
+      final blocks = FakeUserBlockRepository.pending()..completeInitial({});
+      final started = Completer<void>();
+      final remote = Completer<Object?>();
+      final repo = WeeklyChallengesRepositoryImpl.withCaller(
+        WallRemixRepository(FakeFirestoreClient(), blocks),
+        ChallengeAdmissionTracker(InMemoryLocalStore()),
+        (_, _) {
+          if (!started.isCompleted) started.complete();
+          return remote.future;
+        },
+        store: store,
+      );
+      final saved = challengeMap(winner: row('wall'));
+      await store.write('detail:|2026-10-26|top', {
+        'challenge': saved,
+        'entries': [row('wall')],
+      });
+      await store.write('list:|past', {
+        'challenges': [saved],
+      });
+      await store.write('list:|open', {
+        'challenges': [saved],
+      });
+      final cubit = WeeklyChallengesCubit(repo);
+      addTearDown(cubit.close);
+      final load = openChip ? cubit.loadOpen() : cubit.load('2026-10-26');
+      await started.future;
+      expect(openChip ? cubit.state.current?.winner : cubit.state.detail?.challenge.winner, isNotNull);
+
+      blocks.completeInitial({'creator'});
+      await Future<void>.delayed(Duration.zero);
+      expect(cubit.state.current?.winner, isNull);
+      expect(cubit.state.detail?.challenge.winner, isNull);
+      expect(cubit.state.detail?.entries ?? [], isEmpty);
+      expect(cubit.state.past.every((challenge) => challenge.winner == null), isTrue);
+      remote.completeError(FirebaseFunctionsException(code: 'unavailable', message: 'offline'));
+      await load;
+      expect(cubit.state.current?.winner, isNull);
+      expect(cubit.state.detail?.challenge.winner, isNull);
+      expect(cubit.state.detail?.entries ?? [], isEmpty);
+      expect(cubit.state.past.every((challenge) => challenge.winner == null), isTrue);
+      expect(cubit.state.loading, isFalse);
+    });
+  }
+
   for (final fail in [false, true]) {
     test('a previous challenge vote cannot change the replacement (failure=$fail)', () async {
       await cubit.load('2026-10-26');
@@ -390,5 +453,160 @@ void main() {
     await cubit.load('2026-10-26');
     await cubit.toggleVote(entry());
     expect(repo.votes, isEmpty);
+  });
+
+  for (final openChip in [false, true]) {
+    test('the saved challenge paints when the block list loads, with one server call (openChip=$openChip)', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-challenges-start');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('challenges', directory: dir);
+      final saved = challengeMap(winner: row('wall'));
+      await store.write('detail:|2026-10-26|top', {
+        'challenge': saved,
+        'entries': [row('wall')],
+      });
+      await store.write('list:|open', {
+        'challenges': [saved],
+      });
+      final blocks = FakeUserBlockRepository.pending();
+      final calls = <String>[];
+      final remote = Completer<Object?>();
+      final repository = WeeklyChallengesRepositoryImpl.withCaller(
+        WallRemixRepository(FakeFirestoreClient(), blocks),
+        ChallengeAdmissionTracker(InMemoryLocalStore()),
+        (name, _) {
+          calls.add(name);
+          return remote.future;
+        },
+        store: store,
+      );
+      final cubit = WeeklyChallengesCubit(repository);
+      addTearDown(cubit.close);
+      final initial = openChip ? cubit.loadOpen() : cubit.load('2026-10-26');
+      await waitUntil(() => calls.isNotEmpty);
+      expect(calls, isNotEmpty);
+      expect(cubit.state.current ?? cubit.state.detail, isNull);
+
+      blocks.completeInitial({});
+      await waitUntil(() => openChip ? cubit.state.current?.winner != null : cubit.state.detail?.entries.length == 1);
+      if (openChip) {
+        expect(cubit.state.current?.winner, isNotNull);
+        expect(calls, ['listWeeklyChallenges']);
+      } else {
+        expect(cubit.state.detail?.entries, hasLength(1));
+        expect(calls.toSet(), hasLength(calls.length));
+      }
+      final settled = openChip
+          ? repository.list(past: false)
+          : Future.wait([
+              repository.get('2026-10-26', ChallengeSort.top),
+              expectLater(repository.list(past: true), throwsA(isA<ChallengeException>())),
+            ]);
+      remote.completeError(FirebaseFunctionsException(code: 'unavailable', message: 'offline'));
+      await settled;
+      await initial;
+      expect(calls.toSet(), hasLength(calls.length));
+      expect(openChip ? cubit.state.current?.winner : cubit.state.detail?.entries.single, isNotNull);
+    });
+  }
+
+  for (final openChip in [false, true]) {
+    for (final callableFirst in [false, true]) {
+      test('recovers after a block timeout (openChip=$openChip, callableFirst=$callableFirst)', () async {
+        final blocks = FakeUserBlockRepository.pending()..timeOutInitialLoad();
+        final pending = Completer<Object?>();
+        final started = Completer<void>();
+        final target = openChip ? 'listWeeklyChallenges' : 'getWeeklyChallenge';
+        int targetCalls = 0;
+        final response = {
+          'challenges': [challengeMap(winner: row('wall'))],
+          'challenge': challengeMap(winner: row('wall')),
+          'entries': [row('wall'), row('blocked-wall', creator: 'blocked')],
+          'myEntryCount': 0,
+        };
+        final firestore = FakeFirestoreClient(
+          onQuery: (_) => [
+            (id: 'wall', data: {'id': 'logical-wall', 'creatorUid': 'creator', 'review': true}),
+          ],
+        );
+        final cubit = WeeklyChallengesCubit(
+          WeeklyChallengesRepositoryImpl.withCaller(
+            WallRemixRepository(firestore, blocks),
+            ChallengeAdmissionTracker(InMemoryLocalStore()),
+            (name, _) async {
+              if (name != target || ++targetCalls != 1) return response;
+              started.complete();
+              return pending.future;
+            },
+            firestoreClient: firestore,
+          ),
+        );
+        addTearDown(cubit.close);
+        final loaded = openChip ? cubit.loadOpen() : cubit.load('2026-10-26');
+        await started.future;
+
+        if (callableFirst) {
+          pending.complete(response);
+          await loaded;
+          expect(openChip ? cubit.state.current?.winner : cubit.state.detail?.challenge.winner, isNull);
+        }
+        // Subscribe before publishing blocks. The second loading state is emitted before the recovery request.
+        final recovering = cubit.stream.where((state) => state.loading).skip(callableFirst ? 0 : 1).first;
+        blocks.completeInitial({'blocked'});
+        await recovering;
+        if (!callableFirst) pending.complete(response);
+        await loaded;
+        await waitUntil(() => !cubit.state.loading);
+
+        expect(cubit.state.failed, isFalse);
+        expect(targetCalls, 2);
+        if (openChip) {
+          expect(cubit.state.current?.winner?.id, 'wall');
+        } else {
+          expect(cubit.state.detail?.entries.map((entry) => entry.id), ['wall']);
+          expect(cubit.state.detail?.challenge.winner?.id, 'wall');
+        }
+      });
+    }
+  }
+
+  test('entries hidden by a block list that was not there in time come back when it loads', () async {
+    final blocks = FakeUserBlockRepository.pending()..timeOutInitialLoad();
+    final firestore = FakeFirestoreClient(
+      onQuery: (_) => [
+        (
+          id: 'wall',
+          data: <String, dynamic>{
+            'id': 'logical-wall',
+            'review': true,
+            'creatorUid': 'creator',
+            'wallpaper_url': 'https://image.test/wall',
+            'wallpaper_thumb': '',
+            'by': 'Maya',
+          },
+        ),
+      ],
+    );
+    final cubit = WeeklyChallengesCubit(
+      WeeklyChallengesRepositoryImpl.withCaller(
+        WallRemixRepository(firestore, blocks),
+        ChallengeAdmissionTracker(InMemoryLocalStore()),
+        (name, _) async => name == 'listWeeklyChallenges'
+            ? {
+                'challenges': [challengeMap()],
+              }
+            : {
+                'challenge': challengeMap(),
+                'entries': [row('wall')],
+                'myEntryCount': 0,
+              },
+      ),
+    );
+    addTearDown(cubit.close);
+    await cubit.load('2026-10-26');
+    expect(cubit.state.detail!.entries, isEmpty);
+    blocks.completeInitial({});
+    await pumpEventQueue();
+    expect(cubit.state.detail!.entries.single.id, 'wall');
   });
 }

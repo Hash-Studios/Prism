@@ -67,13 +67,13 @@ void main() {
     });
 
     test(
-      'a one word query asks for 12 walls, a longer one for 48 so older walls that match more words get ranked',
+      'a one word query asks for 12 walls, a longer one for 24 so older walls that match more words get ranked',
       () async {
         await search.search('boat');
         await search.search('Boats at Sunset');
         await search.search('boat sunset', colorId: 'blue');
 
-        expect(firestore.querySpecs.map((spec) => spec.limit), <int?>[12, 48, 48]);
+        expect(firestore.querySpecs.map((spec) => spec.limit), <int?>[12, 24, 24]);
       },
     );
 
@@ -222,7 +222,7 @@ void main() {
 
       expect(firestore.querySpecs, hasLength(1));
       expect(firestore.querySpecs.expand((spec) => spec.filters).map((f) => f.field), isNot(contains('colors')));
-      expect(firestore.querySpecs.every((spec) => spec.limit == 48), isTrue);
+      expect(firestore.querySpecs.every((spec) => spec.limit == 24), isTrue);
     });
   });
 
@@ -258,7 +258,7 @@ void main() {
 
       expect(walls.map((wall) => wall.id), <String>['a', 'd']);
       expect(firestore.querySpecs.expand((spec) => spec.filters).map((f) => f.field), isNot(contains('depth.tier')));
-      expect(firestore.querySpecs.every((spec) => spec.limit == 48), isTrue);
+      expect(firestore.querySpecs.every((spec) => spec.limit == 24), isTrue);
     });
 
     test('with a colour too, the depth query runs and the colour is matched locally', () async {
@@ -274,7 +274,7 @@ void main() {
       final spec = firestore.querySpecs.single;
       expect(spec.sourceTag, 'PrismWallSearch.depth');
       expect(spec.filters.map((f) => f.field), isNot(contains('colors')));
-      expect(spec.limit, 48);
+      expect(spec.limit, 24);
     });
 
     test('a wall without a depth tier never passes, even if the query returned it', () async {
@@ -326,7 +326,7 @@ void main() {
 
       expect(walls.map((wall) => wall.id), <String>['a', 'd']);
       expect(firestore.querySpecs.expand((spec) => spec.filters).map((f) => f.field), isNot(contains('spatial.tier')));
-      expect(firestore.querySpecs.every((spec) => spec.limit == 48), isTrue);
+      expect(firestore.querySpecs.every((spec) => spec.limit == 24), isTrue);
     });
   });
 
@@ -403,7 +403,7 @@ void main() {
         expect(spec.filters.map((filter) => filter.field), isNot(contains('variantIndex')));
         expect(spec.filters.first.value, true);
         expect(spec.filters.first.field, 'review');
-        expect(spec.limit, 48);
+        expect(spec.limit, 24);
       }
     });
 
@@ -463,7 +463,7 @@ void main() {
 
       expect(walls.map((wall) => wall.id), <String>['both']);
       expect(firestore.querySpecs.single.sourceTag, 'PrismWallSearch.kind.live');
-      expect(firestore.querySpecs.single.limit, 48);
+      expect(firestore.querySpecs.single.limit, 24);
     });
 
     test('a live browse with a colour checks the colour on the matches', () async {
@@ -526,7 +526,7 @@ void main() {
       final spec = firestore.querySpecs.single;
       expect(spec.sourceTag, 'PrismWallSearch.terms');
       expect(spec.filters.map((f) => f.field), <String>['review', 'searchTerms']);
-      expect(spec.limit, 48);
+      expect(spec.limit, 24);
     });
 
     test('a kind browse retries after a failed query rather than retaining its empty failure', () async {
@@ -559,7 +559,7 @@ void main() {
 
     test('device checks can exhaust the fetched window before an older matching wall', () async {
       final List<FakeDocRow> rows = <FakeDocRow>[
-        for (var i = 0; i < 48; i++) (id: 'still-$i', data: kindDoc('still-$i')),
+        for (var i = 0; i < 24; i++) (id: 'still-$i', data: kindDoc('still-$i')),
         (id: 'older-live', data: kindDoc('older-live', live: true)),
       ];
       firestore.onQuery = (spec) => rows.take(spec.limit!).toList();
@@ -567,7 +567,7 @@ void main() {
       final walls = await search.search('sky', kinds: <PrismWallKind>{PrismWallKind.live});
 
       expect(walls, isEmpty);
-      expect(firestore.querySpecs.single.limit, 48);
+      expect(firestore.querySpecs.single.limit, 24);
       expect(firestore.querySpecs.single.startAfterDocId, isNull);
       expect(firestore.querySpecs, hasLength(1));
     });

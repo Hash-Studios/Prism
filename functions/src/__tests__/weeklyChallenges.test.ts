@@ -662,10 +662,10 @@ test("past challenges use bounded pages and reject malformed cursors", async (t)
   const store = setup(t);
   for (let i = 0; i < 21; i++) store.set(`weeklyChallenges/p${i}`, challenge({state: "archived", opensAt: at(i)}));
   const first = await listWeeklyChallenges.run({data: {kind: "past"}} as never);
-  assert.equal(first.challenges.length, 20);
+  assert.equal(first.challenges?.length, 20);
   assert.equal(first.nextCursor, "p1");
   const second = await listWeeklyChallenges.run({data: {kind: "past", cursor: first.nextCursor}} as never);
-  assert.deepEqual(second.challenges.map((c) => c.id), ["p0"]);
+  assert.deepEqual(second.challenges?.map((c) => c.id), ["p0"]);
   await assert.rejects(listWeeklyChallenges.run({data: {kind: "past", cursor: "../x"}} as never), /Invalid/);
 });
 
@@ -1024,4 +1024,118 @@ test("a missed reservation keeps the notice of a winner picked before winnerNoti
   assert.equal(store.get(`weeklyChallenges/${CH}`)?.awardOutcome, "missed");
   assert.equal(sends, 1);
   assert.equal(store.get(`weeklyChallenges/${CH}`)?.winnerNoticePending, false);
+});
+
+test("getWeeklyChallenge and listWeeklyChallenges return revision and honor ifRevision with notModified", async (t) => {
+  setup(t, {"walls/w1": wall()});
+  await approved();
+
+  const detail = await getChallenge(CH, "voter", "top") as {entries?: unknown[]; revision?: string; notModified?: boolean};
+  assert.equal(detail.entries?.length, 1);
+  assert.equal(typeof detail.revision, "string");
+
+  const detailNotMod = await getChallenge(CH, "voter", "top", undefined, detail.revision) as {
+    entries?: unknown[]; revision?: string; notModified?: boolean;
+  };
+  assert.equal(detailNotMod.notModified, true);
+  assert.equal(detailNotMod.revision, detail.revision);
+  assert.equal("entries" in detailNotMod, false);
+
+  const list = await listWeeklyChallenges.run({data: {kind: "open"}} as never) as {
+    challenges?: unknown[]; revision?: string; notModified?: boolean;
+  };
+  assert.equal(list.challenges?.length, 1);
+  assert.equal(typeof list.revision, "string");
+
+  const listNotMod = await listWeeklyChallenges.run({
+    data: {kind: "open", ifRevision: list.revision},
+  } as never) as {challenges?: unknown[]; revision?: string; notModified?: boolean};
+  assert.equal(listNotMod.notModified, true);
+  assert.equal(listNotMod.revision, list.revision);
+  assert.equal("challenges" in listNotMod, false);
+});
+
+test("history validator covers a state change on page two", async (t) => {
+  setup(t, Object.fromEntries(Array.from({length: 21}, (_, n) =>
+    [`weeklyChallenges/past-${n}`, challenge({state: "archived", opensAt: at(n)})])));
+  const first = await listWeeklyChallenges.run({data: {kind: "past"}} as never);
+  const old = await listWeeklyChallenges.run({data: {kind: "past", cursor: first.nextCursor}} as never);
+  assert.equal(old.challenges?.[0].state, "archived");
+
+  await db.doc("weeklyChallenges/past-0").update({state: "winner_picked", revision: 1});
+  const fresh = await listWeeklyChallenges.run({data: {kind: "past", ifRevision: first.revision}} as never);
+  assert.notEqual(fresh.revision, first.revision);
+  const second = await listWeeklyChallenges.run({data: {kind: "past", cursor: fresh.nextCursor}} as never);
+  assert.equal(second.challenges?.[0].state, "winner_picked");
+});
+
+test("reconciling an approved title edit bumps the challenge revision and returns the new entry title", async (t) => {
+  const store = setup(t, {"walls/w1": wall({title: "Old title"})});
+  await approved();
+  const old = await getChallenge(CH, "voter", "top");
+  assert.equal(old.entries[0].title, "Old title");
+  const previous = intRevision();
+  function intRevision() {
+    return Number(store.get(`weeklyChallenges/${CH}`)?.revision);
+  }
+  await db.doc("walls/w1").update({title: "New title"});
+  await reconcileChallengeWall("w1", CH);
+
+  assert.equal(intRevision(), previous + 1);
+  const fresh = await getChallenge(CH, "voter", "top", undefined, old.revision);
+  assert.ok("entries" in fresh);
+  assert.equal(fresh.entries[0].title, "New title");
+});
+
+test("a description-only edit invalidates detail and history validators", async (t) => {
+  setup(t, {"walls/w1": wall({desc: "Old description"})});
+  const winnerEntryId = await approved();
+  await db.doc(`weeklyChallenges/${CH}`).update({state: "archived", winnerEntryId});
+  const detail = await getChallenge(CH, "voter", "top");
+  const history = await listWeeklyChallenges.run({data: {kind: "past"}} as never);
+
+  await db.doc("walls/w1").update({desc: "New description"});
+  const freshDetail = await getChallenge(CH, "voter", "top", undefined, detail.revision);
+  const freshHistory = await listWeeklyChallenges.run({data: {kind: "past", ifRevision: history.revision}} as never);
+
+  assert.ok("entries" in freshDetail);
+  assert.notEqual(freshDetail.revision, detail.revision);
+  assert.ok(freshHistory.challenges?.[0].winner);
+  assert.notEqual(freshHistory.revision, history.revision);
+});
+
+test("a creator block invalidates both detail and history validators for that viewer", async (t) => {
+  setup(t, {"walls/w1": wall()});
+  const winnerEntryId = await approved();
+  await db.doc(`weeklyChallenges/${CH}`).update({state: "archived", winnerEntryId});
+  const list = (ifRevision?: string) => listWeeklyChallenges.run({
+    auth: {uid: "voter"}, data: {kind: "past", ifRevision},
+  } as never);
+  const read = () => getChallenge(CH, "voter", "top");
+  const old = await read();
+  const history = await list();
+  assert.equal(old.entries.length, 1);
+  assert.ok(old.challenge.winner);
+  assert.ok(history.challenges?.[0].winner);
+
+  await db.doc("usersv2/maker/blockedUsers/voter").set({});
+  const detail = await getChallenge(CH, "voter", "top", undefined, old.revision);
+  const freshHistory = await list(history.revision);
+  assert.ok("entries" in detail);
+  assert.deepEqual(detail.entries, []);
+  assert.equal(detail.challenge.winner, null);
+  assert.equal(freshHistory.challenges?.[0].winner, null);
+
+  await db.doc("usersv2/maker/blockedUsers/voter").delete();
+  assert.notEqual((await list(freshHistory.revision)).revision, freshHistory.revision);
+  assert.notEqual((await read()).revision, detail.revision);
+});
+
+test("conditional callables reject malformed revision inputs", async (t) => {
+  setup(t);
+  for (const ifRevision of [false, {}, "", "x".repeat(129)]) {
+    await assert.rejects(getWeeklyChallenge.run({data: {challengeId: CH, sort: "top", ifRevision}} as never),
+      /Invalid revision/);
+    await assert.rejects(listWeeklyChallenges.run({data: {kind: "open", ifRevision}} as never), /Invalid revision/);
+  }
 });

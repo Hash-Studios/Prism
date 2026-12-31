@@ -1,9 +1,12 @@
 import 'dart:io';
 
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/drops/data/repositories/drops_repository_impl.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
@@ -84,7 +87,11 @@ void main() {
     repository = DropsRepositoryImpl(client, store: DurableJsonStore('drops', directory: directory));
   });
 
-  tearDown(() => directory.deleteSync(recursive: true));
+  tearDown(() async {
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await getIt.reset();
+    directory.deleteSync(recursive: true);
+  });
 
   test('rename updates the offline Drop snapshot used after a transient read failure', () async {
     final CoinsTestBackend backend = CoinsTestBackend();
@@ -246,5 +253,72 @@ void main() {
       readTimeout: const Duration(milliseconds: 1),
     );
     expect((await timedOut.fetchLive(now)).data!.weekKey, '2026-W42');
+  });
+
+  test('an ended Drop uses its saved title until the revalidation window expires', () async {
+    const week = '2026-W42';
+    DateTime clock = now;
+    final store = DurableJsonStore('drops', directory: directory);
+    final repo = DropsRepositoryImpl(client, store: store, now: () => clock);
+    final doc = _doc(startsAt: ms - 5000, endsAt: ms - 1000);
+    client.docs[FirebaseCollections.drops] = {week: doc};
+    expect((await repo.fetchByWeekKey(week)).data!.title, 'Autumn');
+    doc['title'] = 'Renamed on another device';
+
+    clock = now.add(const Duration(hours: 1));
+    expect((await repo.fetchByWeekKey(week)).data!.title, 'Autumn');
+    expect(client.querySpecs, hasLength(1));
+
+    clock = now.add(const Duration(days: 2));
+    final restarted = DropsRepositoryImpl(client, store: store, now: () => clock);
+    expect((await restarted.readCachedByWeekKey(week))!.title, 'Autumn');
+    expect((await restarted.fetchByWeekKey(week)).data!.title, 'Renamed on another device');
+    expect(client.querySpecs, hasLength(2));
+  });
+
+  test('a live snapshot gets revalidated after closing and remains usable offline', () async {
+    const week = '2026-W42';
+    DateTime clock = now;
+    final store = DurableJsonStore('drops', directory: directory);
+    final doc = _doc(startsAt: ms - 1000, endsAt: ms + 1000)..['collectors'] = 2;
+    client.onQuery = (_) => [(id: week, data: doc)];
+    client.docs[FirebaseCollections.drops] = {week: doc};
+    final repo = DropsRepositoryImpl(client, store: store, now: () => clock);
+    expect((await repo.fetchLive(clock)).data!.collectors, 2);
+
+    clock = now.add(const Duration(seconds: 2));
+    final restarted = DropsRepositoryImpl(client, store: store, now: () => clock);
+    doc['collectors'] = 8;
+    client.queryError = FirestoreError(code: 'unavailable', message: 'offline');
+    expect((await restarted.fetchByWeekKey(week)).data!.collectors, 2);
+    expect(client.querySpecs, hasLength(2));
+
+    client.queryError = null;
+    expect((await restarted.fetchByWeekKey(week)).data!.collectors, 8);
+    expect((await restarted.fetchByWeekKey(week)).data!.collectors, 8);
+    expect(client.querySpecs, hasLength(3));
+  });
+
+  test('caches up to 60 past weeks on disk and skips repeat reads for fresh ended Drops', () async {
+    final DurableJsonStore store = DurableJsonStore('drops', directory: directory);
+    final DropsRepositoryImpl repo = DropsRepositoryImpl(client, store: store, now: () => now);
+    client.docs[FirebaseCollections.drops] = <String, Map<String, dynamic>>{
+      for (int i = 1; i <= 55; i++)
+        '2025-W${i.toString().padLeft(2, '0')}': _doc(startsAt: ms - 9000 - i * 1000, endsAt: ms - 1000 - i * 1000),
+    };
+    for (int i = 1; i <= 55; i++) {
+      final String week = '2025-W${i.toString().padLeft(2, '0')}';
+      expect((await repo.fetchByWeekKey(week)).data!.weekKey, week);
+    }
+    expect(client.querySpecs, hasLength(55));
+
+    // Restarting with an offline/empty client serves all 55 ended Drops directly from disk with 0 server reads.
+    final FakeFirestoreClient freshClient = _MetadataFirestoreClient();
+    final DropsRepositoryImpl restarted = DropsRepositoryImpl(freshClient, store: store, now: () => now);
+    for (int i = 1; i <= 55; i++) {
+      final String week = '2025-W${i.toString().padLeft(2, '0')}';
+      expect((await restarted.fetchByWeekKey(week)).data!.weekKey, week);
+    }
+    expect(freshClient.querySpecs, isEmpty);
   });
 }

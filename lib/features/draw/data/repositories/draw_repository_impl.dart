@@ -36,6 +36,40 @@ class DrawRepositoryImpl implements DrawRepository {
   static final Map<String, int> _ticketGenerations = <String, int>{};
   static final Map<String, Future<void>> _ticketPersistenceTails = <String, Future<void>>{};
 
+  Future<DrawEntity?> readCachedCurrent(String weekKey) async {
+    try {
+      final Object? saved = (await _store.read(_currentKey))?['draw'];
+      if (saved is Map && saved['weekKey'] == weekKey) {
+        return _fromStoredDraw(Map<String, Object?>.from(saved));
+      }
+    } on Object {}
+    return null;
+  }
+
+  Future<DrawEntity?> readCachedLastSettled() async {
+    try {
+      final Object? saved = (await _store.read(_settledKey))?['draw'];
+      if (saved is Map) {
+        return _fromStoredDraw(Map<String, Object?>.from(saved));
+      }
+    } on Object {}
+    return null;
+  }
+
+  Future<int?> readCachedMyTickets(String weekKey, String uid) async {
+    final String owner = app_state.prismUser.loggedIn ? app_state.prismUser.id : '';
+    if (owner.isEmpty || uid != owner) return null;
+    final int generation = _ticketGenerations[owner] ?? 0;
+    try {
+      final Object? saved = await _store.read('tickets:$owner');
+      if (!_isTicketRequestCurrent(owner, generation)) return null;
+      if (saved is Map && saved['weekKey'] == weekKey) {
+        return parseIntOr(saved['count']);
+      }
+    } on Object {}
+    return null;
+  }
+
   @override
   Future<Result<DrawEntity>> fetchCurrent(String weekKey) async {
     try {
@@ -256,8 +290,8 @@ class DrawRepositoryImpl implements DrawRepository {
 
   static bool _isPermissionDenied(Object error) => error is FirestoreError && error.code == 'permission-denied';
 
-  static DrawEntity _fromDoc(Map<String, dynamic> data, String docId) {
-    final Map<String, dynamic> prize = toJsonMap(data['prize']);
+  static DrawEntity _fromDoc(Map<String, Object?> data, String docId) {
+    final Map<String, Object?> prize = toJsonMap(data['prize']);
     final String winner = data['winnerName']?.toString().trim() ?? '';
     final String itemId = prize['itemId']?.toString().trim() ?? '';
     return DrawEntity(

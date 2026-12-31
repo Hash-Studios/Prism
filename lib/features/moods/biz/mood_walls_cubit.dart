@@ -4,6 +4,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/moods/biz/moods_cubit.dart';
+import 'package:Prism/features/moods/data/mood_repository_impl.dart';
 import 'package:Prism/features/moods/domain/entities/wall_mood.dart';
 import 'package:Prism/features/moods/domain/repositories/mood_repository.dart';
 import 'package:Prism/logger/logger.dart';
@@ -79,7 +80,30 @@ class MoodWallsCubit extends Cubit<MoodWallsState> {
     _request = (mood: mood, limit: limit, wallIds: wallIds, surface: surface, sourceContext: sourceContext);
     final String resolvedSourceContext = sourceContext ?? 'mood_walls_${mood.id}';
     final int loadVersion = ++_loadVersion;
-    emit(const MoodWallsLoading());
+    bool paintedCached = false;
+    if (state is! MoodWallsLoaded && _repository is MoodRepositoryImpl) {
+      final int? iosMajor = await _iosMajor();
+      if (isClosed || loadVersion != _loadVersion) return;
+      if (mood.shownOn(iosMajor: iosMajor)) {
+        List<String>? cachedIds = wallIds;
+        if (cachedIds == null) {
+          final List<MoodList>? cachedMoods = await _repository.readCachedMoods();
+          if (isClosed || loadVersion != _loadVersion) return;
+          cachedIds = cachedMoods?.firstWhereOrNull((list) => list.mood == mood)?.wallIds;
+        }
+        if (cachedIds != null && cachedIds.isNotEmpty) {
+          final List<PrismWallpaper>? cachedWalls = await _repository.readCachedMoodWalls(
+            limit == null ? cachedIds : cachedIds.take(limit).toList(growable: false),
+          );
+          if (isClosed || loadVersion != _loadVersion) return;
+          if (cachedWalls != null && cachedWalls.isNotEmpty) {
+            paintedCached = true;
+            emit(MoodWallsLoaded(cachedWalls));
+          }
+        }
+      }
+    }
+    if (!paintedCached) emit(const MoodWallsLoading());
     final Stopwatch stopwatch = Stopwatch()..start();
     try {
       final int? iosMajor = await _iosMajor();
@@ -127,7 +151,7 @@ class MoodWallsCubit extends Cubit<MoodWallsState> {
     } catch (error, stackTrace) {
       if (loadVersion != _loadVersion) return;
       logger.w('[MoodWallsCubit] load failed for ${mood.id}', error: error, stackTrace: stackTrace);
-      if (!isClosed) emit(const MoodWallsFailed());
+      if (!isClosed && !paintedCached) emit(const MoodWallsFailed());
       unawaited(
         analytics.track(
           SurfaceContentLoadedEvent(

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:Prism/core/account/local_account_data_cleaner.dart';
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
 import 'package:Prism/core/persistence/data_sources/feed_cache_local_data_source.dart';
@@ -14,6 +16,8 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/favourite_walls/data/guest_favourites_store.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
+import 'package:Prism/features/folders/data/repositories/folders_repository_impl.dart';
+import 'package:Prism/features/folders/domain/repositories/folders_repository.dart';
 import 'package:Prism/features/ios_shortcuts/data/native_asset_paths_store.dart';
 import 'package:Prism/features/onboarding_v2/src/data/starter_follows.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
@@ -34,6 +38,19 @@ import '../../support/profile_user_fixture.dart';
 class _MockGuestFavouritesStore extends Mock implements GuestFavouritesStore {}
 
 class _MockFeedCache extends Mock implements FeedCacheLocalDataSource {}
+
+class _PendingFolderStore extends DurableJsonStore {
+  _PendingFolderStore({required super.beforeDelete}) : super('folders_snapshots');
+
+  final writeQueued = Completer<void>();
+
+  @override
+  Future<void> write(String key, Map<String, Object?> value) {
+    final write = super.write(key, value);
+    if (key == 'folders:user-1') writeQueued.complete();
+    return write;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -228,6 +245,72 @@ void main() {
     expect(history.items(), hasLength(1));
     expect(recentlyViewed.items(), hasLength(1));
     expect(syncedHistory.items(), hasLength(1));
+  });
+
+  test('account deletion clears only its saved folders, wall requests and challenges', () async {
+    List<(String, String)> keysOf(String owner) => <(String, String)>[
+      ('folders_snapshots', 'folders:$owner'),
+      ('folders_snapshots', 'items:$owner:folder-1'),
+      ('public_folders_snapshots', 'followed:$owner'),
+      ('public_folders_snapshots', 'owner:$owner'),
+      ('wall_requests_snapshots', 'tab:$owner|top'),
+      ('weekly_challenges_snapshots', 'list:$owner|open'),
+      ('weekly_challenges_snapshots', 'detail:$owner|week-1|top'),
+    ];
+    for (final (String store, String key) in <(String, String)>[...keysOf('user-1'), ...keysOf('user-2')]) {
+      await DurableJsonStore(store).write(key, <String, Object?>{'saved': true});
+    }
+    await DurableJsonStore('public_folders_snapshots').write('discover', <String, Object?>{'saved': true});
+
+    await LocalAccountDataCleaner().clearForUser('user-1');
+
+    for (final (String store, String key) in keysOf('user-1')) {
+      expect(await DurableJsonStore(store).read(key), isNull, reason: key);
+    }
+    for (final (String store, String key) in keysOf('user-2')) {
+      expect(await DurableJsonStore(store).read(key), isNotNull, reason: key);
+    }
+    expect(await DurableJsonStore('public_folders_snapshots').read('discover'), isNotNull);
+  });
+
+  test('account deletion clears a folder snapshot already queued before sign-out', () async {
+    final deleting = Completer<void>();
+    final release = Completer<void>();
+    final store = _PendingFolderStore(
+      beforeDelete: (_) {
+        if (!deleting.isCompleted) deleting.complete();
+        return release.future;
+      },
+    );
+    await store.write('blocker', {'saved': true});
+    final blockedDelete = store.deleteBatch(['blocker']);
+    await deleting.future;
+
+    app_state.prismUser = profileUser(id: 'user-1');
+    final client = FakeFirestoreClient(
+      onQuery: (spec) => spec.collection == FirebaseCollections.folders
+          ? [
+              (id: 'folder-1', data: {'ownerId': 'user-1', 'name': 'Saved folder'}),
+            ]
+          : [],
+    );
+    final repo = FoldersRepositoryImpl(client, store: store);
+    final cleanupReachedRepository = Completer<void>();
+    getIt.registerLazySingleton<FoldersRepository>(() {
+      cleanupReachedRepository.complete();
+      return repo;
+    });
+    expect((await repo.fetchFolders('user-1')).data, hasLength(1));
+    await store.writeQueued.future;
+    app_state.prismUser = profileUser(id: '', loggedIn: false);
+
+    final cleanup = LocalAccountDataCleaner().clearForUser('user-1');
+    // If cleanup uses a separate store, it finishes without seeing the pending write.
+    await Future.any([cleanup, cleanupReachedRepository.future]);
+    release.complete();
+    await blockedDelete;
+    await cleanup;
+    expect(await repo.readCachedFolders('user-1'), isNull);
   });
 
   test('account deletion clears only its auto-rotate pass record', () async {

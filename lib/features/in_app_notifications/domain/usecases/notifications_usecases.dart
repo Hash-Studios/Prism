@@ -5,9 +5,10 @@ import 'package:Prism/features/in_app_notifications/domain/repositories/notifica
 import 'package:injectable/injectable.dart';
 
 class FetchNotificationsParams {
-  const FetchNotificationsParams({required this.syncRemote});
+  const FetchNotificationsParams({required this.syncRemote, this.force = false});
 
   final bool syncRemote;
+  final bool force;
 }
 
 @lazySingleton
@@ -18,7 +19,7 @@ class FetchNotificationsUseCase implements UseCase<List<InAppNotificationEntity>
 
   @override
   Future<Result<List<InAppNotificationEntity>>> call(FetchNotificationsParams params) {
-    return _repository.fetchNotifications(syncRemote: params.syncRemote);
+    return _repository.fetchNotifications(syncRemote: params.syncRemote, force: params.force);
   }
 }
 

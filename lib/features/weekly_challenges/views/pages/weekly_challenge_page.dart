@@ -303,7 +303,7 @@ class _WeeklyChallengePageState extends State<WeeklyChallengePage> with WidgetsB
             return PrismRefresh(
               onRefresh: () {
                 unawaited(_loadLimits());
-                return _cubit.load(widget.challengeId);
+                return _cubit.load(widget.challengeId, forceRefresh: true);
               },
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
