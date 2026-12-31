@@ -24,9 +24,18 @@ class StreakShopBloc extends Bloc<StreakShopEvent, StreakShopState> {
     : _store = store ?? DurableJsonStore('streak_shop_snapshots'),
       super(const StreakShopState()) {
     on<StreakShopLoaded>(_onLoaded);
-    on<_ShopBlocksChanged>((_, emit) {
+    on<_ShopBlocksChanged>((_, emit) async {
       final List<PrismWallpaper> visible = _visible(state.items);
       if (visible.length != state.items.length) emit(state.copyWith(items: visible));
+      if (!_blocksWereUnknown || _blocks?.blockedCreators is! KnownBlockedCreators) return;
+      _blocksWereUnknown = false;
+      final List<PrismWallpaper> saved = _visible(await _readCached() ?? const <PrismWallpaper>[]);
+      if (emit.isDone || state.items.isNotEmpty) return;
+      if (saved.isNotEmpty) {
+        emit(state.copyWith(status: StreakShopStatus.success, items: saved));
+      } else if (state.status == StreakShopStatus.failure) {
+        add(const StreakShopLoaded());
+      }
     });
     _blockChanges = _blocks?.watchBlockedCreators().listen((_) {
       if (!isClosed) add(const _ShopBlocksChanged());
@@ -38,6 +47,9 @@ class StreakShopBloc extends Bloc<StreakShopEvent, StreakShopState> {
   final PrismWallpaperRepository _repository;
   final DurableJsonStore _store;
   late final StreamSubscription<BlockedCreators>? _blockChanges;
+
+  /// The last load could not show the saved shop, because the block list had not loaded.
+  bool _blocksWereUnknown = false;
 
   static UserBlockRepository? get _blocks =>
       getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
@@ -54,6 +66,7 @@ class StreakShopBloc extends Bloc<StreakShopEvent, StreakShopState> {
   }
 
   Future<void> _onLoaded(StreakShopLoaded event, Emitter<StreakShopState> emit) async {
+    _blocksWereUnknown = _blocks?.blockedCreators is UnknownBlockedCreators;
     final List<PrismWallpaper> shown = _visible(state.items);
     if (shown.length != state.items.length) emit(state.copyWith(items: shown));
     bool paintedCached = shown.isNotEmpty;
@@ -95,7 +108,7 @@ class StreakShopBloc extends Bloc<StreakShopEvent, StreakShopState> {
             StreakShopLoadedEvent(result: BinaryResultValue.failure, durationMs: timer.elapsedMilliseconds),
           ),
         );
-        if (!paintedCached) {
+        if (!paintedCached && state.items.isEmpty) {
           emit(state.copyWith(status: StreakShopStatus.failure));
         }
       },

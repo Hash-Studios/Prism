@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../support/fake_firestore_client.dart';
 import '../../../support/fake_user_block_repository.dart';
 import '../../../support/in_memory_local_store.dart';
+import '../../../support/offline_sdk_firestore_client.dart';
 
 Map<String, dynamic> _wall(
   String id, {
@@ -59,9 +60,11 @@ class _FakeFeedRepository extends Fake implements PersonalizedFeedRepository {
 
 class _GatedWallsClient extends FakeFirestoreClient {
   final gate = Completer<void>();
+  int queries = 0;
 
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic>, String) map) async {
+    queries++;
     await gate.future;
     return <T>[map(_wall('A', creatorUid: 'blocked'), 'doc-A')];
   }
@@ -696,5 +699,48 @@ void main() {
     expect((await restarted.readCachedMoods())?.single.mood, WallMood.dreamy);
     expect((await restarted.readCachedMoodWalls(<String>['W1'], keepOrder: true))?.single.id, 'W1');
     expect((await restarted.fetchMoodWalls(<String>['W1'], keepOrder: true)).single.id, 'W1');
+  });
+
+  test('an incomplete SDK cache offline cannot remove saved mood walls', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-moods-sdk-cache');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('moods', directory: dir);
+    final sdk = OfflineSdkFirestoreClient(
+      onQuery: (_) => <FakeDocRow>[(id: 'doc-A', data: _wall('A')), (id: 'doc-B', data: _wall('B'))],
+    )..online = true;
+    MoodRepositoryImpl open() => MoodRepositoryImpl(sdk, blocks, settings, feed, store: store);
+    final online = open();
+    await online.fetchMoodWalls(<String>['A', 'B'], keepOrder: true);
+    // Waits for the save.
+    await online.readCachedMoodWalls(<String>['A', 'B']);
+
+    sdk
+      ..online = false
+      ..onQuery = (_) => <FakeDocRow>[(id: 'doc-A', data: _wall('A'))];
+    final offline = open();
+    expect((await offline.fetchMoodWalls(<String>['A', 'B'], keepOrder: true)).map((w) => w.id), <String>['A', 'B']);
+    expect((await open().readCachedMoodWalls(<String>['A', 'B'], keepOrder: true))!.map((w) => w.id), <String>[
+      'A',
+      'B',
+    ]);
+  });
+
+  test('a row that loads before the block list asks the server once', () async {
+    final gated = _GatedWallsClient();
+    final starting = FakeUserBlockRepository.pending();
+    final Directory dir = Directory.systemTemp.createTempSync('prism-moods-start');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final cubit = MoodWallsCubit(
+      MoodRepositoryImpl(gated, starting, settings, feed, store: DurableJsonStore('moods', directory: dir)),
+      iosMajor: () async => null,
+    );
+    addTearDown(cubit.close);
+    unawaited(cubit.load(WallMood.dreamy, wallIds: <String>['A']));
+    await pumpEventQueue();
+    starting.completeInitial(<String>{});
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(gated.queries, 1);
+    gated.gate.complete();
+    await cubit.stream.firstWhere((s) => s is MoodWallsLoaded);
   });
 }

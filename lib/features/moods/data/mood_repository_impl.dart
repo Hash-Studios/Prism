@@ -66,6 +66,7 @@ class MoodRepositoryImpl implements MoodRepository {
       <String, ({PrismWallpaper wall, DateTime cachedAt})>{};
   Map<String, PrismWallpaper>? _diskWallsCache;
   Future<void> _diskWallsTail = Future<void>.value();
+  final Map<String, Future<List<PrismWallpaper?>>> _wallQueries = <String, Future<List<PrismWallpaper?>>>{};
 
   Future<List<MoodList>?> readCachedMoods() async {
     final List<MoodList>? mem = _cachedMoods;
@@ -209,24 +210,7 @@ class MoodRepositoryImpl implements MoodRepository {
     }
     if (missing.isNotEmpty) {
       try {
-        final List<List<PrismWallpaper?>> batches = await Future.wait(
-          missing.slices(_whereInLimit).map((batch) {
-            return _firestoreClient.query<PrismWallpaper?>(
-              FirestoreQuerySpec(
-                collection: FirebaseCollections.walls,
-                sourceTag: 'moods.walls',
-                filters: <FirestoreFilter>[
-                  const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
-                  FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: batch),
-                ],
-                limit: _whereInLimit,
-                cachePolicy: FirestoreCachePolicy.memoryFirst,
-              ),
-              (data, docId) =>
-                  isFreeListableWallDoc(data) ? PrismWallDocDto.fromJson(data).toDomain(docId: docId) : null,
-            );
-          }),
-        );
+        final List<List<PrismWallpaper?>> batches = await Future.wait(missing.slices(_whereInLimit).map(_queryWalls));
         final DateTime stamp = _now();
         final List<PrismWallpaper> fetched = <PrismWallpaper>[];
         for (final PrismWallpaper? wall in batches.expand((batch) => batch)) {
@@ -261,6 +245,29 @@ class MoodRepositoryImpl implements MoodRepository {
       }
     }
     return <PrismWallpaper>[for (final String id in ids) ?byId[id]];
+  }
+
+  /// A reload while the same query runs, such as when the block list loads at app start, joins it.
+  Future<List<PrismWallpaper?>> _queryWalls(List<String> batch) {
+    final String key = batch.join('|');
+    return _wallQueries[key] ??= _firestoreClient
+        .query<PrismWallpaper?>(
+          FirestoreQuerySpec(
+            collection: FirebaseCollections.walls,
+            sourceTag: 'moods.walls',
+            filters: <FirestoreFilter>[
+              const FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
+              FirestoreFilter(field: 'id', op: FirestoreFilterOp.whereIn, value: batch),
+            ],
+            limit: _whereInLimit,
+            // Offline, an incomplete SDK disk cache would make saved walls look removed.
+            cachePolicy: FirestoreCachePolicy.serverOnly,
+          ),
+          (data, docId) => isFreeListableWallDoc(data) ? PrismWallDocDto.fromJson(data).toDomain(docId: docId) : null,
+        )
+        .whenComplete(() {
+          _wallQueries.remove(key);
+        });
   }
 
   List<MoodList> _parseMoodLists(List<Object?> rawMoods) {

@@ -8,6 +8,7 @@ import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/data/user_blocks/firebase_user_block_repository.dart';
 import 'package:Prism/features/drops/data/repositories/drops_repository_impl.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
@@ -16,6 +17,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../support/coins_test_backend.dart';
 import '../../../support/fake_firestore_client.dart';
 import '../../../support/fake_user_block_repository.dart';
+import '../../../support/offline_block_list.dart';
 
 class _NeverQueryClient extends FakeFirestoreClient {
   @override
@@ -350,5 +352,45 @@ void main() {
       expect((await restarted.fetchByWeekKey(week)).data!.weekKey, week);
     }
     expect(freshClient.querySpecs, isEmpty);
+  });
+
+  group('block list', () {
+    const week = '2026-W42';
+    void signIn() => app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'viewer'
+      ..loggedIn = true;
+
+    test('an unknown list fails the load, so it never reads as no live Drop', () async {
+      signIn();
+      final blocks = FakeUserBlockRepository.pending()..timeOutInitialLoad();
+      getIt.registerSingleton<UserBlockRepository>(blocks);
+      client.onQuery = (_) => [(id: week, data: _doc(startsAt: ms - 1000, endsAt: ms + 1000))];
+      client.docs[FirebaseCollections.drops] = {week: _doc(startsAt: ms - 1000, endsAt: ms + 1000)};
+
+      expect((await repository.fetchLive(now)).isFailure, isTrue);
+      expect((await repository.fetchByWeekKey(week)).isFailure, isTrue);
+      client.queryError = FirestoreError(code: 'unavailable', message: 'offline');
+      expect((await repository.fetchLive(now)).isFailure, isTrue);
+      expect((await repository.fetchByWeekKey(week)).isFailure, isTrue);
+
+      // With no Drop on the server the answer is a real empty one, also while the list is unknown.
+      client
+        ..queryError = null
+        ..onQuery = (_) => [];
+      expect((await repository.fetchLive(now)).isSuccess, isTrue);
+    });
+
+    test('a list on disk lets the saved Drop paint while the server list never answers', () async {
+      signIn();
+      client.onQuery = (_) => [(id: week, data: _doc(startsAt: ms - 1000, endsAt: ms + 1000))];
+      getIt.registerSingleton<UserBlockRepository>(FakeUserBlockRepository.pending()..completeInitial(<String>{}));
+      await repository.fetchLive(now);
+      await getIt.reset();
+      final FirebaseUserBlockRepository blocks = await offlineBlockList('viewer', <String>{'uid-ana'});
+      getIt.registerSingleton<UserBlockRepository>(blocks);
+
+      final DropEntity? saved = await repository.readCachedLive(now).timeout(const Duration(seconds: 2));
+      expect(saved!.walls.map((wall) => wall.id), <String>['B']);
+    });
   });
 }

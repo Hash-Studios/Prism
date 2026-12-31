@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../support/fake_feed_cache_local_data_source.dart';
 import '../../../../support/fake_firestore_client.dart';
+import '../../../../support/offline_sdk_firestore_client.dart';
 import '../../../../support/fake_user_block_repository.dart';
 
 void main() {
@@ -68,6 +69,23 @@ void main() {
         );
       });
     }
+
+    test('the streak shop is a failure while blocks are unknown, and offline with an incomplete SDK cache', () async {
+      final blocks = FakeUserBlockRepository.pending()..timeOutInitialLoad();
+      final unknown = PrismWallpaperRepositoryImpl(
+        _walls(_buildWallDocs(count: 1)),
+        FakeFeedCacheLocalDataSource(),
+        blocks,
+      );
+      expect((await unknown.fetchStreakShopWallpapers()).isFailure, isTrue);
+
+      final offline = PrismWallpaperRepositoryImpl(
+        OfflineSdkFirestoreClient(),
+        FakeFeedCacheLocalDataSource(),
+        FakeUserBlockRepository.pending()..completeInitial(<String>{}),
+      );
+      expect((await offline.fetchStreakShopWallpapers()).isFailure, isTrue);
+    });
 
     test('a page paused in its cache append read cannot overwrite a refreshed snapshot', () async {
       final firestore = _walls(_buildWallDocs(count: 60));

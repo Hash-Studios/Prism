@@ -13,8 +13,8 @@ import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
-import 'package:Prism/data/offline/offline_wallpaper_catalog.dart';
 import 'package:Prism/data/offline/offline_snapshot_codec.dart';
+import 'package:Prism/data/offline/offline_wallpaper_catalog.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/prism_feed/data/dtos/prism_wall_doc_dto.dart';
 import 'package:Prism/features/prism_feed/data/mappers/prism_wall_doc_mapper.dart';
@@ -264,11 +264,14 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
             FirestoreFilter(field: 'is_streak_exclusive', op: FirestoreFilterOp.isEqualTo, value: true),
           ],
           limit: 50,
-          dedupeWindowMs: 1000,
+          // Offline, an incomplete SDK disk cache would replace the saved shop.
+          cachePolicy: FirestoreCachePolicy.serverOnly,
         ),
         (data, docId) => (docId: docId, doc: PrismWallDocDto.fromJson(data)),
       );
       final BlockedCreators blocked = await blockedFuture;
+      // An unknown block list would hide every wall, and the shop would save that as an empty list.
+      if (blocked is UnknownBlockedCreators) return Result.error(const ServerFailure(wallpaperLoadFailureMessage));
       final List<PrismWallpaper> walls = rows
           .map((row) => row.doc.toDomain(docId: row.docId))
           .where((w) => !BlockedCreatorsFilter.hidesCreatorUid(w.core.authorUid, blocked))

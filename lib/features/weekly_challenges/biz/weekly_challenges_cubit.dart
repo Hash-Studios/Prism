@@ -32,7 +32,13 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
   WeeklyChallengesCubit(this._repository) : super(const WeeklyChallengesState()) {
     if (_repository case final WeeklyChallengesRepositoryImpl repository) {
       _visibleScope = repository.cacheScope;
-      _blocks = repository.watchBlockedCreators().listen((_) => _refreshVisibility());
+      bool wasUnknown = repository.cacheScope.blocked is UnknownBlockedCreators;
+      _blocks = repository.watchBlockedCreators().listen((blocked) {
+        _refreshVisibility();
+        // Nothing saved could paint, and a finished load hid every entry. The repository joins a call in flight.
+        if (wasUnknown && blocked is KnownBlockedCreators && !isClosed) unawaited(_reload?.call());
+        wasUnknown = blocked is UnknownBlockedCreators;
+      });
     }
   }
   final WeeklyChallengesRepository _repository;
@@ -46,6 +52,7 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
   String? _viewed;
   Timer? _closeTimer;
   StreamSubscription<BlockedCreators>? _blocks;
+  Future<void> Function()? _reload;
   ({String viewer, BlockedCreators blocked})? _visibleScope;
 
   ({String viewer, BlockedCreators blocked})? get _scope => switch (_repository) {
@@ -92,6 +99,7 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
   }
 
   Future<void> loadOpen({DateTime Function()? clock}) async {
+    _reload = () => loadOpen(clock: clock);
     _refreshVisibility();
     final String? viewer = _scope?.viewer;
     final version = ++_load;
@@ -148,6 +156,7 @@ class WeeklyChallengesCubit extends Cubit<WeeklyChallengesState> {
   }
 
   Future<void> load(String id, {ChallengeSort? sort, bool forceRefresh = false}) async {
+    _reload = () => load(id);
     _refreshVisibility();
     final String? viewer = _scope?.viewer;
     final bool changed = _challengeId != id;

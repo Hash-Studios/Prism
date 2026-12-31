@@ -24,6 +24,7 @@ import 'package:Prism/features/user_blocks/domain/repositories/user_block_reposi
 import 'package:Prism/features/wallpaper_upload/domain/entities/wall_metadata.dart';
 import 'package:cloud_functions/cloud_functions.dart' as cf;
 import 'package:injectable/injectable.dart';
+import 'package:rxdart/rxdart.dart';
 
 typedef EditorsChoiceCaller = Future<Object?> Function(String name, Map<String, Object?> data);
 
@@ -56,9 +57,13 @@ class EditorsChoiceRepositoryImpl implements EditorsChoiceRepository {
   ({List<PrismWallpaper> rawPicks, int fetchedLimit, DateTime cachedAt})? _cachedPicks;
 
   int _pickGeneration = 0;
+  final Map<(int, int), Future<List<PrismWallpaper>>> _pickQueries = <(int, int), Future<List<PrismWallpaper>>>{};
 
   @override
-  Stream<void> watchPickChanges() => _pickChanges.stream;
+  Stream<void> watchPickChanges() => Rx.merge<void>(<Stream<void>>[
+    _pickChanges.stream,
+    _userBlockRepository.watchBlockedCreators().distinct().skip(1),
+  ]);
 
   static Future<Object?> _callable(String name, Map<String, Object?> data) async =>
       (await appFunctions
@@ -89,21 +94,7 @@ class EditorsChoiceRepositoryImpl implements EditorsChoiceRepository {
       return _visible(mem.rawPicks, blocked).take(limit).toList(growable: false);
     }
     try {
-      final List<PrismWallpaper> picks = (await _firestoreClient.query<PrismWallpaper?>(
-        FirestoreQuerySpec(
-          collection: FirebaseCollections.walls,
-          sourceTag: 'editors_choice.picks',
-          filters: const <FirestoreFilter>[
-            FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
-          ],
-          orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'editorsChoiceAt', descending: true)],
-          limit: limit * _overfetch,
-          cachePolicy: FirestoreCachePolicy.memoryFirst,
-        ),
-        (data, docId) => isFreeListableWallDoc(data) && data['editorsChoiceAt'] != null
-            ? PrismWallDocDto.fromJson(data).toDomain(docId: docId)
-            : null,
-      )).whereType<PrismWallpaper>().toList(growable: false);
+      final List<PrismWallpaper> picks = await _queryPicks(limit, generation);
       if (generation == _pickGeneration) {
         final ({List<PrismWallpaper> rawPicks, int fetchedLimit, DateTime cachedAt})? existing = _cachedPicks;
         if (existing == null ||
@@ -125,6 +116,32 @@ class EditorsChoiceRepositoryImpl implements EditorsChoiceRepository {
       }
       rethrow;
     }
+  }
+
+  /// A reload while the same query runs, such as when the block list loads at app start, joins it.
+  Future<List<PrismWallpaper>> _queryPicks(int limit, int generation) {
+    final (int, int) key = (limit, generation);
+    return _pickQueries[key] ??= _firestoreClient
+        .query<PrismWallpaper?>(
+          FirestoreQuerySpec(
+            collection: FirebaseCollections.walls,
+            sourceTag: 'editors_choice.picks',
+            filters: const <FirestoreFilter>[
+              FirestoreFilter(field: 'review', op: FirestoreFilterOp.isEqualTo, value: true),
+            ],
+            orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'editorsChoiceAt', descending: true)],
+            limit: limit * _overfetch,
+            // Offline, an incomplete SDK disk cache would replace the saved picks.
+            cachePolicy: FirestoreCachePolicy.serverOnly,
+          ),
+          (data, docId) => isFreeListableWallDoc(data) && data['editorsChoiceAt'] != null
+              ? PrismWallDocDto.fromJson(data).toDomain(docId: docId)
+              : null,
+        )
+        .then((picks) => picks.whereType<PrismWallpaper>().toList(growable: false))
+        .whenComplete(() {
+          _pickQueries.remove(key);
+        });
   }
 
   @override

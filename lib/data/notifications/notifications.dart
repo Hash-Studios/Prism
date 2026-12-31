@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
@@ -20,7 +21,10 @@ const int _defaultNotifLimit = 50;
 const Duration _syncCooldown = Duration(seconds: 45);
 const Duration _persistedSyncCooldown = Duration(minutes: 30);
 
-final Map<String, Future<void>> _syncInFlightByKey = <String, Future<void>>{};
+/// [asksServer] is false for a run that a cooldown can end without a query.
+typedef _SyncRun = ({Future<void> done, bool asksServer});
+
+final Map<String, _SyncRun> _syncInFlightByKey = <String, _SyncRun>{};
 final Map<String, DateTime> _lastSyncEndedAtByKey = <String, DateTime>{};
 int _notificationSessionGeneration = 0;
 
@@ -68,19 +72,22 @@ Future<List<Map<String, Object?>>> _fetchNotificationsSince({
   if (modifiers.isEmpty) {
     return <Map<String, Object?>>[];
   }
-  return firestoreClient.query<Map<String, Object?>>(
-    FirestoreQuerySpec(
-      collection: FirebaseCollections.notifications,
-      sourceTag: sourceTag,
-      filters: <FirestoreFilter>[
-        FirestoreFilter(field: 'createdAt', op: FirestoreFilterOp.isGreaterThan, value: sinceUtc),
-        FirestoreFilter(field: 'modifier', op: FirestoreFilterOp.whereIn, value: modifiers),
-      ],
-      orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
-      limit: limit,
-    ),
-    (data, _) => data,
+  final FirestoreQuerySpec spec = FirestoreQuerySpec(
+    collection: FirebaseCollections.notifications,
+    sourceTag: sourceTag,
+    filters: <FirestoreFilter>[
+      FirestoreFilter(field: 'createdAt', op: FirestoreFilterOp.isGreaterThan, value: sinceUtc),
+      FirestoreFilter(field: 'modifier', op: FirestoreFilterOp.whereIn, value: modifiers),
+    ],
+    orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
+    limit: limit,
   );
+  final FirestoreClient client = firestoreClient;
+  return switch (client) {
+    // Offline, an incomplete SDK disk cache would clear the inbox and move the last fetch time past unread news.
+    final FirestoreUnaryServerReader server => server.queryUnaryServer<Map<String, Object?>>(spec, (data, _) => data),
+    _ => client.query<Map<String, Object?>>(spec, (data, _) => data),
+  };
 }
 
 bool _isNotificationFromBlockedCreator(InAppNotificationEntity e, BlockedCreators blocked) {
@@ -182,13 +189,17 @@ Future<void> syncInAppNotificationsFromRemote({bool force = false, bool fromPush
     return;
   }
   final int sessionGeneration = _notificationSessionGeneration;
-  Future<void>? existing = _syncInFlightByKey[gateKey];
+  _SyncRun? existing = _syncInFlightByKey[gateKey];
+  bool startedAfterThisCall = false;
   while (existing != null) {
-    await existing;
+    await existing.done;
     // An earlier query may not have seen this push yet.
     if (!fromPush || sessionGeneration != _notificationSessionGeneration || gateKey != _notificationSyncGateKey()) {
       return;
     }
+    // Several pushes that wait for one query share the next one.
+    if (startedAfterThisCall && existing.asksServer) return;
+    startedAfterThisCall = true;
     existing = _syncInFlightByKey[gateKey];
   }
   final bool skipCooldown = force || fromPush;
@@ -210,12 +221,12 @@ Future<void> syncInAppNotificationsFromRemote({bool force = false, bool fromPush
     }
   }
 
-  final Future<void> run = runOne();
+  final _SyncRun run = (done: runOne(), asksServer: skipCooldown);
   _syncInFlightByKey[gateKey] = run;
   try {
-    await run;
+    await run.done;
   } finally {
-    if (identical(_syncInFlightByKey[gateKey], run)) {
+    if (identical(_syncInFlightByKey[gateKey]?.done, run.done)) {
       _syncInFlightByKey.remove(gateKey);
     }
   }

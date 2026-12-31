@@ -9,6 +9,7 @@ import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/firestore/firestore_server_read.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/parse_helpers.dart';
@@ -17,6 +18,7 @@ import 'package:Prism/features/draw/domain/repositories/draw_repository.dart';
 import 'package:Prism/features/leaderboard/domain/week_key.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:injectable/injectable.dart';
+import 'package:rxdart/rxdart.dart';
 
 @LazySingleton(as: DrawRepository)
 class DrawRepositoryImpl implements DrawRepository {
@@ -33,16 +35,26 @@ class DrawRepositoryImpl implements DrawRepository {
 
   static const String _defaultItemId = 'frame_prism';
   static const Duration _sdkReadTimeout = Duration(seconds: 5);
+
+  /// A list on disk loads well within this. Only the winner needs it, so a saved draw paints without the winner.
+  static const Duration _savedBlocksWait = Duration(milliseconds: 300);
   static const String _currentKey = 'current';
   static const String _settledKey = 'settled';
   static final Map<String, int> _ticketGenerations = <String, int>{};
   static final Map<String, Future<void>> _ticketPersistenceTails = <String, Future<void>>{};
 
+  /// Fires after each change of the block list, with whether the list was unknown before. Null without a block list.
+  Stream<bool>? watchBlockChanges() => getIt.isRegistered<UserBlockRepository>()
+      ? getIt<UserBlockRepository>().watchBlockedCreators().distinct().pairwise().map(
+          (change) => change.first is UnknownBlockedCreators,
+        )
+      : null;
+
   Future<DrawEntity?> readCachedCurrent(String weekKey) async {
     try {
       final Object? saved = (await _store.read(_currentKey))?['draw'];
       if (saved is Map && saved['weekKey'] == weekKey) {
-        return await _visibleWinner(_fromStoredDraw(Map<String, Object?>.from(saved)));
+        return await _visibleWinner(_fromStoredDraw(Map<String, Object?>.from(saved)), maxWait: _savedBlocksWait);
       }
     } on Object {}
     return null;
@@ -52,7 +64,7 @@ class DrawRepositoryImpl implements DrawRepository {
     try {
       final Object? saved = (await _store.read(_settledKey))?['draw'];
       if (saved is Map) {
-        return await _visibleWinner(_fromStoredDraw(Map<String, Object?>.from(saved)));
+        return await _visibleWinner(_fromStoredDraw(Map<String, Object?>.from(saved)), maxWait: _savedBlocksWait);
       }
     } on Object {}
     return null;
@@ -258,14 +270,15 @@ class DrawRepositoryImpl implements DrawRepository {
   static bool _isTicketRequestCurrent(String uid, int generation) =>
       app_state.prismUser.loggedIn && app_state.prismUser.id == uid && (_ticketGenerations[uid] ?? 0) == generation;
 
-  static Future<DrawEntity> _visibleWinner(DrawEntity draw) async {
+  static Future<DrawEntity> _visibleWinner(DrawEntity draw, {Duration? maxWait}) async {
     if (draw.winnerName == null || !app_state.prismUser.loggedIn) return draw;
     final String uid = draw.winnerUid?.trim() ?? '';
     // Older snapshots didn't store the UID, so they cannot prove this winner is visible.
     if (uid.isNotEmpty) {
       final String owner = app_state.prismUser.id;
       final UserBlockRepository blocks = getIt<UserBlockRepository>();
-      await blocks.loadBlockedCreators();
+      final Future<BlockedCreators> load = blocks.loadBlockedCreators();
+      await (maxWait == null ? load : load.timeout(maxWait, onTimeout: () => const UnknownBlockedCreators()));
       if (app_state.prismUser.loggedIn && app_state.prismUser.id == owner && !blocks.blockedCreators.blocks(uid)) {
         return draw;
       }

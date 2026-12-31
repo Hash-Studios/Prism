@@ -11,6 +11,7 @@ import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/firestore/firestore_sentinels.dart';
 import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/parse_helpers.dart';
 import 'package:Prism/features/favourite_walls/data/favourite_wall_doc_mapper.dart';
@@ -118,6 +119,14 @@ class FoldersRepositoryImpl implements FoldersRepository {
     return limit == null ? items : items?.take(limit).toList(growable: false);
   }
 
+  /// Whether a read for [userId] may still be saved. Deleting the account clears its copies, and a late answer must not
+  /// bring them back.
+  static bool Function() _saveGuard(String userId) {
+    bool signedIn() => app_state.prismUser.loggedIn && app_state.prismUser.id == userId;
+    final bool atStart = signedIn();
+    return () => !atStart || signedIn();
+  }
+
   /// Runs snapshot updates one at a time, so two updates never start from the same old copy.
   Future<void> _updateSnapshot(Future<void> Function() update) =>
       _snapshotTail = _snapshotTail.then((_) => update()).catchError((Object _) {});
@@ -214,37 +223,53 @@ class FoldersRepositoryImpl implements FoldersRepository {
   @override
   Future<Result<List<FolderEntity>>> fetchFolders(String userId) => _guard('load folders', () async {
     if (userId.isEmpty) return const <FolderEntity>[];
-    Future<List<FolderEntity>> query(String sourceTag, FirestoreFilter filter) => _firestoreClient.query<FolderEntity>(
-      FirestoreQuerySpec(
-        collection: FirebaseCollections.folders,
-        sourceTag: sourceTag,
-        filters: <FirestoreFilter>[filter],
-        orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'updatedAt', descending: true)],
-      ),
-      folderFromDoc,
-    );
-    try {
+    final bool Function() maySave = _saveGuard(userId);
+    Future<List<FolderEntity>> query(String sourceTag, FirestoreFilter filter, FirestoreCachePolicy cachePolicy) =>
+        _firestoreClient.query<FolderEntity>(
+          FirestoreQuerySpec(
+            collection: FirebaseCollections.folders,
+            sourceTag: sourceTag,
+            filters: <FirestoreFilter>[filter],
+            orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'updatedAt', descending: true)],
+            cachePolicy: cachePolicy,
+          ),
+          folderFromDoc,
+        );
+    Future<List<FolderEntity>> read(FirestoreCachePolicy cachePolicy) async {
       final List<List<FolderEntity>> lists = await Future.wait(<Future<List<FolderEntity>>>[
         query(
           'folders.fetch_folders',
           FirestoreFilter(field: 'ownerId', op: FirestoreFilterOp.isEqualTo, value: userId),
+          cachePolicy,
         ),
         query(
           'folders.fetch_shared_folders',
           FirestoreFilter(field: 'memberIds', op: FirestoreFilterOp.arrayContains, value: userId),
+          cachePolicy,
         ),
       ]);
       final Set<String> seen = <String>{};
-      final List<FolderEntity> merged = <FolderEntity>[
+      return <FolderEntity>[
         for (final FolderEntity folder in lists.expand((list) => list))
           if (seen.add(folder.id)) folder,
       ];
-      unawaited(_updateSnapshot(() => _saveFoldersSnapshot(userId, merged)));
+    }
+
+    try {
+      // Offline, an incomplete SDK disk cache would replace the saved folders.
+      final List<FolderEntity> merged = await read(FirestoreCachePolicy.serverOnly);
+      unawaited(
+        _updateSnapshot(() async {
+          if (maySave()) await _saveFoldersSnapshot(userId, merged);
+        }),
+      );
       return merged;
     } catch (error) {
       if (_isTransientError(error)) {
         final List<FolderEntity>? cached = await readCachedFolders(userId);
         if (cached != null) return cached;
+        final List<FolderEntity> fromSdk = await read(FirestoreCachePolicy.networkOnly);
+        if (fromSdk.isNotEmpty) return fromSdk;
       }
       rethrow;
     }
@@ -254,6 +279,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
   Future<Result<List<FolderItem>?>> fetchItems(String folderId, {required String userId, int? limit}) =>
       _guard('load folder items', () async {
         if (userId.isEmpty) return null;
+        final bool Function() maySave = _saveGuard(userId);
         try {
           // Items belong to the folder owner, also when an editor added them. The rules allow only that filter.
           final String? ownerId = await _firestoreClient.getById<String>(
@@ -263,7 +289,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
             sourceTag: 'folders.fetch_items.owner',
           );
           if (ownerId == null || ownerId.isEmpty) return null;
-          final List<FolderItem> items = await _firestoreClient.query<FolderItem>(
+          Future<List<FolderItem>> read(FirestoreCachePolicy cachePolicy) => _firestoreClient.query<FolderItem>(
             FirestoreQuerySpec(
               collection: FirebaseCollections.folderItems(folderId),
               sourceTag: 'folders.fetch_items',
@@ -272,6 +298,7 @@ class FoldersRepositoryImpl implements FoldersRepository {
               ],
               orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'addedAt', descending: true)],
               limit: limit,
+              cachePolicy: cachePolicy,
             ),
             (data, docId) => FolderItem(
               mapFavouriteWallDoc(
@@ -281,12 +308,26 @@ class FoldersRepositoryImpl implements FoldersRepository {
               sectionId: isFolderSectionId(data['sectionId']) ? data['sectionId'] as String : null,
             ),
           );
+          final List<FolderItem> items;
+          try {
+            // Offline, an incomplete SDK disk cache would replace the saved walls.
+            items = await read(FirestoreCachePolicy.serverOnly);
+          } catch (error) {
+            if (!_isTransientError(error) || await readCachedItems(folderId, userId: userId) != null) rethrow;
+            final List<FolderItem> fromSdk = await read(FirestoreCachePolicy.networkOnly);
+            if (fromSdk.isEmpty) rethrow;
+            return fromSdk;
+          }
           if (limit == null) {
             _folderItemKeys[folderId] = (
               keys: <String>{for (final FolderItem item in items) folderItemKey(item.wall)},
               cachedAt: _now(),
             );
-            unawaited(_updateSnapshot(() => _saveItemsSnapshot(userId, folderId, items)));
+            unawaited(
+              _updateSnapshot(() async {
+                if (maySave()) await _saveItemsSnapshot(userId, folderId, items);
+              }),
+            );
           }
           return items;
         } catch (error) {

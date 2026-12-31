@@ -95,6 +95,16 @@ void main() {
       expect((await repo.fetchFollowedFolders('another-viewer')).data?.map((f) => f.id), ['f', 'other']);
     });
 
+    test('a followed list that ends after the account is gone is not saved', () async {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'viewer'
+        ..loggedIn = true;
+      final Future<void> late = repo.fetchFollowedFolders('viewer');
+      app_state.prismUser = app_constants.createGuestPrismUser();
+      await late;
+      expect(await repo.readCachedFollowedFolders('viewer'), isNull);
+    });
+
     test('making a folder private removes it from the offline owner list', () async {
       await repo.fetchOwnerFolders('owner');
       final gate = Completer<void>();

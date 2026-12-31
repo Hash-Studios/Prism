@@ -19,6 +19,7 @@ import 'package:Prism/features/user_blocks/domain/repositories/user_block_reposi
 import 'package:Prism/logger/logger.dart';
 import 'package:cloud_functions/cloud_functions.dart' show HttpsCallableResult;
 import 'package:injectable/injectable.dart';
+import 'package:rxdart/rxdart.dart';
 
 typedef _DropSnapshot = ({DropEntity drop, DateTime? fetchedAt});
 
@@ -43,6 +44,15 @@ class DropsRepositoryImpl implements DropsRepository {
   static const Duration _endedRevalidationInterval = Duration(days: 1);
   static const String _snapshotKey = 'recent';
   static const int _maxRecentWeeks = 60;
+  static const String _liveFailure = "Couldn't load this week's Drop. Check your connection and try again.";
+  static const String _weekFailure = "Couldn't load this Drop. Check your connection and try again.";
+
+  /// Fires after each change of the block list, with whether the list was unknown before. Null without a block list.
+  Stream<bool>? watchBlockChanges() => getIt.isRegistered<UserBlockRepository>()
+      ? getIt<UserBlockRepository>().watchBlockedCreators().distinct().pairwise().map(
+          (change) => change.first is UnknownBlockedCreators,
+        )
+      : null;
 
   Future<DropEntity?> readCachedLive(DateTime now) async {
     try {
@@ -116,6 +126,15 @@ class DropsRepositoryImpl implements DropsRepository {
   static Future<DropEntity?> _visibleDrop(DropEntity? drop) async =>
       drop == null ? null : _filterWalls(drop, await _loadBlocks());
 
+  /// An unknown block list hides the Drop. That is a failed load, not the answer that there is no Drop.
+  static Future<Result<DropEntity?>> _visibleResult(DropEntity? drop, String message) async {
+    if (drop == null) return Result.success(null);
+    final BlockedCreators blocked = await _loadBlocks();
+    return blocked is KnownBlockedCreators
+        ? Result.success(_filterWalls(drop, blocked))
+        : Result.error(ServerFailure(message));
+  }
+
   static DropEntity? _filterWalls(DropEntity drop, BlockedCreators blocked) {
     if (blocked is! KnownBlockedCreators) return null;
     if (blocked.uids.isEmpty) return drop;
@@ -152,7 +171,7 @@ class DropsRepositoryImpl implements DropsRepository {
       try {
         await _rememberLive(drop, now, readStartedAt);
       } on Object {}
-      return Result.success(await _visibleDrop(live));
+      return await _visibleResult(live, _liveFailure);
     } catch (error, stackTrace) {
       logger.e('[DropsRepository] fetchLive failed', error: error, stackTrace: stackTrace);
       try {
@@ -166,7 +185,7 @@ class DropsRepositoryImpl implements DropsRepository {
           await _store.delete(_snapshotKey);
         } on Object {}
       }
-      return Result.error(const ServerFailure("Couldn't load this week's Drop. Check your connection and try again."));
+      return Result.error(const ServerFailure(_liveFailure));
     }
   }
 
@@ -176,7 +195,7 @@ class DropsRepositoryImpl implements DropsRepository {
       try {
         final _DropSnapshot? cached = await _readByWeekKey(weekKey);
         if (cached != null && _isFreshEnded(cached, _now())) {
-          return Result.success(await _visibleDrop(cached.drop));
+          return await _visibleResult(cached.drop, _weekFailure);
         }
       } on Object {
         // A snapshot read failure must not prevent the server read.
@@ -196,13 +215,13 @@ class DropsRepositoryImpl implements DropsRepository {
       try {
         await _remember(drop, weekKey, readStartedAt);
       } on Object {}
-      return Result.success(await _visibleDrop(drop));
+      return await _visibleResult(drop, _weekFailure);
     } catch (error, stackTrace) {
       logger.e('[DropsRepository] fetchByWeekKey failed', error: error, stackTrace: stackTrace);
       try {
         if (_isTransient(error)) {
           final _DropSnapshot? cached = await _readByWeekKey(weekKey);
-          if (cached != null) return Result.success(await _visibleDrop(cached.drop));
+          if (cached != null) return await _visibleResult(cached.drop, _weekFailure);
         }
       } on Object {}
       if (_isPermissionDenied(error)) {
@@ -210,7 +229,7 @@ class DropsRepositoryImpl implements DropsRepository {
           await _remember(null, weekKey, readStartedAt);
         } on Object {}
       }
-      return Result.error(const ServerFailure("Couldn't load this Drop. Check your connection and try again."));
+      return Result.error(const ServerFailure(_weekFailure));
     }
   }
 

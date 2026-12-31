@@ -8,13 +8,17 @@ import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
+import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/features/draw/biz/bloc/draw_bloc.j.dart';
 import 'package:Prism/features/draw/data/repositories/draw_repository_impl.dart';
 import 'package:Prism/features/draw/domain/entities/draw_entity.dart';
+import 'package:Prism/features/leaderboard/domain/week_key.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_firestore_client.dart';
 import '../../support/fake_user_block_repository.dart';
+import '../../support/offline_block_list.dart';
 
 class _NeverCompletingQueryClient extends FakeFirestoreClient {
   @override
@@ -57,6 +61,21 @@ class _MetadataFirestoreClient extends FakeFirestoreClient {
     return (onQuery?.call(spec) ?? const <FakeDocRow>[])
         .map((FakeDocRow row) => map(row.data, row.id))
         .toList(growable: false);
+  }
+}
+
+class _SlowTicketClient extends _MetadataFirestoreClient {
+  final Completer<void> asked = Completer<void>();
+  final Completer<void> answer = Completer<void>();
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
+    if (spec.sourceTag == 'draw.tickets') {
+      if (!asked.isCompleted) asked.complete();
+      await answer.future;
+      return <T>[];
+    }
+    return super.query(spec, map);
   }
 }
 
@@ -312,5 +331,81 @@ void main() {
     );
     expect((await restarted.readCachedCurrent('2026-W42'))?.tickets, 12);
     expect(await restarted.readCachedMyTickets('2026-W42', 'u1'), 4);
+  });
+
+  group('block list', () {
+    final String week = isoWeekKey(DateTime.now().toUtc());
+    Future<void> save() async {
+      final store = DurableJsonStore('draws', directory: directory);
+      Map<String, Object?> draw(String weekKey, String? winner) => <String, Object?>{
+        'draw': <String, Object?>{
+          'weekKey': weekKey,
+          'status': winner == null ? 'open' : 'settled',
+          'closesAt': 1,
+          'tickets': 4,
+          'participants': 3,
+          'winnerName': winner,
+          'winnerUid': winner?.toLowerCase(),
+        },
+      };
+      await store.write('current', draw(week, null));
+      await store.write('settled', draw('2026-W01', 'Ana'));
+    }
+
+    test('a list on disk lets the saved draw and winner paint while the server list never answers', () async {
+      await save();
+      await getIt.unregister<UserBlockRepository>();
+      getIt.registerSingleton<UserBlockRepository>(await offlineBlockList('u1', <String>{'other'}));
+      const limit = Duration(seconds: 2);
+      expect((await repository.readCachedCurrent(week).timeout(limit))!.tickets, 4);
+      expect((await repository.readCachedLastSettled().timeout(limit))!.winnerName, 'Ana');
+    });
+
+    test('the saved draw does not wait for a slow list that only the last winner needs', () async {
+      await save();
+      blocks.emitUnknown();
+      final bloc = DrawBloc(
+        DrawRepositoryImpl(_NeverCompletingQueryClient(), store: DurableJsonStore('draws', directory: directory)),
+      );
+      addTearDown(bloc.close);
+      bloc.add(const DrawEvent.started());
+      final painted = await bloc.stream
+          .firstWhere((s) => s.status == LoadStatus.success)
+          .timeout(const Duration(seconds: 2));
+      expect(painted.draw!.tickets, 4);
+      expect(painted.lastWinner?.winnerName, isNull);
+
+      blocks.completeInitial(<String>{});
+      await pumpEventQueue();
+      expect(bloc.state.lastWinner!.winnerName, 'Ana');
+      blocks.completeInitial(<String>{'ana'});
+      await pumpEventQueue();
+      expect(bloc.state.lastWinner!.winnerName, isNull);
+    });
+
+    test('a block made between the winner read and the ticket read hides the winner', () async {
+      firestore = _SlowTicketClient();
+      firestore.onQuery = (_) => [
+        (
+          id: '2026-W41',
+          data: <String, dynamic>{'status': 'settled', 'winnerName': 'Ana', 'winnerUid': 'ana', 'closesAt': 1},
+        ),
+      ];
+      final bloc = DrawBloc(DrawRepositoryImpl(firestore, store: DurableJsonStore('draws', directory: directory)));
+      addTearDown(bloc.close);
+      bloc.add(const DrawEvent.started());
+      await (firestore as _SlowTicketClient).asked.future;
+      final store = DurableJsonStore('draws', directory: directory);
+      while (await store.read('settled') == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await pumpEventQueue();
+      blocks.completeInitial(<String>{'ana'});
+      await pumpEventQueue();
+      (firestore as _SlowTicketClient).answer.complete();
+      await bloc.stream.firstWhere((s) => s.status == LoadStatus.success);
+      await pumpEventQueue();
+      expect(bloc.state.lastWinner?.winnerName, isNull);
+    });
   });
 }

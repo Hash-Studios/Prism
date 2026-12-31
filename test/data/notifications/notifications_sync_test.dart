@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_firestore_client.dart';
 import '../../support/fake_user_block_repository.dart';
+import '../../support/offline_sdk_firestore_client.dart';
 
 class _MemoryNotificationsLocal extends NotificationsLocalDataSource {
   _MemoryNotificationsLocal() : super();
@@ -444,6 +445,48 @@ void main() {
 
     await syncInAppNotificationsFromRemote(force: true);
 
+    expect(client.querySpecs, hasLength(1));
+  });
+
+  test('offline, an empty SDK cache cannot clear the inbox or move the last fetch time', () async {
+    final DateTime lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 35));
+    await syncInAppNotificationsFromRemote(force: true);
+    expect(local.items, hasLength(2));
+    local.lastFetch = lastFetch;
+    await getIt.unregister<FirestoreClient>();
+    getIt.registerSingleton<FirestoreClient>(OfflineSdkFirestoreClient());
+
+    await syncInAppNotificationsFromRemote(force: true);
+    expect(local.items, hasLength(2));
+    clearInAppNotificationSyncGateAll();
+    await syncInAppNotificationsFromRemote();
+    expect(local.lastFetch, lastFetch);
+  });
+
+  test('pushes that arrive during one query share one later query', () async {
+    local.lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 35));
+    final List<Future<void>> pushes = <Future<void>>[];
+    client.onQuery = (_) {
+      if (client.querySpecs.length == 1) {
+        for (int i = 0; i < 5; i++) {
+          pushes.add(syncInAppNotificationsFromRemote(fromPush: true));
+        }
+      }
+      return [];
+    };
+
+    await syncInAppNotificationsFromRemote();
+    await Future.wait(pushes);
+
+    expect(client.querySpecs, hasLength(2));
+  });
+
+  test('a push gets its own query when a cooled-down sync ran after it arrived', () async {
+    local.lastFetch = DateTime.now().toUtc();
+    final Future<void> running = syncInAppNotificationsFromRemote();
+    final Future<void> push = syncInAppNotificationsFromRemote(fromPush: true);
+    await running;
+    await push;
     expect(client.querySpecs, hasLength(1));
   });
 }

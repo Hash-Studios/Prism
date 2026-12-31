@@ -132,4 +132,37 @@ void main() {
     expect(secondBloc.state.status, StreakShopStatus.success);
     expect(secondBloc.state.items.single.id, 'S1');
   });
+
+  test('saved rewards paint offline when the block list loads after the page opens', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-shop-start');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{});
+    getIt.registerSingleton<UserBlockRepository>(blocks);
+    addTearDown(() => getIt.unregister<UserBlockRepository>());
+    final store = DurableJsonStore('streak_shop', directory: dir);
+    final repo = _MockPrismWallpaperRepository();
+    when(
+      () => repo.fetchStreakShopWallpapers(),
+    ).thenAnswer((_) async => Result.success(<PrismWallpaper>[_streakWall('a', creator: 'creator')]));
+    final first = StreakShopBloc(repo, store: store)..add(const StreakShopLoaded());
+    await first.stream.firstWhere((s) => s.status == StreakShopStatus.success);
+    await first.close();
+
+    blocks.emitUnknown();
+    final pending = Completer<Result<List<PrismWallpaper>>>();
+    when(() => repo.fetchStreakShopWallpapers()).thenAnswer((_) => pending.future);
+    final second = StreakShopBloc(repo, store: store)..add(const StreakShopLoaded());
+    addTearDown(second.close);
+    await second.stream.firstWhere((s) => s.status == StreakShopStatus.loading);
+    blocks.completeInitial(<String>{});
+    await pumpEventQueue();
+    await store.read('items');
+    await pumpEventQueue();
+    expect(second.state.items.map((w) => w.id), <String>['a']);
+
+    pending.complete(Result.error(const ServerFailure('offline')));
+    await pumpEventQueue();
+    expect(second.state.status, StreakShopStatus.success);
+    expect(second.state.items.map((w) => w.id), <String>['a']);
+  });
 }

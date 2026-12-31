@@ -11,6 +11,7 @@ import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/firestore/firestore_server_read.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/wallpaper/parse_helpers.dart';
@@ -18,6 +19,7 @@ import 'package:Prism/features/leaderboard/domain/entities/leaderboard_entry.dar
 import 'package:Prism/features/leaderboard/domain/repositories/leaderboard_repository.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:injectable/injectable.dart';
+import 'package:rxdart/rxdart.dart';
 
 @LazySingleton(as: LeaderboardRepository)
 class LeaderboardRepositoryImpl implements LeaderboardRepository {
@@ -47,6 +49,13 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
   ({Map<String, Object?>? data, DateTime cachedAt, int epoch})? _cachedBoard;
   Future<Map<String, Object?>?>? _inflightBoard;
   int _inflightBoardEpoch = -1;
+
+  /// Fires after each change of the block list, with whether the list was unknown before. Null without a block list.
+  Stream<bool>? watchBlockChanges() => getIt.isRegistered<UserBlockRepository>()
+      ? getIt<UserBlockRepository>().watchBlockedCreators().distinct().pairwise().map(
+          (change) => change.first is UnknownBlockedCreators,
+        )
+      : null;
 
   Future<List<LeaderboardEntry>?> readCachedGlobal() async {
     final String myId = app_state.prismUser.id;
@@ -132,7 +141,7 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
       if (app_state.prismUser.id != ownerAtStart) {
         return Result.error(const ServerFailure("Couldn't load the leaderboard: account changed during the request."));
       }
-      return Result.success(await _visibleEntries(entries));
+      return await _visibleResult(entries, "Couldn't load the leaderboard.");
     } catch (e) {
       Object? raw;
       try {
@@ -142,8 +151,9 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
       }
       if (_isTransient(e) && raw is List) {
         final String myId = app_state.prismUser.id;
-        return Result.success(
-          await _visibleEntries(raw.whereType<Map>().take(_maxEntries).map((item) => _fromStored(item, myId))),
+        return await _visibleResult(
+          raw.whereType<Map>().take(_maxEntries).map((item) => _fromStored(item, myId)),
+          "Couldn't load the leaderboard: $e",
         );
       }
       if (_isPermissionDenied(e)) {
@@ -228,9 +238,12 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
           const ServerFailure("Couldn't load your friends' ranks: account changed during the request."),
         );
       }
-      final List<LeaderboardEntry> visible = await _visibleEntries(friends);
+      final Result<List<LeaderboardEntry>> visible = await _visibleResult(
+        friends,
+        "Couldn't load your friends' ranks.",
+      );
       return _isFriendRequestCurrent(myId, generationAtStart)
-          ? Result.success(visible)
+          ? visible
           : Result.error(const ServerFailure("Couldn't load your friends' ranks: account changed during the request."));
     } catch (e) {
       final String activeUid = ownerAtStart;
@@ -260,11 +273,12 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
       if (_isTransient(e) && raw is Map && raw['weekKey'] == currentWeekKey && raw['cacheVersion'] == 2) {
         final Object? rows = raw['entries'];
         if (rows is List) {
-          final List<LeaderboardEntry> visible = await _visibleEntries(
+          final Result<List<LeaderboardEntry>> visible = await _visibleResult(
             rows.whereType<Map>().take(_maxEntries).map((item) => _fromStored(item, activeUid)),
+            "Couldn't load your friends' ranks: $e",
           );
           return _isFriendRequestCurrent(activeUid, generationAtStart)
-              ? Result.success(visible)
+              ? visible
               : Result.error(
                   const ServerFailure("Couldn't load your friends' ranks: account changed during the request."),
                 );
@@ -291,6 +305,20 @@ class LeaderboardRepositoryImpl implements LeaderboardRepository {
     if (!app_state.prismUser.loggedIn || app_state.prismUser.id != uid) return const <LeaderboardEntry>[];
     final blocked = blocks.blockedCreators;
     return entries.where((entry) => !blocked.blocks(entry.uid.trim())).toList(growable: false);
+  }
+
+  /// An unknown block list hides every row. That is a failed load, not an empty board.
+  static Future<Result<List<LeaderboardEntry>>> _visibleResult(
+    Iterable<LeaderboardEntry> entries,
+    String message,
+  ) async {
+    final List<LeaderboardEntry> visible = await _visibleEntries(entries);
+    final bool unknown =
+        visible.isEmpty &&
+        entries.isNotEmpty &&
+        app_state.prismUser.loggedIn &&
+        getIt<UserBlockRepository>().blockedCreators is UnknownBlockedCreators;
+    return unknown ? Result.error(ServerFailure(message)) : Result.success(visible);
   }
 
   static int _byXpThenUid(LeaderboardEntry a, LeaderboardEntry b) {

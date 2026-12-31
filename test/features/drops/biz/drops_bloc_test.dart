@@ -518,4 +518,53 @@ void main() {
     await pumpEventQueue();
     expect(analytics.events.whereType<DropViewedEvent>(), hasLength(1));
   });
+
+  group('block changes on an open page', () {
+    late FakeUserBlockRepository blocks;
+    late Directory directory;
+    setUp(() async {
+      directory = Directory.systemTemp.createTempSync('prism-drops-open-block');
+      final live = dropEntity();
+      final store = DurableJsonStore('drops', directory: directory);
+      await store.write('recent', <String, Object?>{
+        'drops': [
+          <String, Object?>{
+            'weekKey': live.weekKey,
+            'startsAt': live.startsAt.millisecondsSinceEpoch,
+            'endsAt': live.endsAt.millisecondsSinceEpoch,
+            'walls': [
+              <String, Object?>{'id': 'A', 'creatorUid': 'ana'},
+              <String, Object?>{'id': 'B', 'creatorUid': 'ben'},
+            ],
+          },
+        ],
+      });
+      blocks = FakeUserBlockRepository.pending();
+      getIt.registerSingleton<UserBlockRepository>(blocks);
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..id = 'viewer'
+        ..loggedIn = true;
+      await bloc.close();
+      bloc = DropsBloc(DropsRepositoryImpl(_OfflineDropsClient(), store: store));
+    });
+    tearDown(() => directory.deleteSync(recursive: true));
+
+    test('a new block hides the walls of that creator', () async {
+      blocks.completeInitial(<String>{});
+      expect((await loaded()).drop!.walls, hasLength(2));
+      blocks.completeInitial(<String>{'ana'});
+      await pumpEventQueue();
+      expect(bloc.state.status, LoadStatus.success);
+      expect(bloc.state.drop!.walls.map((wall) => wall.id), <String>['B']);
+    });
+
+    test('a list that loads after its wait ended brings the saved Drop back', () async {
+      blocks.timeOutInitialLoad();
+      expect((await loaded()).status, LoadStatus.failure);
+      blocks.completeInitial(<String>{});
+      await pumpEventQueue();
+      expect(bloc.state.status, LoadStatus.success);
+      expect(bloc.state.drop!.walls, hasLength(2));
+    });
+  });
 }

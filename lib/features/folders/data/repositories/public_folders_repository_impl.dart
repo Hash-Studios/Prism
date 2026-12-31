@@ -269,6 +269,8 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
       _guard('load followed folders', () async {
         final int generation = _snapshotGeneration;
         Set<String>? stillAvailable;
+        bool signedIn() => app_state.prismUser.loggedIn && app_state.prismUser.id == userId;
+        final bool signedInAtStart = signedIn();
         try {
           final List<String> ids = await _firestoreClient.query<String>(
             FirestoreQuerySpec(
@@ -304,7 +306,12 @@ class PublicFoldersRepositoryImpl implements PublicFoldersRepository {
               if (folder.data != null) folder.data!,
           ];
           if (generation == _snapshotGeneration) {
-            unawaited(_updateSnapshot(() => _saveFolderListSnapshot('followed:$userId', resolved)));
+            unawaited(
+              _updateSnapshot(() async {
+                // Deleting the account clears this copy, and a late answer must not bring it back.
+                if (!signedInAtStart || signedIn()) await _saveFolderListSnapshot('followed:$userId', resolved);
+              }),
+            );
           }
           return _visibleFolders(resolved);
         } catch (error) {

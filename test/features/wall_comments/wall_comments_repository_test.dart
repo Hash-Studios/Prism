@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_firestore_client.dart';
 import 'fake_wall_comments_repository.dart';
+import '../../support/offline_sdk_firestore_client.dart';
 
 class _Client extends FakeFirestoreClient {
   FirestoreQuerySpec? spec;
@@ -100,5 +101,33 @@ void main() {
     await WallCommentsRepository(client).fetchPage('wall', after: commentFor('hidden'));
     expect(client.spec!.startAfterDocId, isNull);
     expect(client.spec!.startAfterFieldValues!.last, 'hidden');
+  });
+
+  test('an incomplete SDK cache offline cannot replace the saved comments', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-comments-sdk-cache');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final DurableJsonStore store = DurableJsonStore('comments', directory: dir);
+    final sdk = OfflineSdkFirestoreClient(
+      onQuery: (_) => <FakeDocRow>[
+        (
+          id: 'c1',
+          data: <String, dynamic>{
+            'authorUid': 'u1',
+            'authorName': 'Ana',
+            'authorPhoto': '',
+            'text': 'Nice wall',
+            'createdAt': DateTime.utc(2026, 10, 14).toIso8601String(),
+          },
+        ),
+      ],
+    )..online = true;
+    final repo = WallCommentsRepository(sdk, store: store);
+    await repo.fetchPage('wall');
+
+    sdk
+      ..online = false
+      ..onQuery = (_) => const <FakeDocRow>[];
+    expect((await repo.fetchPage('wall')).items.single.id, 'c1');
+    expect((await repo.readCachedFirstPage('wall'))!.items.single.id, 'c1');
   });
 }

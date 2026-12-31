@@ -453,4 +453,91 @@ void main() {
     await cubit.toggleVote(entry());
     expect(repo.votes, isEmpty);
   });
+
+  for (final openChip in [false, true]) {
+    test('the saved challenge paints when the block list loads, with one server call (openChip=$openChip)', () async {
+      final dir = Directory.systemTemp.createTempSync('prism-challenges-start');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final store = DurableJsonStore('challenges', directory: dir);
+      final saved = challengeMap(winner: row('wall'));
+      await store.write('detail:|2026-10-26|top', {
+        'challenge': saved,
+        'entries': [row('wall')],
+      });
+      await store.write('list:|open', {
+        'challenges': [saved],
+      });
+      final blocks = FakeUserBlockRepository.pending();
+      final calls = <String>[];
+      final remote = Completer<Object?>();
+      final cubit = WeeklyChallengesCubit(
+        WeeklyChallengesRepositoryImpl.withCaller(
+          WallRemixRepository(FakeFirestoreClient(), blocks),
+          ChallengeAdmissionTracker(InMemoryLocalStore()),
+          (name, _) {
+            calls.add(name);
+            return remote.future;
+          },
+          store: store,
+        ),
+      );
+      addTearDown(cubit.close);
+      unawaited(openChip ? cubit.loadOpen() : cubit.load('2026-10-26'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(cubit.state.current ?? cubit.state.detail, isNull);
+
+      blocks.completeInitial({});
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      if (openChip) {
+        expect(cubit.state.current?.winner, isNotNull);
+        expect(calls, ['listWeeklyChallenges']);
+      } else {
+        expect(cubit.state.detail?.entries, hasLength(1));
+        expect(calls.toSet(), hasLength(calls.length));
+      }
+      remote.completeError(FirebaseFunctionsException(code: 'unavailable', message: 'offline'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(openChip ? cubit.state.current?.winner : cubit.state.detail?.entries.single, isNotNull);
+    });
+  }
+
+  test('entries hidden by a block list that was not there in time come back when it loads', () async {
+    final blocks = FakeUserBlockRepository.pending()..timeOutInitialLoad();
+    final firestore = FakeFirestoreClient(
+      onQuery: (_) => [
+        (
+          id: 'wall',
+          data: <String, dynamic>{
+            'id': 'logical-wall',
+            'review': true,
+            'creatorUid': 'creator',
+            'wallpaper_url': 'https://image.test/wall',
+            'wallpaper_thumb': '',
+            'by': 'Maya',
+          },
+        ),
+      ],
+    );
+    final cubit = WeeklyChallengesCubit(
+      WeeklyChallengesRepositoryImpl.withCaller(
+        WallRemixRepository(firestore, blocks),
+        ChallengeAdmissionTracker(InMemoryLocalStore()),
+        (name, _) async => name == 'listWeeklyChallenges'
+            ? {
+                'challenges': [challengeMap()],
+              }
+            : {
+                'challenge': challengeMap(),
+                'entries': [row('wall')],
+                'myEntryCount': 0,
+              },
+      ),
+    );
+    addTearDown(cubit.close);
+    await cubit.load('2026-10-26');
+    expect(cubit.state.detail!.entries, isEmpty);
+    blocks.completeInitial({});
+    await pumpEventQueue();
+    expect(cubit.state.detail!.entries.single.id, 'wall');
+  });
 }

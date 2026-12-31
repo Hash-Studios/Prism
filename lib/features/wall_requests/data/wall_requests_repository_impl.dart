@@ -13,6 +13,9 @@ import 'package:cloud_functions/cloud_functions.dart' as cf;
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
+/// Who the rows are for. The server leaves out the requests of people this viewer blocked.
+typedef WallRequestsScope = ({String viewer, BlockedCreators blocked});
+
 @LazySingleton(as: WallRequestsRepository)
 class WallRequestsRepositoryImpl implements WallRequestsRepository {
   WallRequestsRepositoryImpl({@ignoreParam DurableJsonStore? store})
@@ -31,14 +34,15 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
   final DateTime Function() _clock;
   final DurableJsonStore? _store;
   final Map<String, _CachedWallRequests> _cache = <String, _CachedWallRequests>{};
-  final Map<String, Future<List<WallRequest>>> _inFlight = <String, Future<List<WallRequest>>>{};
+  final Map<String, ({WallRequestsScope scope, Future<List<WallRequest>> rows})> _inFlight =
+      <String, ({WallRequestsScope scope, Future<List<WallRequest>> rows})>{};
 
   String get _viewerUid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
 
   UserBlockRepository? get _blocks => getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
 
   static final KnownBlockedCreators _guestBlocks = KnownBlockedCreators(const <String>[]);
-  ({String viewer, BlockedCreators blocked}) get cacheScope {
+  WallRequestsScope get cacheScope {
     final String viewer = _viewerUid;
     return (
       viewer: viewer,
@@ -146,22 +150,23 @@ class WallRequestsRepositoryImpl implements WallRequestsRepository {
         return Future<List<WallRequest>>.value(cached.requests);
       }
     }
-    final Future<List<WallRequest>>? existing = _inFlight[key];
-    if (existing != null) return existing;
+    // A call for an older block list always fails, so it cannot answer this one.
+    final existing = _inFlight[key];
+    if (existing != null && existing.scope == scope) return existing.rows;
 
     late final Future<List<WallRequest>> request;
     request = _listRemote(tab: tab, scope: scope, key: key, generation: _generation(viewer)).whenComplete(() {
-      if (identical(_inFlight[key], request)) {
+      if (identical(_inFlight[key]?.rows, request)) {
         _inFlight.remove(key);
       }
     });
-    _inFlight[key] = request;
+    _inFlight[key] = (scope: scope, rows: request);
     return request;
   }
 
   Future<List<WallRequest>> _listRemote({
     required WallRequestTab tab,
-    required ({String viewer, BlockedCreators blocked}) scope,
+    required WallRequestsScope scope,
     required String key,
     required int generation,
   }) async {

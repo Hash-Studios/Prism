@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
@@ -22,6 +24,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/fake_firestore_client.dart';
+import '../../../support/offline_sdk_firestore_client.dart';
 
 class _Batch implements FirestoreBatch {
   final List<({String op, String collection, String id, Map<String, dynamic>? data})> writes = [];
@@ -1136,5 +1139,79 @@ void main() {
       expect(bloc.state.userId, 'u2');
       expect(seen.expand((state) => state.folders), isEmpty);
     });
+  });
+
+  group('an incomplete SDK cache offline', () {
+    late Directory dir;
+    late DurableJsonStore store;
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('prism-folders-sdk-cache');
+      store = DurableJsonStore('folders', directory: dir);
+    });
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    OfflineSdkFirestoreClient client() => OfflineSdkFirestoreClient(
+      docs: <String, Map<String, Map<String, dynamic>>>{
+        FirebaseCollections.folders: <String, Map<String, dynamic>>{
+          'a': <String, dynamic>{'ownerId': 'u1', 'name': 'A'},
+        },
+      },
+      onQuery: (spec) => spec.collection == FirebaseCollections.folders
+          ? <FakeDocRow>[
+              (id: 'a', data: <String, dynamic>{'ownerId': 'u1', 'name': 'A'}),
+            ]
+          : <FakeDocRow>[
+              (id: 'w', data: <String, dynamic>{'id': 'w', 'provider': 'Prism', 'ownerId': 'u1'}),
+            ],
+    )..online = true;
+
+    test('cannot replace the saved folders and walls', () async {
+      final sdk = client();
+      final repo = FoldersRepositoryImpl(sdk, store: store);
+      expect((await repo.fetchFolders('u1')).data, hasLength(1));
+      expect((await repo.fetchItems('a', userId: 'u1')).data, hasLength(1));
+
+      sdk
+        ..online = false
+        ..onQuery = (_) => const <FakeDocRow>[];
+      expect((await repo.fetchFolders('u1')).data, hasLength(1));
+      expect((await repo.fetchItems('a', userId: 'u1')).data, hasLength(1));
+      expect(await repo.readCachedFolders('u1'), hasLength(1));
+      expect(await repo.readCachedItems('a', userId: 'u1'), hasLength(1));
+    });
+
+    test('still shows folders that were never saved, without saving them', () async {
+      final sdk = client()..online = false;
+      final repo = FoldersRepositoryImpl(sdk, store: store);
+      expect((await repo.fetchFolders('u1')).data, hasLength(1));
+      expect((await repo.fetchItems('a', userId: 'u1')).data, hasLength(1));
+      expect(await repo.readCachedFolders('u1'), isNull);
+
+      sdk.onQuery = (_) => const <FakeDocRow>[];
+      expect((await repo.fetchFolders('u1')).isFailure, isTrue);
+    });
+  });
+
+  test('a folder read that ends after the account is gone does not save it again', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-folders-deleted');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = DurableJsonStore('folders', directory: dir);
+    final previous = app_state.prismUser;
+    addTearDown(() => app_state.prismUser = previous);
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'u1'
+      ..loggedIn = true;
+    final client = _Client()..queryGate = Completer<void>();
+    final repo = FoldersRepositoryImpl(client, store: store);
+    final folders = repo.fetchFolders('u1');
+    final items = repo.fetchItems('a', userId: 'u1');
+    await pumpEventQueue();
+
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    client.queryGate!.complete();
+    await (folders, items).wait;
+    await repo.readCachedFolders('u1');
+
+    expect(await store.readAll(), isEmpty);
   });
 }

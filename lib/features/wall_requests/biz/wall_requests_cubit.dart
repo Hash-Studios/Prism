@@ -53,22 +53,35 @@ class WallRequestsCubit extends Cubit<WallRequestsState> {
     if (_repository case final WallRequestsRepositoryImpl repository) {
       var scope = repository.cacheScope;
       _blocks = repository.watchBlockedCreators()?.listen((_) {
+        final previous = scope;
         final next = repository.cacheScope;
-        if (isClosed || scope == next) return;
+        if (isClosed || previous == next) return;
         scope = next;
-        if (state.tabs.values.any((tab) => tab is WallRequestsTabLoaded)) {
-          emit(
-            WallRequestsState(
-              tabs: {
-                for (final entry in state.tabs.entries)
-                  entry.key: entry.value is WallRequestsTabLoaded ? const WallRequestsTabFailed() : entry.value,
-              },
-            ),
-          );
+        for (final WallRequestTab tab in _loads.keys.toList()) {
+          final bool loaded = state.tab(tab) is WallRequestsTabLoaded;
+          if (_addsBlock(previous, next)) {
+            if (loaded) _setTab(tab, const WallRequestsTabFailed());
+            continue;
+          }
+          if (loaded && previous.viewer == next.viewer && next.blocked is KnownBlockedCreators) {
+            // The server already left out blocked people. Only an unblock can add rows.
+            if (previous.blocked is KnownBlockedCreators) unawaited(load(tab));
+            continue;
+          }
+          _setTab(tab, const WallRequestsTabLoading());
+          unawaited(load(tab));
         }
       });
     }
   }
+
+  /// A row does not say who asked, so only a new answer from the server can leave out someone just blocked.
+  static bool _addsBlock(WallRequestsScope before, WallRequestsScope after) =>
+      switch ((before.blocked, after.blocked)) {
+        (KnownBlockedCreators(uids: final old), KnownBlockedCreators(:final uids)) =>
+          before.viewer == after.viewer && !old.containsAll(uids),
+        _ => false,
+      };
 
   StreamSubscription<BlockedCreators>? _blocks;
 
@@ -120,8 +133,7 @@ class WallRequestsCubit extends Cubit<WallRequestsState> {
           : await _repository.list(tab);
       if (_loads[tab] == version) {
         if (repository is WallRequestsRepositoryImpl && repository.cacheScope != scope) {
-          _setTab(tab, const WallRequestsTabFailed());
-          return;
+          return await _afterScopeChange(tab, scope!, repository.cacheScope, forceRefresh: forceRefresh);
         }
         _setTab(
           tab,
@@ -131,9 +143,25 @@ class WallRequestsCubit extends Cubit<WallRequestsState> {
         );
       }
     } catch (error, stackTrace) {
+      if (_loads[tab] == version && repository is WallRequestsRepositoryImpl && repository.cacheScope != scope) {
+        return _afterScopeChange(tab, scope!, repository.cacheScope, forceRefresh: forceRefresh);
+      }
       logger.w('[WallRequestsCubit] load failed', error: error, stackTrace: stackTrace);
       if (_loads[tab] == version && !paintedCached) _setTab(tab, const WallRequestsTabFailed());
     }
+  }
+
+  /// The block list or the account changed during a load, so its answer is not used.
+  Future<void> _afterScopeChange(
+    WallRequestTab tab,
+    WallRequestsScope before,
+    WallRequestsScope after, {
+    required bool forceRefresh,
+  }) async {
+    if (isClosed) return;
+    if (_addsBlock(before, after)) return _setTab(tab, const WallRequestsTabFailed());
+    if (before.viewer != after.viewer) _setTab(tab, const WallRequestsTabLoading());
+    await load(tab, forceRefresh: forceRefresh);
   }
 
   /// Inserts a newly created request or patches an upvoted duplicate into every loaded tab without refetching.

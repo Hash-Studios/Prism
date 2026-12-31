@@ -73,23 +73,25 @@ class WallCommentsRepository {
   Future<({List<WallComment> items, bool hasMore})> fetchPage(String wallId, {WallComment? after}) async {
     final int generation = _generation(wallId);
     try {
-      final List<WallComment> items = await _client.query<WallComment>(
-        FirestoreQuerySpec(
-          collection: FirebaseCollections.wallComments(wallId),
-          sourceTag: 'wall_comments.page',
-          filters: const <FirestoreFilter>[
-            FirestoreFilter(field: 'state', op: FirestoreFilterOp.isEqualTo, value: 'visible'),
-          ],
-          orderBy: const <FirestoreOrderBy>[
-            FirestoreOrderBy(field: 'createdAt', descending: true),
-            FirestoreOrderBy(field: firestoreDocumentIdField, descending: true),
-          ],
-          limit: pageSize,
-          startAfterFieldValues: after == null ? null : <Object?>[after.createdAt, after.id],
-          cachePolicy: FirestoreCachePolicy.memoryFirst,
-        ),
-        WallComment.fromMap,
+      final FirestoreQuerySpec spec = FirestoreQuerySpec(
+        collection: FirebaseCollections.wallComments(wallId),
+        sourceTag: 'wall_comments.page',
+        filters: const <FirestoreFilter>[
+          FirestoreFilter(field: 'state', op: FirestoreFilterOp.isEqualTo, value: 'visible'),
+        ],
+        orderBy: const <FirestoreOrderBy>[
+          FirestoreOrderBy(field: 'createdAt', descending: true),
+          FirestoreOrderBy(field: firestoreDocumentIdField, descending: true),
+        ],
+        limit: pageSize,
+        startAfterFieldValues: after == null ? null : <Object?>[after.createdAt, after.id],
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
       );
+      final List<WallComment> items = await switch (_client) {
+        // Offline, an incomplete SDK disk cache would replace the saved page.
+        final FirestoreUnaryServerReader server => server.queryUnaryServer<WallComment>(spec, WallComment.fromMap),
+        _ => _client.query<WallComment>(spec, WallComment.fromMap),
+      };
       final ({List<WallComment> items, bool hasMore}) page = (items: items, hasMore: items.length == pageSize);
       if (after == null && generation == _generation(wallId)) {
         unawaited(_saveFirstPage(wallId, page));

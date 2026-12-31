@@ -27,7 +27,13 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
     on<_Ticked>((_, emit) => emit(state.copyWith(now: DateTime.now())));
     on<_UnlockedChanged>(_onUnlockedChanged);
     on<_RenameRequested>(_onRenameRequested);
+    on<_BlocksChanged>(_onBlocksChanged);
     CoinsService.instance.dropsUnlockedNotifier.addListener(_onUnlockedNotifier);
+    if (_repository case final DropsRepositoryImpl repository) {
+      _blocks = repository.watchBlockChanges()?.listen((wasUnknown) {
+        if (!isClosed) add(_BlocksChanged(wasUnknown: wasUnknown));
+      });
+    }
   }
 
   static const String packKey = '__pack__';
@@ -37,6 +43,8 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
 
   final DropsRepository _repository;
   Timer? _timer;
+  StreamSubscription<bool>? _blocks;
+  int _blocksVersion = 0;
   String? _weekKey;
   bool _loadVault = true;
   bool _trackView = true;
@@ -121,6 +129,19 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
     await _load(emit, hadCached: paintedCached, revalidateVault: _repository is DropsRepositoryImpl);
   }
 
+  /// Drops what the old block list let through, then paints the saved copy with the new one.
+  Future<void> _onBlocksChanged(_BlocksChanged event, Emitter<DropsState> emit) async {
+    if (event.wasUnknown && state.status != LoadStatus.failure) {
+      // A load waits for the list itself, and no wall was on screen. Only the vault can lack weeks.
+      if (_weekKey == null && _loadVault && state.status == LoadStatus.success) await _fillVault(emit);
+      return;
+    }
+    _blocksVersion++;
+    if (_timer == null) return;
+    emit(state.copyWith(status: LoadStatus.loading, drop: null, past: const <DropEntity>[]));
+    await _onStarted(_Started(weekKey: _weekKey), emit);
+  }
+
   Future<void> _onRefreshed(_Refreshed event, Emitter<DropsState> emit) => _load(
     emit,
     hadCached: state.drop != null || state.past.isNotEmpty,
@@ -193,8 +214,10 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
     final Set<String> cached = {for (final DropEntity drop in state.past) drop.weekKey};
     final List<String> weeks = owned.where((week) => stale.contains(week) || !cached.contains(week)).toList();
     if (weeks.isEmpty) return;
+    final int blocksVersion = _blocksVersion;
     final List<Result<DropEntity?>> results = await Future.wait(weeks.map(_repository.fetchByWeekKey));
-    if (emit.isDone) return;
+    // Some of these weeks can predate the block. The block change loads them again.
+    if (emit.isDone || blocksVersion != _blocksVersion) return;
     final Map<String, DropEntity> past = {for (final DropEntity drop in state.past) drop.weekKey: drop};
     for (int i = 0; i < weeks.length; i++) {
       results[i].fold(
@@ -280,7 +303,14 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
   @override
   Future<void> close() {
     _timer?.cancel();
+    unawaited(_blocks?.cancel());
     CoinsService.instance.dropsUnlockedNotifier.removeListener(_onUnlockedNotifier);
     return super.close();
   }
+}
+
+class _BlocksChanged with _$DropsEvent implements DropsEvent {
+  const _BlocksChanged({required this.wasUnknown});
+
+  final bool wasUnknown;
 }

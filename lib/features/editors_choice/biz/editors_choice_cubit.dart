@@ -65,7 +65,7 @@ class EditorsChoiceCubit extends Cubit<EditorsChoiceState> {
     _request = (limit: limit, surface: surface, sourceContext: sourceContext);
     final int loadVersion = ++_loadVersion;
     bool paintedCached = false;
-    if (state is! EditorsChoiceLoaded && _repository is EditorsChoiceRepositoryImpl) {
+    if (_repository is EditorsChoiceRepositoryImpl) {
       final List<PrismWallpaper>? cached = await _repository.readCachedPicks(limit: limit);
       if (isClosed || loadVersion != _loadVersion) return;
       if (cached != null) {
