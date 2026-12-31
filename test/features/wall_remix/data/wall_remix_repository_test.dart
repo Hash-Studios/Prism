@@ -29,15 +29,26 @@ void main() {
     });
   });
 
-  test('remix and original eligibility queries bypass both Firestore caches', () async {
+  test('remix queries keep a short memory cache and never answer from the disk first', () async {
     await repository.fetchRemixes('original-doc');
     await repository.fetchApprovedWall('original-doc');
 
     expect(queries, hasLength(2));
-    expect(queries.map((query) => query.cachePolicy), everyElement(FirestoreCachePolicy.serverOnly));
+    expect(queries.first.cachePolicy, FirestoreCachePolicy.memoryFirst);
+    expect(queries.first.limit, 8);
+    expect(queries.first.dedupeWindowMs, inInclusiveRange(1, 30000));
+    expect(queries.last.cachePolicy, FirestoreCachePolicy.memoryFirst);
+    expect(queries.last.dedupeWindowMs, inInclusiveRange(1, 30000));
     expect(queries.map((query) => query.sourceTag), <String>[
       'WallRemixRepository.fetchRemixes',
       'WallRemixRepository.fetchApprovedWall',
     ]);
+  });
+
+  test('fetchApprovedWallFromServer bypasses both Firestore caches', () async {
+    await repository.fetchApprovedWallFromServer('original-doc');
+
+    expect(queries.single.cachePolicy, FirestoreCachePolicy.serverOnly);
+    expect(queries.single.dedupeWindowMs, 0);
   });
 }

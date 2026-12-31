@@ -144,6 +144,9 @@ class _RemixScreenRepository implements WallRemixRepository {
   Future<PrismWallpaper?> fetchApprovedWall(String docId) async => original;
 
   @override
+  Future<PrismWallpaper?> fetchApprovedWallFromServer(String docId) async => original;
+
+  @override
   Future<List<PrismWallpaper>> fetchRemixes(String originalDocId, {String? startAfterDocId}) async =>
       startAfterDocId == null ? remixes : const <PrismWallpaper>[];
 

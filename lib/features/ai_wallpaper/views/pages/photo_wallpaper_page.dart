@@ -7,7 +7,7 @@ import 'package:Prism/core/analytics/analytics_error_code.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/offline/offline_asset_store.dart';
+import 'package:Prism/core/network/connectivity_service.dart';
 import 'package:Prism/core/platform/ios_wallpaper_guide.dart';
 import 'package:Prism/core/platform/live_activity_channel.dart';
 import 'package:Prism/core/platform/pigeon/prism_live_activity_api.g.dart';
@@ -47,7 +47,20 @@ Future<void> openPhotoWallpaperPage(BuildContext context) => Navigator.of(
 
 /// Make a wallpaper from a photo: pick, plan, place, run, then compare and use the result.
 class PhotoWallpaperPage extends StatefulWidget {
-  const PhotoWallpaperPage({super.key, required this.repository, this.initialSource, this.isPro, this.screenSize});
+  const PhotoWallpaperPage({
+    super.key,
+    required this.repository,
+    this.initialSource,
+    this.isPro,
+    this.screenSize,
+    this.recoveryPollDelays = _defaultRecoveryPollDelays,
+  });
+
+  static const List<Duration> _defaultRecoveryPollDelays = <Duration>[
+    Duration(seconds: 8),
+    Duration(seconds: 16),
+    Duration(seconds: 32),
+  ];
 
   final PhotoWallpaperRepository repository;
 
@@ -57,6 +70,7 @@ class PhotoWallpaperPage extends StatefulWidget {
   /// Test seams. Null reads the signed-in user and the screen.
   final bool? isPro;
   final PhotoSize? screenSize;
+  final List<Duration> recoveryPollDelays;
 
   @override
   State<PhotoWallpaperPage> createState() => _PhotoWallpaperPageState();
@@ -85,6 +99,9 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
   int? _activeRecoveryRevision;
   late String _owner;
   StreamSubscription<Object?>? _session;
+  StreamSubscription<bool>? _connectivitySubscription;
+  Timer? _autoPollTimer;
+  int _autoPollAttempt = 0;
 
   /// The mode of a job recovered after a restart. The photo itself is not kept, so [_mode] cannot plan it.
   PhotoJobMode? _recoveredMode;
@@ -114,13 +131,49 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
         if (owner != _owner) _switchOwner(owner);
       });
     }
+    if (getIt.isRegistered<ConnectivityService>()) {
+      _connectivitySubscription = getIt<ConnectivityService>().onConnectionChange.listen((bool online) {
+        if (online && mounted && _pendingRequestId != null && !_running && !_checkingPending) {
+          _autoPollAttempt = 0;
+          _cancelAutoPoll();
+          unawaited(_recoverPending());
+        }
+      });
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _recoverPending());
+  }
+
+  void _cancelAutoPoll() {
+    _autoPollTimer?.cancel();
+    _autoPollTimer = null;
+  }
+
+  void _scheduleAutoPollIfNeeded(PhotoJobState state, {required int revision}) {
+    _cancelAutoPoll();
+    final bool recoverable =
+        _pendingRequestId != null &&
+        state is PhotoJobFailed &&
+        (state.reason == PhotoJobFailure.inProgress || state.reason == PhotoJobFailure.network);
+    if (!recoverable) {
+      _autoPollAttempt = 0;
+      return;
+    }
+    final List<Duration> delays = widget.recoveryPollDelays;
+    if (_autoPollAttempt >= delays.length) return;
+    final Duration delay = delays[_autoPollAttempt++];
+    _autoPollTimer = Timer(delay, () {
+      _autoPollTimer = null;
+      if (!_isCurrent(revision) || _pendingRequestId == null || _running || _checkingPending) return;
+      unawaited(_recoverPending());
+    });
   }
 
   /// Resets the page for [owner] and looks up that account's own saved job.
   void _switchOwner(String owner) {
     _sessionRevision++;
     _activeRecoveryRevision = null;
+    _autoPollAttempt = 0;
+    _cancelAutoPoll();
     setState(() {
       _owner = owner;
       _source = null;
@@ -138,6 +191,8 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
 
   @override
   void dispose() {
+    _cancelAutoPoll();
+    unawaited(_connectivitySubscription?.cancel());
     unawaited(_session?.cancel());
     super.dispose();
   }
@@ -212,15 +267,21 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
       }
       final bool cleared = (result == null || _isFinal(shown)) && await _clearPending(userId, pending.requestId);
       if (!_isCurrent(revision)) return;
+      if (shown is PhotoJobSucceeded) {
+        unawaited(aiRetainAssetBestEffort(shown.imageUrl));
+      }
       setState(() {
         _state = shown;
         if (result == null) _recoveredMode = null;
         if (cleared) _pendingRequestId = null;
       });
+      _scheduleAutoPollIfNeeded(shown, revision: revision);
     } catch (error) {
       logger.w('[PhotoWallpaper] pending job read failed (${error.runtimeType})');
       if (_isCurrent(revision)) {
-        setState(() => _state = const PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false));
+        const PhotoJobFailed failed = PhotoJobFailed(reason: PhotoJobFailure.network, charged: false, refunded: false);
+        setState(() => _state = failed);
+        _scheduleAutoPollIfNeeded(failed, revision: revision);
       }
     } finally {
       if (_isCurrent(revision)) {
@@ -406,6 +467,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
     switch (result) {
       case PhotoJobSucceeded(:final String imageUrl):
         PrismHaptics.success();
+        unawaited(aiRetainAssetBestEffort(imageUrl));
         await activity?.finish(imageUrl);
         if (!_isCurrent(revision)) return;
         analytics.track(
@@ -446,6 +508,7 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
       _state = result;
       if (cleared) _pendingRequestId = null;
     });
+    _scheduleAutoPollIfNeeded(result, revision: revision);
   }
 
   static String _workingText(AppLocalizations l10n, PhotoJobMode? mode) => switch (mode) {
@@ -517,13 +580,14 @@ class _PhotoWallpaperPageState extends State<PhotoWallpaperPage> {
     final int revision = _sessionRevision;
     final AppLocalizations l10n = context.l10n;
     try {
-      final File local = await OfflineAssetStore.instance.resolve(done.imageUrl).timeout(aiAssetTransferTimeout);
+      final File local = await aiResolveAsset(done.imageUrl);
       if (!_isCurrent(revision) || !_canUse(done)) return;
       final OperationResult result = await PrismMediaHostApi().enqueueDownload(
         DownloadRequest(link: local.path, filenameWithoutExtension: downloadBaseName(done.imageUrl), isLocalFile: true),
       );
       if (!mounted || !_isCurrent(revision) || !_canUse(done)) return;
       if (result.success) {
+        unawaited(aiRetainAssetBestEffort(done.imageUrl, file: local));
         toasts.success(l10n.photoWallSaved);
         if (guide) await showIosSetWallpaperGuide(context);
         if (mounted && _isCurrent(revision) && _canUse(done)) {

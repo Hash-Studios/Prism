@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:Prism/core/cache/prism_full_image_cache.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
@@ -72,7 +73,10 @@ class AiResultView extends StatelessWidget {
             Semantics(
               image: true,
               label: l10n.economyAiGeneratedWallpaper,
-              child: AiResultHero(url: record.displayUrl(isPremium: isPremium)),
+              child: AiResultHero(
+                url: record.displayUrl(isPremium: isPremium),
+                thumbnailUrl: record.thumbnailDisplayUrl(isPremium: isPremium),
+              ),
             ),
             const IgnorePointer(
               child: Align(
@@ -202,11 +206,13 @@ class AiResultView extends StatelessWidget {
   }
 }
 
-/// The wallpaper at full size. A new [url] crossfades in only once it is decoded, so a swap never flashes.
+/// The wallpaper at full size. When [thumbnailUrl] differs from [url] and the full image is not yet local,
+/// shows the cached thumbnail immediately while the full image decodes, then crossfades without flashing.
 class AiResultHero extends StatefulWidget {
-  const AiResultHero({super.key, required this.url});
+  const AiResultHero({super.key, required this.url, this.thumbnailUrl});
 
   final String url;
+  final String? thumbnailUrl;
 
   @override
   State<AiResultHero> createState() => _AiResultHeroState();
@@ -221,13 +227,15 @@ class _AiResultHeroState extends State<AiResultHero> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_shownUrl == null) _show(widget.url, precache: false);
+    if (_shownUrl == null) _show(widget.url, thumbnailUrl: widget.thumbnailUrl, precache: false);
   }
 
   @override
   void didUpdateWidget(covariant AiResultHero oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url) _show(widget.url, precache: true);
+    if (oldWidget.url != widget.url || oldWidget.thumbnailUrl != widget.thumbnailUrl) {
+      _show(widget.url, thumbnailUrl: widget.thumbnailUrl, precache: true);
+    }
   }
 
   Future<File?> _lookup(String url) async {
@@ -238,8 +246,8 @@ class _AiResultHeroState extends State<AiResultHero> {
     }
   }
 
-  Future<ImageProvider> _providerFor(String url, int decodeWidth) async {
-    final File? file = await (_files[url] ??= _lookup(url));
+  Future<ImageProvider> _providerFor(String url, int decodeWidth, {File? resolvedFile}) async {
+    final File? file = resolvedFile ?? await (_files[url] ??= _lookup(url));
     // Clear cache or the cache limit can delete the file between two swaps.
     final ImageProvider base = file != null && file.existsSync()
         ? FileImage(file)
@@ -247,18 +255,55 @@ class _AiResultHeroState extends State<AiResultHero> {
     return ResizeImage.resizeIfNeeded(decodeWidth, null, base);
   }
 
-  Future<void> _show(String url, {required bool precache}) async {
+  Future<void> _show(String url, {required String? thumbnailUrl, required bool precache}) async {
     final int swap = ++_swap;
     final int decodeWidth = (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context)).round().clamp(
       32,
       4096,
     );
-    final ImageProvider provider = await _providerFor(url, decodeWidth);
+    final File? localHero = await (_files[url] ??= _lookup(url));
     if (!mounted || swap != _swap) return;
-    if (precache) {
-      await precacheImage(provider, context, onError: (_, _) {});
-      if (!mounted || swap != _swap) return;
+    final bool hasLocalHero = localHero != null && localHero.existsSync();
+    final String? thumb = thumbnailUrl?.trim();
+    final bool showProgressiveThumb = !hasLocalHero && thumb != null && thumb.isNotEmpty && thumb != url;
+
+    bool fullShown = false;
+    bool thumbShown = false;
+    Future<void> showThumb(String thumb) async {
+      final ImageProvider thumbProvider = ResizeImage.resizeIfNeeded(
+        (decodeWidth / 2).round().clamp(32, 1024),
+        null,
+        CachedNetworkImageProvider(thumb, cacheManager: PrismImageCache.instance),
+      );
+      if (_shown != null) {
+        // Another take is on screen. It stays there until this thumbnail can replace it.
+        bool failed = false;
+        await precacheImage(thumbProvider, context, onError: (_, _) => failed = true);
+        if (!mounted || swap != _swap || fullShown || failed) return;
+      }
+      thumbShown = true;
+      setState(() {
+        _shownUrl = thumb;
+        _shown = thumbProvider;
+      });
     }
+
+    final Future<void> thumbLoad = showProgressiveThumb ? showThumb(thumb) : Future<void>.value();
+
+    final ImageProvider provider = await _providerFor(url, decodeWidth, resolvedFile: localHero);
+    if (!mounted || swap != _swap) return;
+    if (precache || showProgressiveThumb) {
+      bool failed = false;
+      await precacheImage(provider, context, onError: (_, _) => failed = true);
+      if (!mounted || swap != _swap) return;
+      if (failed) {
+        await thumbLoad;
+        if (!mounted || swap != _swap) return;
+        // The thumbnail on screen is better than a broken image. With neither, the error shows, not the other take.
+        if (thumbShown) return;
+      }
+    }
+    fullShown = true;
     setState(() {
       _shownUrl = url;
       _shown = provider;
