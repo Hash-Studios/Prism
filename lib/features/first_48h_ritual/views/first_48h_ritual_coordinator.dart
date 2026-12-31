@@ -1,0 +1,289 @@
+import 'dart:async';
+
+import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/persistence/persistence_keys.dart';
+import 'package:Prism/core/platform/system_accent_channel.dart';
+import 'package:Prism/core/platform/wallpaper_service.dart';
+import 'package:Prism/core/platform/widget_channel.dart';
+import 'package:Prism/core/router/app_router.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/features/first_48h_ritual/biz/first_48h_ritual_cubit.dart';
+import 'package:Prism/features/first_48h_ritual/data/android_widget_pin_channel.dart';
+import 'package:Prism/features/first_48h_ritual/domain/ritual_models.dart';
+import 'package:Prism/features/first_48h_ritual/domain/ritual_schedule.dart';
+import 'package:Prism/features/first_48h_ritual/first_48h_ritual_config.dart';
+import 'package:Prism/features/first_48h_ritual/views/ritual_reveal_card.dart';
+import 'package:Prism/features/first_48h_ritual/views/ritual_setup_card.dart';
+import 'package:Prism/features/first_48h_ritual/views/ritual_teaser_card.dart';
+import 'package:Prism/features/ios_widgets/views/widget_guide_sheet.dart';
+import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
+import 'package:Prism/features/theme_mode/theme_mode.dart';
+import 'package:Prism/l10n/l10n.dart';
+import 'package:Prism/logger/logger.dart';
+import 'package:Prism/notifications/topic_subscription.dart';
+import 'package:Prism/theme/toasts.dart' as toasts;
+import 'package:auto_route/auto_route.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+/// Orchestrates the calm sequential post-first-save ritual:
+/// 1. Persists Day-0 first save + prepares Tomorrow's 9:00 AM drop.
+/// 2. Shows ONE OS-native setup lock-in card (once per install).
+/// 3. Shows "Tomorrow's 9 AM Drop" teaser with earned notification opt-in (zero ATT prompts during Days 0-2).
+abstract final class First48hRitualCoordinator {
+  @visibleForTesting
+  static Future<RitualPushStatus> Function()? requestNotificationPermissionOverride;
+
+  /// Runs the post-first-save setup card -> 9 AM drop teaser sequence when [First48hRitualConfig.enabled] is true.
+  ///
+  /// Returns `true` when the ritual handled the post-save flow, or `false` when the flag is off.
+  static Future<bool> onFirstWallpaperSaved(
+    BuildContext context, {
+    required int timeFromLaunchMs,
+    required String applyTarget,
+    String? savedWallpaperId,
+    List<String> fallbackTags = const <String>[],
+    AndroidWidgetPinChannel widgetPinChannel = const AndroidWidgetPinChannel(),
+  }) async {
+    if (!First48hRitualConfig.enabled || !context.mounted) return false;
+    if (!getIt.isRegistered<First48hRitualCubit>()) return false;
+
+    final First48hRitualCubit cubit = getIt<First48hRitualCubit>();
+    final AppLocalizations l10n = context.l10n;
+    await cubit.recordFirstSaveCompleted(
+      timeFromLaunchMs: timeFromLaunchMs,
+      matchIndex: 1,
+      applyTarget: applyTarget,
+      fallbackStyleLabel: l10n.ritual48hDefaultStyleLabel,
+      savedWallpaperId: savedWallpaperId,
+      fallbackTags: fallbackTags,
+    );
+    if (!context.mounted) return true;
+
+    final bool canPinWidget = await widgetPinChannel.canPinWotdWidget();
+    if (!context.mounted) return true;
+
+    final RitualSetupHookType primaryHook = RitualSetupHookSelector.selectPrimary(
+      platform: defaultTargetPlatform,
+      androidPinWidgetSupported: canPinWidget,
+      hasDayNightContrast: cubit.state.hasDayNightContrast,
+      hookMode: First48hRitualConfig.setupHookMode,
+    );
+
+    if (!cubit.state.setupHookCompleted && cubit.state.setupHookDismissedCount == 0) {
+      await cubit.markSetupHookOffered(primaryHook);
+      if (!context.mounted) return true;
+      final RitualSetupHookType? accepted = await showRitualSetupSheet(
+        context,
+        initialHook: primaryHook,
+        alternateOf: (RitualSetupHookType current) =>
+            RitualSetupHookSelector.selectAlternate(primary: current, androidPinWidgetSupported: canPinWidget),
+        onSwitchAlternate: cubit.switchSetupHookAlt,
+        onAcceptHook: (RitualSetupHookType hook) =>
+            _executeSetupHook(context, hook: hook, cubit: cubit, widgetPinChannel: widgetPinChannel),
+      );
+      if (accepted == null) {
+        await cubit.dismissSetupHook(primaryHook);
+      }
+    }
+
+    if (!context.mounted) return true;
+    final RitualDropPreview? drop = cubit.state.day1Drop;
+    if (drop != null) {
+      await cubit.markTeaserShown();
+      if (!context.mounted) return true;
+      final bool optedIn = await showRitualTeaserSheet(
+        context,
+        drop: drop,
+        onRemindTap: () async {
+          final RitualPushStatus status = await requestRitualNotificationPermission();
+          await cubit.recordPushOptInResult(status);
+          if (status.isEnabled && context.mounted) {
+            toasts.success(context.l10n.ritual48hTeaserReminderScheduled);
+          }
+        },
+      );
+      if (!optedIn) {
+        await cubit.dismissTeaserToFeed();
+      }
+    }
+
+    return true;
+  }
+
+  /// Opens the Day-1 or Day-2 morning reveal sheet and wires claiming to Prism's server-owned free daily save flow.
+  static Future<bool> openReveal(
+    BuildContext context, {
+    required First48hRitualCubit cubit,
+    required String entrySource,
+  }) async {
+    if (!First48hRitualConfig.enabled || !context.mounted) return false;
+    final RitualDropPreview? drop = cubit.state.activeDrop;
+    if (drop == null) return false;
+    cubit.markRevealOpened(entrySource: entrySource);
+    final int streakDays = (CoinsService.instance.streakNotifier.value.count) + 1;
+    final AppLocalizations l10n = context.l10n;
+
+    return showRitualRevealSheet(
+      context,
+      drop: drop,
+      streakDay: streakDays < 2 ? 2 : streakDays,
+      onClaim: () => _claimDropViaServerFlow(context, cubit: cubit, drop: drop, streakDays: streakDays, l10n: l10n),
+      onMoreLikeThis: () {
+        if (context.mounted) {
+          unawaited(context.router.push(const WotdArchiveRoute()));
+        }
+      },
+    );
+  }
+
+  /// Requests OS notification permission ONLY on explicit user tap, with zero ATT calls during Days 0-2.
+  static Future<RitualPushStatus> requestRitualNotificationPermission() async {
+    if (requestNotificationPermissionOverride case final Future<RitualPushStatus> Function() override) {
+      return override();
+    }
+    try {
+      final FirebaseMessaging messaging = FirebaseMessaging.instance;
+      final NotificationSettings settings = await messaging.requestPermission();
+      final RitualPushStatus status = switch (settings.authorizationStatus) {
+        AuthorizationStatus.authorized => RitualPushStatus.granted,
+        AuthorizationStatus.provisional => RitualPushStatus.provisional,
+        _ => RitualPushStatus.denied,
+      };
+      if (status.isEnabled && getIt.isRegistered<SettingsLocalDataSource>()) {
+        final SettingsLocalDataSource local = getIt<SettingsLocalDataSource>();
+        if (local.isOpen && local.get<bool>(PersistenceKeys.notifWotd, defaultValue: true)) {
+          unawaited(setWotdTopics(messaging, local, subscribed: true, sourceTag: 'ritual_48h.teaser_optin'));
+        }
+      }
+      return status;
+    } catch (error, stackTrace) {
+      logger.w(
+        'Ritual notification permission request failed.',
+        tag: 'Ritual48h',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return RitualPushStatus.denied;
+    }
+  }
+
+  static Future<bool> _executeSetupHook(
+    BuildContext context, {
+    required RitualSetupHookType hook,
+    required First48hRitualCubit cubit,
+    required AndroidWidgetPinChannel widgetPinChannel,
+  }) async {
+    switch (hook) {
+      case RitualSetupHookType.androidPinWidget:
+        final bool pinned = await widgetPinChannel.requestPinWotdWidget();
+        unawaited(WidgetChannel.reloadWallOfTheDay());
+        await cubit.completeSetupHook(hook, outcome: pinned ? 'pin_confirmed' : 'accepted');
+        if (pinned && context.mounted) {
+          toasts.success(context.l10n.ritual48hWidgetPinnedFeedback);
+        }
+        return true;
+      case RitualSetupHookType.androidMatchAccent:
+        await _applySystemAccent(context);
+        await cubit.completeSetupHook(hook, outcome: 'accepted');
+        if (context.mounted) {
+          toasts.success(context.l10n.ritual48hAccentMatchedFeedback);
+        }
+        return true;
+      case RitualSetupHookType.androidAutoRotate:
+        await cubit.completeSetupHook(hook, outcome: 'accepted');
+        if (context.mounted) {
+          unawaited(context.router.push(AutoRotateRoute()));
+        }
+        return true;
+      case RitualSetupHookType.iosWidget:
+        await cubit.completeSetupHook(hook, outcome: 'accepted');
+        if (context.mounted) {
+          unawaited(showWidgetGuideSheet(context, source: WidgetGuideSourceValue.wallOfTheDay));
+        }
+        return true;
+      case RitualSetupHookType.iosShortcut:
+        await cubit.completeSetupHook(hook, outcome: 'shortcut_opened');
+        if (context.mounted) {
+          unawaited(context.router.push(IosShortcutsGuideRoute(source: 'first_48h_ritual')));
+        }
+        return true;
+    }
+  }
+
+  static Future<void> _applySystemAccent(BuildContext context) async {
+    try {
+      final SystemAccent? accent = await const SystemAccentChannel().read();
+      if (accent == null || !context.mounted) return;
+      context.read<ThemeBloc>().add(
+        ThemeEvent.accentsChanged(
+          lightAccentColorValue: accent.light.toARGB32(),
+          darkAccentColorValue: accent.dark.toARGB32(),
+        ),
+      );
+    } catch (error, stackTrace) {
+      logger.w(
+        'Could not apply system accent from ritual setup card.',
+        tag: 'Ritual48h',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  static Future<bool> _claimDropViaServerFlow(
+    BuildContext context, {
+    required First48hRitualCubit cubit,
+    required RitualDropPreview drop,
+    required int streakDays,
+    required AppLocalizations l10n,
+  }) async {
+    if (!getIt.isRegistered<FirstWallpaperService>() || drop.fullUrl.isEmpty) {
+      return false;
+    }
+    final FirstWallpaperResult result = await getIt<FirstWallpaperService>().performAction(
+      drop.fullUrl,
+      wallpaperId: drop.wallpaperId,
+      wallpaperSource: drop.wallpaperSource,
+    );
+    if (!result.success) return false;
+    final int graceLeft = CoinsService.instance.graceDownloadsLeft;
+    final String bucket = CoinsService.instance.freeSavesLeft > graceLeft
+        ? 'daily_free'
+        : graceLeft > 0
+        ? 'welcome'
+        : 'coins';
+    await cubit.claimCurrentDrop(
+      saveBucket: bucket,
+      streakLength: streakDays,
+      fallbackStyleLabel: l10n.ritual48hDefaultStyleLabel,
+    );
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      final String message = switch (result.target) {
+        WallpaperTarget.home => l10n.onboardingFirstWallpaperSetHome,
+        WallpaperTarget.lock => l10n.onboardingFirstWallpaperSetLock,
+        WallpaperTarget.both => l10n.onboardingFirstWallpaperSetHomeLock,
+        null => l10n.onboardingFirstWallpaperSet,
+      };
+      toasts.success(message);
+    } else {
+      toasts.success(l10n.onboardingFirstWallpaperSavedPhotos);
+    }
+    return true;
+  }
+
+  /// True when the Day-0 Save-4 calm banner should appear for this user.
+  static bool shouldShowSave4Banner() {
+    if (!First48hRitualConfig.enabled || !getIt.isRegistered<First48hRitualCubit>()) return false;
+    final First48hRitualState state = getIt<First48hRitualCubit>().state;
+    return state.ritualDay == 0 &&
+        state.firstSaveAtUtc != null &&
+        !app_state.prismUser.premium &&
+        CoinsService.instance.freeSavesLeft <= 0;
+  }
+}

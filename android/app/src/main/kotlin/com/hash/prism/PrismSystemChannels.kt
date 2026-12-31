@@ -2,6 +2,7 @@ package com.hash.prism
 
 import android.app.Activity
 import android.app.StatusBarManager
+import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -19,6 +20,25 @@ internal class PrismQuickSettings(private val activity: Activity) {
             "refreshWotdWidget" -> {
                 WotdWidgetProvider.refresh(activity.applicationContext)
                 result.success(null)
+            }
+            "canPinWotdWidget" -> {
+                val supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    AppWidgetManager.getInstance(activity).isRequestPinAppWidgetSupported
+                result.success(supported)
+            }
+            "requestPinWotdWidget" -> {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                    result.success(false)
+                } else {
+                    val manager = AppWidgetManager.getInstance(activity)
+                    val pinned = manager.isRequestPinAppWidgetSupported &&
+                        manager.requestPinAppWidget(
+                            ComponentName(activity, WotdWidgetProvider::class.java),
+                            null,
+                            null,
+                        )
+                    result.success(pinned)
+                }
             }
             else -> result.notImplemented()
         }

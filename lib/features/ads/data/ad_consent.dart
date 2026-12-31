@@ -4,7 +4,10 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/providers/firebase_analytics_provider.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
+import 'package:Prism/features/first_48h_ritual/biz/first_48h_ritual_cubit.dart';
+import 'package:Prism/features/first_48h_ritual/first_48h_ritual_config.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -175,6 +178,13 @@ class AdConsent {
   }
 
   Future<bool> _askTracking() async {
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        First48hRitualConfig.enabled &&
+        getIt.isRegistered<First48hRitualCubit>() &&
+        getIt<First48hRitualCubit>().shouldSuppressAtt) {
+      return false;
+    }
     try {
       _trackingAllowed = await _requestTracking().timeout(trackingTimeout);
       _trackingAnswered = true;

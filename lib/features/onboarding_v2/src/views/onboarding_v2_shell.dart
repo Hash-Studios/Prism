@@ -26,6 +26,8 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/popup/reviewer_sign_in_sheet.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/ai_wallpaper/views/ai_wallpaper_helpers.dart';
+import 'package:Prism/features/first_48h_ritual/first_48h_ritual_config.dart';
+import 'package:Prism/features/first_48h_ritual/views/first_48h_ritual_coordinator.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_service.dart';
@@ -106,6 +108,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
   bool _reportedLinkWaiting = false;
   Timer? _aiHoldTimer;
   bool _paywallShown = false;
+  bool _ritualHandledPostSave = false;
   int _firstWallpaperFollowUpToken = 0;
   bool _firstWallpaperFollowUpRunning = false;
 
@@ -183,9 +186,9 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
       case OnboardingV2NavRequest.completeOnboarding:
         if (!context.mounted) return;
         final navigator = context.router.root.navigatorKey;
-        // One question per session: after the paywall, the daily sheet stays closed and the next set or download asks
-        // about notifications.
-        if (_paywallShown) {
+        // One question per session: after the paywall or the 48h ritual teaser, the daily sheet stays closed and
+        // Home does not re-prompt for notifications.
+        if (_paywallShown || _ritualHandledPostSave) {
           NotificationPermissionPromptService.instance.homeHeldOn.value = DateTime.now();
         } else if (_bloc.state.wallpaperData.status == FirstWallpaperStatus.success) {
           unawaited(
@@ -229,6 +232,19 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
         logger.w('iOS wallpaper guide failed during onboarding.', error: error, stackTrace: stackTrace);
       }
       if (!isStillCurrent()) return;
+      if (First48hRitualConfig.enabled && !_bloc.state.linkWaiting && context.mounted) {
+        final String targetName = defaultTargetPlatform == TargetPlatform.android
+            ? (wallpaperData.target?.name ?? 'both')
+            : 'photos';
+        _ritualHandledPostSave = await First48hRitualCoordinator.onFirstWallpaperSaved(
+          context,
+          timeFromLaunchMs: 0,
+          applyTarget: targetName,
+          savedWallpaperId: wallpaperData.wallpaper?.wallpaperId,
+          fallbackTags: _bloc.state.interestsData.selected,
+        );
+        if (_ritualHandledPostSave) return;
+      }
       if (!_paywallShown) {
         try {
           await FirstWallpaperPaywall.arm(_settingsLocal);
