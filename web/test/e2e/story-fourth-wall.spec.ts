@@ -74,6 +74,19 @@ test.describe("fourth wallpaper cliff story", () => {
       expect(mainText, `expected story to contain "${stat}"`).toContain(stat);
     }
 
+    // Figures from different periods and scopes must stay labelled as such.
+    for (const claim of [
+      "Day-1 retention, early 2026",
+      "DAU / MAU (2022)",
+      "500-800 (early 2026 est.)",
+      "did not return the next day",
+      "Pro on sale on Google Play",
+      "lower prices in lower-income countries",
+    ]) {
+      expect(mainText, `expected story to contain "${claim}"`).toContain(claim);
+    }
+    expect(mainText).not.toMatch(/never (returned|came back)/i);
+
     await expect(main.getByRole("link", { name: "Get it on Google Play" })).toHaveAttribute("href", PLAY_URL);
     await expect(main.getByRole("link", { name: "Download on the App Store" })).toHaveAttribute("href", APP_STORE_URL);
     await expect(main.getByRole("link", { name: "Source on GitHub" })).toHaveAttribute("href", GITHUB_URL);

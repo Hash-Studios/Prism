@@ -12,7 +12,7 @@ const PUBLISHED_DATE = "2026-12-31";
 const headline = "Why 40 Out of 76 Users Left on Their 4th Wallpaper (And What We Changed)";
 const pageTitle = `Why 40 Out of 76 Users Left on Their 4th Wallpaper | ${APP_NAME}`;
 const description =
-  "How a 7,426-install viral spike, 18.8% Day-1 retention, and a save #4 paywall led Prism to ship upfront pricing, daily free saves, and 174-region PPP tiers.";
+  "How a 7,426-install viral spike and a save #4 paywall led Prism to ship upfront pricing, daily free saves, and lower prices in lower-income countries.";
 
 export const metadata: Metadata = {
   title: pageTitle,
@@ -103,13 +103,13 @@ const heroStats = [
   },
   {
     value: "18.8%",
-    label: "Day-1 retention",
-    detail: "81% never returned after Day 0 (~5% D7, ~3% D30).",
+    label: "Day-1 retention, early 2026",
+    detail: "About 81% did not return the next day (~5% D7, ~3% D30).",
   },
   {
     value: "174 regions",
-    label: "World Bank PPP tiers",
-    detail: "Paired with upfront pricing (v3.42.0) and a daily free save (v3.43.0).",
+    label: "Pro on sale on Google Play",
+    detail: "World Bank PPP reductions apply in lower-income countries.",
   },
 ];
 
@@ -123,13 +123,13 @@ const spikeRows = [
   {
     metric: "Daily active users (DAU)",
     peak: "11,358",
-    after: "500-800",
-    note: "95% vanished within weeks",
+    after: "500-800 (early 2026 est.)",
+    note: "About 95% below the 2021 peak",
   },
   {
     metric: "Monthly active users (MAU)",
     peak: "44,248",
-    after: "2,000-3,000",
+    after: "2,000-3,000 (early 2026 est.)",
     note: "37,022 unique devices at peak",
   },
   {
@@ -141,10 +141,10 @@ const spikeRows = [
 ];
 
 const cohortMetrics = [
-  { label: "Day-1 retention", value: "18.8%" },
-  { label: "Day-7 retention", value: "~5%" },
-  { label: "Day-30 retention", value: "~3%" },
-  { label: "DAU / MAU", value: "5-8%" },
+  { label: "Day-1 retention (early 2026)", value: "18.8%" },
+  { label: "Day-7 retention (early 2026)", value: "~5%" },
+  { label: "Day-30 retention (early 2026)", value: "~3%" },
+  { label: "DAU / MAU (2022)", value: "5-8%" },
 ];
 
 const firstEconomyFailures = [
@@ -386,7 +386,7 @@ export default function FourthWallpaperCliffStoryPage() {
               <p className={bodyClass}>
                 For a few weeks, the dashboard looked incredible: 11,358 daily active users at the peak, 44,248 monthly
                 active users, 37,022 unique devices, and around $600 in revenue in December 2021, our highest month ever.
-                Then, almost as fast as it arrived, 95% of it vanished.
+                Then, within a few months, almost all of it was gone.
               </p>
             </div>
 
@@ -427,16 +427,16 @@ export default function FourthWallpaperCliffStoryPage() {
 
             <div className="mt-8 space-y-5">
               <p className={bodyClass}>
-                We slid all the way back down to roughly 500-800 DAU and 2,000-3,000 MAU. Monthly revenue dropped to
-                $0-$50. When we finally looked past the vanity peaks at cohort retention, the cause was obvious: Day-1
-                retention was 18.8%, Day-7 retention was around 5%, Day-30 retention was around 3%, and DAU/MAU sat at
-                5-8%.
+                In 2022, after the spike, DAU/MAU sat at 5-8%. By early 2026, we estimated roughly 500-800 DAU and
+                2,000-3,000 MAU. Monthly revenue dropped to $0-$50. We do not have a retention curve for the 2021 spike
+                itself, but when we measured retention in early 2026, the leak was obvious: Day-1 retention was 18.8%,
+                Day-7 was around 5%, and Day-30 was around 3%.
               </p>
               <p className={bodyClass}>
-                Eighty-one percent of the people who installed Prism never came back after Day 0.
+                About 81% of new users in that early-2026 measurement did not return the next day.
               </p>
               <p className={bodyClass}>
-                A viral spike on top of 18.8% Day-1 retention does not build a business. It just burns through your
+                A viral spike on top of retention like that does not build a business. It just burns through your
                 potential audience at high speed and leaves you with a bigger hosting bill.
               </p>
             </div>
@@ -632,8 +632,9 @@ export default function FourthWallpaperCliffStoryPage() {
               <div>
                 <h3 className={h3Class}>3. Honest, localized Prism Pro pricing</h3>
                 <p className={`mt-4 ${bodyClass}`}>
-                  We replaced our old lifetime-only model with a full tier structure backed by World Bank purchasing
-                  power parity (PPP) pricing across 174 regions:
+                  We replaced our old lifetime-only model with a full tier structure. Pro is on sale in 174 regions on
+                  Google Play, and World Bank purchasing power parity (PPP) data sets lower prices in lower-income
+                  countries:
                 </p>
 
                 <div className="mt-6 overflow-hidden rounded-3xl border border-neutral-200 bg-white dark:border-white/10 dark:bg-base-850">
