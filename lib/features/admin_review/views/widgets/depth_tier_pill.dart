@@ -41,7 +41,7 @@ class DepthTierPill extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 Text(context.l10n.adminDepthTier(depthTierLabel(context.l10n, tier)), style: onImage),
-                const Icon(Icons.arrow_drop_down_rounded, color: Colors.white, size: 18),
+                const Icon(PrismIcons.arrowDropDown, color: Colors.white, size: 18),
               ],
             ),
           ),

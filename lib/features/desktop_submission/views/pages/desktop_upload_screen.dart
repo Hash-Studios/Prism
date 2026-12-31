@@ -6,7 +6,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/desktop_submission/biz/desktop_upload_cubit.dart';
 import 'package:Prism/features/desktop_submission/data/desktop_submission_repository.dart';
@@ -261,7 +260,7 @@ class _DesktopUploadScreenState extends State<DesktopUploadScreen> {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Icon(Icons.error_outline_rounded, size: 18, color: cs.error),
+                    Icon(PrismIcons.error, size: 18, color: cs.error),
                     const SizedBox(width: PrismSpace.xs),
                     Expanded(
                       child: Text(

@@ -1584,6 +1584,13 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.5.2"
+  prism_design:
+    dependency: "direct main"
+    description:
+      path: "packages/prism_design"
+      relative: true
+    source: path
+    version: "0.1.0"
   process:
     dependency: transitive
     description:
@@ -1704,14 +1711,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.28.0"
-  screen_corner_radius:
-    dependency: "direct main"
-    description:
-      name: screen_corner_radius
-      sha256: "3e6465e9a0373852eb8af80bab2e972667b0302ed5b864366e5308158282e6f7"
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.0.0"
   sensors_plus:
     dependency: "direct main"
     description:

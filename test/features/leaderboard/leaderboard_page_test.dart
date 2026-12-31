@@ -196,7 +196,7 @@ void main() {
     expect(find.text('40 XP'), findsOneWidget);
     expect(find.text('Your score is included. Follow creators to compare weekly XP.'), findsOneWidget);
     expect(find.text('Find creators'), findsOneWidget);
-    expect(find.byIcon(Icons.group_add_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.groupAdd), findsOneWidget);
     expect(find.text('No rankings yet'), findsNothing);
   });
 

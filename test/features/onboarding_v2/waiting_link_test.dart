@@ -12,6 +12,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   group('resolveWaitingLink preview trust', () {
@@ -173,7 +174,7 @@ void main() {
       await pumpBanner(tester, link: const WaitingLink(WaitingLinkKind.folder), textDirection: TextDirection.rtl);
 
       expect(tester.takeException(), isNull);
-      final Rect iconRect = tester.getRect(find.byIcon(Icons.folder_rounded));
+      final Rect iconRect = tester.getRect(find.byIcon(PrismIcons.folder));
       final Rect textRect = tester.getRect(find.text('We kept your link. The folder opens next.'));
       expect(iconRect.left, greaterThanOrEqualTo(textRect.right));
     });

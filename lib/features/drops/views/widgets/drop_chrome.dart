@@ -24,7 +24,7 @@ class DropTimeTag extends StatelessWidget {
     return PrismTag(
       label: drop.endsInLabel(context.l10n, now),
       tone: lastCall ? PrismTone.warning : PrismTone.neutral,
-      icon: Icons.schedule_rounded,
+      icon: PrismIcons.schedule,
     );
   }
 }

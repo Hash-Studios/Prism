@@ -1,11 +1,10 @@
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notifications_bloc.j.dart';
-import 'package:Prism/features/navigation/views/widgets/nav_glass.dart';
+import 'package:Prism/features/navigation/views/widgets/nav_surface.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
@@ -43,8 +42,9 @@ class NotificationBell extends StatelessWidget {
       alignment: Alignment.center,
       children: <Widget>[
         PrismIconButton(
-          icon: Icons.notifications_none_rounded,
+          icon: PrismIcons.notifications,
           tooltip: context.l10n.notifTitle,
+          filled: !floating,
           onPressed: open,
           color: floating ? cs.secondary : null,
         ),
@@ -183,7 +183,7 @@ class _AccountSheet extends StatelessWidget {
             onTap: onProfile,
           ),
           PrismRow(
-            icon: Icons.notifications_none_rounded,
+            icon: PrismIcons.notifications,
             title: context.l10n.notifTitle,
             subtitle: unread > 0 ? context.l10n.navUnreadCount(unread) : null,
             trailing: unread > 0 ? _UnreadDot(color: cs.primary, border: cs.surface) : null,
@@ -224,7 +224,7 @@ class _FloatingDisc extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => NavGlass(circle: true, child: child);
+  Widget build(BuildContext context) => NavSurface(circle: true, child: child);
 }
 
 class _UnreadDot extends StatelessWidget {

@@ -1,7 +1,6 @@
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/utils/side_safe_column.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
@@ -85,7 +84,7 @@ class LayoutSettingsPage extends StatelessWidget {
             Align(
               child: PrismButton(
                 label: context.l10n.layoutReset,
-                icon: Icons.restart_alt_rounded,
+                icon: PrismIcons.restartAlt,
                 variant: PrismButtonVariant.ghost,
                 onPressed: prefs.isDefaultLayout
                     ? null
@@ -110,9 +109,9 @@ extension WallGridDensityLabel on WallGridDensity {
   };
 
   IconData get icon => switch (this) {
-    WallGridDensity.compact => Icons.apps_rounded,
-    WallGridDensity.comfortable => Icons.grid_view_rounded,
-    WallGridDensity.large => Icons.crop_portrait_rounded,
+    WallGridDensity.compact => PrismIcons.apps,
+    WallGridDensity.comfortable => PrismIcons.gridView,
+    WallGridDensity.large => PrismIcons.cropPortrait,
   };
 }
 
@@ -151,7 +150,7 @@ class _DensityPicker extends StatelessWidget {
                 if (density != selected) PrismHaptics.selection();
                 onChanged(density);
               },
-              trailing: density == selected ? Icon(Icons.check_rounded, color: cs.primary) : const SizedBox.shrink(),
+              trailing: density == selected ? Icon(PrismIcons.check, color: cs.primary) : const SizedBox.shrink(),
             ),
           ),
       ],
@@ -361,7 +360,7 @@ class _TabRow extends StatelessWidget {
                 SizedBox(
                   width: 52,
                   child: ExcludeSemantics(
-                    child: Icon(Icons.lock_rounded, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    child: Icon(PrismIcons.lock, size: 18, color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                 )
               else
@@ -376,7 +375,7 @@ class _TabRow extends StatelessWidget {
                 index: index,
                 child: Tooltip(
                   message: context.l10n.layoutReorderTab(label),
-                  child: const SizedBox(width: 48, height: 48, child: Icon(Icons.drag_handle_rounded)),
+                  child: const SizedBox(width: 48, height: 48, child: Icon(PrismIcons.dragHandle)),
                 ),
               ),
             ],

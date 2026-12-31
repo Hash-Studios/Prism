@@ -69,7 +69,7 @@ class WallpaperStatsRow extends StatelessWidget {
                       height: 32,
                       alignment: Alignment.center,
                       decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.5), shape: BoxShape.circle),
-                      child: Icon(favouriteIcon ?? Icons.favorite_rounded, size: 18, color: Colors.white),
+                      child: Icon(favouriteIcon ?? PrismIcons.favoriteFilled, size: 18, color: Colors.white),
                     ),
                   ),
                 ),
@@ -94,7 +94,7 @@ class WallpaperStatsRow extends StatelessWidget {
       label: favouriteLabel,
       child: ExcludeSemantics(
         child: _Stat(
-          icon: favouriteIcon ?? Icons.favorite_rounded,
+          icon: favouriteIcon ?? PrismIcons.favoriteFilled,
           count: favouriteCount,
           iconColor: scheme.onSurfaceVariant,
           style: style,
@@ -113,7 +113,7 @@ class WallpaperStatsRow extends StatelessWidget {
               label: viewLabel,
               child: ExcludeSemantics(
                 child: _Stat(
-                  icon: Icons.bar_chart_rounded,
+                  icon: PrismIcons.barChart,
                   count: formatter.format(safeViews),
                   iconColor: scheme.onSurfaceVariant,
                   style: style,

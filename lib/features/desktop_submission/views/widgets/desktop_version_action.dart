@@ -91,7 +91,7 @@ class _DesktopVersionActionState extends State<DesktopVersionAction> {
         return PrismButton(
           maxLines: 2,
           label: label,
-          icon: inReview ? Icons.hourglass_top_rounded : Icons.desktop_windows_outlined,
+          icon: inReview ? PrismIcons.hourglassTop : PrismIcons.desktopWindows,
           variant: PrismButtonVariant.tonal,
           onPressed: inReview ? null : () => widget.onOpen(state == DesktopMenuState.replace),
         );

@@ -59,7 +59,7 @@ class _ProfileCompletenessNudgeSheet extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Icon(Icons.radio_button_unchecked_rounded, size: 18, color: cs.onSurface.withValues(alpha: 0.4)),
+                  Icon(PrismIcons.radioButtonUnchecked, size: 18, color: cs.onSurface.withValues(alpha: 0.4)),
                   const SizedBox(width: PrismSpace.xs),
                   Flexible(
                     child: Text(

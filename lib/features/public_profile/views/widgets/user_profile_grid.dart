@@ -1,6 +1,5 @@
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/personalization/personalized_feed_settings.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -191,7 +190,7 @@ class _UserProfileGridState extends State<UserProfileGrid> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: PrismSpace.xxl),
                 child: PrismInlineState(
-                  icon: Icons.auto_awesome_rounded,
+                  icon: PrismIcons.autoAwesome,
                   title: context.l10n.accountNoWallpapersYet,
                   actionLabel: context.l10n.wallpaperTryAgain,
                   onAction: () => bloc.add(const PublicProfileEvent.fetchMoreWallsRequested()),
@@ -203,7 +202,7 @@ class _UserProfileGridState extends State<UserProfileGrid> {
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: PrismSpace.xxl),
               child: PrismInlineState(
-                icon: Icons.auto_awesome_rounded,
+                icon: PrismIcons.autoAwesome,
                 title: context.l10n.feedNoHumanWalls,
                 actionLabel: context.l10n.feedShowAiWalls,
                 onAction: () async {
@@ -246,7 +245,7 @@ class _UserProfileGridState extends State<UserProfileGrid> {
             SliverPadding(
               padding: PrismWallGrid.padding,
               sliver: SliverGrid.builder(
-                gridDelegate: PrismWallGrid.delegate(context, footerHeight: favouriteFooterHeight),
+                gridDelegate: PrismWallGrid.delegate(context),
                 itemCount: walls.length + (state.hasMoreWalls ? 1 : 0),
                 itemBuilder: (context, index) {
                   if (index == walls.length) {
@@ -366,7 +365,7 @@ class _OwnEmptyGalleryState extends State<_OwnEmptyGallery> {
             else if (state.status == LoadStatus.failure)
               SliverToBoxAdapter(
                 child: PrismInlineState(
-                  icon: Icons.cloud_off_rounded,
+                  icon: PrismIcons.cloudOff,
                   title: context.l10n.accountCouldNotLoadWallpapers,
                   actionLabel: context.l10n.accountTryAgain,
                   onAction: () =>
@@ -437,7 +436,7 @@ class _PremiumMark extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.all(5),
             child: Icon(
-              Icons.star_rounded,
+              PrismIcons.starFilled,
               size: 16,
               color: Colors.white,
               semanticLabel: context.l10n.accountProWallpaperSemantics,

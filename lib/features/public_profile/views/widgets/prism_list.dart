@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/constants/app_constants.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/share_service.dart';
 import 'package:Prism/core/widgets/popup/changelog_pop_up.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -115,7 +114,7 @@ class PrismList extends StatelessWidget {
     return PrismGroup(
       children: <Widget>[
         PrismRow(
-          icon: Icons.new_releases_rounded,
+          icon: PrismIcons.releaseAlert,
           title: context.l10n.accountWhatsNew,
           subtitle: context.l10n.accountSeeChangelog,
           onTap: () {
@@ -124,7 +123,7 @@ class PrismList extends StatelessWidget {
           },
         ),
         PrismRow(
-          icon: Icons.ios_share_rounded,
+          icon: PrismIcons.iosShare,
           title: context.l10n.accountSharePrism,
           subtitle: context.l10n.accountSharePrismFriendSubtitle,
           showChevron: false,
@@ -135,7 +134,7 @@ class PrismList extends StatelessWidget {
           },
         ),
         PrismRow(
-          icon: Icons.privacy_tip_rounded,
+          icon: PrismIcons.privacyTip,
           title: context.l10n.accountPrivacyPolicy,
           subtitle: context.l10n.accountPrismListPrivacySubtitle,
           onTap: () async {
@@ -151,7 +150,7 @@ class PrismList extends StatelessWidget {
           },
         ),
         PrismRow(
-          icon: Icons.collections_rounded,
+          icon: PrismIcons.collections,
           title: context.l10n.accountWallpaperSources,
           subtitle: context.l10n.accountWallpaperSourceNames,
           onTap: () {

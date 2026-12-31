@@ -1,6 +1,5 @@
 import 'dart:math';
 
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
 import 'package:Prism/features/ai_wallpaper/views/ai_prompt_pools.dart';
@@ -8,6 +7,7 @@ import 'package:Prism/features/wallpaper_upload/views/widgets/upload_preview_row
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   test('the generated delegate loads Indonesian for id and id_ID', () async {

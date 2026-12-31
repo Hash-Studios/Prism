@@ -413,7 +413,7 @@ class _PromoCodesAdminPageState extends State<PromoCodesAdminPage> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: <Widget>[
           if (code.disabled) PrismTag(label: l10n.promoAdminDisabled),
-          PrismIconButton(icon: Icons.copy_rounded, tooltip: l10n.promoAdminCopy, onPressed: () => _copy(code)),
+          PrismIconButton(icon: PrismIcons.contentCopy, tooltip: l10n.promoAdminCopy, onPressed: () => _copy(code)),
           PrismButton(
             label: code.disabled ? l10n.promoAdminEnable : l10n.promoAdminDisable,
             variant: PrismButtonVariant.ghost,

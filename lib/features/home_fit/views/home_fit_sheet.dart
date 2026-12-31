@@ -6,7 +6,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/home_fit/data/home_fit_store.dart';
@@ -260,7 +259,7 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
         if (canSave) PrismButton(label: l10n.homeFitSave, expand: true, loading: _busy, onPressed: _save),
         PrismButton(
           label: shot == null ? l10n.homeFitPick : l10n.homeFitPickAgain,
-          icon: Icons.add_photo_alternate_rounded,
+          icon: PrismIcons.addPhotoAlternate,
           variant: canSave ? PrismButtonVariant.tonal : PrismButtonVariant.primary,
           expand: true,
           loading: _busy && !canSave,
@@ -280,7 +279,7 @@ class _HomeFitSheetState extends State<HomeFitSheet> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Icon(Icons.lock_rounded, size: 18, color: cs.onSurfaceVariant),
+              Icon(PrismIcons.lock, size: 18, color: cs.onSurfaceVariant),
               const SizedBox(width: PrismSpace.xs),
               Expanded(
                 child: Text(
@@ -396,9 +395,9 @@ class _CellMark extends StatelessWidget {
       child: Center(
         child: Icon(
           switch (cell) {
-            HomeCell.empty => Icons.crop_free_rounded,
-            HomeCell.icon => Icons.apps_rounded,
-            HomeCell.widget => Icons.widgets_rounded,
+            HomeCell.empty => PrismIcons.cropFree,
+            HomeCell.icon => PrismIcons.apps,
+            HomeCell.widget => PrismIcons.widgets,
           },
           size: 16,
           color: cell == HomeCell.empty ? color : cs.onPrimary,

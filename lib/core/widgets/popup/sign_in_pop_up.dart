@@ -6,7 +6,6 @@ import 'package:Prism/auth/post_sign_in.dart';
 import 'package:Prism/core/analytics/analytics_route_observer.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/dwell_tracker.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/state/auth_runtime.dart';
 import 'package:Prism/core/widgets/popup/reviewer_sign_in_sheet.dart';

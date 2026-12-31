@@ -107,7 +107,7 @@ class ReleaseTimeRow extends StatelessWidget {
                 excludeSemantics: true,
                 child: PrismButton(
                   label: dateText,
-                  icon: Icons.calendar_today_outlined,
+                  icon: PrismIcons.calendarToday,
                   variant: PrismButtonVariant.tonal,
                   size: PrismButtonSize.compact,
                   onPressed: enabled ? () => _pickDate(context, local) : null,
@@ -120,7 +120,7 @@ class ReleaseTimeRow extends StatelessWidget {
                 excludeSemantics: true,
                 child: PrismButton(
                   label: timeText,
-                  icon: Icons.schedule,
+                  icon: PrismIcons.schedule,
                   variant: PrismButtonVariant.tonal,
                   size: PrismButtonSize.compact,
                   onPressed: enabled ? () => _pickTime(context, local) : null,

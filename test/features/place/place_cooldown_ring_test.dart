@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/a11y_guidelines.dart';
+import 'package:prism_design/prism_design.dart';
 
 void main() {
   late DateTime now;
@@ -43,7 +44,7 @@ void main() {
   testWidgets('with no next time it is ready: a check and no time text', (WidgetTester tester) async {
     await tester.pumpWidget(ring(null));
 
-    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.check), findsOneWidget);
     expect(find.textContaining(':'), findsNothing);
   });
 
@@ -53,7 +54,7 @@ void main() {
     now = now.add(const Duration(seconds: 2));
     await tester.pump(const Duration(seconds: 2));
 
-    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.check), findsOneWidget);
     expect(find.textContaining(':'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());

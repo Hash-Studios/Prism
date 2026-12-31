@@ -103,8 +103,8 @@ class _CoverMosaicState extends State<CoverMosaic> {
             ? image
             : AnimatedSwitcher(
                 duration: CoverMosaic.crossfade,
-                switchInCurve: Curves.easeInOut,
-                switchOutCurve: Curves.easeInOut,
+                switchInCurve: PrismCurves.enter,
+                switchOutCurve: PrismCurves.exitReverse,
                 layoutBuilder: (Widget? current, List<Widget> previous) =>
                     Stack(fit: StackFit.expand, children: <Widget>[...previous, if (current != null) current]),
                 child: image,

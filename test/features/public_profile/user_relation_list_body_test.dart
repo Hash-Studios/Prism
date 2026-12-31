@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/features/public_profile/biz/bloc/public_profile_bloc.j.dart';
 import 'package:Prism/features/public_profile/domain/entities/user_relation_kind.dart';
@@ -313,5 +314,15 @@ void main() {
     states.add(followersState(followers));
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('search clear button inside the field stays unfilled', (tester) async {
+    await pumpBody(tester, followers: RelationList(summaries: _thirtyUsers.take(3).toList(), pages: 1));
+    await tester.enterText(find.byType(TextField), 'user');
+    await tester.pump();
+    final PrismIconButton clear = tester.widget<PrismIconButton>(
+      find.ancestor(of: find.byTooltip(l10n.accountClearSearch), matching: find.byType(PrismIconButton)),
+    );
+    expect(clear.filled, isFalse);
   });
 }

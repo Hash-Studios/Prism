@@ -335,7 +335,7 @@ void main() {
     );
     await _settle(tester);
 
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
+    await tester.tap(find.byIcon(PrismIcons.moreVert));
     await _settle(tester);
     await tester.tap(find.text('Delete'));
     await _settle(tester);

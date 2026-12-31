@@ -14,9 +14,9 @@ import 'package:Prism/theme/theme.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/app_fonts.dart';
 import '../../support/fake_app_analytics.dart';
 
 class _FakeTabsRouter extends ChangeNotifier implements TabsRouter {
@@ -66,14 +66,8 @@ WallpaperSetResult _successWithUndo() => WallpaperSetResult(
   ],
 );
 
-Future<void> _loadFonts() async {
-  for (final String asset in <String>['assets/fonts/ProximaNova-Regular.otf', 'assets/fonts/Proxima Nova Bold.otf']) {
-    await (FontLoader('Proxima Nova')..addFont(rootBundle.load(asset))).load();
-  }
-}
-
 void main() {
-  setUpAll(_loadFonts);
+  setUpAll(loadAppFontsForTest);
   setUp(() => AnalyticsRuntime.instance = FakeAppAnalytics());
   tearDown(AnalyticsRuntime.reset);
 

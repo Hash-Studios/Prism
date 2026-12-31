@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
@@ -88,14 +87,14 @@ class DayNightScreen extends StatelessWidget {
           PrismGroup(
             children: <Widget>[
               PrismRow(
-                icon: Icons.light_mode_outlined,
+                icon: PrismIcons.lightMode,
                 title: l10n.dayNightDayStarts,
                 subtitle: android ? l10n.dayNightAroundTime(dayTime) : null,
                 value: android ? null : dayTime,
                 onTap: () => unawaited(_pickStart(context, bloc, times, DayNightSlot.day)),
               ),
               PrismRow(
-                icon: Icons.dark_mode_outlined,
+                icon: PrismIcons.darkMode,
                 title: l10n.dayNightNightStarts,
                 subtitle: android ? l10n.dayNightAroundTime(nightTime) : null,
                 value: android ? null : nightTime,
@@ -192,7 +191,7 @@ class DayNightScreen extends StatelessWidget {
         const SizedBox(height: PrismSpace.md),
         PrismButton(
           label: l10n.dayNightSetUpAction,
-          icon: Icons.auto_awesome_rounded,
+          icon: PrismIcons.autoAwesome,
           expand: true,
           onPressed: pair.enabled ? () => unawaited(showDayNightGuideSheet(context, pair: pair)) : null,
         ),

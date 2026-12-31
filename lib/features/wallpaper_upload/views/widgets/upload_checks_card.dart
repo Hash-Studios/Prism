@@ -1,7 +1,7 @@
-import 'package:Prism/core/widgets/prism/prism_card.dart';
 import 'package:Prism/core/widgets/prism_loader.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 enum UploadCheckState { pending, active, done }
 
@@ -45,10 +45,10 @@ class _CheckRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final Widget icon = switch (check.state) {
-      UploadCheckState.done => const Icon(Icons.check_circle_rounded, size: 22, color: PrismColors.success),
+      UploadCheckState.done => const Icon(PrismIcons.checkCircleFilled, size: 22, color: PrismColors.success),
       UploadCheckState.active => const PrismLoader(size: 18),
       UploadCheckState.pending => Icon(
-        Icons.radio_button_unchecked_rounded,
+        PrismIcons.radioButtonUnchecked,
         size: 22,
         color: cs.onSurface.withValues(alpha: 0.3),
       ),

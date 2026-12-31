@@ -4,7 +4,6 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/coins/coin_pill.dart';
@@ -246,7 +245,7 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
                     PrismGroup(
                       children: <Widget>[
                         PrismRow(
-                          icon: Icons.calendar_today_outlined,
+                          icon: PrismIcons.calendarToday,
                           title: context.l10n.economyDailyStreak,
                           showChevron: true,
                           onTap: () {
@@ -257,7 +256,7 @@ class _RewardsPageState extends State<RewardsPage> with WidgetsBindingObserver {
                           },
                         ),
                         PrismRow(
-                          icon: Icons.toll_outlined,
+                          icon: PrismIcons.toll,
                           title: context.l10n.economySpinTheWheel,
                           showChevron: true,
                           onTap: () {
@@ -337,10 +336,10 @@ class _MoreRow extends StatelessWidget {
       child: PrismGroup(
         children: <Widget>[
           PrismRow(
-            icon: Icons.more_horiz_rounded,
+            icon: PrismIcons.moreHoriz,
             title: context.l10n.dailyMomentMore,
             subtitle: context.l10n.economyMoreRewards,
-            trailing: Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 20),
+            trailing: Icon(open ? PrismIcons.expandLess : PrismIcons.expandMore, size: 20),
             onTap: onTap,
           ),
         ],

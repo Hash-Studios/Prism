@@ -32,14 +32,14 @@ QuestTileModel _quest(
 
 Widget _column() => PrismGroup(
   children: <Widget>[
-    QuestTile(quest: _quest('Download 2 walls', Icons.download_rounded, progress: 0, target: 2)),
-    QuestTile(quest: _quest('Favourite 3 walls', Icons.favorite_border_rounded, progress: 1, target: 3)),
-    QuestTile(quest: _quest('Set or save a wallpaper', Icons.wallpaper_rounded, progress: 1, target: 1, done: true)),
-    QuestTile(quest: _quest("Open today's Wall of the Day", Icons.today_outlined, progress: 0, target: 1)),
+    QuestTile(quest: _quest('Download 2 walls', PrismIcons.download, progress: 0, target: 2)),
+    QuestTile(quest: _quest('Favourite 3 walls', PrismIcons.favorite, progress: 1, target: 3)),
+    QuestTile(quest: _quest('Set or save a wallpaper', PrismIcons.wallpaper, progress: 1, target: 1, done: true)),
+    QuestTile(quest: _quest("Open today's Wall of the Day", PrismIcons.today, progress: 0, target: 1)),
     QuestTile(
       quest: _quest(
         'Save or set 5 walls',
-        Icons.event_available_outlined,
+        PrismIcons.eventAvailable,
         progress: 2,
         target: 5,
         scope: QuestScope.weekly,

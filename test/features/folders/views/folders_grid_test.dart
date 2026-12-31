@@ -689,11 +689,11 @@ void main() {
     );
 
     expect(
-      find.descendant(of: find.byKey(const ValueKey<String>('mine')), matching: find.byIcon(Icons.group_rounded)),
+      find.descendant(of: find.byKey(const ValueKey<String>('mine')), matching: find.byIcon(PrismIcons.group)),
       findsOneWidget,
     );
     expect(
-      find.descendant(of: find.byKey(const ValueKey<String>('solo')), matching: find.byIcon(Icons.group_rounded)),
+      find.descendant(of: find.byKey(const ValueKey<String>('solo')), matching: find.byIcon(PrismIcons.group)),
       findsNothing,
     );
     final SemanticsHandle semantics = tester.ensureSemantics();

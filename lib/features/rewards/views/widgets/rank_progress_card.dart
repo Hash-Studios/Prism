@@ -59,7 +59,7 @@ class XpProgressCard extends StatelessWidget {
                 child: Text(rankTitle(progress.rank.id, context.l10n), style: PrismTextStyles.cardTitle(context)),
               ),
               PrismIconButton(
-                icon: Icons.info_outline_rounded,
+                icon: PrismIcons.info,
                 tooltip: context.l10n.economyRankRewardsHelp,
                 size: 48,
                 iconSize: 20,

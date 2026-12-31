@@ -10,6 +10,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:photo_view/photo_view.dart';
 
 import '../../support/wait_for_real_io.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _Cache extends Mock implements BaseCacheManager {}
 
@@ -50,11 +51,11 @@ void main() {
     await tester.pumpAndSettle();
     await waitForRealIo(
       tester,
-      () => find.byIcon(Icons.broken_image_rounded).evaluate().isNotEmpty,
+      () => find.byIcon(PrismIcons.brokenImage).evaluate().isNotEmpty,
       reason: 'failed full image to show its error',
     );
     expect(find.byType(PhotoView), findsOneWidget);
-    expect(find.byIcon(Icons.broken_image_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.brokenImage), findsOneWidget);
     expect(find.text("Couldn't load the full image."), findsOneWidget);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();

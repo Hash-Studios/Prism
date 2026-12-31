@@ -46,7 +46,7 @@ class SwipeActionOverlay extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(approve ? Icons.check_rounded : Icons.close_rounded, color: tone, size: 28),
+                        Icon(approve ? PrismIcons.check : PrismIcons.close, color: tone, size: 28),
                         const SizedBox(width: PrismSpace.xs),
                         Text(
                           approve ? context.l10n.adminApprove : context.l10n.adminReject,

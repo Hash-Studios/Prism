@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:Prism/core/constants/admin_users.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/persistence_runtime.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/updates/code_push_updater.dart';
@@ -183,19 +182,14 @@ class _AppInfoPageState extends State<AppInfoPage> with AutomaticKeepAliveClient
             Expanded(
               child: PrismButton(
                 label: context.l10n.debugCopyDiagnosticReport,
-                icon: Icons.copy_all_rounded,
+                icon: PrismIcons.copyAll,
                 variant: PrismButtonVariant.tonal,
                 onPressed: () =>
                     copyToClipboard(context, _buildDiagnosticReport(), label: context.l10n.debugDiagnosticCopied),
               ),
             ),
             const SizedBox(width: PrismSpace.xs),
-            PrismIconButton(
-              icon: Icons.refresh_rounded,
-              tooltip: context.l10n.debugRefresh,
-              filled: true,
-              onPressed: _loadInfo,
-            ),
+            PrismIconButton(icon: PrismIcons.refresh, tooltip: context.l10n.debugRefresh, onPressed: _loadInfo),
           ],
         ),
         _InfoSection(title: context.l10n.debugPackage, data: _packageInfo),
@@ -235,7 +229,7 @@ class _InfoSection extends StatelessWidget {
                 title: e.key,
                 value: e.value.length <= _inlineMax ? e.value : null,
                 subtitle: e.value.length <= _inlineMax ? null : e.value,
-                trailing: Icon(Icons.copy_rounded, size: 16, color: hint),
+                trailing: Icon(PrismIcons.contentCopy, size: 16, color: hint),
                 onTap: () {
                   PrismHaptics.impact();
                   copyToClipboard(context, e.value);

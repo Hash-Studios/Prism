@@ -468,7 +468,7 @@ void main() {
       );
       final BoxDecoration decoration = box.decoration as BoxDecoration;
       final ColorScheme cs = Theme.of(tester.element(pill)).colorScheme;
-      expect(decoration.borderRadius, BorderRadius.circular(18));
+      expect(decoration.borderRadius, BorderRadius.circular(PrismRadius.pill));
       expect(decoration.color, cs.scrim.withValues(alpha: 0.4));
       expect(decoration.border, isNotNull);
       final TextStyle label = tester.widget<Text>(find.text('Past picks')).style!;

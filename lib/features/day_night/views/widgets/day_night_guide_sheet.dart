@@ -68,7 +68,7 @@ class _DayNightGuideSheet extends StatelessWidget {
       actions: <Widget>[
         PrismButton(
           label: l10n.wallpaperShortcutsOpenAction,
-          icon: Icons.open_in_new_rounded,
+          icon: PrismIcons.openInNew,
           expand: true,
           onPressed: () => _openShortcuts(context),
         ),

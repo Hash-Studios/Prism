@@ -24,7 +24,6 @@ import 'package:Prism/core/utils/edge_to_edge_overlay_style.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/popup/reviewer_sign_in_sheet.dart';
-import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/ai_wallpaper/views/ai_wallpaper_helpers.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
@@ -61,6 +60,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:prism_design/prism_design.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 String _saveErrorHelper(OnboardingV2State state, AppLocalizations l10n) {
@@ -1069,14 +1069,18 @@ class _BottomText extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = errorText ?? _helperText(context.l10n);
     return Positioned(
-      top: OnboardingLayout.helperY * sy,
+      // Centred between the button and the end of the frame, so two lines stay above the navigation bar.
+      top: (OnboardingLayout.ctaY + OnboardingLayout.ctaHeight) * sy,
+      bottom: 0,
       left: 0,
       right: 0,
-      child: OnboardingStaggeredFade(
-        delay: PrismDurations.stagger * 5,
-        child: AnimatedSwitcher(
-          duration: context.motion(OnboardingMotion.short),
-          child: OnboardingHelperText(key: ValueKey(text), text: text),
+      child: Center(
+        child: OnboardingStaggeredFade(
+          delay: PrismDurations.stagger * 5,
+          child: AnimatedSwitcher(
+            duration: context.motion(OnboardingMotion.short),
+            child: OnboardingHelperText(key: ValueKey(text), text: text),
+          ),
         ),
       ),
     );

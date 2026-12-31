@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -162,7 +161,7 @@ class ProfileDrawer extends StatelessWidget {
               children: <Widget>[
                 Row(
                   children: <Widget>[
-                    Icon(Icons.workspace_premium_rounded, size: 22, color: cs.primary),
+                    Icon(PrismIcons.workspacePremium, size: 22, color: cs.primary),
                     const SizedBox(width: PrismSpace.xs),
                     Text(context.l10n.accountPrismPro, style: PrismTextStyles.cardTitle(context)),
                   ],
@@ -182,7 +181,7 @@ class ProfileDrawer extends StatelessWidget {
                           style: PrismTextStyles.rowTitle(context).copyWith(color: cs.primary),
                         ),
                       ),
-                      Icon(Icons.chevron_right_rounded, size: 20, color: cs.primary),
+                      Icon(PrismIcons.chevronRight, size: 20, color: cs.primary),
                     ],
                   ),
                 ],
@@ -193,7 +192,7 @@ class ProfileDrawer extends StatelessWidget {
           PrismGroup(
             children: <Widget>[
               PrismRow(
-                icon: Icons.photo_library_rounded,
+                icon: PrismIcons.photoLibrary,
                 title: context.l10n.accountLibrary,
                 onTap: () {
                   _trackDrawerAction(AnalyticsActionValue.drawerLibraryTapped, sourceContext: 'profile_drawer_library');
@@ -206,7 +205,7 @@ class ProfileDrawer extends StatelessWidget {
           PrismGroup(
             children: <Widget>[
               PrismRow(
-                icon: Icons.ios_share_rounded,
+                icon: PrismIcons.iosShare,
                 title: context.l10n.accountShareProfile,
                 onTap: () {
                   PrismHaptics.tap();
@@ -218,7 +217,7 @@ class ProfileDrawer extends StatelessWidget {
                 },
               ),
               PrismRow(
-                icon: Icons.settings_rounded,
+                icon: PrismIcons.settings,
                 title: context.l10n.accountSettings,
                 onTap: () {
                   _trackDrawerAction(AnalyticsActionValue.settingsOpened, sourceContext: 'profile_drawer_settings');
@@ -226,7 +225,7 @@ class ProfileDrawer extends StatelessWidget {
                 },
               ),
               PrismRow(
-                icon: Icons.info_outline_rounded,
+                icon: PrismIcons.info,
                 title: context.l10n.accountAbout,
                 onTap: () {
                   _trackDrawerAction(AnalyticsActionValue.actionChipTapped, sourceContext: 'profile_drawer_about');
@@ -239,7 +238,7 @@ class ProfileDrawer extends StatelessWidget {
           PrismGroup(
             children: <Widget>[
               PrismRow(
-                icon: Icons.logout_rounded,
+                icon: PrismIcons.logout,
                 title: context.l10n.accountLogOut,
                 destructive: true,
                 showChevron: false,

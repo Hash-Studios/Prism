@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/cover_image.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/session/data/report_problem_service.dart';
@@ -272,7 +271,7 @@ class _ReportProblemBodyState extends State<_ReportProblemBody> {
         // Pinned with the actions: at the end of the scrolling form it sat below the fold.
         if (_phase == _Phase.failed)
           PrismInlineState(
-            icon: Icons.cloud_off_rounded,
+            icon: PrismIcons.cloudOff,
             title: l10n.reportCouldNotSend,
             body: l10n.reportCouldNotSendBody,
             actionLabel: l10n.reportShareInstead,
@@ -350,7 +349,7 @@ class _ReportProblemBodyState extends State<_ReportProblemBody> {
         ),
         const SizedBox(height: PrismSpace.xs),
         PrismSwitchRow(
-          icon: Icons.description_outlined,
+          icon: PrismIcons.description,
           title: l10n.reportIncludeDiagnostics,
           value: _includeDiagnostics && report != null,
           onChanged: report == null ? null : (bool value) => setState(() => _diagnosticsChoice = value),
@@ -445,7 +444,7 @@ class _ScreenshotCard extends StatelessWidget {
                     child: bytes == null
                         ? ColoredBox(
                             color: cs.surfaceContainer,
-                            child: Icon(Icons.add_photo_alternate_outlined, color: cs.onSurfaceVariant),
+                            child: Icon(PrismIcons.addPhotoAlternate, color: cs.onSurfaceVariant),
                           )
                         : Image(
                             image: CoverImage.forSize(

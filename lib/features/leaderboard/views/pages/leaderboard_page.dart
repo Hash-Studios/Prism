@@ -62,7 +62,7 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
       title: context.l10n.economyLeaderboardTitle,
       actions: <Widget>[
         PrismIconButton(
-          icon: Icons.info_outline_rounded,
+          icon: PrismIcons.info,
           tooltip: context.l10n.economyLeaderboardHowScoringWorks,
           onPressed: () {
             final LeaderboardTab currentTab = context.read<LeaderboardBloc>().state.tab;
@@ -269,7 +269,7 @@ class _FollowTipCard extends StatelessWidget {
       child: PrismGroup(
         children: <Widget>[
           PrismRow(
-            icon: Icons.group_add_rounded,
+            icon: PrismIcons.groupAdd,
             title: context.l10n.accountFindCreators,
             subtitle: context.l10n.economyLeaderboardFollowTip,
             onTap: onFind,

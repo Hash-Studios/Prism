@@ -146,11 +146,7 @@ class OneHandedPreview extends StatelessWidget {
                       child: Stack(
                         alignment: Alignment.center,
                         children: <Widget>[
-                          Icon(
-                            Icons.notifications_none_rounded,
-                            size: 11,
-                            color: oneHanded ? cs.secondary : cs.onSurface,
-                          ),
+                          Icon(PrismIcons.notifications, size: 11, color: oneHanded ? cs.secondary : cs.onSurface),
                           PositionedDirectional(top: 1, end: 1, child: dot),
                         ],
                       ),

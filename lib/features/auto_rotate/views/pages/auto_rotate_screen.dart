@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coin_policy.dart';
 import 'package:Prism/core/coins/coins_service.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
 import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -547,7 +546,7 @@ class _Controls extends StatelessWidget {
               actions: <Widget>[
                 PrismButton(
                   label: context.l10n.wallpaperAutoRotateConfirmFolderAction,
-                  icon: Icons.autorenew_rounded,
+                  icon: PrismIcons.autorenew,
                   size: PrismButtonSize.compact,
                   onPressed: () => onConfirmOffer(offer.id, offer.name),
                 ),
@@ -563,7 +562,7 @@ class _Controls extends StatelessWidget {
         PrismGroup(
           children: <Widget>[
             PrismSwitchRow(
-              icon: Icons.autorenew_rounded,
+              icon: PrismIcons.autorenew,
               title: context.l10n.wallpaperAutoRotateTitle,
               subtitle: state.loadingSource
                   ? context.l10n.wallpaperAutoRotateLoadingWalls
@@ -712,14 +711,14 @@ class _Controls extends StatelessWidget {
         PrismGroup(
           children: <Widget>[
             PrismSwitchRow(
-              icon: Icons.shuffle_rounded,
+              icon: PrismIcons.shuffle,
               title: context.l10n.wallpaperAutoRotateShuffle,
               subtitle: context.l10n.wallpaperAutoRotateShuffleDescription,
               value: config.shuffle,
               onChanged: (value) => bloc.add(AutoRotateEvent.shuffleChanged(value)),
             ),
             PrismSwitchRow(
-              icon: Icons.power_rounded,
+              icon: PrismIcons.power,
               title: context.l10n.wallpaperAutoRotateChargingOnly,
               subtitle: context.l10n.wallpaperAutoRotateChargingDescription,
               value: config.chargingOnly,
@@ -731,10 +730,10 @@ class _Controls extends StatelessWidget {
           context.l10n.wallpaperAutoRotateStatusLabel,
           PrismGroup(
             children: <Widget>[
-              PrismRow(icon: Icons.schedule_rounded, title: _statusText(context.l10n)),
+              PrismRow(icon: PrismIcons.schedule, title: _statusText(context.l10n)),
               if (caching && cached >= status.totalCount)
                 PrismRow(
-                  icon: Icons.check_circle_outline_rounded,
+                  icon: PrismIcons.checkCircle,
                   title: context.l10n.wallpaperAutoRotateReadyCount(cached, status.totalCount),
                 ),
             ],
@@ -743,7 +742,7 @@ class _Controls extends StatelessWidget {
         const SizedBox(height: PrismSpace.sm),
         PrismButton(
           label: context.l10n.wallpaperChangeNow,
-          icon: Icons.skip_next_rounded,
+          icon: PrismIcons.skipNext,
           variant: PrismButtonVariant.tonal,
           expand: true,
           onPressed: config.enabled ? () => bloc.add(const AutoRotateEvent.rotateNowPressed()) : null,
@@ -766,7 +765,7 @@ Future<void> _pickCategory(BuildContext context, String current) async {
             PrismRow(
               title: name,
               showChevron: false,
-              trailing: name == current ? const Icon(Icons.check_rounded, size: 20) : null,
+              trailing: name == current ? const Icon(PrismIcons.check, size: 20) : null,
               onTap: () {
                 PrismHaptics.selection();
                 Navigator.of(sheetContext).pop(name);

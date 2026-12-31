@@ -284,7 +284,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
           children: <Widget>[
             Row(
               children: <Widget>[
-                Icon(Icons.notifications_off_rounded, color: cs.onErrorContainer),
+                Icon(PrismIcons.notificationsOff, color: cs.onErrorContainer),
                 const SizedBox(width: PrismSpace.sm),
                 Expanded(
                   child: Text(
@@ -341,21 +341,21 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
           PrismGroup(
             children: <Widget>[
               _toggle(
-                icon: Icons.wb_sunny_rounded,
+                icon: PrismIcons.wbSunny,
                 title: context.l10n.notifSettingWotd,
                 subtitle: context.l10n.notifSettingWotdDescription,
                 value: _wotd,
                 onChanged: (bool value) => _change(_NotifToggle.wotd, value),
               ),
               _toggle(
-                icon: Icons.auto_awesome_rounded,
+                icon: PrismIcons.autoAwesome,
                 title: context.l10n.notifSettingDrops,
                 subtitle: context.l10n.notifSettingDropsDescription,
                 value: _drops,
                 onChanged: (bool value) => _change(_NotifToggle.drops, value),
               ),
               _toggle(
-                icon: Icons.person_add_rounded,
+                icon: PrismIcons.personAdd,
                 title: context.l10n.notifSettingFollowers,
                 subtitle: context.l10n.notifSettingFollowersDescription,
                 value: _followers,
@@ -363,7 +363,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 onChanged: (bool value) => _change(_NotifToggle.followers, value, needsSignIn: true),
               ),
               _toggle(
-                icon: Icons.photo_library_rounded,
+                icon: PrismIcons.photoLibrary,
                 title: context.l10n.notifSettingPosts,
                 subtitle: context.l10n.notifSettingPostsDescription,
                 value: _posts,
@@ -371,7 +371,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 onChanged: _followers ? (bool value) => _change(_NotifToggle.posts, value, needsSignIn: true) : null,
               ),
               _toggle(
-                icon: Icons.folder_special_rounded,
+                icon: PrismIcons.folderSpecial,
                 title: context.l10n.notifSettingFolders,
                 subtitle: context.l10n.notifSettingFoldersDescription,
                 value: _folders,
@@ -379,7 +379,7 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 onChanged: (bool value) => _change(_NotifToggle.folders, value, needsSignIn: true),
               ),
               _toggle(
-                icon: Icons.interests_rounded,
+                icon: PrismIcons.interests,
                 title: context.l10n.notifSettingTopics,
                 subtitle: context.l10n.notifSettingTopicsDescription,
                 value: _topics,
@@ -387,14 +387,14 @@ class _NotificationSettingsSheetState extends State<NotificationSettingsSheet> w
                 onChanged: (bool value) => _change(_NotifToggle.topics, value, needsSignIn: true),
               ),
               _toggle(
-                icon: Icons.lightbulb_rounded,
+                icon: PrismIcons.lightbulb,
                 title: context.l10n.notifSettingRecommendations,
                 subtitle: context.l10n.notifSettingRecommendationsDescription,
                 value: _recommendations,
                 onChanged: (bool value) => _change(_NotifToggle.recommendations, value),
               ),
               _toggle(
-                icon: Icons.local_fire_department_rounded,
+                icon: PrismIcons.localFireDepartmentFilled,
                 title: context.l10n.notifSettingStreaks,
                 subtitle: context.l10n.notifSettingStreaksDescription,
                 value: _streakReminders,

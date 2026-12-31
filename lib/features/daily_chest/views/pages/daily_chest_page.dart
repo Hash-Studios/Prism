@@ -14,14 +14,14 @@ import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/daily_chest/domain/chest_action.dart';
-import 'package:Prism/features/daily_flow/daily_moment_config.dart';
-import 'package:Prism/features/daily_flow/views/daily_moment_page.dart';
 import 'package:Prism/features/daily_chest/domain/chest_copy.dart';
 import 'package:Prism/features/daily_chest/domain/chest_phase.dart';
 import 'package:Prism/features/daily_chest/domain/chest_tiers.dart';
 import 'package:Prism/features/daily_chest/views/widgets/chest_box.dart';
 import 'package:Prism/features/daily_chest/views/widgets/chest_odds_sheet.dart';
 import 'package:Prism/features/daily_chest/views/widgets/chest_reveal_card.dart';
+import 'package:Prism/features/daily_flow/daily_moment_config.dart';
+import 'package:Prism/features/daily_flow/views/daily_moment_page.dart';
 import 'package:Prism/features/spin_wheel/spin_wheel.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
@@ -758,7 +758,7 @@ class _ChestLayout {
   static const double headerHeight = 168;
 
   /// The cost, the bonus line and the button: two lines of 14 and one of 12, the gap and the 66 high button.
-  static const double actionsHeight = 150;
+  static const double actionsHeight = 168;
 
   static const double oddsHeight = OddsPill.height;
 

@@ -36,7 +36,7 @@ class WallCreditRow extends StatelessWidget {
         ),
         if (external) ...[
           const SizedBox(width: PrismSpace.xxs),
-          Icon(Icons.open_in_new_rounded, size: 16, color: cs.onSurfaceVariant),
+          Icon(PrismIcons.openInNew, size: 16, color: cs.onSurfaceVariant),
         ],
       ],
     );
@@ -59,9 +59,9 @@ class WallCreditRow extends StatelessWidget {
   }
 
   (IconData, String) _sourceLine(AppLocalizations l10n) => switch (credit.provenance) {
-    WallProvenance.creator || WallProvenance.studio => (Icons.verified_rounded, l10n.wallCreditPrismExclusive),
-    WallProvenance.pexels => (Icons.storage_rounded, l10n.wallCreditOnPexels),
-    WallProvenance.wallhaven => (Icons.storage_rounded, l10n.wallCreditOnWallhaven),
+    WallProvenance.creator || WallProvenance.studio => (PrismIcons.verifiedFilled, l10n.wallCreditPrismExclusive),
+    WallProvenance.pexels => (PrismIcons.storage, l10n.wallCreditOnPexels),
+    WallProvenance.wallhaven => (PrismIcons.storage, l10n.wallCreditOnWallhaven),
   };
 
   Future<void> _open(BuildContext context) async {

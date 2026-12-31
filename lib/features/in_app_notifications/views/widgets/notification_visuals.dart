@@ -1,6 +1,5 @@
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
-import 'package:Prism/theme/jam_icons_icons.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -23,19 +22,19 @@ String glueTrailingEmoji(String text) => text.replaceFirstMapped(_gapBeforeEmoji
 /// Icon and tone that show what kind of notification [title] and [body] are.
 ({IconData icon, PrismTone tone}) notificationVisual(String title, String body) {
   final String t = title.toLowerCase();
-  if (t.contains('reject')) return (icon: Icons.cancel_rounded, tone: PrismTone.danger);
-  if (t.contains('streak')) return (icon: Icons.local_fire_department_rounded, tone: PrismTone.warning);
-  if (t.contains('report')) return (icon: Icons.flag_rounded, tone: PrismTone.neutral);
+  if (t.contains('reject')) return (icon: PrismIcons.cancelFilled, tone: PrismTone.danger);
+  if (t.contains('streak')) return (icon: PrismIcons.localFireDepartmentFilled, tone: PrismTone.warning);
+  if (t.contains('report')) return (icon: PrismIcons.flag, tone: PrismTone.neutral);
   final String b = body.toLowerCase();
   if (t.contains('follow') || b.contains('following you') || b.contains('followed you')) {
-    return (icon: Icons.person_add_rounded, tone: PrismTone.accent);
+    return (icon: PrismIcons.personAdd, tone: PrismTone.accent);
   }
-  if (t.contains('wall') && t.contains('approv')) return (icon: Icons.check_circle_rounded, tone: PrismTone.success);
+  if (t.contains('wall') && t.contains('approv')) return (icon: PrismIcons.checkCircleFilled, tone: PrismTone.success);
   if (b.contains('is now live') && b.contains(' by ')) {
-    return (icon: Icons.photo_library_rounded, tone: PrismTone.neutral);
+    return (icon: PrismIcons.photoLibrary, tone: PrismTone.neutral);
   }
-  if (t.contains('wall of the day')) return (icon: Icons.wb_sunny_rounded, tone: PrismTone.accent);
-  return (icon: Icons.notifications_rounded, tone: PrismTone.neutral);
+  if (t.contains('wall of the day')) return (icon: PrismIcons.wbSunny, tone: PrismTone.accent);
+  return (icon: PrismIcons.notifications, tone: PrismTone.neutral);
 }
 
 /// The round 40 point tile at the start of a notification row. Its icon shows the type.
@@ -53,7 +52,7 @@ class NotificationIconTile extends StatelessWidget {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final ({IconData icon, PrismTone tone}) v = notificationVisual(title, body);
     // A generic bell has no type of its own, so it takes the accent. Other neutral icons (report, gallery) stay grey.
-    final bool genericBell = v.icon == Icons.notifications_rounded;
+    final bool genericBell = v.icon == PrismIcons.notifications;
     final Color base = switch (v.tone) {
       PrismTone.neutral => genericBell ? cs.primary : cs.onSurface,
       PrismTone.accent => cs.primary,
@@ -151,7 +150,7 @@ class NotificationThumbs extends StatelessWidget {
                     placeholder: (_, _) => ColoredBox(color: cs.surfaceContainerHigh),
                     errorWidget: (_, _, _) => ColoredBox(
                       color: cs.surfaceContainerHigh,
-                      child: Center(child: Icon(JamIcons.picture, color: cs.onSurfaceVariant, size: 16)),
+                      child: Center(child: Icon(PrismIcons.image, color: cs.onSurfaceVariant, size: 16)),
                     ),
                   ),
                 ),

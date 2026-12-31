@@ -1,9 +1,10 @@
 import 'package:Prism/features/rewards/views/widgets/streak_cycle_strip.dart';
-import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
+import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prism_design/prism_design.dart';
 
 Widget _app(ThemeData theme, Widget child) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -23,13 +24,13 @@ void main() {
       await tester.pumpWidget(_app(theme, const StreakCycleStrip(cycleDay: 2, todayDay: 3)));
       await tester.pump(const Duration(seconds: 1));
       final ColorScheme cs = theme.colorScheme;
-      final Iterable<Icon> ticks = tester.widgetList<Icon>(find.byIcon(Icons.check_rounded));
+      final Iterable<Icon> ticks = tester.widgetList<Icon>(find.byIcon(PrismIcons.check));
       expect(ticks.length, 2);
       for (final Icon tick in ticks) {
         expect(tick.color, cs.onPrimary);
       }
       final Container firstDay = tester.widget<Container>(
-        find.ancestor(of: find.byIcon(Icons.check_rounded).first, matching: find.byType(Container)).first,
+        find.ancestor(of: find.byIcon(PrismIcons.check).first, matching: find.byType(Container)).first,
       );
       expect((firstDay.decoration! as BoxDecoration).color, cs.primary);
       expect(find.text('Day 3'), findsOneWidget);
@@ -42,16 +43,16 @@ void main() {
     await tester.pumpWidget(_app(kDarkTheme, const StreakCycleStrip(cycleDay: 1, showRewards: false)));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('+5'), findsNothing);
-    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.check), findsOneWidget);
 
     await tester.pumpWidget(_app(kDarkTheme, const StreakCycleStrip(cycleDay: 2, showRewards: false)));
     await tester.pump(const Duration(milliseconds: 20));
     final Opacity fading = tester.widget<Opacity>(
-      find.ancestor(of: find.byIcon(Icons.check_rounded).first, matching: find.byType(Opacity)).first,
+      find.ancestor(of: find.byIcon(PrismIcons.check).first, matching: find.byType(Opacity)).first,
     );
     expect(fading.opacity, lessThan(1));
     await tester.pump(const Duration(seconds: 1));
-    expect(find.byIcon(Icons.check_rounded), findsNWidgets(2));
+    expect(find.byIcon(PrismIcons.check), findsNWidgets(2));
   });
 
   testWidgets('strip labels the real streak week after day 7', (tester) async {
@@ -61,15 +62,15 @@ void main() {
     for (int day = 8; day <= 14; day++) {
       expect(find.text('Day $day'), findsOneWidget);
     }
-    expect(find.byIcon(Icons.check_rounded), findsNWidgets(6));
-    expect(find.byIcon(Icons.card_giftcard_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.check), findsNWidgets(6));
+    expect(find.byIcon(PrismIcons.cardGiftcard), findsOneWidget);
   });
 
   testWidgets('strip is full on the first frame unless animateIn is set', (tester) async {
     await tester.pumpWidget(_app(kDarkTheme, const StreakCycleStrip(cycleDay: 2, showRewards: false)));
-    expect(find.byIcon(Icons.check_rounded), findsNWidgets(2));
+    expect(find.byIcon(PrismIcons.check), findsNWidgets(2));
     final Opacity cell = tester.widget<Opacity>(
-      find.ancestor(of: find.byIcon(Icons.check_rounded).first, matching: find.byType(Opacity)).first,
+      find.ancestor(of: find.byIcon(PrismIcons.check).first, matching: find.byType(Opacity)).first,
     );
     expect(cell.opacity, 1);
 
@@ -77,7 +78,7 @@ void main() {
     await tester.pumpWidget(_app(kDarkTheme, const StreakCycleStrip(cycleDay: 2, showRewards: false, animateIn: true)));
     await tester.pump(const Duration(milliseconds: 20));
     final Opacity filling = tester.widget<Opacity>(
-      find.ancestor(of: find.byIcon(Icons.check_rounded).first, matching: find.byType(Opacity)).first,
+      find.ancestor(of: find.byIcon(PrismIcons.check).first, matching: find.byType(Opacity)).first,
     );
     expect(filling.opacity, lessThan(1));
   });

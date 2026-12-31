@@ -311,5 +311,5 @@ class _Done extends StatelessWidget {
   const _Done();
 
   @override
-  Widget build(BuildContext context) => const Icon(Icons.check_rounded, size: 22, color: PrismColors.success);
+  Widget build(BuildContext context) => const Icon(PrismIcons.check, size: 22, color: PrismColors.success);
 }

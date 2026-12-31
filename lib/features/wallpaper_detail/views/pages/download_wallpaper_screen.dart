@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -104,7 +103,7 @@ class _DownloadWallpaperScreenState extends State<DownloadWallpaperScreen> {
             top: topPad,
             start: PrismSpace.md,
             child: PrismIconButton(
-              icon: Icons.arrow_back_rounded,
+              icon: PrismIcons.arrowBack,
               tooltip: context.l10n.wallpaperBack,
               onImage: true,
               onPressed: () {
@@ -117,7 +116,7 @@ class _DownloadWallpaperScreenState extends State<DownloadWallpaperScreen> {
             top: topPad,
             end: PrismSpace.md,
             child: PrismIconButton(
-              icon: Icons.smartphone_rounded,
+              icon: PrismIcons.smartphone,
               tooltip: context.l10n.wallpaperPreviewOnScreen,
               onImage: true,
               onPressed: () {

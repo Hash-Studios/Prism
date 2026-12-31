@@ -47,7 +47,7 @@ class DiscoverFolderCard extends StatelessWidget {
     final String count = l10n.foldersItemCount(folder.itemCount);
     final Widget menu = PopupMenuButton<_CardAction>(
       tooltip: l10n.foldersMoreOptions,
-      icon: const Icon(Icons.more_horiz_rounded),
+      icon: const Icon(PrismIcons.moreHoriz),
       onSelected: (_) => unawaited(_report(context)),
       itemBuilder: (_) => <PopupMenuEntry<_CardAction>>[
         PopupMenuItem<_CardAction>(value: _CardAction.report, child: Text(l10n.foldersReport)),

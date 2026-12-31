@@ -1,4 +1,3 @@
-import 'package:Prism/core/widgets/prism/prism_progress.dart';
 import 'package:Prism/features/onboarding_v2/src/biz/onboarding_v2_bloc.j.dart';
 import 'package:Prism/features/onboarding_v2/src/views/pages/f0_auth_page.dart';
 import 'package:Prism/features/onboarding_v2/src/views/widgets/onboarding_terms_row.dart';
@@ -11,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _MockOnboardingBloc extends MockBloc<OnboardingV2Event, OnboardingV2State> implements OnboardingV2Bloc {}
 
@@ -80,7 +80,7 @@ void main() {
     expect(find.text('Continue with Apple'), findsNothing);
     expect(find.text('Browse without an account'), findsOneWidget);
     expect(find.text('By continuing you agree to the Terms and Privacy policy', findRichText: true), findsOneWidget);
-    expect(find.byIcon(Icons.check_rounded), findsNothing);
+    expect(find.byIcon(PrismIcons.check), findsNothing);
   });
 
   testWidgets('the first tap on a button agrees to the terms and goes on', (tester) async {

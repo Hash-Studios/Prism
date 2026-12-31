@@ -84,7 +84,7 @@ class ProfileBadgeRow extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
-                              Icon(Icons.military_tech_rounded, size: 14, color: cs.onSurface),
+                              Icon(PrismIcons.militaryTech, size: 14, color: cs.onSurface),
                               const SizedBox(width: PrismSpace.xxs),
                               Flexible(
                                 child: Text(

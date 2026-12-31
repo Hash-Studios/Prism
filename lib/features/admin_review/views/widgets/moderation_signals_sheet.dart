@@ -75,11 +75,11 @@ class _ModerationSignalsSheet extends StatelessWidget {
                   excludeSemantics: true,
                   child: PrismRow(
                     padding: const EdgeInsets.symmetric(vertical: PrismSpace.xs),
-                    icon: Icons.language_rounded,
+                    icon: PrismIcons.language,
                     title: match.host,
                     subtitle: match.url,
                     trailing: Icon(
-                      Icons.open_in_new_rounded,
+                      PrismIcons.openInNew,
                       size: 18,
                       color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.35),
                     ),

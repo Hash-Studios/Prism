@@ -26,6 +26,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/fake_app_analytics.dart';
 import '../../../support/fake_user_block_repository.dart';
+import 'package:prism_design/prism_design.dart';
 
 class _FakePublicFolders extends Fake implements PublicFoldersRepository {
   FolderDiscoverLists discover = FolderDiscoverLists.empty;
@@ -391,7 +392,7 @@ void main() {
     expect(find.text('Ocean Walls'), findsOneWidget);
     // The menu moves under Follow, so "Following" keeps the whole card width.
     final Rect follow = tester.getRect(find.text('Follow'));
-    final Rect menu = tester.getRect(find.byIcon(Icons.more_horiz_rounded));
+    final Rect menu = tester.getRect(find.byIcon(PrismIcons.moreHoriz));
     expect(menu.top, greaterThan(follow.bottom));
   });
 

@@ -1,11 +1,11 @@
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/haptics/prism_haptics.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
 import 'package:Prism/features/wallpaper_upload/biz/variant_seed.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// Shows which approved wall an upload is a colour variant of, with a control to upload it as a new wallpaper instead.
 class VariantContextChip extends StatelessWidget {
@@ -56,8 +56,9 @@ class VariantContextChip extends StatelessWidget {
             ),
           ),
           PrismIconButton(
-            icon: Icons.close_rounded,
+            icon: PrismIcons.close,
             tooltip: context.l10n.wallVariantUnlinkTooltip,
+            filled: false,
             onPressed: () {
               PrismHaptics.selection();
               onRemove();

@@ -1807,7 +1807,7 @@ void main() {
     expect(find.text('Image and preview are ready'), findsOneWidget);
     expect(find.text('Upload the wallpaper and its preview'), findsOneWidget);
     expect(find.text('Moderators review it before it appears in Prism'), findsOneWidget);
-    expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+    expect(find.byIcon(PrismIcons.checkCircleFilled), findsOneWidget);
     expect(find.widgetWithText(PrismButton, 'Upload'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

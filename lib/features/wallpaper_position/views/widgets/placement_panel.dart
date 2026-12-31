@@ -110,7 +110,7 @@ class PlacementPanel extends StatelessWidget {
                 PrismButton(
                   label: context.l10n.setScreenOpenSystemEditor,
                   variant: PrismButtonVariant.tonal,
-                  icon: Icons.crop_rounded,
+                  icon: PrismIcons.crop,
                   onPressed: busy ? null : onSystemEditor,
                   expand: true,
                 ),

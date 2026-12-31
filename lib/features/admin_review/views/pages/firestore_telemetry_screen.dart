@@ -129,7 +129,7 @@ class _FirestoreTelemetryScreenState extends State<FirestoreTelemetryScreen> {
       actions: _telemetryEnabled
           ? <Widget>[
               PrismIconButton(
-                icon: Icons.refresh_rounded,
+                icon: PrismIcons.refresh,
                 tooltip: context.l10n.adminRefresh,
                 onPressed: _loading ? null : _loadTelemetry,
               ),
@@ -177,7 +177,7 @@ class _FirestoreTelemetryScreenState extends State<FirestoreTelemetryScreen> {
                   const SizedBox(height: PrismSpace.sm),
                   PrismButton(
                     label: context.l10n.adminCopyAllData,
-                    icon: Icons.copy_rounded,
+                    icon: PrismIcons.contentCopy,
                     variant: PrismButtonVariant.tonal,
                     expand: true,
                     onPressed: _copyAllData,
@@ -187,7 +187,7 @@ class _FirestoreTelemetryScreenState extends State<FirestoreTelemetryScreen> {
                     rows: <PrismRow>[
                       for (final e in _byCollection)
                         PrismRow(
-                          icon: Icons.folder_outlined,
+                          icon: PrismIcons.folder,
                           title: _middleEllipsis(e.key),
                           subtitle:
                               '${context.l10n.adminReadCount(e.value.reads)} · ${context.l10n.adminWriteCount(e.value.writes)} · ${context.l10n.adminOperationCount(e.value.ops)}',
@@ -198,14 +198,14 @@ class _FirestoreTelemetryScreenState extends State<FirestoreTelemetryScreen> {
                     title: context.l10n.adminByOperation,
                     rows: <PrismRow>[
                       for (final e in _byOperation)
-                        PrismRow(icon: Icons.bolt_rounded, title: e.key, value: '${e.value}'),
+                        PrismRow(icon: PrismIcons.boltFilled, title: e.key, value: '${e.value}'),
                     ],
                   ),
                   _StatsSection(
                     title: context.l10n.adminBySourceTop15,
                     rows: <PrismRow>[
                       for (final e in _bySourceTag.take(15))
-                        PrismRow(icon: Icons.sell_outlined, title: _middleEllipsis(e.key), value: '${e.value}'),
+                        PrismRow(icon: PrismIcons.sell, title: _middleEllipsis(e.key), value: '${e.value}'),
                     ],
                   ),
                 ],

@@ -5,7 +5,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/color/prism_palette.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/categories/category_definition.dart';
 import 'package:Prism/features/favourite_walls/domain/entities/favourite_wall_entity.dart';
@@ -290,7 +289,7 @@ class _GroupRow extends StatelessWidget {
                     SizedBox.square(
                       dimension: 44,
                       child: Icon(
-                        kept ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                        kept ? PrismIcons.checkCircleFilled : PrismIcons.radioButtonUnchecked,
                         color: kept ? cs.primary : cs.onSurface.withValues(alpha: 0.35),
                       ),
                     ),

@@ -10,9 +10,6 @@ import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
-import 'package:Prism/core/widgets/prism/prism_button.dart';
-import 'package:Prism/core/widgets/prism/prism_card.dart';
-import 'package:Prism/core/widgets/prism/prism_section.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
 import 'package:Prism/features/rewards/views/widgets/rewards_cover_art.dart';
 import 'package:Prism/features/shop/domain/shop_catalog.dart';
@@ -20,6 +17,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// "Use your coins": what coins buy, with the price of each. Streak freeze runs [onStreakFreeze].
 class RewardsSpendSection extends StatelessWidget {
@@ -62,7 +60,7 @@ class RewardsSpendSection extends StatelessWidget {
     final List<_SpendTile> tiles = <_SpendTile>[
       _SpendTile(
         art: rewardsCoverAsset(0),
-        icon: Icons.auto_awesome_rounded,
+        icon: PrismIcons.autoAwesome,
         label: context.l10n.economyAiWallpaper,
         price: context.l10n.economyPriceFrom(aiFrom),
         spokenPrice: context.l10n.economyPriceFromCoins(aiFrom),
@@ -73,7 +71,7 @@ class RewardsSpendSection extends StatelessWidget {
       ),
       _SpendTile(
         art: rewardsCoverAsset(1),
-        icon: Icons.lock_open_rounded,
+        icon: PrismIcons.lockOpen,
         label: context.l10n.economyDrops,
         price: context.l10n.economyPriceCoinsPerWall(dropWall),
         spokenPrice: context.l10n.economyPriceCoinsPerWallSemantics(dropWall),
@@ -84,7 +82,7 @@ class RewardsSpendSection extends StatelessWidget {
       ),
       _SpendTile(
         art: rewardsCoverAsset(2),
-        icon: Icons.storefront_rounded,
+        icon: PrismIcons.storefront,
         label: context.l10n.economyShopTitle,
         price: context.l10n.economyPriceFrom(shopFrom),
         spokenPrice: context.l10n.economyPriceFromCoins(shopFrom),
@@ -95,7 +93,7 @@ class RewardsSpendSection extends StatelessWidget {
       ),
       _SpendTile(
         art: rewardsCoverAsset(3),
-        icon: Icons.workspace_premium_rounded,
+        icon: PrismIcons.workspacePremium,
         label: context.l10n.economyPremiumCollection,
         price: context.l10n.economyPriceForHours(CoinPolicy.premiumPreview24h, 24),
         spokenPrice: context.l10n.economyPriceCoinsForHours(CoinPolicy.premiumPreview24h, 24),
@@ -106,7 +104,7 @@ class RewardsSpendSection extends StatelessWidget {
       ),
       _SpendTile(
         art: rewardsCoverAsset(4),
-        icon: Icons.rocket_launch_rounded,
+        icon: PrismIcons.rocketLaunch,
         label: context.l10n.economyBoost,
         price: '${CoinPolicy.boostWall}',
         spokenPrice: context.l10n.economyPriceCoins(CoinPolicy.boostWall),
@@ -118,7 +116,7 @@ class RewardsSpendSection extends StatelessWidget {
       ),
       _SpendTile(
         art: rewardsCoverAsset(5),
-        icon: Icons.card_giftcard_rounded,
+        icon: PrismIcons.cardGiftcard,
         label: context.l10n.economyGiftPass,
         price: '${CoinPolicy.giftPremiumPass}',
         spokenPrice: context.l10n.economyPriceCoins(CoinPolicy.giftPremiumPass),
@@ -130,7 +128,7 @@ class RewardsSpendSection extends StatelessWidget {
       ),
       _SpendTile(
         art: rewardsCoverAsset(6),
-        icon: Icons.ac_unit_rounded,
+        icon: PrismIcons.acUnit,
         label: context.l10n.economyStreakFreeze,
         price: '${CoinPolicy.streakFreezeCost}',
         spokenPrice: context.l10n.economyPriceCoins(CoinPolicy.streakFreezeCost),
@@ -144,7 +142,7 @@ class RewardsSpendSection extends StatelessWidget {
       ),
       _SpendTile(
         art: rewardsCoverAsset(7),
-        icon: Icons.download_rounded,
+        icon: PrismIcons.download,
         label: context.l10n.economyDownloads,
         price: '${CoinPolicy.wallpaperDownload}',
         note: graceNote,

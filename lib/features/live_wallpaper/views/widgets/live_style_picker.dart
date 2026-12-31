@@ -1,6 +1,7 @@
 import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/theme/contrast.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 class LiveStylePicker<T> extends StatelessWidget {
   const LiveStylePicker({
@@ -20,16 +21,14 @@ class LiveStylePicker<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color onAccent = onColor(Theme.of(context).colorScheme.primary);
+    final Color selectedInk = Theme.of(context).colorScheme.onPrimaryContainer;
     return Wrap(
       alignment: WrapAlignment.center,
       spacing: 8,
       children: [
         for (final T value in values)
           ChoiceChip(
-            avatar: isLocked(value)
-                ? Icon(Icons.lock_outline_rounded, color: value == selected ? onAccent : null)
-                : null,
+            avatar: isLocked(value) ? Icon(PrismIcons.lock, color: value == selected ? selectedInk : null) : null,
             label: Text(label(value)),
             selected: value == selected,
             onSelected: (_) {

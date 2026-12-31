@@ -8,7 +8,6 @@ import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/trackers/content_load_tracker.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
-import 'package:Prism/core/haptics/prism_haptics.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_capability.dart';
 import 'package:Prism/core/router/app_router.dart';
@@ -399,7 +398,7 @@ class _DownloadsBodyState extends State<DownloadsBody> {
       actions: <Widget>[
         PopupMenuButton<_DownloadSort>(
           tooltip: context.l10n.wallpaperSortDownloads,
-          icon: Icon(Icons.sort_rounded, color: cs.onSurface),
+          icon: Icon(PrismIcons.sort, color: cs.onSurface),
           initialValue: _sort,
           onSelected: (sort) => setState(() {
             _sort = sort;
@@ -499,7 +498,7 @@ class _DownloadsBodyState extends State<DownloadsBody> {
                   label: context.l10n.wallpaperDelete,
                   isLoading: false,
                   onTap: () => unawaited(_deleteSelected()),
-                  child: Icon(Icons.delete_outline_rounded, color: cs.onSurface, size: 20),
+                  child: Icon(PrismIcons.delete, color: cs.onSurface, size: 20),
                 ),
                 if (_selected.length == 1 && !hideSetWallpaperUi)
                   if (_selected.first case final String path)
@@ -508,7 +507,7 @@ class _DownloadsBodyState extends State<DownloadsBody> {
                   label: context.l10n.wallpaperShare,
                   isLoading: false,
                   onTap: () => unawaited(_shareSelected()),
-                  child: Icon(Icons.ios_share_rounded, color: cs.onSurface, size: 20),
+                  child: Icon(PrismIcons.iosShare, color: cs.onSurface, size: 20),
                 ),
               ],
             ),
@@ -544,7 +543,7 @@ class _DownloadTile extends StatelessWidget {
       frameBuilder: (context, child, frame, sync) =>
           AnimatedOpacity(duration: context.motion(PrismDurations.fast), opacity: frame == null ? 0 : 1, child: child),
       errorBuilder: (_, _, _) =>
-          Center(child: Icon(Icons.broken_image_rounded, color: cs.onSurface.withValues(alpha: 0.4))),
+          Center(child: Icon(PrismIcons.brokenImage, color: cs.onSurface.withValues(alpha: 0.4))),
     );
     return PressScale(
       scale: 0.97,
@@ -585,7 +584,7 @@ class _DownloadTile extends StatelessWidget {
                               child: CircleAvatar(
                                 radius: 12,
                                 backgroundColor: cs.primary,
-                                child: Icon(Icons.check_rounded, size: 16, color: cs.onPrimary),
+                                child: Icon(PrismIcons.check, size: 16, color: cs.onPrimary),
                               ),
                             ),
                           )

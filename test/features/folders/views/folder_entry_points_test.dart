@@ -9,7 +9,6 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/animated/favourite_icon.dart';
 import 'package:Prism/core/widgets/menu_button/fav_wallpaper_button.dart';
-import 'package:Prism/core/widgets/prism/prism_toast.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_hold_region.dart';
 import 'package:Prism/features/favourite_walls/biz/bloc/favourite_walls_bloc.j.dart';
 import 'package:Prism/features/favourite_walls/data/guest_favourites_store.dart';
@@ -23,6 +22,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:prism_design/prism_design.dart';
 
 import '../../../support/fake_app_analytics.dart';
 import '../../../support/favourite_test_scope.dart';
