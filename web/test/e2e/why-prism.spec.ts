@@ -133,9 +133,16 @@ test.describe("why-prism landing page", () => {
     expect(html).not.toMatch(/nothing plays unless|completely free of banner|no weekly traps/i);
     await expect(page.locator("#never ol > li").first()).toContainText("one full-screen ad a day");
 
+    // Pro accounts can still choose a rewarded video (rewards_earn_section.dart), so Pro is not free of all ads.
+    expect(html).not.toMatch(/none on pro|pro has no ads|pro has none of these\.|ads on prism pro \(|limits and ads/i);
+    await expect(page.locator("#faq")).toContainText("on Prism Pro the only ads are rewarded videos you choose to watch");
+
     // Half of new customers get the v3_weekly offering, which has no trial timeline.
     await expect(page.locator("#free-vs-pro")).toContainText("Weekly plan ($4.99 US / ₹119 India)");
     await expect(page.locator("#faq")).toContainText("the timeline is not shown");
+    // The weekly plan list also states the annual trial, so only the trial offer page may promise a timeline.
+    expect(html).not.toMatch(/when the trial offer is shown|shows you the trial offer/i);
+    expect(html).not.toMatch(/predatory weekly|weekly-billed/i);
     const schemas = await page.locator('script[type="application/ld+json"]').evaluateAll((nodes) =>
       nodes.map((node) => JSON.parse(node.textContent ?? "{}")),
     );
