@@ -154,7 +154,8 @@ class SetWallpaperFlow {
   /// later, so the Set screen can show it now. [onRetrySuccess] runs when a retry from the snackbar worked, because
   /// this call has already returned the failure by then.
   ///
-  /// [paywallSource] is for a page without a [SetWallpaperButton]: it opens the paywall after the first wallpaper, now or
+  /// [paywallSource] is for a page without a [SetWallpaperButton]: it opens the ritual on a new install, or else the
+  /// paywall, after the first wallpaper, now or
   /// by a retry. It does not wait for the paywall, so the page never looks busy behind it.
   static Future<WallpaperSetResult?> run(
     BuildContext context, {
@@ -195,9 +196,19 @@ class SetWallpaperFlow {
     bool stillActive() =>
         _isSignedInOwner(owner) && (authorizedOriginalUrl != null || (context.mounted && (isActive?.call() ?? true)));
     if (!stillActive()) return null;
+    Future<void> startRitualOrOfferPro(String source) async {
+      final bool ritual = await First48hRitualCoordinator.startAfterSave(
+        page,
+        applyTarget: target?.name ?? 'unspecified',
+        savedWallpaperId: wallpaperId,
+      );
+      if (ritual || !page.mounted || !sameOwner()) return;
+      await FirstWallpaperPaywall.maybeShow(page, source: source, canPresent: sameOwner);
+    }
+
     void offerPro() {
       if (paywallSource == null || !page.mounted || !sameOwner()) return;
-      unawaited(FirstWallpaperPaywall.maybeShow(page, source: paywallSource, canPresent: sameOwner));
+      unawaited(startRitualOrOfferPro(paywallSource));
     }
 
     void retried() {

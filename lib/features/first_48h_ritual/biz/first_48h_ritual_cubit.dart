@@ -189,7 +189,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
           fallbackStyleLabel: fallbackStyleLabel,
           excludeWallpaperIds: savedWallpaperId == null ? const <String>{} : <String>{savedWallpaperId},
         );
-    if (resets != _resets || canStart?.call() == false) return;
+    if (resets != _resets || !First48hRitualConfig.enabled || canStart?.call() == false) return;
     unawaited(
       analytics.track(
         RitualFirstSaveCompletedEvent(

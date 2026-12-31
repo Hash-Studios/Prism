@@ -1346,6 +1346,50 @@ void main() {
     expect(opened, <String>['first_ai_set']);
   });
 
+  testWidgets('a first Set from a page without the button starts the ritual, and the next one the paywall', (
+    tester,
+  ) async {
+    await settings.set(PersistenceKeys.defaultApplyTarget, 'home');
+    final List<String> opened = await armPaywallProbe();
+    registerRitualProbe(settings);
+    app_state.prismUser
+      ..loggedIn = true
+      ..id = 'new-user';
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+    aw.AsyncWallpaper.debugSetClient(_Client());
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => SetWallpaperFlow.run(
+                context,
+                url: wallFilePath,
+                wallpaperSource: WallpaperSource.downloaded,
+                paywallSource: 'first_history_set',
+              ),
+              child: const Text('go'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('go'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(RitualSetupCard), findsOneWidget);
+    expect(opened, isEmpty);
+
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+    expect(opened, <String>['first_history_set']);
+  });
+
   testWidgets('a Set in a selection bar still opens the first-wallpaper paywall when the bar goes away', (
     tester,
   ) async {

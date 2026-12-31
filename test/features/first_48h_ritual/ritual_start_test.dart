@@ -9,6 +9,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/first_48h_ritual/biz/first_48h_ritual_cubit.dart';
 import 'package:Prism/features/first_48h_ritual/data/first_48h_ritual_store.dart';
 import 'package:Prism/features/first_48h_ritual/domain/ritual_models.dart';
+import 'package:Prism/features/first_48h_ritual/first_48h_ritual_config.dart';
 import 'package:Prism/features/first_48h_ritual/views/first_48h_ritual_coordinator.dart';
 import 'package:Prism/features/first_48h_ritual/views/ritual_setup_card.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -112,6 +113,17 @@ void main() {
       expect(First48hRitualStore(settings).read(), First48hRitualState.initial());
     });
   }
+
+  testWidgets('the flag that turns off while the first drop loads starts nothing', (tester) async {
+    await save(tester);
+    First48hRitualConfig.enabledOverride = false;
+    dropGate.complete();
+    await settle(tester);
+
+    expect(find.byType(RitualSetupCard), findsNothing);
+    expect(cubit.state, First48hRitualState.initial());
+    expect(First48hRitualStore(settings).read(), First48hRitualState.initial());
+  });
 
   testWidgets('an answer on the setup card after a sign-out does not count for the next account', (tester) async {
     await save(tester);

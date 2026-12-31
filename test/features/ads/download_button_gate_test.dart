@@ -37,6 +37,7 @@ import 'package:Prism/features/ads/views/widgets/coin_gate_sheet.dart';
 import 'package:Prism/features/ads/views/widgets/download_button.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_quick_actions.dart';
+import 'package:Prism/features/first_48h_ritual/data/first_48h_ritual_store.dart';
 import 'package:Prism/features/first_48h_ritual/views/ritual_setup_card.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_bloc.dart';
@@ -618,7 +619,10 @@ void main() {
   ]) {
     testWidgets(name, (tester) async {
       final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      // The settings store outlives a test, so the case before this one can leave its ritual there.
+      await First48hRitualStore(settings).clear();
       final ritual = registerRitualProbe(settings, installAge: installAge);
+      expect(ritual.state.firstSaveAtUtc, isNull);
       await settings.set(OnboardingV2Keys.selectedInterests, 'nature,space');
       await FirstWallpaperPaywall.arm(settings);
       final List<String> shown = <String>[];

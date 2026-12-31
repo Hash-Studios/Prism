@@ -344,11 +344,15 @@ const String _swiftChecks = r'''
       UserDefaults.standard.removeObject(forKey: TrackingHold.decidedKey)
       UserDefaults.standard.removeObject(forKey: TrackingHold.untilKey)
     }
-    func hold(_ until: Date) {
+    // Flutter waits for the reply, so every hold must send exactly one.
+    func hold(_ until: Date, answer: String? = nil) {
+      var replies = 0
       FlutterMethodChannel.handler!(
         FlutterMethodCall("hold", ["untilMs": Int(until.timeIntervalSince1970 * 1000)])) { result in
-        precondition(result == nil, "A hold without an ATT answer returns none")
+        replies += 1
+        precondition(result as? String == answer, "A hold returns the answer that iOS already has, or none")
       }
+      precondition(replies == 1, "A hold replies once")
     }
 
     reset()
@@ -367,10 +371,7 @@ const String _swiftChecks = r'''
     for (status, name) in terminalStatuses {
       reset()
       ATTrackingManager.trackingAuthorizationStatus = status
-      FlutterMethodChannel.handler!(
-        FlutterMethodCall("hold", ["untilMs": Int(Date().addingTimeInterval(3600).timeIntervalSince1970 * 1000)])) { result in
-        precondition(result as? String == name, "A hold returns the answer that iOS already has")
-      }
+      hold(Date().addingTimeInterval(3600), answer: name)
     }
 
     reset()
@@ -379,6 +380,16 @@ const String _swiftChecks = r'''
     await becomeActive()
     for _ in 0..<50 { await Task.yield() }
     precondition(ATTrackingManager.requestCount == 1, "Without a decision from Flutter, iOS asks in the end")
+
+    reset()
+    forgetDecision()
+    ATTrackingManager.onRequest = allow
+    // The first wait is the fallback, the second one is its request.
+    TrackingClock.onSleep = { if TrackingClock.sleepCount == 2 { hold(Date().addingTimeInterval(3600)) } }
+    await becomeActive()
+    for _ in 0..<50 { await Task.yield() }
+    precondition(TrackingClock.sleepCount == 2 && ATTrackingManager.requestCount == 0,
+                 "A hold stops a fallback request that already started")
 
     for until in [Date().addingTimeInterval(-1), Date().addingTimeInterval(TrackingHold.longest + 60)] {
       reset()

@@ -179,6 +179,8 @@ import WidgetKit
         return ATTrackingManager.trackingAuthorizationStatus
       }
       let status = ATTrackingManager.trackingAuthorizationStatus
+      // Flutter can send a hold while the fallback waits here.
+      guard !TrackingHold.isActive() else { return status }
       let scenes = UIApplication.shared.connectedScenes.map(\.activationState)
       let ask = TrackingPrompt.shouldAsk(status: status, sceneStates: scenes)
       if attempt == 1 || !ask {
