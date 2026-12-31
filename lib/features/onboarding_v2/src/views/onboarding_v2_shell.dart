@@ -236,13 +236,19 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
         final String targetName = defaultTargetPlatform == TargetPlatform.android
             ? (wallpaperData.target?.name ?? 'both')
             : 'photos';
-        _ritualHandledPostSave = await First48hRitualCoordinator.onFirstWallpaperSaved(
-          context,
-          timeFromLaunchMs: 0,
-          applyTarget: targetName,
-          savedWallpaperId: wallpaperData.wallpaper?.wallpaperId,
-          fallbackTags: _bloc.state.interestsData.selected,
-        );
+        try {
+          _ritualHandledPostSave = await First48hRitualCoordinator.onFirstWallpaperSaved(
+            context,
+            timeFromLaunchMs: 0,
+            applyTarget: targetName,
+            savedWallpaperId: wallpaperData.wallpaper?.wallpaperId,
+            fallbackTags: _bloc.state.interestsData.selected,
+          );
+        } catch (error, stackTrace) {
+          // For example a full phone. The ritual may be on screen already, so the paywall still stays closed.
+          _ritualHandledPostSave = true;
+          logger.w('The first 48 hours ritual failed during onboarding.', error: error, stackTrace: stackTrace);
+        }
       }
       // The ritual takes the place of the paywall. Onboarding still goes on to the next step.
       if (!_ritualHandledPostSave && !_paywallShown) {

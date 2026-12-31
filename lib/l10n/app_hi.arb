@@ -16938,7 +16938,7 @@
   "@ritual48hRevealNextDrop": {"description": "Post-claim footer line teeing up the Day-2 drop."},
   "ritual48hDay2BackupTitle": "अपना 3 दिन का सिलसिला बनाए रखें",
   "@ritual48hDay2BackupTitle": {"description": "Headline on the Day-2 anonymous account backup card."},
-  "ritual48hDay2BackupBody": "साइन इन करें, ताकि आपका सिलसिला, पसंद और फ़ेवरेट सभी डिवाइस पर सुरक्षित रहें।",
+  "ritual48hDay2BackupBody": "साइन इन करें, ताकि आपका सिलसिला, आपकी पसंद और पसंदीदा वॉलपेपर सभी डिवाइस पर सुरक्षित रहें।",
   "@ritual48hDay2BackupBody": {"description": "Body copy on the Day-2 anonymous account backup card."},
   "ritual48hDay2BackupCta": "Apple / Google से जारी रखें",
   "@ritual48hDay2BackupCta": {"description": "Primary button on the Day-2 backup card."},

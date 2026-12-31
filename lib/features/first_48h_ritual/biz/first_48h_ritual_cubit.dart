@@ -164,6 +164,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
         stage: RitualStage.firstSaveCompleted,
         startedAtUtc: state.startedAtUtc ?? nowUtc,
         firstSaveAtUtc: nowUtc,
+        firstSavedWallpaperId: savedWallpaperId,
         tasteTags: mergedTags,
         styleLabel: drop?.styleLabel ?? state.styleLabel,
         day1Drop: drop,
@@ -322,10 +323,11 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
         unlockAtUtc: unlockLocal.toUtc(),
         tasteTags: before.tasteTags,
         fallbackStyleLabel: before.styleLabel,
-        excludeWallpaperIds: <String>{if (before.day1Drop case final RitualDropPreview day1) day1.wallpaperId},
+        excludeWallpaperIds: <String>{?before.firstSavedWallpaperId, ?before.day1Drop?.wallpaperId},
       );
-      // An account clean-up may have reset the ritual while the drop loaded.
-      if (drop == null || isClosed || state.firstSaveAtUtc != before.firstSaveAtUtc) return;
+      // While the drop loaded, the flag may have turned off or an account clean-up may have reset the ritual.
+      if (drop == null || isClosed || !First48hRitualConfig.enabled) return;
+      if (state.firstSaveAtUtc != before.firstSaveAtUtc) return;
       if (ritualDay == 1 && state.day1Drop == null) {
         await _commit(state.copyWith(day1Drop: drop));
       } else if (ritualDay == 2 && state.stage == RitualStage.day1Claimed && state.day2Drop == null) {
@@ -371,6 +373,8 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
             fallbackStyleLabel: fallbackStyleLabel,
             excludeWallpaperIds: state.day1Drop == null ? const <String>{} : <String>{state.day1Drop!.wallpaperId},
           );
+      // An account clean-up may have reset the ritual while the next drop loaded.
+      if (state.stage != RitualStage.day1Unlocked) return;
       await _commit(state.copyWith(stage: RitualStage.day1Claimed, day1ClaimedAtUtc: nowUtc, day2Drop: day2Drop));
       return;
     }
@@ -400,7 +404,8 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
 
   /// Resets stored ritual state (used on account cleanup or tests).
   Future<void> reset() async {
-    await _store.clear();
+    // The state goes first: a drop that arrives while the store clears then sees the reset and is not written back.
     emit(First48hRitualState.initial());
+    await _store.clear();
   }
 }

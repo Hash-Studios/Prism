@@ -22,6 +22,7 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/features/ai_wallpaper/domain/entities/ai_style_preset.dart';
 import 'package:Prism/features/ai_wallpaper/views/widgets/ai_pickers.dart';
 import 'package:Prism/features/first_48h_ritual/biz/first_48h_ritual_cubit.dart';
+import 'package:Prism/features/first_48h_ritual/data/android_widget_pin_channel.dart';
 import 'package:Prism/features/first_48h_ritual/data/first_48h_ritual_store.dart';
 import 'package:Prism/features/first_48h_ritual/data/ritual_drop_candidate_provider.dart';
 import 'package:Prism/features/first_48h_ritual/domain/ritual_models.dart';
@@ -68,6 +69,14 @@ class _ShellRouter extends AppRouter {
     AutoRoute(
       path: '/splash',
       page: PageInfo(SplashWidgetRoute.name, builder: (_) => const Text('Home comes next')),
+    ),
+    AutoRoute(
+      path: '/auto-rotate',
+      page: PageInfo(AutoRotateRoute.name, builder: (_) => const Text('Auto-rotate screen')),
+    ),
+    AutoRoute(
+      path: '/ios-shortcuts',
+      page: PageInfo(IosShortcutsGuideRoute.name, builder: (_) => const Text('Shortcuts screen')),
     ),
   ];
 }
@@ -755,6 +764,89 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       verify(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued())).called(1);
       expect(paywalls, isEmpty);
+      await settleToasts(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    /// Signs in and turns the ritual on, with a paywall that must stay closed and no drop to show.
+    First48hRitualCubit startRitual({SettingsLocalDataSource? store}) {
+      app_state.prismUser = app_constants.createGuestPrismUser()
+        ..loggedIn = true
+        ..id = 'new-user';
+      IosWallpaperGuideSession.shown = true;
+      First48hRitualConfig.enabledOverride = true;
+      FirstWallpaperPaywall.presentOverride = (_, _) async => fail('The ritual takes the place of the paywall.');
+      final drops = _MockDropProvider();
+      when(
+        () => drops.prepareDrop(
+          ritualDay: any(named: 'ritualDay'),
+          unlockAtUtc: any(named: 'unlockAtUtc'),
+          tasteTags: any(named: 'tasteTags'),
+          fallbackStyleLabel: any(named: 'fallbackStyleLabel'),
+          excludeWallpaperIds: any(named: 'excludeWallpaperIds'),
+        ),
+      ).thenAnswer((_) async => null);
+      final ritual = First48hRitualCubit(First48hRitualStore(store ?? settings), drops);
+      getIt.registerSingleton<First48hRitualCubit>(ritual);
+      addTearDown(() async {
+        await ritual.close();
+        First48hRitualConfig.resetOverrides();
+        FirstWallpaperPaywall.presentOverride = null;
+        app_state.prismUser = app_constants.createGuestPrismUser();
+      });
+      return ritual;
+    }
+
+    for (final (TargetPlatform platform, String hookMode, String cta, String screen) in const [
+      (TargetPlatform.android, 'autorotate_first', 'Set up Auto-rotate', 'Auto-rotate screen'),
+      (TargetPlatform.iOS, 'autorotate_first', 'Add Shortcut', 'Shortcuts screen'),
+    ]) {
+      testWidgets('the ritual opens the $screen and goes on only after Back', (tester) async {
+        final ritual = startRitual();
+        First48hRitualConfig.setupHookModeOverride = hookMode;
+        AndroidWidgetPinChannel.canPinOverride = () async => false;
+        addTearDown(() => AndroidWidgetPinChannel.canPinOverride = null);
+        final initial = wallpaperStep();
+        when(() => bloc.state).thenReturn(initial);
+        whenListen(bloc, states.stream, initialState: initial);
+        final router = _ShellRouter();
+        await tester.pumpWidget(
+          MaterialApp.router(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            routerConfig: router.config(),
+          ),
+        );
+        await tester.pump(const Duration(seconds: 1));
+        final success = wallpaperStep(status: FirstWallpaperStatus.success);
+        when(() => bloc.state).thenReturn(success);
+        await emit(tester, success);
+
+        await tester.tap(find.text(cta));
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(screen), findsOneWidget);
+        expect(ritual.state.setupHookCompleted, isTrue);
+        verifyNever(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued()));
+
+        await router.maybePop();
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.text(screen), findsNothing);
+        expect(find.byType(OnboardingV2Shell), findsOneWidget);
+        verify(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued())).called(1);
+        await settleToasts(tester);
+      }, variant: TargetPlatformVariant.only(platform));
+    }
+
+    testWidgets('onboarding goes on when the ritual cannot store its state', (tester) async {
+      startRitual(store: SettingsLocalDataSource(_FailingSetLocalStore()));
+      await pumpShell(tester, wallpaperStep());
+      final success = wallpaperStep(status: FirstWallpaperStatus.success);
+      when(() => bloc.state).thenReturn(success);
+      await emit(tester, success);
+
+      expect(tester.takeException(), isNull);
+      verify(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued())).called(1);
       await settleToasts(tester);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 

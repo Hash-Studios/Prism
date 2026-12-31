@@ -171,6 +171,7 @@ class First48hRitualState {
     required this.stage,
     this.startedAtUtc,
     this.firstSaveAtUtc,
+    this.firstSavedWallpaperId,
     this.tasteTags = const <String>[],
     this.hasDayNightContrast = false,
     this.styleLabel = '',
@@ -194,6 +195,9 @@ class First48hRitualState {
   final RitualStage stage;
   final DateTime? startedAtUtc;
   final DateTime? firstSaveAtUtc;
+
+  /// The Day-0 wallpaper. A retried drop never offers it again.
+  final String? firstSavedWallpaperId;
   final List<String> tasteTags;
   final bool hasDayNightContrast;
   final String styleLabel;
@@ -242,6 +246,7 @@ class First48hRitualState {
     RitualStage? stage,
     Object? startedAtUtc = _sentinel,
     Object? firstSaveAtUtc = _sentinel,
+    String? firstSavedWallpaperId,
     List<String>? tasteTags,
     bool? hasDayNightContrast,
     String? styleLabel,
@@ -263,6 +268,7 @@ class First48hRitualState {
       stage: stage ?? this.stage,
       startedAtUtc: identical(startedAtUtc, _sentinel) ? this.startedAtUtc : startedAtUtc as DateTime?,
       firstSaveAtUtc: identical(firstSaveAtUtc, _sentinel) ? this.firstSaveAtUtc : firstSaveAtUtc as DateTime?,
+      firstSavedWallpaperId: firstSavedWallpaperId ?? this.firstSavedWallpaperId,
       tasteTags: tasteTags ?? this.tasteTags,
       hasDayNightContrast: hasDayNightContrast ?? this.hasDayNightContrast,
       styleLabel: styleLabel ?? this.styleLabel,
@@ -286,6 +292,7 @@ class First48hRitualState {
     'stage': stage.name,
     'startedAtUtc': startedAtUtc?.toUtc().toIso8601String(),
     'firstSaveAtUtc': firstSaveAtUtc?.toUtc().toIso8601String(),
+    'firstSavedWallpaperId': firstSavedWallpaperId,
     'tasteTags': tasteTags,
     'hasDayNightContrast': hasDayNightContrast,
     'styleLabel': styleLabel,
@@ -324,6 +331,7 @@ class First48hRitualState {
       stage: stage,
       startedAtUtc: parseDate('startedAtUtc'),
       firstSaveAtUtc: parseDate('firstSaveAtUtc'),
+      firstSavedWallpaperId: raw['firstSavedWallpaperId'] is String ? raw['firstSavedWallpaperId']! as String : null,
       tasteTags: List<String>.unmodifiable(tags),
       hasDayNightContrast: raw['hasDayNightContrast'] == true,
       styleLabel: raw['styleLabel'] is String ? (raw['styleLabel']! as String).trim() : '',
@@ -352,6 +360,7 @@ class First48hRitualState {
           other.stage == stage &&
           other.startedAtUtc == startedAtUtc &&
           other.firstSaveAtUtc == firstSaveAtUtc &&
+          other.firstSavedWallpaperId == firstSavedWallpaperId &&
           listEquals(other.tasteTags, tasteTags) &&
           other.hasDayNightContrast == hasDayNightContrast &&
           other.styleLabel == styleLabel &&
@@ -374,6 +383,7 @@ class First48hRitualState {
     stage,
     startedAtUtc,
     firstSaveAtUtc,
+    firstSavedWallpaperId,
     Object.hashAll(tasteTags),
     hasDayNightContrast,
     styleLabel,

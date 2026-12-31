@@ -30,4 +30,11 @@ void main() {
       ], isEmpty);
     });
   }
+
+  test('Hindi names favourites as the rest of the app does', () {
+    final Map<String, String> hindi = _ritualMessages('hi');
+
+    expect(hindi['ritual48hDay2BackupBody'], contains('पसंदीदा'));
+    expect(hindi.values.where((String value) => value.contains('फ़ेवरेट')), isEmpty);
+  });
 }

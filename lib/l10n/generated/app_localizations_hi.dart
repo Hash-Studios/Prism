@@ -17058,7 +17058,8 @@ class AppLocalizationsHi extends AppLocalizations {
   String get ritual48hDay2BackupTitle => 'अपना 3 दिन का सिलसिला बनाए रखें';
 
   @override
-  String get ritual48hDay2BackupBody => 'साइन इन करें, ताकि आपका सिलसिला, पसंद और फ़ेवरेट सभी डिवाइस पर सुरक्षित रहें।';
+  String get ritual48hDay2BackupBody =>
+      'साइन इन करें, ताकि आपका सिलसिला, आपकी पसंद और पसंदीदा वॉलपेपर सभी डिवाइस पर सुरक्षित रहें।';
 
   @override
   String get ritual48hDay2BackupCta => 'Apple / Google से जारी रखें';

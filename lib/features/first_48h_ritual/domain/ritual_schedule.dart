@@ -66,12 +66,13 @@ abstract final class RitualSchedule {
   }
 
   /// True while the user is in the protected Day-0 to Day-2 no-ATT window. It ends after [noAttWindow] even when the
-  /// user never claims a drop, because ads wait for this answer.
+  /// user never claims a drop, because ads wait for this answer. A start more than [noAttWindow] ahead of [now] comes
+  /// from a wrong phone clock and does not hold.
   static bool isWithinNoAttWindow({required First48hRitualState state, required DateTime now}) {
     if (state.stage == RitualStage.notStarted) return false;
     final DateTime? startedAt = state.startedAtUtc ?? state.firstSaveAtUtc;
     if (startedAt == null) return false;
-    return now.toUtc().difference(startedAt.toUtc()) < noAttWindow;
+    return now.toUtc().difference(startedAt.toUtc()).abs() < noAttWindow;
   }
 }
 
