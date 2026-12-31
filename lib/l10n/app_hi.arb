@@ -17004,6 +17004,7 @@
   "setupsName": "नाम",
   "setupsNameHint": "शाम की चिट्ठी",
   "setupsNote": "इसे बनाने वालों के लिए सुझाव (ज़रूरी नहीं)",
+  "setupsNoteFact": "सुझाव",
   "setupsNoteHint": "दूसरा पेज खाली रखें",
   "setupsReviewNote": "हर सेटअप को एक व्यक्ति देखता है। फ़ैसला आपको Prism में मैसेज से मिलेगा।",
   "setupsSentTitle": "{name} की समीक्षा हो रही है",

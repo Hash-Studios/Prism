@@ -17453,6 +17453,9 @@ class AppLocalizationsHi extends AppLocalizations {
   String get setupsNote => 'इसे बनाने वालों के लिए सुझाव (ज़रूरी नहीं)';
 
   @override
+  String get setupsNoteFact => 'सुझाव';
+
+  @override
   String get setupsNoteHint => 'दूसरा पेज खाली रखें';
 
   @override

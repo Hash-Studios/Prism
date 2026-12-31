@@ -17505,6 +17505,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get setupsNote => 'Consejo para quien lo copie (opcional)';
 
   @override
+  String get setupsNoteFact => 'Consejo';
+
+  @override
   String get setupsNoteHint => 'Deja la segunda página vacía';
 
   @override

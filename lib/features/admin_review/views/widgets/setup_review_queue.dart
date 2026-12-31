@@ -124,7 +124,7 @@ class _SetupReviewCardState extends State<_SetupReviewCard> {
           const SizedBox(height: PrismSpace.sm),
           Text(setup.name, style: PrismTextStyles.cardTitle(context)),
           const SizedBox(height: PrismSpace.xs),
-          if (setup.note.isNotEmpty) ModerationFact(label: l10n.setupsNote, value: setup.note),
+          if (setup.note.isNotEmpty) ModerationFact(label: l10n.setupsNoteFact, value: setup.note),
           ModerationFact(label: l10n.adminBy, value: setup.creatorName),
           ModerationFact(label: l10n.setupsPhone, value: setup.platform.label(l10n)),
           ModerationFact(

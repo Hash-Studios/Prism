@@ -17336,6 +17336,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get setupsNote => 'Tips untuk yang menirunya (tidak wajib)';
 
   @override
+  String get setupsNoteFact => 'Tips';
+
+  @override
   String get setupsNoteHint => 'Biarkan halaman kedua kosong';
 
   @override

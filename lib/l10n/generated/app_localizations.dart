@@ -27367,6 +27367,12 @@ abstract class AppLocalizations {
   /// **'Tip for people who copy it (optional)'**
   String get setupsNote;
 
+  /// Label of the tip in the admin review of a home screen setup.
+  ///
+  /// In en, this message translates to:
+  /// **'Tip'**
+  String get setupsNoteFact;
+
   /// Home screen setups.
   ///
   /// In en, this message translates to:

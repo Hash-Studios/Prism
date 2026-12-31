@@ -17706,6 +17706,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get setupsNote => 'Dica para quem copiar (opcional)';
 
   @override
+  String get setupsNoteFact => 'Dica';
+
+  @override
   String get setupsNoteHint => 'Deixe a segunda página vazia';
 
   @override
@@ -35534,6 +35537,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get setupsNote => 'Dica para quem copiar (opcional)';
+
+  @override
+  String get setupsNoteFact => 'Dica';
 
   @override
   String get setupsNoteHint => 'Deixe a segunda página vazia';

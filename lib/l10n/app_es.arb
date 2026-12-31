@@ -5173,6 +5173,7 @@
   "setupsName": "Nombre",
   "setupsNameHint": "Correo de tarde",
   "setupsNote": "Consejo para quien lo copie (opcional)",
+  "setupsNoteFact": "Consejo",
   "setupsNoteHint": "Deja la segunda página vacía",
   "setupsReviewNote": "Una persona revisa cada setup. Recibirás la decisión en un mensaje en Prism.",
   "setupsSentTitle": "{name} está en revisión",

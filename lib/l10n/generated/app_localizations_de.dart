@@ -17574,6 +17574,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get setupsNote => 'Tipp zum Nachbauen (freiwillig)';
 
   @override
+  String get setupsNoteFact => 'Tipp';
+
+  @override
   String get setupsNoteHint => 'Lass die zweite Seite leer';
 
   @override

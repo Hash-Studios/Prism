@@ -484,8 +484,11 @@ class _ShareSetupPageState extends State<ShareSetupPage> {
           Expanded(child: _slot(context, isHome: false)),
         ],
       ),
-      const SizedBox(height: PrismSpace.lg),
-      Text(l10n.setupsScreensPrivacy, style: PrismTextStyles.caption(context)),
+      // In a fix the screenshots were already sent.
+      if (widget.fix == null) ...<Widget>[
+        const SizedBox(height: PrismSpace.lg),
+        Text(l10n.setupsScreensPrivacy, style: PrismTextStyles.caption(context)),
+      ],
     ];
   }
 

@@ -17149,6 +17149,8 @@
   "@setupsNameHint": {"description": "Example name of a setup, shown in the empty name field."},
   "setupsNote": "Tip for people who copy it (optional)",
   "@setupsNote": {"description": "Home screen setups."},
+  "setupsNoteFact": "Tip",
+  "@setupsNoteFact": {"description": "Label of the tip in the admin review of a home screen setup."},
   "setupsNoteHint": "Keep page two empty",
   "@setupsNoteHint": {"description": "Home screen setups."},
   "setupsReviewNote": "A person checks every setup. You get a message in Prism with the decision.",

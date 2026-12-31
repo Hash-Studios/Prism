@@ -131,7 +131,6 @@ class _SetupViewState extends State<_SetupView> {
   final ScrollController _scroll = ScrollController();
   final PageController _pages = PageController();
   bool _showsLock = false;
-  bool _syncScheduled = false;
 
   /// The text has reached the status bar, so the strip under it turns solid.
   final ValueNotifier<bool> _pastStage = ValueNotifier<bool>(false);
@@ -151,11 +150,9 @@ class _SetupViewState extends State<_SetupView> {
   bool _isPastStage(BuildContext context, double pixels) =>
       pixels > _stageHeight(context) - MediaQuery.paddingOf(context).top - _barHeight;
 
-  void _schedulePastStageSync() {
-    if (_syncScheduled) return;
-    _syncScheduled = true;
+  /// A turned screen moves the threshold without a scroll.
+  void _syncPastStageAfterLayout() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _syncScheduled = false;
       if (mounted && _scroll.hasClients) _pastStage.value = _isPastStage(context, _scroll.offset);
     });
   }
@@ -232,7 +229,7 @@ class _SetupViewState extends State<_SetupView> {
     final List<SetupStep> steps = setupSteps(setup, _device);
     final bool own = app_state.prismUser.loggedIn && app_state.prismUser.id == setup.creatorUid;
     if (_scroll.hasClients && _pastStage.value != _isPastStage(context, _scroll.offset)) {
-      _schedulePastStageSync();
+      _syncPastStageAfterLayout();
     }
     return Scaffold(
       backgroundColor: cs.surface,
@@ -262,14 +259,10 @@ class _SetupViewState extends State<_SetupView> {
       ),
       body: Stack(
         children: <Widget>[
-          NotificationListener<ScrollNotification>(
-            onNotification: (ScrollNotification scroll) {
+          NotificationListener<ScrollUpdateNotification>(
+            onNotification: (ScrollUpdateNotification scroll) {
               if (scroll.metrics.axis == Axis.vertical) {
-                if (scroll is ScrollUpdateNotification) {
-                  _pastStage.value = _isPastStage(context, scroll.metrics.pixels);
-                } else if (scroll is ScrollMetricsNotification) {
-                  _schedulePastStageSync();
-                }
+                _pastStage.value = _isPastStage(context, scroll.metrics.pixels);
               }
               return false;
             },
@@ -341,7 +334,19 @@ class _SetupViewState extends State<_SetupView> {
                 ignoring: !solid,
                 child: AnimatedContainer(
                   duration: context.motion(PrismDurations.fast),
-                  color: theme.colorScheme.surface.withValues(alpha: solid ? 1 : 0),
+                  // The dark top keeps the clock readable while a light screenshot scrolls under it.
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: solid
+                          ? <Color>[theme.colorScheme.surface, theme.colorScheme.surface]
+                          : <Color>[
+                              PrismColors.imageScrim.withValues(alpha: 0.5),
+                              PrismColors.imageScrim.withValues(alpha: 0),
+                            ],
+                    ),
+                  ),
                 ),
               ),
               Padding(

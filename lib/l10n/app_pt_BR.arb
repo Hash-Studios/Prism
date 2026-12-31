@@ -5029,6 +5029,7 @@
   "setupsName": "Nome",
   "setupsNameHint": "Carta da tarde",
   "setupsNote": "Dica para quem copiar (opcional)",
+  "setupsNoteFact": "Dica",
   "setupsNoteHint": "Deixe a segunda página vazia",
   "setupsReviewNote": "Uma pessoa confere cada setup. Você recebe a decisão em uma mensagem no Prism.",
   "setupsSentTitle": "{name} está em análise",

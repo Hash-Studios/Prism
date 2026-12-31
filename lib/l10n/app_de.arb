@@ -16018,6 +16018,7 @@
   "setupsName": "Name",
   "setupsNameHint": "Abendpost",
   "setupsNote": "Tipp zum Nachbauen (freiwillig)",
+  "setupsNoteFact": "Tipp",
   "setupsNoteHint": "Lass die zweite Seite leer",
   "setupsReviewNote": "Jedes Setup wird von einem Menschen geprüft. Die Entscheidung bekommst du als Nachricht in Prism.",
   "setupsSentTitle": "{name} wird geprüft",

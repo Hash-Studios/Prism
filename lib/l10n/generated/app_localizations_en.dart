@@ -17281,6 +17281,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get setupsNote => 'Tip for people who copy it (optional)';
 
   @override
+  String get setupsNoteFact => 'Tip';
+
+  @override
   String get setupsNoteHint => 'Keep page two empty';
 
   @override
