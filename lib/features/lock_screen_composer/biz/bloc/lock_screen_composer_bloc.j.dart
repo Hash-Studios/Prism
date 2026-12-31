@@ -27,32 +27,61 @@ class LockScreenComposerBloc extends Bloc<LockScreenComposerEvent, LockScreenCom
     on<LockScreenComposerEvent>(_onEvent, transformer: (events, mapper) => events.asyncExpand(mapper));
   }
 
+  int _waiting = 0;
+  Completer<void>? _settled;
+
+  @override
+  void add(LockScreenComposerEvent event) {
+    super.add(event);
+    _waiting++;
+  }
+
+  /// Completes when every edit made so far is in [state]. Set and Save wait for it, so they use the last tap.
+  Future<void> settled() async {
+    if (_waiting > 0 && !isClosed) await (_settled ??= Completer<void>()).future;
+  }
+
+  void _release() {
+    _settled?.complete();
+    _settled = null;
+  }
+
+  @override
+  Future<void> close() {
+    _release();
+    return super.close();
+  }
+
   Future<void> _onEvent(LockScreenComposerEvent event, Emitter<LockScreenComposerState> emit) async {
-    switch (event) {
-      case final _Started event:
-        await _onStarted(event, emit);
-      case final _CropChanged event:
-        await _onCropChanged(event, emit);
-      case final _DepthMapHydrated event:
-        await _onDepthMapHydrated(event, emit);
-      case final _FiltersChanged event:
-        await _onFiltersChanged(event, emit);
-      case final _AutoFrameTapped event:
-        await _onAutoFrameTapped(event, emit);
-      case final _ScrimChanged event:
-        await _onScrimChanged(event, emit);
-      case final _TiltPreviewToggled event:
-        _onTiltPreviewToggled(event, emit);
-      case final _CompareOriginalChanged event:
-        _onCompareOriginalChanged(event, emit);
-      case final _TrayToggled event:
-        _onTrayToggled(event, emit);
-      case final _ResetTapped event:
-        await _onResetTapped(event, emit);
-      case final _AndroidClockStyleChanged event:
-        await _onAndroidClockStyleChanged(event, emit);
-      case final _CommitRecorded event:
-        _onCommitRecorded(event, emit);
+    try {
+      switch (event) {
+        case final _Started event:
+          await _onStarted(event, emit);
+        case final _CropChanged event:
+          await _onCropChanged(event, emit);
+        case final _DepthMapHydrated event:
+          await _onDepthMapHydrated(event, emit);
+        case final _FiltersChanged event:
+          await _onFiltersChanged(event, emit);
+        case final _AutoFrameTapped event:
+          await _onAutoFrameTapped(event, emit);
+        case final _ScrimChanged event:
+          await _onScrimChanged(event, emit);
+        case final _TiltPreviewToggled event:
+          _onTiltPreviewToggled(event, emit);
+        case final _CompareOriginalChanged event:
+          _onCompareOriginalChanged(event, emit);
+        case final _TrayToggled event:
+          _onTrayToggled(event, emit);
+        case final _ResetTapped event:
+          await _onResetTapped(event, emit);
+        case final _AndroidClockStyleChanged event:
+          await _onAndroidClockStyleChanged(event, emit);
+        case final _CommitRecorded event:
+          _onCommitRecorded(event, emit);
+      }
+    } finally {
+      if (--_waiting == 0) _release();
     }
   }
 
@@ -330,7 +359,8 @@ class LockScreenComposerBloc extends Bloc<LockScreenComposerEvent, LockScreenCom
   }
 
   LockScreenAssessment _withProposalChip(LockScreenAssessment assessment, AutoFrameProposal? proposal) {
-    if (assessment.hasIssue && proposal != null && proposal.scrimOnly) {
+    // The proposal is about the unedited wall. A clock that a shade already made readable needs no second one.
+    if (assessment.readability == ClockReadabilityStatus.lowContrast && proposal != null && proposal.scrimOnly) {
       return LockScreenAssessment(
         readability: assessment.readability,
         clockLowContrastShare: assessment.clockLowContrastShare,

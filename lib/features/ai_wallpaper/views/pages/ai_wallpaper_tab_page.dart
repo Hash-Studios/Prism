@@ -1854,7 +1854,13 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
               final BuildContext? preview = ModalRoute.of(button)?.subtreeContext;
               final WallpaperPlacement? composition = await composed?.confirm();
               if (composed != null && composition == null) return;
-              await _save(record, fixes: fixes, composition: composition, preview: preview);
+              await _save(
+                record,
+                fixes: fixes,
+                // A Reset just before the tap leaves nothing to compose.
+                composition: composition == const WallpaperPlacement() ? null : composition,
+                preview: preview,
+              );
             },
           ),
         ),

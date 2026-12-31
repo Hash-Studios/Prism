@@ -563,6 +563,43 @@ void main() {
     expect(find.byKey(const ValueKey<String>('lsc-scrim')), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('Set right after Reset sets the wall without the edits', (tester) async {
+    final List<WallpaperPlacement> applied = <WallpaperPlacement>[];
+    final results = await openLockSet(
+      tester,
+      SetScreenRequest(
+        url: _wall,
+        onApplyFixes: (context, placement) {
+          applied.add(placement);
+          return place(context, placement);
+        },
+      ),
+    );
+    await compose(tester);
+    LockScreenComposerBloc.useIsolate = true;
+    bloc.add(const LockScreenComposerEvent.resetTapped());
+    await tester.tap(find.byKey(_setKey));
+    await until(tester, () => results.isNotEmpty, 'Set finishes');
+    expect(applied, isEmpty);
+    expect(results.single?.placed, isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('a release after Reset ends the comparison', (tester) async {
+    await pump(tester, ClockOverlay(link: _wall, file: true));
+    await tester.tap(find.text('Lock screen'));
+    await tester.pumpAndSettle();
+    await until(tester, ready, 'the wall is checked');
+    await compose(tester);
+    final TestGesture hold = await tester.startGesture(const Offset(200, 200));
+    await tester.pump(const Duration(seconds: 1));
+    expect(bloc.state.isComparingOriginal, isTrue);
+    bloc.add(const LockScreenComposerEvent.resetTapped());
+    await until(tester, () => bloc.state.transform.isIdentity, 'Reset is done');
+    await hold.up();
+    await tester.pumpAndSettle();
+    expect(bloc.state.isComparingOriginal, isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('a rendered wall is not swapped for the plain one when the phone cannot set the target', (tester) async {
     app_state.prismUser = profileUser(premium: true);
     addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());

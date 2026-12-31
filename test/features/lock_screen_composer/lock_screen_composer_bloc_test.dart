@@ -160,6 +160,30 @@ void main() {
     }
   });
 
+  test('the crowding warning stays when a shade already made the clock readable', () async {
+    final LockScreenComposerBloc bloc = LockScreenComposerBloc();
+    addTearDown(bloc.close);
+    final Uint8List near = Uint8List(108 * 234)..fillRange(0, 108 * 187, 235);
+    bloc..add(
+      LockScreenComposerEvent.started(
+        platform: TargetPlatform.iOS,
+        viewport: const Size(393, 852),
+        frame: _solidFrame(175, 175, 175),
+        depthMap: DepthMapGrid(pixels: near, width: 108, height: 234, fgThreshold: 0.5),
+      ),
+    );
+    await pumpEventQueue();
+    expect(bloc.state.proposal?.scrimOnly, isTrue);
+    expect(bloc.state.assessment?.chipKind, LockScreenChipKind.addTopShade);
+
+    bloc.add(const LockScreenComposerEvent.scrimChanged(strength: ScrimStrength.deep));
+    await pumpEventQueue();
+    bloc.add(LockScreenComposerEvent.filtersChanged(_solidFrame(175, 175, 175)));
+    await pumpEventQueue();
+    expect(bloc.state.assessment?.readability, ClockReadabilityStatus.clear);
+    expect(bloc.state.assessment?.chipKind, LockScreenChipKind.subjectCrowdsClock);
+  });
+
   test('a shade change is tracked as scrim and a Behind subject change as depth_mask', () async {
     final FakeAppAnalytics recorded = FakeAppAnalytics();
     AnalyticsRuntime.instance = recorded;

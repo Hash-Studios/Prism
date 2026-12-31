@@ -763,16 +763,18 @@ class _ClockOverlayState extends State<ClockOverlay> {
 
   /// Without Pro, asks whether to use the standard shade in place of the depth-aware one. False stops the Set or Save.
   Future<bool> _settleDepthShade(LockScreenComposerBloc composer) async {
-    final ComposerTransform transform = composer.state.transform;
-    if (!transform.depthAwareScrim || transform.scrimStrength == ScrimStrength.off || app_state.prismUser.premium) {
-      return true;
-    }
     // Busy until the shade is settled, so a second tap cannot ask again or open a page over this screen.
     if (_busy) return false;
     // The answer is about this picture. When another one takes its place, the user must look and tap again.
     final int run = _composerRun;
     setState(() => _busy = true);
     try {
+      await composer.settled();
+      if (!mounted || run != _composerRun) return false;
+      final ComposerTransform transform = composer.state.transform;
+      if (!transform.depthAwareScrim || transform.scrimStrength == ScrimStrength.off || app_state.prismUser.premium) {
+        return true;
+      }
       final ProDepthScrimChoice? choice = await showProDepthScrimChoiceSheet(context);
       if (!mounted || run != _composerRun) return false;
       switch (choice) {
@@ -1431,7 +1433,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
               onLongPressStart: composerActive && !composerState.transform.isIdentity
                   ? (_) => composerBloc.add(const LockScreenComposerEvent.compareOriginalChanged(true))
                   : null,
-              onLongPressEnd: composerActive && !composerState.transform.isIdentity
+              // Reset can run during a hold, and the release must still end the comparison.
+              onLongPressEnd: composerActive && (comparing || !composerState.transform.isIdentity)
                   ? (_) => composerBloc.add(const LockScreenComposerEvent.compareOriginalChanged(false))
                   : null,
               child: SizedBox(height: size.height, width: size.width),
