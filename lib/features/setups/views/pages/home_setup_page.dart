@@ -128,8 +128,10 @@ class _SetupView extends StatefulWidget {
 }
 
 class _SetupViewState extends State<_SetupView> {
+  final ScrollController _scroll = ScrollController();
   final PageController _pages = PageController();
   bool _showsLock = false;
+  bool _syncScheduled = false;
 
   /// The text has reached the status bar, so the strip under it turns solid.
   final ValueNotifier<bool> _pastStage = ValueNotifier<bool>(false);
@@ -140,9 +142,22 @@ class _SetupViewState extends State<_SetupView> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _pages.dispose();
     _pastStage.dispose();
     super.dispose();
+  }
+
+  bool _isPastStage(BuildContext context, double pixels) =>
+      pixels > _stageHeight(context) - MediaQuery.paddingOf(context).top - _barHeight;
+
+  void _schedulePastStageSync() {
+    if (_syncScheduled) return;
+    _syncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncScheduled = false;
+      if (mounted && _scroll.hasClients) _pastStage.value = _isPastStage(context, _scroll.offset);
+    });
   }
 
   void _show({required bool lock}) {
@@ -216,6 +231,9 @@ class _SetupViewState extends State<_SetupView> {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final List<SetupStep> steps = setupSteps(setup, _device);
     final bool own = app_state.prismUser.loggedIn && app_state.prismUser.id == setup.creatorUid;
+    if (_scroll.hasClients && _pastStage.value != _isPastStage(context, _scroll.offset)) {
+      _schedulePastStageSync();
+    }
     return Scaffold(
       backgroundColor: cs.surface,
       bottomNavigationBar: SafeArea(
@@ -244,15 +262,19 @@ class _SetupViewState extends State<_SetupView> {
       ),
       body: Stack(
         children: <Widget>[
-          NotificationListener<ScrollUpdateNotification>(
-            onNotification: (ScrollUpdateNotification scroll) {
+          NotificationListener<ScrollNotification>(
+            onNotification: (ScrollNotification scroll) {
               if (scroll.metrics.axis == Axis.vertical) {
-                _pastStage.value =
-                    scroll.metrics.pixels > _stageHeight(context) - MediaQuery.paddingOf(context).top - _barHeight;
+                if (scroll is ScrollUpdateNotification) {
+                  _pastStage.value = _isPastStage(context, scroll.metrics.pixels);
+                } else if (scroll is ScrollMetricsNotification) {
+                  _schedulePastStageSync();
+                }
               }
               return false;
             },
             child: ListView(
+              controller: _scroll,
               padding: const EdgeInsets.only(bottom: PrismSpace.xl),
               children: <Widget>[
                 _stage(context),
@@ -309,27 +331,40 @@ class _SetupViewState extends State<_SetupView> {
           statusBarIconBrightness: solid && theme.brightness == Brightness.light ? Brightness.dark : Brightness.light,
           systemNavigationBarIconBrightness: theme.brightness == Brightness.light ? Brightness.dark : Brightness.light,
         ),
-        child: AnimatedContainer(
-          duration: context.motion(PrismDurations.fast),
-          color: theme.colorScheme.surface.withValues(alpha: solid ? 1 : 0),
+        child: SizedBox(
           height: MediaQuery.paddingOf(context).top + _barHeight,
-          padding: EdgeInsets.fromLTRB(PrismSpace.page, MediaQuery.paddingOf(context).top, PrismSpace.page, 0),
-          child: Row(
+          child: Stack(
+            fit: StackFit.expand,
             children: <Widget>[
-              PrismIconButton(
-                icon: PrismIcons.arrowBack,
-                tooltip: l10n.coreBack,
-                onImage: !solid,
-                onPressed: () => context.router.maybePop(),
-              ),
-              const Spacer(),
-              if (!own)
-                PrismIconButton(
-                  icon: PrismIcons.moreHoriz,
-                  tooltip: l10n.navMore,
-                  onImage: !solid,
-                  onPressed: _openMenu,
+              // Transparent over the stage lets taps and drags reach the screenshot; solid absorbs taps over hidden rows.
+              IgnorePointer(
+                ignoring: !solid,
+                child: AnimatedContainer(
+                  duration: context.motion(PrismDurations.fast),
+                  color: theme.colorScheme.surface.withValues(alpha: solid ? 1 : 0),
                 ),
+              ),
+              Padding(
+                padding: EdgeInsets.fromLTRB(PrismSpace.page, MediaQuery.paddingOf(context).top, PrismSpace.page, 0),
+                child: Row(
+                  children: <Widget>[
+                    PrismIconButton(
+                      icon: PrismIcons.arrowBack,
+                      tooltip: l10n.coreBack,
+                      onImage: !solid,
+                      onPressed: () => context.router.maybePop(),
+                    ),
+                    const Spacer(),
+                    if (!own)
+                      PrismIconButton(
+                        icon: PrismIcons.moreHoriz,
+                        tooltip: l10n.navMore,
+                        onImage: !solid,
+                        onPressed: _openMenu,
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

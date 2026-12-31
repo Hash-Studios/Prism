@@ -379,3 +379,116 @@ test("concurrent submits cannot bypass the waiting setups limit", async (t) => {
   assert.equal(results.filter((r) => r.status === "rejected").length, 1);
   assert.equal(setupIds(store).length, MAX_WAITING_SETUPS);
 });
+
+test("a failed fix cleaning up does not delete live files of a retry with the same screenshot", async (t) => {
+  const {store, objects} = setup(t);
+  const {setupId} = await submit();
+  await review({setupId, decision: "reject", reason: "Blur your calendar."});
+  const sameShot = await shot(1179, 2556, "#669900");
+
+  let firstCleanDeleting!: () => void;
+  let releaseFirstClean!: () => void;
+  const cleanEntered = new Promise<void>((resolve) => {
+    firstCleanDeleting = resolve;
+  });
+  const cleanGate = new Promise<void>((resolve) => {
+    releaseFirstClean = resolve;
+  });
+
+  // First fix fails on the 2nd R2 put (thumb), then pauses right when cleanFailedUpload tries to delete.
+  let puts = 0;
+  t.mock.method(R2Storage.prototype, "put", async (_kind: string, object: string) => {
+    puts++;
+    if (puts === 2) throw new Error("R2 PUT failed (500)");
+    objects.add(object);
+    return true;
+  });
+  let deletes = 0;
+  t.mock.method(R2Storage.prototype, "delete", async (_kind: string, object: string) => {
+    if (++deletes === 1) {
+      firstCleanDeleting();
+      await cleanGate;
+    }
+    objects.delete(object);
+  });
+
+  const firstFix = submit({setupId, homeBase64: sameShot});
+  await cleanEntered;
+
+  // While firstFix's cleanFailedUpload is paused in deleteObjects, the user retries with the exact same screenshot.
+  await submit({setupId, homeBase64: sameShot});
+  releaseFirstClean();
+  await assert.rejects(firstFix, refused("unavailable", "setup-store-failed"));
+
+  const doc = store.get(`homeSetups/${setupId}`)!;
+  assert.equal(doc.state, "pending");
+  assert.deepEqual(setupObjects(doc).sort(), [...objects].sort());
+});
+
+test("withdrawing while a fix runs leaves no orphan R2 objects", async (t) => {
+  const {store, objects} = setup(t);
+  const {setupId} = await submit();
+  await review({setupId, decision: "reject", reason: "Blur your calendar."});
+  const newShot = await shot(1179, 2556, "#669900");
+
+  let withdrawDeleting!: () => void;
+  let releaseWithdraw!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    withdrawDeleting = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    releaseWithdraw = resolve;
+  });
+
+  let deletes = 0;
+  t.mock.method(R2Storage.prototype, "delete", async (_kind: string, object: string) => {
+    if (++deletes === 1) {
+      withdrawDeleting();
+      await gate;
+    }
+    objects.delete(object);
+  });
+
+  const withdrawing = withdraw(setupId);
+  await entered;
+  // A fix runs and commits while withdraw is deleting the old screenshots.
+  await submit({setupId, homeBase64: newShot});
+  releaseWithdraw();
+  await withdrawing;
+
+  assert.deepEqual([setupIds(store).length, objects.size], [0, 0]);
+});
+
+test("stale cleanup does not delete an upload that finished before removal ran", async (t) => {
+  const {store, objects} = setup(t);
+  const oldObject = `previews/setup-${"c".repeat(64)}.jpg`;
+  store.set("homeSetups/slow", {
+    creatorUid: "maker",
+    state: "uploading",
+    pendingObjects: [oldObject],
+    leaseUntil: admin.firestore.Timestamp.fromMillis(Date.now() - SETUP_UPLOAD_LEASE_MS),
+  });
+  objects.add(oldObject);
+
+  // Intercept the delete that stale cleanup triggers, simulating that `homeSetups/slow` transitioned to pending
+  // right after the pre-check query saw it as stale and before removeSetup executed.
+  const origCollection = admin.firestore().collection.bind(admin.firestore());
+  let flipped = false;
+  t.mock.method(admin.firestore(), "collection", (name: string) => {
+    const col = origCollection(name);
+    if (name === "walls" && !flipped) {
+      flipped = true;
+      store.set("homeSetups/slow", {
+        creatorUid: "maker",
+        state: "pending",
+        home: {full: {object: oldObject, url: "u", width: 1080, height: 2340},
+          thumb: {object: oldObject, url: "u", width: 540, height: 1170}},
+      });
+    }
+    return col;
+  });
+
+  await submit();
+  assert.equal(store.get("homeSetups/slow")?.state, "pending");
+  assert.equal(objects.has(oldObject), true);
+});

@@ -122,12 +122,29 @@ class SetupShot {
   /// The part of the screen around each widget, as fractions of the screen.
   List<ui.Rect> get widgetAreas => <ui.Rect>[for (final Set<int> block in _widgetBlocks()) _areaOf(block)];
 
-  /// Each detected widget: its outline on the screen, a point inside its cells, and whether every cell is hidden.
-  List<({ui.Rect area, ui.Offset target, bool hidden})> get widgetMarks =>
-      <({ui.Rect area, ui.Offset target, bool hidden})>[
-        for (final Set<int> block in _widgetBlocks())
-          (area: _areaOf(block), target: _layout.cellRect(block.first).center, hidden: hidden.containsAll(block)),
+  /// Each detected widget: its cells, the top-right cell for its eye badge, a point inside its cells, and whether
+  /// every cell is hidden.
+  List<({List<ui.Rect> cells, ui.Rect badge, ui.Offset target, bool hidden})> get widgetMarks =>
+      <({List<ui.Rect> cells, ui.Rect badge, ui.Offset target, bool hidden})>[
+        for (final Set<int> block in _widgetBlocks()) _markOf(block),
       ];
+
+  ({List<ui.Rect> cells, ui.Rect badge, ui.Offset target, bool hidden}) _markOf(Set<int> block) {
+    // Topmost row, rightmost column inside the block, so the eye never floats over an empty L-shape corner.
+    final int anchor = block.reduce((int a, int b) {
+      final int ra = a ~/ _layout.cols;
+      final int rb = b ~/ _layout.cols;
+      if (ra != rb) return ra < rb ? a : b;
+      return (a % _layout.cols) > (b % _layout.cols) ? a : b;
+    });
+    final ui.Rect badge = _layout.cellRect(anchor).intersect(_screen);
+    return (
+      cells: <ui.Rect>[for (final int cell in block) _layout.cellRect(cell).intersect(_screen)],
+      badge: badge,
+      target: badge.center,
+      hidden: hidden.containsAll(block),
+    );
+  }
 
   ui.Rect _areaOf(Set<int> cells) =>
       cells.map(_layout.cellRect).reduce((ui.Rect a, ui.Rect b) => a.expandToInclude(b)).intersect(_screen);

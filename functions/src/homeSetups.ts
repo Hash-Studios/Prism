@@ -171,10 +171,10 @@ const sha256 = (value: string | Buffer) => createHash("sha256").update(value).di
 const SETUP_OBJECT = /^previews\/setup-[a-f0-9]{64}\.jpg$/;
 
 /** The id is random and secret until approval, so nobody can guess the address of a screenshot in review. */
-function storedImage(setupId: string, body: Buffer, [width, height]: [number, number]): SetupImage {
+function storedImage(setupId: string, token: string, body: Buffer, [width, height]: [number, number]): SetupImage {
   const base = r2Env("R2_PREVIEW_BASE_URL");
   if (!base) throw new HttpsError("unavailable", "setup-store-failed");
-  const object = `previews/setup-${sha256(`${setupId}\0${sha256(body)}`)}.jpg`;
+  const object = `previews/setup-${sha256(`${setupId}\0${token}\0${sha256(body)}`)}.jpg`;
   return {object, url: `${base.replace(/\/$/, "")}/${object}`, width, height};
 }
 
@@ -214,11 +214,32 @@ const isStale = (data: admin.firestore.DocumentData, nowMs: number) => data.stat
   !(data.leaseUntil instanceof admin.firestore.Timestamp && data.leaseUntil.toMillis() > nowMs);
 
 /** Deletes the files first, so a failure leaves the doc and the next try finds them again. */
-async function removeSetup(ref: admin.firestore.DocumentReference): Promise<void> {
-  const data = (await ref.get()).data();
-  if (!data) return;
-  await deleteObjects(setupObjects(data));
-  await ref.delete();
+async function removeSetup(
+  ref: admin.firestore.DocumentReference,
+  expected?: (data: admin.firestore.DocumentData) => boolean,
+): Promise<void> {
+  for (;;) {
+    const claimed = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const data = snap.data();
+      if (!data || (expected && !expected(data))) return null;
+      if (data.uploadToken) tx.update(ref, {uploadToken: admin.firestore.FieldValue.delete()});
+      return {objects: setupObjects(data), hadToken: Boolean(data.uploadToken), updateTime: snap.updateTime};
+    });
+    if (!claimed) return;
+    await deleteObjects(claimed.objects);
+    const removed = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const data = snap.data();
+      if (!data || (expected && !expected(data))) return true;
+      const sameVersion = !claimed.hadToken && Boolean(claimed.updateTime && snap.updateTime?.isEqual(claimed.updateTime));
+      const allDeleted = !data.uploadToken && setupObjects(data).every((object) => claimed.objects.includes(object));
+      if (!sameVersion && !allDeleted) return false;
+      tx.delete(ref);
+      return true;
+    });
+    if (removed) return;
+  }
 }
 
 export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now()): Promise<{setupId: string; state: "pending"}> {
@@ -236,11 +257,13 @@ export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now())
   if (waiting.length - stale.length >= MAX_WAITING_SETUPS) throw new HttpsError("resource-exhausted", "setup-too-many-waiting");
   const wallpaper = await resolveWallpaper(input.wallpaper);
   await reserveUploadSlot(uid, false, nowMs);
-  for (const doc of stale) await removeSetup(doc.ref);
+  for (const doc of stale) await removeSetup(doc.ref, (data) => isStale(data, nowMs));
 
+  const uploadToken = randomUUID();
   const [home, lock] = await Promise.all([input.home, input.lock].map((bytes) => bytes ? renderScreen(bytes) : null));
   const screenOf = (rendered: NonNullable<typeof home>): SetupScreen => ({
-    full: storedImage(ref.id, rendered.full, rendered.fullSize), thumb: storedImage(ref.id, rendered.thumb, rendered.thumbSize)});
+    full: storedImage(ref.id, uploadToken, rendered.full, rendered.fullSize),
+    thumb: storedImage(ref.id, uploadToken, rendered.thumb, rendered.thumbSize)});
   const homeScreen = home && screenOf(home);
   const lockScreen = lock && screenOf(lock);
   const uploads: Array<[string, Buffer]> = [
@@ -249,9 +272,8 @@ export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now())
   ];
   const colors = home ? await dominantPaletteColors(home.thumb).catch(() => [] as string[]) : null;
   const uploadedObjects = uploads.map(([object]) => object);
-  const fixToken = input.setupId ? randomUUID() : null;
   const lease = {leaseUntil: admin.firestore.Timestamp.fromMillis(nowMs + SETUP_UPLOAD_LEASE_MS),
-    pendingObjects: uploadedObjects, ...(fixToken ? {fixToken} : {})};
+    pendingObjects: uploadedObjects, uploadToken};
   const waitingQuery = db.collection(HOME_SETUPS).where("creatorUid", "==", uid)
     .where("state", "in", ["uploading", "pending"]);
 
@@ -279,7 +301,7 @@ export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now())
       const user = await openAccount(tx, uid);
       const current = (await tx.get(ref)).data();
       if (!current || current.creatorUid !== uid || current.state !== (input.setupId ? "rejected" : "uploading") ||
-        (fixToken && current.fixToken !== fixToken)) {
+        current.uploadToken !== uploadToken) {
         throw new HttpsError("aborted", "setup-withdrawn");
       }
       if (input.setupId) {
@@ -302,7 +324,7 @@ export async function submitSetup(uid: string, raw: unknown, nowMs = Date.now())
       return setupObjects(current).filter((object) => !kept.has(object));
     });
   } catch (error) {
-    await cleanFailedUpload(ref, input.setupId !== "", uploadedObjects, fixToken).catch((err) =>
+    await cleanFailedUpload(ref, input.setupId !== "", uploadedObjects, uploadToken).catch((err) =>
       logger.warn("homeSetups: could not clean a failed upload.", {id: ref.id, err}));
     throw error instanceof HttpsError ? error : new HttpsError("unavailable", "setup-store-failed");
   }
@@ -315,7 +337,7 @@ async function cleanFailedUpload(
   ref: admin.firestore.DocumentReference,
   fixing: boolean,
   uploadedObjects: string[],
-  fixToken: string | null,
+  uploadToken: string,
 ): Promise<void> {
   const data = (await ref.get()).data();
   if (!data) {
@@ -327,7 +349,7 @@ async function cleanFailedUpload(
     await ref.delete();
     return;
   }
-  if (fixToken && data.fixToken !== fixToken) {
+  if (data.uploadToken !== uploadToken) {
     const referenced = new Set(setupObjects(data));
     await deleteObjects(uploadedObjects.filter((object) => !referenced.has(object)));
     return;
@@ -336,9 +358,9 @@ async function cleanFailedUpload(
   await deleteObjects([...new Set([...setupObjects(data), ...uploadedObjects])].filter((object) => !kept.has(object)));
   await db.runTransaction(async (tx) => {
     const current = (await tx.get(ref)).data();
-    if (!current || (fixToken && current.fixToken !== fixToken)) return;
+    if (!current || current.uploadToken !== uploadToken) return;
     tx.update(ref, {pendingObjects: admin.firestore.FieldValue.delete(), leaseUntil: admin.firestore.FieldValue.delete(),
-      fixToken: admin.firestore.FieldValue.delete()});
+      uploadToken: admin.firestore.FieldValue.delete()});
   });
 }
 
@@ -479,7 +501,13 @@ export async function syncSetupAuthor(uid: string, owner: {by: string; userPhoto
 
 /** A deleted account keeps no setup: a screenshot of a home screen is personal, unlike an uploaded wallpaper. */
 export async function removeHomeSetupsForAccount(uid: string): Promise<void> {
-  for (const doc of (await db.collection(HOME_SETUPS).where("creatorUid", "==", uid).get()).docs) await removeSetup(doc.ref);
+  // Runs after the deletion barrier closes, so no new submit can commit for this account.
+  for (const doc of (await db.collection(HOME_SETUPS).where("creatorUid", "==", uid).get()).docs) {
+    const data = (await doc.ref.get()).data();
+    if (!data) continue;
+    await deleteObjects(setupObjects(data));
+    await doc.ref.delete();
+  }
   const saved = await db.collection("usersv2").doc(uid).collection(SAVED_SETUPS).get();
   for (const mark of saved.docs) {
     await db.runTransaction(async (tx) => {

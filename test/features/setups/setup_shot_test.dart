@@ -191,5 +191,12 @@ void main() {
     final double after = (await tester.runAsync(() => _detail(shot, cell0)))!;
     expect(after, lessThan(2), reason: 'every cell of the L-shaped widget must be blurred');
     expect(after, lessThan(before / 4));
+
+    // Tapping cell 5 (the empty corner of the L-shaped bounding box) must hide cell 5, not unhide {0, 1, 4}.
+    final Rect viewRect = tester.getRect(find.byType(SetupShotView));
+    final ui.Offset cell5 = HomeLayout.iosPhone.cellRect(5).center;
+    await tester.tapAt(Offset(viewRect.left + cell5.dx * viewRect.width, viewRect.top + cell5.dy * viewRect.height));
+    await tester.pump();
+    expect(shot.hidden, containsAll(<int>[0, 1, 4, 5]));
   });
 }

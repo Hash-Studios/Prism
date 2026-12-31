@@ -26,6 +26,7 @@ class SetupShotView extends StatelessWidget {
           final ValueChanged<Offset>? onToggle = this.onToggle;
           final Widget picture = CustomPaint(size: size, painter: _ShotPainter(shot, Set<int>.of(shot.hidden)));
           if (onToggle == null) return picture;
+          final List<({List<Rect> cells, Rect badge, Offset target, bool hidden})> marks = shot.widgetMarks;
           return Stack(
             children: <Widget>[
               GestureDetector(
@@ -35,13 +36,20 @@ class SetupShotView extends StatelessWidget {
                     onToggle(Offset(tap.localPosition.dx / size.width, tap.localPosition.dy / size.height)),
                 child: picture,
               ),
-              for (final (int i, (:Rect area, :Offset target, :bool hidden)) in shot.widgetMarks.indexed)
+              if (marks.isNotEmpty)
+                IgnorePointer(
+                  child: CustomPaint(
+                    size: size,
+                    painter: _WidgetOutlinesPainter(shot, <List<Rect>>[for (final mark in marks) mark.cells]),
+                  ),
+                ),
+              for (final (int i, (:Rect badge, :Offset target, :bool hidden, cells: _)) in marks.indexed)
                 Positioned.fromRect(
                   rect: Rect.fromLTRB(
-                    area.left * size.width,
-                    area.top * size.height,
-                    area.right * size.width,
-                    area.bottom * size.height,
+                    badge.left * size.width,
+                    badge.top * size.height,
+                    badge.right * size.width,
+                    badge.bottom * size.height,
                   ).deflate(2),
                   child: _WidgetMark(number: i + 1, hidden: hidden, onTap: () => onToggle(target)),
                 ),
@@ -69,7 +77,44 @@ class _ShotPainter extends CustomPainter {
       old.shot != shot || old.hidden.length != hidden.length || !old.hidden.containsAll(hidden);
 }
 
-/// The outline of a widget Prism found, with an eye that says if people see it.
+/// Traces the exact cells of each widget, so an L-shaped widget does not frame an empty corner beside it.
+class _WidgetOutlinesPainter extends CustomPainter {
+  _WidgetOutlinesPainter(this.shot, this.blocks);
+
+  final SetupShot shot;
+  final List<List<Rect>> blocks;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final Paint stroke = Paint()
+      ..color = PrismColors.onPrimary
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeJoin = StrokeJoin.round;
+    for (final List<Rect> cells in blocks) {
+      if (cells.isEmpty) continue;
+      Path? union;
+      for (final Rect cell in cells) {
+        final Path cellPath = Path()
+          ..addRect(
+            Rect.fromLTRB(
+              (cell.left * size.width).roundToDouble(),
+              (cell.top * size.height).roundToDouble(),
+              (cell.right * size.width).roundToDouble(),
+              (cell.bottom * size.height).roundToDouble(),
+            ),
+          );
+        union = union == null ? cellPath : Path.combine(PathOperation.union, union, cellPath);
+      }
+      if (union != null) canvas.drawPath(union, stroke);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WidgetOutlinesPainter old) => old.shot != shot;
+}
+
+/// The eye badge of a widget Prism found, inside one of its own cells.
 class _WidgetMark extends StatelessWidget {
   const _WidgetMark({required this.number, required this.hidden, required this.onTap});
 
@@ -87,22 +132,16 @@ class _WidgetMark extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       excludeFromSemantics: true,
       onTap: onTap,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border.all(color: PrismColors.onPrimary, width: 1.5),
-          borderRadius: BorderRadius.circular(PrismRadius.xs),
-        ),
-        child: Align(
-          alignment: AlignmentDirectional.topEnd,
-          child: Container(
-            margin: const EdgeInsets.all(PrismSpace.xxs),
-            padding: const EdgeInsets.all(PrismSpace.xxs),
-            decoration: BoxDecoration(color: PrismColors.imageScrim.withValues(alpha: 0.6), shape: BoxShape.circle),
-            child: Icon(
-              hidden ? PrismIcons.visibilityOff : PrismIcons.visibility,
-              size: 14,
-              color: PrismColors.onPrimary,
-            ),
+      child: Align(
+        alignment: Alignment.topRight,
+        child: Container(
+          margin: const EdgeInsets.all(PrismSpace.xxs),
+          padding: const EdgeInsets.all(PrismSpace.xxs),
+          decoration: BoxDecoration(color: PrismColors.imageScrim.withValues(alpha: 0.6), shape: BoxShape.circle),
+          child: Icon(
+            hidden ? PrismIcons.visibilityOff : PrismIcons.visibility,
+            size: 14,
+            color: PrismColors.onPrimary,
           ),
         ),
       ),

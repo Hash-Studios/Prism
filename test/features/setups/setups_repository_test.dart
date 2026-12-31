@@ -304,7 +304,31 @@ void main() {
       await saving;
       expect(store.value, isEmpty);
     });
+
+    test('a tap that completes while the initial load is still in flight is not lost', () async {
+      final Completer<List<FakeDocRow>> loadGate = Completer<List<FakeDocRow>>();
+      final _GatedQueryFirestore gated = _GatedQueryFirestore(loadGate.future);
+      final SavedSetupsStore gatedStore = SavedSetupsStore(SetupsRepository.withCaller(gated, blocks, answer));
+
+      final Future<void> loading = gatedStore.ensureLoaded();
+      expect(await gatedStore.setSaved('new', saved: true, surface: 'test'), isTrue);
+      expect(gatedStore.value, <String>['new']);
+
+      loadGate.complete(<FakeDocRow>[(id: 'old', data: <String, dynamic>{})]);
+      await loading;
+      expect(gatedStore.value, <String>['new', 'old']);
+    });
   });
+}
+
+class _GatedQueryFirestore extends FakeFirestoreClient {
+  _GatedQueryFirestore(this._rows);
+
+  final Future<List<FakeDocRow>> _rows;
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async =>
+      <T>[for (final FakeDocRow row in await _rows) map(row.data, row.id)];
 }
 
 class _DeniedDocFirestore extends FakeFirestoreClient {

@@ -22,6 +22,9 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
   /// What the user wants for each setup with a call in flight.
   final Map<String, bool> _wanted = <String, bool>{};
 
+  /// Taps that already reached the server while the list was loading, so the older snapshot cannot drop them.
+  final Map<String, bool> _settledDuringLoad = <String, bool>{};
+
   static String get _uid => app_state.prismUser.loggedIn ? app_state.prismUser.id.trim() : '';
 
   void _syncAccount(String uid) {
@@ -31,6 +34,7 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
     _loadedFor = '';
     _loading = null;
     _wanted.clear();
+    _settledDuringLoad.clear();
     if (value.isNotEmpty) value = const <String>[];
   }
 
@@ -50,14 +54,17 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
   }
 
   Future<void> _load(String uid, int gen) async {
+    _settledDuringLoad.clear();
     final List<String> ids = await _repository.savedIds(uid);
     if (gen != _generation || _uid != uid) return;
     _loadedFor = uid;
-    // A tap made while the list loaded wins over it.
+    // A tap made while the list loaded wins over it, even when its call already finished.
+    final Map<String, bool> taps = <String, bool>{..._settledDuringLoad, ..._wanted};
+    _settledDuringLoad.clear();
     value = <String>[
-      for (final MapEntry<String, bool> tap in _wanted.entries)
+      for (final MapEntry<String, bool> tap in taps.entries)
         if (tap.value && !ids.contains(tap.key)) tap.key,
-      ...ids.where((String id) => _wanted[id] ?? true),
+      ...ids.where((String id) => taps[id] ?? true),
     ];
   }
 
@@ -83,6 +90,7 @@ class SavedSetupsStore extends ValueNotifier<List<String>> {
         final bool next = _wanted[id]!;
         await _repository.setSaved(id, saved: next);
         sent = next;
+        if (gen == _generation && _loading != null) _settledDuringLoad[id] = next;
       }
       return true;
     } catch (error, stackTrace) {

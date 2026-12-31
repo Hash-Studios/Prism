@@ -227,6 +227,69 @@ void main() {
     expect(find.text('This setup is gone'), findsOneWidget);
   });
 
+  test('transparent pinned bar lets taps reach the screenshot and solid bar blocks hidden rows', (tester) async {
+    final HomeSetup setup = setupOf('s');
+    final _TestRouter router = await pump(
+      tester,
+      HomeSetupPage(setupId: 's', setup: setup),
+      size: const Size(390, 480),
+    );
+    final ScrollableState scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    final Finder backButton = find.ancestor(of: find.byTooltip('Back'), matching: find.byType(PrismIconButton));
+
+    // Scroll slightly so the phone screenshot sits visibly under the transparent middle of the bar (y = 30).
+    scroll.position.jumpTo(120);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<PrismIconButton>(backButton).onImage, isTrue);
+
+    await tester.tapAt(const Offset(195, 30));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byTooltip('Back').hitTestable(), findsNothing);
+
+    // Dismiss the full-screen view, then scroll the creator row behind the solid bar and verify taps are blocked.
+    Navigator.of(tester.element(find.byType(HomeSetupPage)), rootNavigator: true).pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    scroll.position.jumpTo(450);
+    await tester.pump();
+    final double delta = tester.getCenter(find.text('Mira Sol')).dy - 30;
+    scroll.position.jumpTo(scroll.position.pixels + delta);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<PrismIconButton>(backButton).onImage, isFalse);
+    final Offset hiddenCreator = tester.getCenter(find.text('Mira Sol'));
+    expect(hiddenCreator.dy, inInclusiveRange(0, 60));
+
+    await tester.tapAt(Offset(195, hiddenCreator.dy));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(router.opened, isEmpty);
+  });
+
+  test('rotating from landscape to portrait updates the pinned bar state', (tester) async {
+    final HomeSetup setup = setupOf('s');
+    await pump(
+      tester,
+      HomeSetupPage(setupId: 's', setup: setup),
+      size: const Size(844, 390),
+    );
+    final ScrollableState scroll = tester.state<ScrollableState>(find.byType(Scrollable).first);
+    final Finder backButton = find.ancestor(of: find.byTooltip('Back'), matching: find.byType(PrismIconButton));
+    // In landscape (height 390), stageHeight = 480, threshold = 420. Offset 460 is past the stage.
+    scroll.position.jumpTo(460);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<PrismIconButton>(backButton).onImage, isFalse);
+
+    // Rotate to portrait (height 844): stageHeight = 609.52, threshold = 549.52. Offset 460 is now over the stage.
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<PrismIconButton>(backButton).onImage, isTrue);
+  });
+
   test('the checklist keeps its ticks and ends with an invitation to share', (tester) async {
     final HomeSetup setup = setupOf(
       's',
