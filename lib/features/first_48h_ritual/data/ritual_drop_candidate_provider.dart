@@ -21,7 +21,7 @@ class RitualDropCandidateProvider {
   static const List<int> defaultWarmPaletteArgb = <int>[0xFF3E2723, 0xFF8D5B4C, 0xFFD49A6A, 0xFFF2D3B3];
   static const List<int> defaultCoolPaletteArgb = <int>[0xFF102A43, 0xFF243B53, 0xFF486581, 0xFF9FB3C8];
 
-  /// Null when no wallpaper is available right now, for example when the phone is offline and out of storage.
+  /// Null when no wallpaper outside [excludeWallpaperIds] is available right now, for example when the phone is offline.
   Future<RitualDropPreview?> prepareDrop({
     required int ritualDay,
     required DateTime unlockAtUtc,
@@ -84,7 +84,8 @@ class RitualDropCandidateProvider {
 
     try {
       final starters = await BundledWallpapers.load();
-      final starter = starters.where((w) => !excludeWallpaperIds.contains(w.id)).firstOrNull ?? starters.first;
+      final starter = starters.where((w) => !excludeWallpaperIds.contains(w.id)).firstOrNull;
+      if (starter == null) return null;
       return RitualDropPreview(
         dropId: dropId,
         wallpaperId: starter.id,

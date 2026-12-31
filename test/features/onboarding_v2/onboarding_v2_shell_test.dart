@@ -16,6 +16,7 @@ import 'package:Prism/core/router/auth_navigation_continuation.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
 import 'package:Prism/core/router/route_guards.dart';
+import 'package:Prism/core/startup/app_launch_clock.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
@@ -767,14 +768,20 @@ void main() {
       await settleToasts(tester);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-    /// Signs in and turns the ritual on, with a paywall that must stay closed and no drop to show.
+    late List<String> paywalls;
+
+    /// Signs in and turns the ritual on, with no drop to show. [paywalls] records each paywall that opens.
     First48hRitualCubit startRitual({SettingsLocalDataSource? store}) {
       app_state.prismUser = app_constants.createGuestPrismUser()
         ..loggedIn = true
         ..id = 'new-user';
       IosWallpaperGuideSession.shown = true;
       First48hRitualConfig.enabledOverride = true;
-      FirstWallpaperPaywall.presentOverride = (_, _) async => fail('The ritual takes the place of the paywall.');
+      paywalls = <String>[];
+      FirstWallpaperPaywall.presentOverride = (_, source) async {
+        paywalls.add(source);
+        return PaywallResultValue.cancelled;
+      };
       final drops = _MockDropProvider();
       when(
         () => drops.prepareDrop(
@@ -834,6 +841,7 @@ void main() {
         expect(find.text(screen), findsNothing);
         expect(find.byType(OnboardingV2Shell), findsOneWidget);
         verify(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued())).called(1);
+        expect(paywalls, isEmpty);
         await settleToasts(tester);
       }, variant: TargetPlatformVariant.only(platform));
     }
@@ -847,6 +855,26 @@ void main() {
 
       expect(tester.takeException(), isNull);
       verify(() => bloc.add(const OnboardingV2Event.firstWallpaperStepContinued())).called(1);
+      expect(paywalls, isEmpty);
+      await settleToasts(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('the ritual records the setup card that was dismissed, and the time since launch', (tester) async {
+      AppLaunchClock.start();
+      final ritual = startRitual();
+      await pumpShell(tester, wallpaperStep());
+      final success = wallpaperStep(status: FirstWallpaperStatus.success);
+      when(() => bloc.state).thenReturn(success);
+      await emit(tester, success);
+
+      await tester.tap(find.text('Set up Day & Night pair'));
+      await tester.pump();
+      await tester.tap(find.text('Not now'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(ritual.state.setupHookType, RitualSetupHookType.iosShortcut);
+      expect(analytics.events.whereType<RitualFirstSaveCompletedEvent>().single.timeFromLaunchMs, greaterThan(0));
       await settleToasts(tester);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 

@@ -61,6 +61,7 @@ import 'package:Prism/core/router/launch_link_buffer.dart';
 import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
 import 'package:Prism/core/router/short_link_retry.dart';
+import 'package:Prism/core/startup/app_launch_clock.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/startup/notification_channels.dart';
 import 'package:Prism/core/startup/session_end_watcher.dart';
@@ -317,6 +318,7 @@ int _colorValueFromPrefs(dynamic rawValue, {required int fallback}) {
 }
 
 Future<void> main() async {
+  AppLaunchClock.start();
   await runZonedGuarded<Future<void>>(
     () async {
       if (Env.localQa) {

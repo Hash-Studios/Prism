@@ -165,6 +165,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
         startedAtUtc: state.startedAtUtc ?? nowUtc,
         firstSaveAtUtc: nowUtc,
         firstSavedWallpaperId: savedWallpaperId,
+        nextUnlockAtUtc: unlockLocal.toUtc(),
         tasteTags: mergedTags,
         styleLabel: drop?.styleLabel ?? state.styleLabel,
         day1Drop: drop,
@@ -303,24 +304,20 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
     if (_preparingDrop) return;
     final First48hRitualState before = state;
     final int ritualDay = before.stage == RitualStage.day1Claimed ? 2 : 1;
-    final DateTime? scheduledFrom = switch (before.stage) {
+    final bool missing = switch (before.stage) {
       RitualStage.firstSaveCompleted ||
       RitualStage.setupHookOffered ||
-      RitualStage.teaserShown => before.day1Drop == null ? before.firstSaveAtUtc : null,
-      RitualStage.day1Claimed => before.day2Drop == null ? before.day1ClaimedAtUtc : null,
-      _ => null,
+      RitualStage.teaserShown => before.day1Drop == null,
+      RitualStage.day1Claimed => before.day2Drop == null,
+      _ => false,
     };
-    if (scheduledFrom == null) return;
+    final DateTime? unlockAtUtc = before.nextUnlockAtUtc;
+    if (!missing || unlockAtUtc == null) return;
     _preparingDrop = true;
     try {
-      final DateTime unlockLocal = RitualSchedule.computeNextDropUnlockLocal(
-        referenceLocal: scheduledFrom.toLocal(),
-        dropLocalHour: First48hRitualConfig.dropLocalHour,
-        minLeadHours: First48hRitualConfig.teaserMinLeadHours,
-      );
       final RitualDropPreview? drop = await _dropProvider.prepareDrop(
         ritualDay: ritualDay,
-        unlockAtUtc: unlockLocal.toUtc(),
+        unlockAtUtc: unlockAtUtc,
         tasteTags: before.tasteTags,
         fallbackStyleLabel: before.styleLabel,
         excludeWallpaperIds: <String>{?before.firstSavedWallpaperId, ?before.day1Drop?.wallpaperId},
@@ -371,11 +368,18 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
             unlockAtUtc: day2UnlockLocal.toUtc(),
             tasteTags: state.tasteTags,
             fallbackStyleLabel: fallbackStyleLabel,
-            excludeWallpaperIds: state.day1Drop == null ? const <String>{} : <String>{state.day1Drop!.wallpaperId},
+            excludeWallpaperIds: <String>{?state.firstSavedWallpaperId, ?state.day1Drop?.wallpaperId},
           );
       // An account clean-up may have reset the ritual while the next drop loaded.
       if (state.stage != RitualStage.day1Unlocked) return;
-      await _commit(state.copyWith(stage: RitualStage.day1Claimed, day1ClaimedAtUtc: nowUtc, day2Drop: day2Drop));
+      await _commit(
+        state.copyWith(
+          stage: RitualStage.day1Claimed,
+          day1ClaimedAtUtc: nowUtc,
+          nextUnlockAtUtc: day2UnlockLocal.toUtc(),
+          day2Drop: day2Drop,
+        ),
+      );
       return;
     }
 

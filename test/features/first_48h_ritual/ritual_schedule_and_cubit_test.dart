@@ -500,6 +500,28 @@ void main() {
       await cubit.close();
     });
 
+    test('a retried drop keeps the unlock time from the first save after Remote Config changes', () async {
+      currentClock = DateTime(2026, 12, 1, 2);
+      final _FakeDropProvider drops = _FakeDropProvider();
+      final First48hRitualCubit cubit = await cubitWithoutDrop(drops);
+      First48hRitualConfig.teaserMinLeadHoursOverride = 18;
+      await cubit.refreshSchedule();
+
+      expect(cubit.state.day1Drop!.unlockAtUtc.toLocal(), DateTime(2026, 12, 1, 9));
+      await cubit.close();
+    });
+
+    test('the Day 2 drop is neither the first saved wallpaper nor the Day 1 drop', () async {
+      final _FakeDropProvider drops = _FakeDropProvider();
+      final First48hRitualCubit cubit = await cubitWithoutDrop(drops);
+      currentClock = DateTime(2026, 12, 2, 10);
+      await cubit.refreshSchedule();
+      await cubit.claimCurrentDrop(saveBucket: 'daily_free', streakLength: 2, fallbackStyleLabel: 'Curated');
+
+      expect(drops.lastExcluded, <String>{'saved-wall', 'wall_day_1'});
+      await cubit.close();
+    });
+
     test('a reset during a claim does not bring the ritual back', () async {
       First48hRitualConfig.enabledOverride = true;
       final _FakeDropProvider drops = _FakeDropProvider();

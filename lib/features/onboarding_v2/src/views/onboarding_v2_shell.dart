@@ -17,6 +17,7 @@ import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_action_entity.dart';
 import 'package:Prism/core/router/deep_link_startup_gate.dart';
+import 'package:Prism/core/startup/app_launch_clock.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/state/auth_runtime.dart';
 import 'package:Prism/core/utils/ai_target_size.dart';
@@ -216,6 +217,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
   }
 
   Future<void> _onFirstWallpaperSaved(BuildContext context, OnboardingWallpaperData wallpaperData) async {
+    final int timeFromLaunchMs = AppLaunchClock.elapsedMs;
     final int token = ++_firstWallpaperFollowUpToken;
     bool isStillCurrent() =>
         mounted &&
@@ -239,7 +241,7 @@ class _OnboardingV2ShellState extends State<OnboardingV2Shell> with WidgetsBindi
         try {
           _ritualHandledPostSave = await First48hRitualCoordinator.onFirstWallpaperSaved(
             context,
-            timeFromLaunchMs: 0,
+            timeFromLaunchMs: timeFromLaunchMs,
             applyTarget: targetName,
             savedWallpaperId: wallpaperData.wallpaper?.wallpaperId,
             fallbackTags: _bloc.state.interestsData.selected,

@@ -79,15 +79,20 @@ abstract final class First48hRitualCoordinator {
     if (!cubit.state.setupHookCompleted && cubit.state.setupHookDismissedCount == 0) {
       await cubit.markSetupHookOffered(primaryHook);
       if (!context.mounted) return true;
+      RitualSetupHookType alternateOf(RitualSetupHookType current) =>
+          RitualSetupHookSelector.selectAlternate(primary: current, androidPinWidgetSupported: canPinWidget);
+      RitualSetupHookType shownHook = primaryHook;
       final RitualSetupHookType? accepted = await showRitualSetupSheet(
         context,
         initialHook: primaryHook,
-        alternateOf: (RitualSetupHookType current) =>
-            RitualSetupHookSelector.selectAlternate(primary: current, androidPinWidgetSupported: canPinWidget),
-        onSwitchAlternate: cubit.switchSetupHookAlt,
+        alternateOf: alternateOf,
+        onSwitchAlternate: (RitualSetupHookType from) {
+          cubit.switchSetupHookAlt(from);
+          shownHook = alternateOf(from);
+        },
       );
       if (accepted == null) {
-        await cubit.dismissSetupHook(primaryHook);
+        await cubit.dismissSetupHook(shownHook);
       } else if (context.mounted) {
         await _executeSetupHook(context, hook: accepted, cubit: cubit, widgetPinChannel: widgetPinChannel);
       }
@@ -256,11 +261,16 @@ abstract final class First48hRitualCoordinator {
         : graceLeft > 0
         ? 'welcome'
         : 'coins';
-    await cubit.claimCurrentDrop(
-      saveBucket: bucket,
-      streakLength: streakDays,
-      fallbackStyleLabel: l10n.ritual48hDefaultStyleLabel,
-    );
+    try {
+      await cubit.claimCurrentDrop(
+        saveBucket: bucket,
+        streakLength: streakDays,
+        fallbackStyleLabel: l10n.ritual48hDefaultStyleLabel,
+      );
+    } catch (error, stackTrace) {
+      // The wallpaper is saved already, so the claim still counts. Otherwise the next tap saves it a second time.
+      logger.w('Could not store the ritual claim.', tag: 'Ritual48h', error: error, stackTrace: stackTrace);
+    }
     if (defaultTargetPlatform == TargetPlatform.android) {
       final String message = switch (result.target) {
         WallpaperTarget.home => l10n.onboardingFirstWallpaperSetHome,
