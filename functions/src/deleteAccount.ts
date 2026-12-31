@@ -16,6 +16,7 @@ import {WRAPPED_COLLECTION} from "./wrapped";
 import {FOLLOWED_FOLDERS, removeAllFolderFollows, removeOwnerPublicFolders} from "./publicFolders";
 import {COMMENT_RATE, removeCommentsForAccount} from "./comments";
 import {removeDesktopSubmissionsForAccount} from "./desktopSubmissions";
+import {removeHomeSetupsForAccount, SETUP_SAVE_RATE_DAILY} from "./homeSetups";
 import {PHOTO_JOB_CLOSURES, PHOTO_JOB_DAILY, removePhotoJobsForAccount} from "./photoWallpaper";
 import {r2Secrets} from "./r2Storage";
 import {falKey} from "./wallDepth";
@@ -38,6 +39,7 @@ const UID_KEYED = ["referralStats", "subscriptionSync", "githubUploadStats", "ba
 /** Docs keyed `<uid>_<day>`. */
 const UID_PREFIX_KEYED = [
   "coinAdRateDaily", "coinRefundDaily", "contentReportRateDaily", "userBlockRateDaily", REQUEST_RATE_DAILY, VOTE_RATE_DAILY,
+  SETUP_SAVE_RATE_DAILY,
 ];
 /** Public docs that carry the caller's email: they stay, with the creator details blanked. */
 const SCRUBBED_BY_EMAIL = ["walls", "setups"];
@@ -173,6 +175,7 @@ export const deleteAccount = onCall({region: CALLABLE_REGIONS, cors: true, timeo
   await removeOwnerSmartFolders(callerUid);
   await removeCommentsForAccount(callerUid);
   await removeDesktopSubmissionsForAccount(callerUid);
+  await removeHomeSetupsForAccount(callerUid);
   await removePhotoJobsForAccount(callerUid);
   await removePlaceOwnership(callerUid);
 

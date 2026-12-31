@@ -1,8 +1,11 @@
 import 'package:Prism/features/layout_prefs/domain/entities/layout_prefs.dart';
 import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.dart';
+import 'package:Prism/features/setups/setups_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  _setupsTabTests();
+
   test('fromMap repairs missing or wrongly typed tab lists', () {
     for (final raw in <Map<Object?, Object?>>[
       {},
@@ -152,5 +155,47 @@ void main() {
     expect(WallGridDensity.compact.larger, WallGridDensity.comfortable);
     expect(WallGridDensity.large.larger, isNull);
     expect(WallGridDensity.compact.smaller, isNull);
+  });
+}
+
+void _setupsTabTests() {
+  group('the Setups tab', () {
+    tearDown(() => SetupsConfig.debugOverride = null);
+
+    test('joins next to Home when it is switched on, and the default stays the default', () {
+      const LayoutPrefs prefs = LayoutPrefs();
+      expect(prefs.toLayoutMap()['tabs'], isNot(contains('setups')));
+      SetupsConfig.debugOverride = true;
+      expect(prefs.availableTabs, <NavTab>[
+        NavTab.home,
+        NavTab.setups,
+        NavTab.search,
+        NavTab.rewards,
+        NavTab.collection,
+      ]);
+      expect(prefs.isDefaultLayout, isTrue);
+    });
+
+    test('keeps the place the user gives it, and a copy from an older build still has it', () {
+      SetupsConfig.debugOverride = true;
+      final LayoutPrefs moved = const LayoutPrefs().withTabMoved(1, 4);
+      expect(moved.availableTabs.last, NavTab.setups);
+      expect(LayoutPrefs.fromMap(moved.toLayoutMap()), moved);
+      final LayoutPrefs older = LayoutPrefs.fromMap(<String, Object>{
+        'tabs': <String>['collection', 'home', 'search', 'rewards'],
+      });
+      expect(older.availableTabs.take(3), <NavTab>[NavTab.collection, NavTab.home, NavTab.setups]);
+    });
+
+    test('does not count for the three tabs that must stay while it is off', () {
+      SetupsConfig.debugOverride = true;
+      final LayoutPrefs two = const LayoutPrefs()
+          .withTabVisible(NavTab.search, visible: false)
+          .withTabVisible(NavTab.rewards, visible: false);
+      expect(two.visibleTabs, hasLength(3));
+      final Map<String, Object> saved = two.toLayoutMap();
+      SetupsConfig.debugOverride = false;
+      expect(LayoutPrefs.fromMap(saved).visibleTabs, hasLength(3));
+    });
   });
 }

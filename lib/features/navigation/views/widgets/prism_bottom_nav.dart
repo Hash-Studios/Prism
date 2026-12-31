@@ -14,16 +14,19 @@ import 'package:flutter/material.dart';
 /// icons only: the name is the tooltip and the screen reader label. A soft accent pill sits behind the active one.
 /// [axis] is vertical in the side rail.
 class PrismBottomNav extends StatefulWidget {
-  const PrismBottomNav({this.axis = Axis.horizontal, this.compact = false, super.key});
+  const PrismBottomNav({this.axis = Axis.horizontal, this.compact = false, this.maxWidth, super.key});
 
   final Axis axis;
 
   /// Puts the tabs closer together, for the one-handed row that also holds the avatar and the bell.
   final bool compact;
 
+  /// The room for the pill. On a narrow phone the tabs move closer together to fit, down to a 44 point target.
+  final double? maxWidth;
+
   /// The pill length with every tab in it, the most it can hold.
   static double maxLength({bool compact = false}) =>
-      NavTab.values.length * _PrismBottomNavState._slot(compact: compact) + 2 * _PrismBottomNavState._inset;
+      NavTab.available.length * _PrismBottomNavState._slot(compact: compact) + 2 * _PrismBottomNavState._inset;
 
   @override
   State<PrismBottomNav> createState() => _PrismBottomNavState();
@@ -114,6 +117,12 @@ class _PrismBottomNavState extends State<PrismBottomNav> {
     final List<NavTab> hidden = prefs.hiddenInOrder;
 
     final bool vertical = widget.axis == Axis.vertical;
+    final List<NavTab> visible = prefs.visibleTabs;
+    final double full = _slot(compact: widget.compact);
+    final double? room = widget.maxWidth;
+    final double slot = room == null
+        ? full
+        : ((room - 2 * _inset) / (visible.length + (hidden.isEmpty ? 0 : 1))).clamp(44.0, full);
     return NavSurface(
       child: Container(
         padding: const EdgeInsets.all(_inset),
@@ -123,13 +132,13 @@ class _PrismBottomNavState extends State<PrismBottomNav> {
           direction: widget.axis,
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            for (final NavTab tab in prefs.visibleTabs)
+            for (final NavTab tab in visible)
               _TabButton(
                 icon: active == tab ? tab.activeIcon : tab.icon,
                 label: tab.label(context),
                 isActive: active == tab,
                 axis: widget.axis,
-                length: _slot(compact: widget.compact),
+                length: slot,
                 onPressed: () => _switchTab(tab),
               ),
             if (hidden.isNotEmpty)
@@ -138,7 +147,7 @@ class _PrismBottomNavState extends State<PrismBottomNav> {
                 label: context.l10n.navMore,
                 isActive: hidden.contains(active),
                 axis: widget.axis,
-                length: _slot(compact: widget.compact),
+                length: slot,
                 onPressed: () => _openMore(hidden),
               ),
           ],

@@ -45,6 +45,7 @@ class NotificationRouteMapper {
       'rewards' ||
       'drops' ||
       'announcement' ||
+      'my_setups' ||
       'content_report' => TargetTypeValue.screen,
       _ => uri == null ? TargetTypeValue.unknown : DeepLinkNavigation.targetType(const DeepLinkParser().parse(uri)),
     };
@@ -64,6 +65,7 @@ class NotificationRouteMapper {
       'streak_reminder' => PushKindValue.streakReminder,
       'follower' => PushKindValue.follower,
       'wall' => isReport ? PushKindValue.moderation : PushKindValue.post,
+      'my_setups' => PushKindValue.post,
       'wall_of_the_day' => PushKindValue.wotd,
       'drops' || 'place' => PushKindValue.drop,
       'content_report' => PushKindValue.moderation,
@@ -229,6 +231,8 @@ class NotificationRouteMapper {
           rawUri: '/place',
           source: sourceTag.startsWith('push') ? 'push' : 'inbox',
         );
+      case 'my_setups':
+        return const PageLinkIntent(path: '/review?tab=setups', rawUri: '/review?tab=setups');
       case 'follower':
         if (profileIdentifier.isNotEmpty) {
           return UserLinkIntent(profileIdentifier: profileIdentifier, rawUri: route);

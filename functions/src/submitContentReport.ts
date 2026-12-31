@@ -33,14 +33,17 @@ function normalizeTargetDocId(raw: unknown): string {
   return t;
 }
 
-type ContentType = "wall" | "setup" | "user" | "folder" | "wallRequest" | "comment" | "aiGeneration" | "photoJob" | "place";
+type ContentType = "wall" | "setup" | "user" | "folder" | "wallRequest" | "comment" | "aiGeneration" | "photoJob" | "place" |
+  "homeSetup";
 
 /** Private AI output. Only its owner sees it, so only its owner can report it. */
 const OWNER_ONLY_CONTENT_TYPES = new Set<ContentType>(["aiGeneration", "photoJob"]);
 
 const COLLECTION_BY_CONTENT_TYPE: Record<ContentType, string> = {
   wall: "walls",
+  // The setups of old app builds. The app reports a "homeSetup" now.
   setup: "setups",
+  homeSetup: "homeSetups",
   user: "usersv2",
   // Only a public folder can be reported, so the target is its projection.
   folder: "publicFolders",

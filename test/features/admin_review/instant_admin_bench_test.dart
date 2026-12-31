@@ -29,6 +29,7 @@ import 'package:Prism/features/editors_choice/biz/editors_choice_cubit.dart';
 import 'package:Prism/features/editors_choice/domain/editors_choice_repository.dart';
 import 'package:Prism/features/promo_codes/data/promo_code_repository.dart';
 import 'package:Prism/features/promo_codes/views/promo_codes_admin_page.dart';
+import 'package:Prism/features/setups/setups_config.dart';
 import 'package:Prism/features/wall_comments/data/wall_comments_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
@@ -1345,9 +1346,11 @@ void main() {
         ..email = app_constants.adminEmails.first
         ..loggedIn = true;
       app_state.prismUser = adminUser;
+      SetupsConfig.debugOverride = false;
     });
 
     tearDown(() async {
+      SetupsConfig.debugOverride = null;
       app_state.prismUser = originalUser;
       toasts.overlayResolver = null;
       await getIt.reset();

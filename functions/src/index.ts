@@ -78,6 +78,7 @@ export {onUserCreated} from "./onUserCreated";
 export {processStudioCandidate} from "./studio/process";
 export {onStudioWallDesktop} from "./studio/desktop";
 export {onDesktopSubmissionWallDeleted, reviewDesktopSubmission, submitDesktopVersion} from "./desktopSubmissions";
+export {reviewHomeSetup, setHomeSetupSaved, submitHomeSetup, withdrawHomeSetup} from "./homeSetups";
 export {planStudioBatch, runStudioBatch} from "./studio/planRun";
 export {onStudioWallApproved} from "./studio/telegram";
 export {socialMeasure, socialPrepare, socialPublish, socialTelegramWebhook} from "./social/jobs";

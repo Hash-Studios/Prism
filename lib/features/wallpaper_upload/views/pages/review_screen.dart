@@ -11,6 +11,8 @@ import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/creator_stats/views/widgets/stats_entry_button.dart';
 import 'package:Prism/features/daily_flow/daily_moment_config.dart';
 import 'package:Prism/features/navigation/views/widgets/upload_bottom_panel.dart';
+import 'package:Prism/features/setups/setups_config.dart';
+import 'package:Prism/features/setups/views/widgets/my_setups_list.dart';
 import 'package:Prism/features/wallpaper_upload/views/widgets/wall_tile.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
@@ -20,32 +22,53 @@ export 'package:Prism/features/wallpaper_upload/views/widgets/wall_tile.dart' sh
 
 @RoutePage()
 class ReviewScreen extends StatelessWidget {
-  const ReviewScreen({super.key, this.earnedCoins = 0, this.earnedCoinsOwnerId});
+  const ReviewScreen({super.key, this.earnedCoins = 0, this.earnedCoinsOwnerId, this.showSetups = false});
 
   final int earnedCoins;
   final String? earnedCoinsOwnerId;
 
+  /// Opens on the Setups tab. The tab is there only while setups are on.
+  final bool showSetups;
+
   @override
   Widget build(BuildContext context) {
+    if (SetupsConfig.enabled) {
+      return DefaultTabController(
+        length: 2,
+        initialIndex: showSetups ? 1 : 0,
+        child: PrismPage(
+          title: context.l10n.wallpaperUploadYourUploads,
+          onBack: () => Navigator.maybePop(context),
+          actions: const <Widget>[StatsEntryButton(source: 'uploads')],
+          headerBottom: PrismTabBar(
+            onTap: (_) => PrismHaptics.selection(),
+            tabs: <Widget>[Text(context.l10n.setupsWallpapers), Text(context.l10n.setupsTitle)],
+          ),
+          body: TabBarView(children: <Widget>[_walls(context), const MySetupsList()]),
+        ),
+      );
+    }
     return PrismPage(
       title: context.l10n.wallpaperUploadYourUploads,
       onBack: () => Navigator.maybePop(context),
       actions: const <Widget>[StatsEntryButton(source: 'uploads')],
-      body: Column(
-        children: [
-          if (DailyMomentConfig.enabled && earnedCoins > 0 && earnedCoinsOwnerId == app_state.prismUser.id)
-            Padding(
-              padding: const EdgeInsets.all(PrismSpace.md),
-              child: Text(
-                context.l10n.economyCoinsEarned(earnedCoins),
-                style: PrismTextStyles.body(context).copyWith(color: Theme.of(context).colorScheme.primary),
-              ),
-            ),
-          const Expanded(child: _WallReview()),
-        ],
-      ),
+      body: _walls(context),
     );
   }
+
+  Widget _walls(BuildContext context) => Column(
+    children: [
+      if (DailyMomentConfig.enabled && earnedCoins > 0 && earnedCoinsOwnerId == app_state.prismUser.id)
+        Padding(
+          padding: const EdgeInsets.all(PrismSpace.md),
+          child: Text(
+            context.l10n.economyCoinsEarned(earnedCoins),
+            style: PrismTextStyles.body(context).copyWith(color: Theme.of(context).colorScheme.primary),
+          ),
+        ),
+      const Expanded(child: _WallReview()),
+    ],
+  );
 }
 
 class _WallReview extends StatefulWidget {

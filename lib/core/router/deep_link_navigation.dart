@@ -17,6 +17,7 @@ import 'package:Prism/features/place/data/place_repository.dart';
 import 'package:Prism/features/place/domain/place_canvas.dart';
 import 'package:Prism/features/place/place_config.dart';
 import 'package:Prism/features/place/views/place_wall.dart';
+import 'package:Prism/features/setups/setups_config.dart';
 import 'package:Prism/features/share_in/biz/share_in_resolver.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
@@ -168,6 +169,7 @@ class DeepLinkNavigation {
       case UserLinkIntent():
         return ProfileRoute(profileIdentifier: action.profileIdentifier);
       case SetupLinkIntent():
+        if (SetupsConfig.enabled) return const DashboardRoute(children: <PageRouteInfo>[SetupsTabRoute()]);
         final l10n = await loadDeviceAppLocalizations();
         toasts.error(l10n.coreHomeScreenSetupUnavailable, haptic: false);
         return const HomeTabRoute();

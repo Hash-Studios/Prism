@@ -23,6 +23,7 @@ import 'package:Prism/features/home_fit/data/home_fit_store.dart';
 import 'package:Prism/features/in_app_notifications/biz/bloc/in_app_notifications_bloc.j.dart';
 import 'package:Prism/features/ios_shortcuts/data/ios_shortcuts_support.dart';
 import 'package:Prism/features/onboarding_v2/src/utils/onboarding_v2_config.dart';
+import 'package:Prism/features/setups/setups_config.dart';
 import 'package:Prism/features/startup/domain/entities/startup_config_entity.dart';
 import 'package:Prism/features/startup/domain/repositories/startup_repository.dart';
 import 'package:Prism/logger/logger.dart';
@@ -80,6 +81,7 @@ Future<RemoteConfigStatusValue> prepareRemoteConfig(
     RankingRules.remoteConfigKey: RankingRules.defaultEnabled,
     CreatorWallsFlag.remoteConfigKey: CreatorWallsFlag.defaultEnabled,
     CoinPacksFlag.remoteConfigKey: CoinPacksFlag.defaultEnabled,
+    SetupsConfig.remoteConfigKey: SetupsConfig.defaultEnabled,
     MetaAdsFlag.remoteConfigKey: MetaAdsFlag.defaultEnabled,
   });
   try {

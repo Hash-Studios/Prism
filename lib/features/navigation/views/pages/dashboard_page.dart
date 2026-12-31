@@ -34,6 +34,7 @@ class _DashboardPageState extends State<DashboardPage> {
     'dashboard_search',
     'dashboard_rewards',
     'dashboard_collection',
+    'dashboard_setups',
   ];
 
   bool _checkedProfileCompletenessNudge = false;
@@ -130,7 +131,7 @@ class _DashboardPageState extends State<DashboardPage> {
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: overlayStyle,
         child: AutoTabsRouter(
-          routes: const [HomeTabRoute(), SearchTabRoute(), RewardsTabRoute(), CollectionTabRoute()],
+          routes: const [HomeTabRoute(), SearchTabRoute(), RewardsTabRoute(), CollectionTabRoute(), SetupsTabRoute()],
           // Keep the page body switch immediate; the bar's active circle shows the change.
           duration: Duration.zero,
           transitionBuilder: (context, child, animation) => child,

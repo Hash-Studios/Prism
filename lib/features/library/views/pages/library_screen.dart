@@ -10,6 +10,8 @@ import 'package:Prism/features/favourite_walls/views/widgets/fav_grid.dart';
 import 'package:Prism/features/folders/folders.dart';
 import 'package:Prism/features/library/views/widgets/offline_chip.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
+import 'package:Prism/features/setups/setups_config.dart';
+import 'package:Prism/features/setups/views/widgets/saved_setups_grid.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/download_screen.dart';
 import 'package:Prism/features/wallpaper_history/biz/bloc/wallpaper_history_bloc.j.dart';
 import 'package:Prism/features/wallpaper_history/data/history_owner.dart';
@@ -201,7 +203,7 @@ class _LibraryScreenState extends State<LibraryScreen> with SingleTickerProvider
   }
 
   Widget _body(LibraryTab tab) => switch (tab) {
-    LibraryTab.favourites => const FavouriteGrid(),
+    LibraryTab.favourites => SetupsConfig.enabled ? const FavouritesWithSetups() : const FavouriteGrid(),
     LibraryTab.folders => const FoldersGrid(),
     LibraryTab.downloads => const AccountDownloads(),
     // Defer creating & starting WallpaperHistoryBloc until TabBarView actually mounts the History page.

@@ -17,6 +17,9 @@ abstract final class PrismColors {
   /// which is white in Frost White. Use `onColor` from `contrast.dart` there.
   static const Color onPrimary = Colors.white;
 
+  /// The dark layer between a picture and the [onPrimary] content on it. Use it with an alpha.
+  static const Color imageScrim = Colors.black;
+
   /// Destructive red for light surfaces. Also the fill for destructive buttons that carry white text.
   static const Color destructiveLight = Color(0xFFD93036);
 

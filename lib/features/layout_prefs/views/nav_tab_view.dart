@@ -10,6 +10,7 @@ extension NavTabView on NavTab {
     NavTab.search => PrismIcons.search,
     NavTab.rewards => PrismIcons.redeem,
     NavTab.collection => PrismIcons.gridView,
+    NavTab.setups => PrismIcons.widgets,
   };
 
   /// The filled glyph of the open tab.
@@ -18,6 +19,7 @@ extension NavTabView on NavTab {
     NavTab.search => PrismIcons.searchFilled,
     NavTab.rewards => PrismIcons.redeemFilled,
     NavTab.collection => PrismIcons.gridViewFilled,
+    NavTab.setups => PrismIcons.widgetsFilled,
   };
 
   NavTabValue get analyticsValue => switch (this) {
@@ -25,6 +27,7 @@ extension NavTabView on NavTab {
     NavTab.search => NavTabValue.search,
     NavTab.rewards => NavTabValue.streak,
     NavTab.collection => NavTabValue.collection,
+    NavTab.setups => NavTabValue.setups,
   };
 
   String label(BuildContext context) => switch (this) {
@@ -32,5 +35,6 @@ extension NavTabView on NavTab {
     NavTab.search => context.l10n.wallpaperNavSearch,
     NavTab.rewards => context.l10n.wallpaperNavRewards,
     NavTab.collection => context.l10n.wallpaperNavCollections,
+    NavTab.setups => context.l10n.setupsTitle,
   };
 }

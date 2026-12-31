@@ -1,0 +1,259 @@
+import assert from "node:assert/strict";
+import * as admin from "firebase-admin";
+import test, {type TestContext} from "node:test";
+import sharp from "sharp";
+import {
+  holdSetup, MAX_WAITING_SETUPS, parseSubmitInput, partSlug, removeHomeSetupsForAccount, reviewHomeSetup, setHomeSetupSaved,
+  setupFacets, setupObjects, SETUP_UPLOAD_LEASE_MS, submitHomeSetup, syncSetupAuthor, withdrawHomeSetup,
+} from "../homeSetups";
+import {R2Storage} from "../r2Storage";
+import {type Doc, installFakeDb} from "./fakeDb";
+
+type Row = Record<string, any>;
+const maker = {uid: "maker", token: {email: "maker@example.com", email_verified: true}};
+const fan = {uid: "fan", token: {email: "fan@example.com", email_verified: true}};
+const moderator = {uid: "moderator", token: {admin: true}};
+type Auth = typeof maker | typeof fan | typeof moderator;
+
+const shot = async (width = 1179, height = 2556, background = "#663399") =>
+  (await sharp({create: {width, height, channels: 3, background}}).png().toBuffer()).toString("base64");
+
+const parts = {
+  platform: "android", name: "Night Harvest", note: "One page only.", styles: ["dark", "widgets"],
+  wallpaper: {kind: "prism", wallId: "WALL1"}, launcher: "Nova Launcher", icons: {name: "Arcticons", builtIn: false},
+  widgets: [{name: "KWGT", builtIn: false}, {name: "Clock", builtIn: true}],
+};
+
+function setup(t: TestContext, docs: Record<string, Doc> = {}, failPutAt = 0) {
+  const env = {...process.env};
+  t.after(() => {
+    process.env = env;
+  });
+  Object.assign(process.env, {R2_ACCOUNT_ID: "a".repeat(32), R2_ACCESS_KEY_ID: "access", R2_SECRET_ACCESS_KEY: "secret",
+    R2_PRIVATE_BUCKET: "private", R2_PREVIEW_BUCKET: "preview", R2_PREVIEW_BASE_URL: "https://images.example.com"});
+  const store = installFakeDb(t, {
+    "usersv2/maker": {email: "maker@example.com", name: "Mira"},
+    "usersv2/fan": {email: "fan@example.com", name: "Fan"},
+    "profiles/maker": {name: "Mira Sol", profilePhoto: "https://img.example.com/mira.jpg"},
+    "walls/w1": {id: "WALL1", review: true, title: "Dunes", by: "Noor", wallpaper_thumb: "https://img.example.com/dunes.jpg"},
+    "walls/w2": {id: "WALL2", review: false, title: "Hidden"},
+    ...docs,
+  }) as Map<string, Row>;
+  const objects = new Set<string>();
+  let puts = 0;
+  t.mock.method(R2Storage.prototype, "put", async (_kind: string, object: string) => {
+    if (++puts === failPutAt) throw new Error("R2 PUT failed (500)");
+    objects.add(object);
+    return true;
+  });
+  t.mock.method(R2Storage.prototype, "head", async () => null);
+  t.mock.method(R2Storage.prototype, "delete", async (_kind: string, object: string) => {
+    objects.delete(object);
+  });
+  t.mock.method(admin.messaging(), "send", async () => "message-id");
+  return {store, objects};
+}
+
+const submit = async (data: Row = {}, auth: Auth = maker) => (await submitHomeSetup.run({auth,
+  data: {...parts, ...("setupId" in data ? {} : {homeBase64: await shot()}), ...data}} as never)) as {setupId: string};
+const review = (data: Row, auth: Auth = moderator) => reviewHomeSetup.run({auth, data} as never);
+const save = (setupId: string, saved: boolean, auth: Auth = fan) =>
+  setHomeSetupSaved.run({auth, data: {setupId, saved}} as never) as Promise<{saved: boolean; saveCount: number}>;
+const withdraw = (setupId: string, auth: Auth = maker) => withdrawHomeSetup.run({auth, data: {setupId}} as never);
+const refused = (code: string, message: string) => (error: unknown) => {
+  assert.deepEqual([(error as {code?: string}).code, (error as Error).message], [code, message]);
+  return true;
+};
+const inbox = (store: Map<string, Row>) => [...store.entries()].filter(([path]) => path.startsWith("notifications/"))
+  .map(([, doc]) => doc);
+const setupIds = (store: Map<string, Row>) => [...store.keys()].filter((path) => path.startsWith("homeSetups/"));
+
+test("a submitted setup waits for review with the wall's own details and the caller's profile", async (t) => {
+  const {store, objects} = setup(t);
+  const {setupId} = await submit({lockBase64: await shot(1179, 2556, "#0066cc")});
+  const doc = store.get(`homeSetups/${setupId}`)!;
+  assert.equal(doc.state, "pending");
+  assert.deepEqual([doc.creatorUid, doc.creatorName, doc.creatorPhoto], ["maker", "Mira Sol", "https://img.example.com/mira.jpg"]);
+  assert.deepEqual(doc.wallpaper, {kind: "prism", wallId: "WALL1", title: "Dunes", by: "Noor",
+    thumb: "https://img.example.com/dunes.jpg"});
+  assert.deepEqual([doc.home.full.width, doc.home.thumb.width], [1080, 540]);
+  assert.deepEqual(doc.colors, ["purple"]);
+  assert.equal(doc.pendingObjects, undefined);
+  assert.equal(objects.size, 4);
+  assert.deepEqual(setupObjects(doc).sort(), [...objects].sort());
+  assert.ok(doc.home.full.url.startsWith("https://images.example.com/previews/setup-"));
+});
+
+test("facets answer a style, an app, a colour, a wall and a word, for all phones and for one", () => {
+  const facets = setupFacets({platform: "ios", styles: ["dark"], launcher: "", icons: {name: "Tinted", builtIn: true},
+    widgets: [{name: "Widgetsmith", builtIn: false}], colors: ["blue"], name: "Quiet Gate", creatorName: "Kenji R",
+    wallpaper: {kind: "prism", wallId: "WALL1", title: "", by: "", thumb: ""}});
+  for (const facet of ["platform:ios", "style:dark", "ios/style:dark", "icons:tinted", "app:widgetsmith", "color:blue",
+    "wall:WALL1", "word:gate", "ios/word:kenji"]) assert.ok(facets.includes(facet), facet);
+  assert.equal(facets.some((facet) => facet.startsWith("app:tinted") || facet === "ios/platform:ios"), false);
+  assert.equal(partSlug("Nova  Launcher 8"), "nova-launcher-8");
+});
+
+test("bad input is refused before anything is stored", async (t) => {
+  const {store, objects} = setup(t);
+  const image = await shot();
+  const cases: Array<[Row, string]> = [
+    [{platform: "windows"}, "setup-platform-invalid"],
+    [{name: "   "}, "setup-name-required"],
+    [{name: "nude home"}, "text-rejected"],
+    [{styles: []}, "setup-styles-invalid"],
+    [{styles: ["dark", "soft", "minimal"]}, "setup-styles-invalid"],
+    [{styles: ["dark", "dark"]}, "setup-styles-invalid"],
+    [{platform: "ios"}, "setup-part-invalid"],
+    [{widgets: Array(7).fill({name: "Clock", builtIn: true})}, "setup-part-invalid"],
+    [{widgets: [{name: "Clock", builtIn: true, url: "https://evil.example"}]}, "Invalid fields."],
+    [{wallpaper: {kind: "link", url: "https://evil.example"}}, "setup-wallpaper-invalid"],
+    [{saveCount: 900}, "Invalid fields."],
+    [{homeBase64: Buffer.from("not an image, just some words in a row").toString("base64")}, "setup-image-invalid"],
+  ];
+  for (const [data, message] of cases) {
+    await assert.rejects(submit({homeBase64: image, ...data}), (error: Error) => {
+      assert.equal(error.message, message, JSON.stringify(data).slice(0, 80));
+      return true;
+    });
+  }
+  assert.throws(() => parseSubmitInput(parts), refused("invalid-argument", "setup-image-required"));
+  assert.deepEqual([setupIds(store).length, objects.size], [0, 0]);
+});
+
+test("only a phone screenshot in portrait passes", async (t) => {
+  const {store} = setup(t);
+  await assert.rejects(submit({homeBase64: await shot(2556, 1179)}), refused("invalid-argument", "setup-image-not-phone"));
+  await assert.rejects(submit({homeBase64: await shot(1536, 2048)}), refused("invalid-argument", "setup-image-not-phone"));
+  await assert.rejects(submit({homeBase64: await shot(360, 780)}), refused("invalid-argument", "setup-image-too-small"));
+  assert.equal(setupIds(store).length, 0);
+});
+
+test("a wallpaper that is not public cannot be named", async (t) => {
+  const {store} = setup(t);
+  await assert.rejects(submit({wallpaper: {kind: "prism", wallId: "WALL2"}}), refused("not-found", "setup-wallpaper-missing"));
+  await submit({wallpaper: {kind: "other", label: "My own photo"}});
+  assert.equal(setupIds(store).length, 1);
+});
+
+test("a failed upload leaves no doc and no file", async (t) => {
+  const {store, objects} = setup(t, {}, 2);
+  await assert.rejects(submit(), refused("unavailable", "setup-store-failed"));
+  assert.deepEqual([setupIds(store).length, objects.size], [0, 0]);
+});
+
+test("a creator has a limit of waiting setups, and a crashed upload does not count and is cleaned", async (t) => {
+  const row = (state: string, extra: Row = {}) => ({creatorUid: "maker", state, ...extra});
+  const object = `previews/setup-${"b".repeat(64)}.jpg`;
+  const {store, objects} = setup(t, {
+    ...Object.fromEntries(Array.from({length: MAX_WAITING_SETUPS - 1}, (_, i) => [`homeSetups/p${i}`, row("pending")])),
+    "homeSetups/crashed": row("uploading", {pendingObjects: [object],
+      leaseUntil: admin.firestore.Timestamp.fromMillis(Date.now() - SETUP_UPLOAD_LEASE_MS)}),
+  });
+  objects.add(object);
+  await submit();
+  assert.equal(store.has("homeSetups/crashed"), false);
+  assert.equal(objects.has(object), false);
+  await assert.rejects(submit(), refused("resource-exhausted", "setup-too-many-waiting"));
+});
+
+test("only an admin decides, and approval publishes once", async (t) => {
+  const {store} = setup(t);
+  const {setupId} = await submit();
+  await assert.rejects(review({setupId, decision: "approve"}, maker), refused("permission-denied", "Only admins can review setups."));
+  await review({setupId, decision: "approve"});
+  await review({setupId, decision: "approve"});
+  const doc = store.get(`homeSetups/${setupId}`)!;
+  assert.equal(doc.state, "approved");
+  assert.ok(doc.approvedAt);
+  assert.equal(inbox(store).length, 1);
+  await assert.rejects(review({setupId: "gone", decision: "approve"}), refused("failed-precondition", "setup-not-pending"));
+  await assert.rejects(review({setupId, decision: "reject", reason: ""}), refused("invalid-argument", "A reason is required."));
+});
+
+test("a rejected setup can be fixed without sending the screenshots again", async (t) => {
+  const {store, objects} = setup(t);
+  const {setupId} = await submit({lockBase64: await shot(1179, 2556, "#0066cc")});
+  await assert.rejects(submit({setupId}), refused("failed-precondition", "setup-not-editable"));
+  await review({setupId, decision: "reject", reason: "Name your icon pack."});
+  assert.equal(store.get(`homeSetups/${setupId}`)?.reason, "Name your icon pack.");
+  await assert.rejects(submit({setupId}, fan), refused("not-found", "setup-missing"));
+  const before = store.get(`homeSetups/${setupId}`)!.home;
+  await submit({setupId, name: "Night Harvest 2"});
+  const kept = store.get(`homeSetups/${setupId}`)!;
+  assert.deepEqual([kept.state, kept.name, kept.reason, kept.colors], ["pending", "Night Harvest 2", undefined, ["purple"]]);
+  assert.deepEqual(kept.home, before);
+  assert.equal(objects.size, 4);
+
+  await review({setupId, decision: "reject", reason: "Hide your messages."});
+  await submit({setupId, homeBase64: await shot(1179, 2556, "#669900"), lockBase64: null});
+  const replaced = store.get(`homeSetups/${setupId}`)!;
+  assert.deepEqual([replaced.lock, replaced.colors, objects.size], [null, ["green"], 2]);
+  assert.deepEqual(setupObjects(replaced).sort(), [...objects].sort());
+});
+
+test("a failed fix keeps the rejected setup and its old screenshots", async (t) => {
+  const {store, objects} = setup(t, {}, 4);
+  const {setupId} = await submit();
+  await review({setupId, decision: "reject", reason: "Too blurry."});
+  await assert.rejects(submit({setupId, homeBase64: await shot(1179, 2556, "#669900")}), refused("unavailable", "setup-store-failed"));
+  const doc = store.get(`homeSetups/${setupId}`)!;
+  assert.deepEqual([doc.state, doc.reason, doc.pendingObjects], ["rejected", "Too blurry.", undefined]);
+  assert.deepEqual(setupObjects(doc).sort(), [...objects].sort());
+});
+
+test("saves count once for each person, and only on a public setup", async (t) => {
+  const {store} = setup(t);
+  const {setupId} = await submit();
+  await assert.rejects(save(setupId, true), refused("not-found", "setup-missing"));
+  await review({setupId, decision: "approve"});
+  assert.deepEqual(await save(setupId, true), {saved: true, saveCount: 1});
+  assert.deepEqual(await save(setupId, true), {saved: true, saveCount: 1});
+  assert.deepEqual(await save(setupId, true, maker), {saved: true, saveCount: 2});
+  assert.deepEqual(await save(setupId, false), {saved: false, saveCount: 1});
+  assert.equal(store.has(`usersv2/fan/savedSetups/${setupId}`), false);
+  await withdraw(setupId);
+  assert.deepEqual(await save(setupId, false, maker), {saved: false, saveCount: 0});
+  assert.equal(store.has(`usersv2/maker/savedSetups/${setupId}`), false);
+});
+
+test("only the owner withdraws a setup, and its files go with it", async (t) => {
+  const {store, objects} = setup(t);
+  const {setupId} = await submit();
+  await assert.rejects(withdraw(setupId, fan), refused("permission-denied", "setup-not-owner"));
+  await withdraw(setupId);
+  await withdraw(setupId);
+  assert.deepEqual([setupIds(store).length, objects.size], [0, 0]);
+});
+
+test("reports take an approved setup back to review once", async (t) => {
+  const {store} = setup(t);
+  const {setupId} = await submit();
+  assert.equal(await holdSetup(setupId), false);
+  await review({setupId, decision: "approve"});
+  assert.equal(await holdSetup(setupId), true);
+  assert.equal(await holdSetup(setupId), false);
+  assert.deepEqual([store.get(`homeSetups/${setupId}`)?.state, store.get(`homeSetups/${setupId}`)?.heldForReview], ["pending", true]);
+  await review({setupId, decision: "approve"});
+  assert.equal(store.get(`homeSetups/${setupId}`)?.heldForReview, undefined);
+});
+
+test("a new profile name reaches the setups and their search words", async (t) => {
+  const {store} = setup(t);
+  const {setupId} = await submit();
+  assert.equal(await syncSetupAuthor("maker", {by: "Mira Vale", userPhoto: ""}), 1);
+  assert.equal(await syncSetupAuthor("maker", {by: "Mira Vale", userPhoto: ""}), 0);
+  const doc = store.get(`homeSetups/${setupId}`)!;
+  assert.deepEqual([doc.creatorName, doc.creatorPhoto], ["Mira Vale", "https://img.example.com/mira.jpg"]);
+  assert.ok(doc.facets.includes("word:vale") && !doc.facets.includes("word:sol") && doc.facets.includes("app:kwgt"));
+});
+
+test("a deleted account keeps no setup, no screenshot and no save", async (t) => {
+  const {store, objects} = setup(t, {"homeSetups/other": {creatorUid: "fan", state: "approved", saveCount: 1},
+    "usersv2/maker/savedSetups/other": {setupId: "other"}});
+  await submit();
+  await removeHomeSetupsForAccount("maker");
+  assert.deepEqual([setupIds(store), objects.size], [["homeSetups/other"], 0]);
+  assert.equal(store.get("homeSetups/other")?.saveCount, 0);
+  assert.equal(store.has("usersv2/maker/savedSetups/other"), false);
+});

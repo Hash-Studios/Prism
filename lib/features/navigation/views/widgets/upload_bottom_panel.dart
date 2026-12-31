@@ -11,6 +11,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wall_live.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/session/session.dart';
+import 'package:Prism/features/setups/setups_config.dart';
 import 'package:Prism/features/wallpaper_upload/biz/live_upload_limits.dart';
 import 'package:Prism/features/wallpaper_upload/biz/upload_batch.dart';
 import 'package:Prism/features/wallpaper_upload/data/live_video_preparer.dart';
@@ -251,6 +252,14 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
     }
   }
 
+  Future<void> _onSetupTap() async {
+    if (!await requireSignedInAction(context, triggerSource: 'setup_share') || !mounted) return;
+    PrismHaptics.tap();
+    final router = context.router;
+    Navigator.pop(context);
+    router.push(ShareSetupRoute());
+  }
+
   void _onAiTap() {
     PrismHaptics.tap();
     analytics.track(
@@ -277,6 +286,13 @@ class _UploadBottomPanelState extends State<UploadBottomPanel> {
         children: <Widget>[
           PrismGroup(
             children: <Widget>[
+              if (SetupsConfig.enabled)
+                PrismRow(
+                  icon: PrismIcons.widgets,
+                  title: context.l10n.setupsCreate,
+                  subtitle: context.l10n.setupsCreateBody,
+                  onTap: _onSetupTap,
+                ),
               PrismRow(
                 icon: PrismIcons.photoLibrary,
                 title: context.l10n.uploadKindPhoto,

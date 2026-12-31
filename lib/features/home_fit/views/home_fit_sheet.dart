@@ -21,7 +21,8 @@ import 'package:image_picker/image_picker.dart';
 /// Gives the bytes of one picked image, or null when the user cancels.
 typedef HomeShotPicker = Future<Uint8List?> Function();
 
-Future<Uint8List?> _pickFromGallery() async {
+/// Lets the user pick one screenshot from the gallery.
+Future<Uint8List?> pickHomeShot() async {
   final XFile? file = await ImagePicker().pickImage(source: ImageSource.gallery, requestFullMetadata: false);
   return file == null ? null : readPickedShot(file, isPickerCopy: !kIsWeb && (Platform.isAndroid || Platform.isIOS));
 }
@@ -82,7 +83,7 @@ Future<bool> showHomeFitSheet(BuildContext context, {HomeShotPicker? pick}) asyn
     context,
     routeName: 'home_fit_sheet',
     detents: const <PrismSheetDetent>[PrismSheetDetent.large],
-    builder: (_) => HomeFitSheet(pick: pick ?? _pickFromGallery),
+    builder: (_) => HomeFitSheet(pick: pick ?? pickHomeShot),
   );
   return saved ?? false;
 }

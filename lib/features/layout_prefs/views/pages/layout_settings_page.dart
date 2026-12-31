@@ -259,7 +259,7 @@ class _TabList extends StatelessWidget {
     if (next == prefs) return;
     PrismHaptics.selection();
     store.update(next);
-    analytics.track(LayoutTabsReorderedEvent(tab: prefs.tabOrder[from].analyticsValue, toPosition: to));
+    analytics.track(LayoutTabsReorderedEvent(tab: prefs.availableTabs[from].analyticsValue, toPosition: to));
   }
 
   void _setVisible(NavTab tab, bool visible) {
@@ -272,7 +272,7 @@ class _TabList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme cs = Theme.of(context).colorScheme;
-    final List<NavTab> order = prefs.tabOrder;
+    final List<NavTab> order = prefs.availableTabs;
     return PrismCard(
       padding: EdgeInsets.zero,
       child: ClipRRect(

@@ -89,6 +89,10 @@ import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.
 import 'package:Prism/features/public_profile/domain/creator_label.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
+import 'package:Prism/features/setups/data/setups_repository.dart';
+import 'package:Prism/features/setups/domain/home_setup.dart' show SetupFacet;
+import 'package:Prism/features/setups/setups_config.dart';
+import 'package:Prism/features/setups/views/widgets/setup_lists.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/features/theme_mode/biz/bloc/theme_bloc.j.dart';
 import 'package:Prism/features/theme_mode/domain/custom_accent.dart';
@@ -2402,6 +2406,21 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                                     ),
                                   ),
                                 SliverToBoxAdapter(key: _similarKey, child: const SizedBox.shrink()),
+                                // One read a wall, so it waits until the user scrolls this far.
+                                if (state.entity case PrismFeedItem(
+                                  :final id,
+                                ) when SetupsConfig.enabled && state.recommendations.started)
+                                  SliverToBoxAdapter(
+                                    child: SetupsRailSection(
+                                      key: ValueKey<String>('setups-$id'),
+                                      title: context.l10n.setupsWithWallpaper,
+                                      surface: 'wallpaper',
+                                      load: () async => (await getIt<SetupsRepository>().list(
+                                        facet: SetupFacet.wall(id),
+                                        limit: 12,
+                                      )).setups,
+                                    ),
+                                  ),
                                 WallpaperRecommendations(
                                   state: state.recommendations,
                                   heroScope: _recommendationHeroScope,

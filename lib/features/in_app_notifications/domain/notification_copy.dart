@@ -93,6 +93,14 @@ String _topicDigestTitle(Map<String, Object?> args, AppLocalizations l10n) {
         ? fallbackBody
         : l10n.notifPushDesktopVersionRejectedBody(_stringArg(args, 'reason')),
   ),
+  'setupApproved' => (
+    title: l10n.notifPushSetupApprovedTitle,
+    body: l10n.notifPushSetupApprovedBody(_stringArg(args, 'setupName')),
+  ),
+  'setupRejected' => (
+    title: l10n.notifPushSetupRejectedTitle(_stringArg(args, 'setupName')),
+    body: l10n.notifPushDesktopVersionRejectedBody(_stringArg(args, 'reason')),
+  ),
   'wallRejected' => (
     title: l10n.notifPushWallRejectedTitle,
     body: _stringArg(args, 'reason').trim().isEmpty
