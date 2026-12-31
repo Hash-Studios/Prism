@@ -7,6 +7,7 @@ import 'package:Prism/features/first_48h_ritual/data/ritual_drop_candidate_provi
 import 'package:Prism/features/first_48h_ritual/domain/ritual_models.dart';
 import 'package:Prism/features/first_48h_ritual/domain/ritual_schedule.dart';
 import 'package:Prism/features/first_48h_ritual/first_48h_ritual_config.dart';
+import 'package:Prism/logger/logger.dart';
 import 'package:bloc/bloc.dart';
 import 'package:injectable/injectable.dart';
 
@@ -17,13 +18,18 @@ import 'package:injectable/injectable.dart';
 class First48hRitualCubit extends Cubit<First48hRitualState> {
   First48hRitualCubit(this._store, this._dropProvider, {@ignoreParam DateTime Function()? clock})
     : _clock = clock ?? DateTime.now,
-      super(_store.read());
+      super(_store.read()) {
+    _stored = state;
+  }
 
   final First48hRitualStore _store;
   final RitualDropCandidateProvider _dropProvider;
   final DateTime Function() _clock;
 
   bool _preparingDrop = false;
+
+  /// The last state that reached the phone. It differs from [state] after a failed write.
+  late First48hRitualState _stored;
 
   DateTime _now() => _clock();
 
@@ -50,6 +56,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
   Future<void> _commit(First48hRitualState next) async {
     emit(next);
     await _store.write(next);
+    _stored = next;
   }
 
   /// Starts the ritual from cold install (`notStarted` -> `quizInProgress`).
@@ -277,6 +284,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
   /// Gracefully recovers a missed Day 1 by unlocking immediately on Day 2+ without streak guilt.
   Future<void> refreshSchedule() async {
     if (!First48hRitualConfig.enabled) return;
+    await _storeAgain();
     await _prepareMissingDrop();
     final DateTime now = _now();
 
@@ -296,6 +304,16 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
       if (day2 != null && RitualSchedule.isUnlockReady(now: now, unlockAtUtc: day2.unlockAtUtc)) {
         await _commit(state.copyWith(stage: RitualStage.day2Unlocked));
       }
+    }
+  }
+
+  /// Tries again to store a state that the phone could not store, so a restart does not offer a claimed drop again.
+  Future<void> _storeAgain() async {
+    if (state == _stored) return;
+    try {
+      await _commit(state);
+    } catch (error, stackTrace) {
+      logger.w('Could not store the ritual state again.', tag: 'Ritual48h', error: error, stackTrace: stackTrace);
     }
   }
 
@@ -411,5 +429,6 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
     // The state goes first: a drop that arrives while the store clears then sees the reset and is not written back.
     emit(First48hRitualState.initial());
     await _store.clear();
+    _stored = state;
   }
 }

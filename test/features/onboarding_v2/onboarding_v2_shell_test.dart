@@ -878,6 +878,31 @@ void main() {
       await settleToasts(tester);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+    testWidgets('each setup card link names the card that it opens, and the last card is recorded', (tester) async {
+      final ritual = startRitual();
+      AndroidWidgetPinChannel.canPinOverride = () async => true;
+      addTearDown(() => AndroidWidgetPinChannel.canPinOverride = null);
+      await pumpShell(tester, wallpaperStep());
+      final success = wallpaperStep(status: FirstWallpaperStatus.success);
+      when(() => bloc.state).thenReturn(success);
+      await emit(tester, success);
+
+      await tester.tap(find.text('Or turn on Auto-rotate'));
+      await tester.pump();
+      expect(find.text('Or match your accent'), findsNothing);
+      await tester.tap(find.text('Or add the widget'));
+      await tester.pump();
+      expect(find.text('Fresh wallpaper on your Home Screen'), findsOneWidget);
+      await tester.tap(find.text('Or turn on Auto-rotate'));
+      await tester.pump();
+      await tester.tap(find.text('Not now'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(ritual.state.setupHookType, RitualSetupHookType.androidAutoRotate);
+      await settleToasts(tester);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
     testWidgets('iOS shows the set-wallpaper guide before it moves on', (tester) async {
       await pumpShell(tester, wallpaperStep());
 

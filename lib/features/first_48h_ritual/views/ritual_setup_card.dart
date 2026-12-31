@@ -28,7 +28,7 @@ class RitualSetupCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = context.l10n;
     final _SetupCopy copy = _copyFor(l10n, hookType);
-    final String? altLabel = alternateHookType == null ? null : _altLabelFor(l10n, hookType);
+    final String? altLabel = alternateHookType == null ? null : _altLabelFor(l10n, hookType, alternateHookType);
 
     return PrismCard(
       padding: const EdgeInsets.all(PrismSpace.lg),
@@ -113,13 +113,17 @@ class RitualSetupCard extends StatelessWidget {
     ),
   };
 
-  static String? _altLabelFor(AppLocalizations l10n, RitualSetupHookType hook) => switch (hook) {
-    RitualSetupHookType.androidPinWidget => l10n.ritual48hSetupAndroidWidgetAlt,
-    RitualSetupHookType.androidMatchAccent => l10n.ritual48hSetupAndroidWidgetAlt,
-    RitualSetupHookType.androidAutoRotate => l10n.ritual48hSetupAndroidAutoRotateAlt,
-    RitualSetupHookType.iosWidget => l10n.ritual48hSetupIosWidgetAlt,
-    RitualSetupHookType.iosShortcut => l10n.ritual48hSetupIosShortcutAlt,
-  };
+  static String? _altLabelFor(AppLocalizations l10n, RitualSetupHookType hook, RitualSetupHookType? alternate) =>
+      switch (hook) {
+        RitualSetupHookType.androidPinWidget => l10n.ritual48hSetupAndroidWidgetAlt,
+        RitualSetupHookType.androidMatchAccent => l10n.ritual48hSetupAndroidWidgetAlt,
+        // The iOS text also fits here: "Or add the widget".
+        RitualSetupHookType.androidAutoRotate when alternate == RitualSetupHookType.androidPinWidget =>
+          l10n.ritual48hSetupIosShortcutAlt,
+        RitualSetupHookType.androidAutoRotate => l10n.ritual48hSetupAndroidAutoRotateAlt,
+        RitualSetupHookType.iosWidget => l10n.ritual48hSetupIosWidgetAlt,
+        RitualSetupHookType.iosShortcut => l10n.ritual48hSetupIosShortcutAlt,
+      };
 }
 
 class _SetupCopy {

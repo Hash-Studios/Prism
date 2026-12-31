@@ -69,6 +69,14 @@ class _SlowDeleteStore extends InMemoryLocalStore {
   }
 }
 
+class _FillingStore extends InMemoryLocalStore {
+  bool full = false;
+
+  @override
+  Future<void> set(String key, Object? value) =>
+      full ? Future<void>.error(StateError('disk full')) : super.set(key, value);
+}
+
 void main() {
   late InMemoryLocalStore localStore;
   late SettingsLocalDataSource settings;
@@ -520,6 +528,31 @@ void main() {
 
       expect(drops.lastExcluded, <String>{'saved-wall', 'wall_day_1'});
       await cubit.close();
+    });
+
+    test('a claim that the phone could not store is stored later, so a restart does not offer it again', () async {
+      final _FillingStore store = _FillingStore();
+      ritualStore = First48hRitualStore(SettingsLocalDataSource(store));
+      final First48hRitualCubit cubit = await cubitWithoutDrop(_FakeDropProvider());
+      currentClock = DateTime(2026, 12, 2, 10);
+      await cubit.refreshSchedule();
+      store.full = true;
+      await expectLater(
+        cubit.claimCurrentDrop(saveBucket: 'daily_free', streakLength: 2, fallbackStyleLabel: 'Curated'),
+        throwsStateError,
+      );
+      // The phone is still full, and the refresh must not fail.
+      await cubit.refreshSchedule();
+      store.full = false;
+      await cubit.refreshSchedule();
+      await cubit.close();
+
+      final First48hRitualCubit restarted = createCubit();
+      expect(restarted.state.stage, RitualStage.day1Claimed);
+      expect(restarted.state.nextUnlockAtUtc?.toLocal(), DateTime(2026, 12, 3, 9));
+      expect(restarted.state, cubit.state);
+      expect(restarted.state.copyWith(nextUnlockAtUtc: currentClock), isNot(cubit.state));
+      await restarted.close();
     });
 
     test('a reset during a claim does not bring the ritual back', () async {
