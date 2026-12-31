@@ -92,21 +92,25 @@ class _WidgetOutlinesPainter extends CustomPainter {
       ..strokeWidth = 1.5
       ..strokeJoin = StrokeJoin.round;
     for (final List<Rect> cells in blocks) {
-      if (cells.isEmpty) continue;
-      Path? union;
-      for (final Rect cell in cells) {
-        final Path cellPath = Path()
-          ..addRect(
-            Rect.fromLTRB(
-              (cell.left * size.width).roundToDouble(),
-              (cell.top * size.height).roundToDouble(),
-              (cell.right * size.width).roundToDouble(),
-              (cell.bottom * size.height).roundToDouble(),
-            ),
-          );
-        union = union == null ? cellPath : Path.combine(PathOperation.union, union, cellPath);
+      final List<Rect> parts = <Rect>[
+        for (final Rect cell in cells)
+          Rect.fromLTRB(
+            (cell.left * size.width).roundToDouble(),
+            (cell.top * size.height).roundToDouble(),
+            (cell.right * size.width).roundToDouble(),
+            (cell.bottom * size.height).roundToDouble(),
+          ),
+      ];
+      final Rect bounds = parts.reduce((Rect a, Rect b) => a.expandToInclude(b));
+      final double covered = parts.fold(0, (double sum, Rect part) => sum + part.width * part.height);
+      if (covered < bounds.width * bounds.height * 0.95) {
+        final Path shape = parts
+            .map((Rect part) => Path()..addRect(part))
+            .reduce((Path a, Path b) => Path.combine(PathOperation.union, a, b));
+        canvas.drawPath(shape, stroke);
+      } else {
+        canvas.drawRRect(RRect.fromRectAndRadius(bounds.deflate(2), const Radius.circular(PrismRadius.xs)), stroke);
       }
-      if (union != null) canvas.drawPath(union, stroke);
     }
   }
 

@@ -289,7 +289,7 @@ class _StyleCard extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(PrismSpace.md, PrismSpace.sm, PrismSpace.md, PrismSpace.xs),
                     child: Text(
                       label,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: PrismTextStyles.cardTitle(context),
                     ),
