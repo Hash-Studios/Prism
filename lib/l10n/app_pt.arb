@@ -5256,19 +5256,19 @@
   "coinPacksEarnInRewards": "Ganhe moedas grátis em Recompensas",
   "coreCoinCoinPack": "Pacote de moedas",
   "coreCoinCoinPackRefund": "Reembolso de pacote de moedas",
-  "lscChipReady": "Ecrã de bloqueio pronto",
+  "lscChipReady": "Tela de bloqueio pronta",
   "@lscChipReady": {
     "description": "Quiet status pill when clock readability, Depth, and Spatial checks are all clear."
   },
-  "lscChipClockHardToRead": "Relógio difícil de ler · Ajuste automático",
+  "lscChipClockHardToRead": "Relógio difícil de ler · Autoajuste",
   "@lscChipClockHardToRead": {
     "description": "Quiet action pill when the Lock Screen clock has low contrast."
   },
-  "lscChipSubjectCrowdsClock": "O assunto cobre o relógio · Ajuste automático",
+  "lscChipSubjectCrowdsClock": "O assunto cobre o relógio · Autoajuste",
   "@lscChipSubjectCrowdsClock": {
     "description": "Quiet action pill when a near-plane subject crowds the Lock Screen clock."
   },
-  "lscChipShiftForDepth": "Desloque para Profundidade · Ajuste automático",
+  "lscChipShiftForDepth": "Mova para Profundidade · Autoajuste",
   "@lscChipShiftForDepth": {
     "description": "Quiet action pill on iOS when a small shift unlocks Lock Screen Depth Effect."
   },
@@ -5276,7 +5276,7 @@
   "@lscChipAddTopShade": {
     "description": "Quiet action pill when Auto-Frame recommends a soft top shade without over-zooming."
   },
-  "lscChipHint": "Abre os controlos do ecrã de bloqueio",
+  "lscChipHint": "Abre os controles da tela de bloqueio",
   "@lscChipHint": {
     "description": "Screen reader hint for the Lock Screen composer status pill."
   },
@@ -5324,11 +5324,11 @@
   "@lscStatusSpatialCrowded": {
     "description": "Status value when near-plane depth crowds the clock."
   },
-  "lscActionAutoFrame": "Ajuste automático",
+  "lscActionAutoFrame": "Autoajuste",
   "@lscActionAutoFrame": {
     "description": "Button label that applies the optimal Lock Screen framing and top shade."
   },
-  "lscActionReset": "Repor",
+  "lscActionReset": "Redefinir",
   "@lscActionReset": {
     "description": "Button label that resets Lock Screen composer framing and top shade."
   },
@@ -5356,7 +5356,7 @@
   "@lscControlTilt3d": {
     "description": "Toggle chip for live 3D depth tilt preview inside the Lock Screen composer."
   },
-  "lscCompareHint": "Mantenha premido o fundo para comparar",
+  "lscCompareHint": "Mantenha pressionado o papel de parede para comparar",
   "@lscCompareHint": {
     "description": "Short helper text explaining press-and-hold before/after comparison."
   },
@@ -5364,11 +5364,11 @@
   "@lscProScrimTitle": {
     "description": "Sheet title when a free user saves with the Pro depth-aware top shade active."
   },
-  "lscProScrimBody": "Manter o assunto iluminado atrás do relógio faz parte do Prism Pro. Pode guardar com sombra padrão gratuitamente.",
+  "lscProScrimBody": "Manter o assunto iluminado atrás do relógio faz parte do Prism Pro. Você ainda pode salvar com sombra padrão de graça.",
   "@lscProScrimBody": {
     "description": "Sheet body offering free standard shade or Prism Pro."
   },
-  "lscProScrimUseStandard": "Guardar com sombra padrão (Grátis)",
+  "lscProScrimUseStandard": "Salvar com sombra padrão (Grátis)",
   "@lscProScrimUseStandard": {
     "description": "Action button to save using the free uniform top shade."
   },
@@ -5376,7 +5376,7 @@
   "@lscProScrimUnlockPro": {
     "description": "Action button to open Prism Pro from the depth-aware top shade choice."
   },
-  "lscIosDepthSavedTip": "Guardado para o ecrã de bloqueio. Mantenha o enquadramento padrão em Fotografias do iOS para Profundidade.",
+  "lscIosDepthSavedTip": "Salvo para a tela de bloqueio. Mantenha o enquadramento padrão no Fotos do iOS para Profundidade.",
   "@lscIosDepthSavedTip": {
     "description": "Short post-save tip on iOS when Lock Screen Depth Effect was targeted."
   }
