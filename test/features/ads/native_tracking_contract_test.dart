@@ -347,7 +347,7 @@ const String _swiftChecks = r'''
     func hold(_ until: Date) {
       FlutterMethodChannel.handler!(
         FlutterMethodCall("hold", ["untilMs": Int(until.timeIntervalSince1970 * 1000)])) { result in
-        precondition(result == nil, "A hold has no answer")
+        precondition(result == nil, "A hold without an ATT answer returns none")
       }
     }
 
@@ -363,6 +363,15 @@ const String _swiftChecks = r'''
     precondition(TrackingClock.sleepCount == 1, "One fallback waits, also with two activation signals")
     let answer = await channelRequest()
     precondition(answer == "authorized" && ATTrackingManager.requestCount == 1, "A request from Flutter ends the hold")
+
+    for (status, name) in terminalStatuses {
+      reset()
+      ATTrackingManager.trackingAuthorizationStatus = status
+      FlutterMethodChannel.handler!(
+        FlutterMethodCall("hold", ["untilMs": Int(Date().addingTimeInterval(3600).timeIntervalSince1970 * 1000)])) { result in
+        precondition(result as? String == name, "A hold returns the answer that iOS already has")
+      }
+    }
 
     reset()
     forgetDecision()

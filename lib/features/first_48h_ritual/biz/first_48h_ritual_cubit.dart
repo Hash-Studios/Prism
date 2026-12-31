@@ -63,6 +63,9 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
         RitualSchedule.isWithinNewInstall(installedAtUtc: installedAt, now: _now());
   }
 
+  /// False after a sign-out reset the ritual under an open card. Its answer must not count for the next account.
+  bool get _hasFirstSave => First48hRitualConfig.enabled && state.firstSaveAtUtc != null;
+
   /// True when the single allowed Day-2 setup hook re-offer may be presented (user skipped on Day 0).
   bool get shouldOfferDay2SetupReoffer =>
       First48hRitualConfig.enabled &&
@@ -151,6 +154,8 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
   }
 
   /// Records Day-0 save #1 and prepares Tomorrow's 9:00 AM drop with lead-time protection.
+  ///
+  /// The drop can take seconds to load. When [canStart] is false after that, nothing is stored and the next save counts.
   Future<void> recordFirstSaveCompleted({
     required int timeFromLaunchMs,
     required int matchIndex,
@@ -160,6 +165,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
     String? savedWallpaperId,
     List<String> fallbackTags = const <String>[],
     RitualDropPreview? preparedDrop,
+    bool Function()? canStart,
   }) async {
     if (!First48hRitualConfig.enabled) return;
     if (state.firstSaveAtUtc != null) return;
@@ -183,7 +189,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
           fallbackStyleLabel: fallbackStyleLabel,
           excludeWallpaperIds: savedWallpaperId == null ? const <String>{} : <String>{savedWallpaperId},
         );
-    if (resets != _resets) return;
+    if (resets != _resets || canStart?.call() == false) return;
     unawaited(
       analytics.track(
         RitualFirstSaveCompletedEvent(
@@ -210,7 +216,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
 
   /// Marks the platform-native setup card as presented.
   Future<void> markSetupHookOffered(RitualSetupHookType hookType) async {
-    if (!First48hRitualConfig.enabled) return;
+    if (!_hasFirstSave) return;
     unawaited(analytics.track(RitualSetupCardShownEvent(hookType: hookType.wireValue, ritualDay: state.ritualDay)));
     final RitualStage nextStage = state.stage == RitualStage.firstSaveCompleted
         ? RitualStage.setupHookOffered
@@ -220,7 +226,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
 
   /// Records acceptance of the platform-native setup hook (`accepted`, `pin_confirmed`, `shortcut_opened`).
   Future<void> completeSetupHook(RitualSetupHookType hookType, {required String outcome}) async {
-    if (!First48hRitualConfig.enabled) return;
+    if (!_hasFirstSave) return;
     unawaited(
       analytics.track(
         RitualSetupCardActionEvent(hookType: hookType.wireValue, outcome: outcome, ritualDay: state.ritualDay),
@@ -235,7 +241,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
 
   /// Records neutral `"Not now"` dismissal of the setup hook card.
   Future<void> dismissSetupHook(RitualSetupHookType hookType) async {
-    if (!First48hRitualConfig.enabled) return;
+    if (!_hasFirstSave) return;
     unawaited(
       analytics.track(
         RitualSetupCardActionEvent(hookType: hookType.wireValue, outcome: 'dismissed', ritualDay: state.ritualDay),
@@ -266,7 +272,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
 
   /// Marks "Tomorrow's 9 AM Drop" teaser as shown.
   Future<void> markTeaserShown() async {
-    if (!First48hRitualConfig.enabled) return;
+    if (!_hasFirstSave) return;
     final RitualDropPreview? drop = state.day1Drop;
     final int leadHours = drop == null
         ? First48hRitualConfig.teaserMinLeadHours
@@ -285,14 +291,14 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
 
   /// Records the OS notification permission result after an explicit tap on `"Remind me at 9:00 AM"`.
   Future<void> recordPushOptInResult(RitualPushStatus status) async {
-    if (!First48hRitualConfig.enabled) return;
+    if (!_hasFirstSave) return;
     unawaited(analytics.track(RitualPushOptinTappedEvent(osPermissionResult: status.wireValue)));
     await _commit(state.copyWith(pushStatus: status, teaserDismissedToFeed: true));
   }
 
   /// Collapses the teaser into a compact strip at the top of the Home feed without prompting notifications.
   Future<void> dismissTeaserToFeed() async {
-    if (!First48hRitualConfig.enabled) return;
+    if (!_hasFirstSave) return;
     final RitualPushStatus nextPush = state.pushStatus == RitualPushStatus.unknown
         ? RitualPushStatus.dismissed
         : state.pushStatus;

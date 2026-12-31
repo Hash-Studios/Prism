@@ -56,6 +56,7 @@ abstract final class First48hRitualCoordinator {
     String? savedWallpaperId,
     List<String> fallbackTags = const <String>[],
     AndroidWidgetPinChannel widgetPinChannel = const AndroidWidgetPinChannel(),
+    bool Function()? canStart,
   }) async {
     if (!First48hRitualConfig.enabled || !context.mounted) return false;
     if (!getIt.isRegistered<First48hRitualCubit>()) return false;
@@ -69,11 +70,13 @@ abstract final class First48hRitualCoordinator {
       fallbackStyleLabel: l10n.ritual48hDefaultStyleLabel,
       savedWallpaperId: savedWallpaperId,
       fallbackTags: fallbackTags,
+      canStart: canStart,
     );
     if (!context.mounted) return true;
 
     final bool canPinWidget = await widgetPinChannel.canPinWotdWidget();
-    if (!context.mounted) return true;
+    // Without a first save, the ritual did not start or a sign-out reset it, so there is nothing to show.
+    if (!context.mounted || cubit.state.firstSaveAtUtc == null) return true;
 
     final RitualSetupHookType primaryHook = RitualSetupHookSelector.selectPrimary(
       platform: defaultTargetPlatform,
@@ -140,6 +143,7 @@ abstract final class First48hRitualCoordinator {
     if (!First48hRitualConfig.enabled || !getIt.isRegistered<First48hRitualCubit>()) return false;
     if (_starting || !getIt<First48hRitualCubit>().startsWithNextSave) return false;
     if (!context.mounted || ModalRoute.of(context)?.isCurrent == false || StartupModalSlot.isHeld) return false;
+    final String ownerId = app_state.prismUser.id;
     _starting = true;
     try {
       final String interests = getIt.isRegistered<SettingsLocalDataSource>()
@@ -152,6 +156,8 @@ abstract final class First48hRitualCoordinator {
           applyTarget: applyTarget,
           savedWallpaperId: savedWallpaperId,
           fallbackTags: interests.split(','),
+          canStart: () =>
+              context.mounted && ModalRoute.of(context)?.isCurrent != false && app_state.prismUser.id == ownerId,
         ),
         markShown: false,
       );

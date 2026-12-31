@@ -27,7 +27,7 @@ History: App Review did not find the prompt on an iPad Air 11-inch (M3), iPadOS 
 Remote Config is not known when iOS activates the app for the first time. So on an install where Flutter never decided, the native code waits for Flutter's answer:
 
 - `request`: ask now, and on every later activation until the user answers. This is the answer while `ritual_48h_enabled` is off.
-- `hold`: do not ask until a time, at most 72 hours ahead. The First-48-Hours ritual uses it (docs/features/first-48h-ritual.md).
+- `hold`: do not ask until a time, at most 72 hours ahead. The First-48-Hours ritual uses it (docs/features/first-48h-ritual.md). It returns the ATT answer when the user already gave one, so ads and the privacy options keep working.
 - No answer within 20 seconds: ask, so a Flutter failure cannot lose the prompt.
 
 **While `ritual_48h_enabled` is on, a new install shows no prompt for 72 hours, so the notes below are wrong.** Keep the flag off for a build in review, or change the notes before you submit.

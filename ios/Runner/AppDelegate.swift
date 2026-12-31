@@ -94,7 +94,9 @@ import WidgetKit
           return
         }
         TrackingHold.decide(until: Date(timeIntervalSince1970: Double(untilMs) / 1000))
-        result(nil)
+        // The user can have answered before the hold. Then there is no prompt to hold, and Flutter needs the answer.
+        let status = ATTrackingManager.trackingAuthorizationStatus
+        result(status == .notDetermined ? nil : Self.trackingName(status))
       default:
         result(FlutterError(code: "UNKNOWN_METHOD", message: call.method, details: nil))
       }

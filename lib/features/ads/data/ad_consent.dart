@@ -30,8 +30,8 @@ typedef AdIdentifierConsent = Future<void> Function({required bool allowed});
 /// The time until which Prism must not ask for tracking, or null when it may ask now.
 typedef TrackingHoldRead = Future<DateTime?> Function();
 
-/// Tells iOS not to ask on its own until [until].
-typedef HoldTracking = Future<void> Function(DateTime until);
+/// Tells iOS not to ask on its own until [until]. Returns the answer that iOS already has, or null without one.
+typedef HoldTracking = Future<bool?> Function(DateTime until);
 
 typedef ConsentStatusRead = Future<ConsentStatus> Function();
 typedef PrivacyOptionsStatusRead = Future<PrivacyOptionsRequirementStatus> Function();
@@ -196,10 +196,13 @@ class AdConsent {
     try {
       final DateTime? holdUntil = await _trackingHoldUntil();
       if (holdUntil != null) {
-        await _holdTracking(holdUntil);
-        return false;
+        // The prompt can have shown before the hold, for example when Remote Config was late on the first launch.
+        final bool? answer = await _holdTracking(holdUntil);
+        if (answer == null) return false;
+        _trackingAllowed = answer;
+      } else {
+        _trackingAllowed = await _requestTracking().timeout(trackingTimeout);
       }
-      _trackingAllowed = await _requestTracking().timeout(trackingTimeout);
       _trackingAnswered = true;
       unawaited(_allowAdIdentifiersSafely(_trackingAllowed));
       return true;
@@ -342,16 +345,22 @@ class AdConsent {
     return getIt<First48hRitualCubit>().attHoldUntil;
   }
 
-  static Future<void> _platformHoldTracking(DateTime until) =>
-      _trackingChannel.invokeMethod<void>('hold', <String, Object?>{'untilMs': until.millisecondsSinceEpoch});
+  static Future<bool?> _platformHoldTracking(DateTime until) async => _finalAnswer(
+    await _trackingChannel.invokeMethod<String>('hold', <String, Object?>{'untilMs': until.millisecondsSinceEpoch}),
+  );
+
+  /// Null while iOS has no final answer.
+  static bool? _finalAnswer(String? status) => switch (status) {
+    'authorized' => true,
+    'denied' || 'restricted' => false,
+    _ => null,
+  };
 
   static Future<bool> _platformRequestTracking() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return true;
     final String? status = await _trackingChannel.invokeMethod<String>('request');
     if (kDebugMode) debugPrint('ATT status: $status');
-    if (status == 'authorized') return true;
-    if (status == 'denied' || status == 'restricted') return false;
-    throw StateError('Tracking permission did not reach a terminal status: $status');
+    return _finalAnswer(status) ?? (throw StateError('Tracking permission did not reach a terminal status: $status'));
   }
 
   static Future<bool> _platformAdIdAllowed() async {
