@@ -139,7 +139,8 @@ abstract final class First48hRitualCoordinator {
       context,
       drop: drop,
       streakDay: streakDays < 2 ? 2 : streakDays,
-      onClaim: () => _claimDropViaServerFlow(context, cubit: cubit, drop: drop, streakDays: streakDays, l10n: l10n),
+      onClaim: (RitualDropPreview shown) =>
+          _claimDropViaServerFlow(context, cubit: cubit, drop: shown, streakDays: streakDays, l10n: l10n),
       onMoreLikeThis: () {
         if (context.mounted) {
           unawaited(context.router.push(const WotdArchiveRoute()));
@@ -238,7 +239,7 @@ abstract final class First48hRitualCoordinator {
     }
   }
 
-  static Future<bool> _claimDropViaServerFlow(
+  static Future<RitualClaimResult> _claimDropViaServerFlow(
     BuildContext context, {
     required First48hRitualCubit cubit,
     required RitualDropPreview drop,
@@ -248,13 +249,21 @@ abstract final class First48hRitualCoordinator {
     // A Prism wall can arrive with only a thumbnail: the server finds the original by its id.
     final bool canResolve =
         drop.fullUrl.isNotEmpty || (drop.wallpaperSource == WallpaperSource.prism && drop.wallpaperId.isNotEmpty);
-    if (!getIt.isRegistered<FirstWallpaperService>() || !canResolve) return false;
+    if (!getIt.isRegistered<FirstWallpaperService>() || !canResolve) return ritualClaimFailed;
     final FirstWallpaperResult result = await getIt<FirstWallpaperService>().performAction(
       drop.fullUrl,
       wallpaperId: drop.wallpaperId,
       wallpaperSource: drop.wallpaperSource,
     );
-    if (!result.success) return false;
+    if (!result.success) {
+      if (!result.wallNotFree) return ritualClaimFailed;
+      final RitualDropPreview? replacement = await cubit.replaceRefusedDrop(
+        drop,
+        fallbackStyleLabel: l10n.ritual48hDefaultStyleLabel,
+      );
+      if (replacement != null) toasts.info(l10n.onboardingFirstWallpaperSwapped);
+      return (claimed: false, replacement: replacement);
+    }
     final int graceLeft = CoinsService.instance.graceDownloadsLeft;
     final String bucket = CoinsService.instance.freeSavesLeft > graceLeft
         ? 'daily_free'
@@ -282,7 +291,7 @@ abstract final class First48hRitualCoordinator {
     } else {
       toasts.success(l10n.onboardingFirstWallpaperSavedPhotos);
     }
-    return true;
+    return (claimed: true, replacement: null);
   }
 
   /// True when the Day-0 Save-4 calm banner should appear for this user.

@@ -28,6 +28,7 @@ class _FakeDropProvider extends RitualDropCandidateProvider {
   _FakeDropProvider() : super(_MockFirstWallpaperService(), _MockWallOfTheDayRepository());
 
   bool available = true;
+  String? wallpaperId;
 
   /// Holds [prepareDrop] open, so a test can change the ritual while a drop loads.
   Completer<void>? gate;
@@ -52,7 +53,7 @@ class _FakeDropProvider extends RitualDropCandidateProvider {
     if (!available) return null;
     return RitualDropPreview(
       dropId: 'drop_day_$ritualDay',
-      wallpaperId: 'wall_day_$ritualDay',
+      wallpaperId: wallpaperId ?? 'wall_day_$ritualDay',
       wallpaperSource: WallpaperSource.prism,
       fullUrl: 'https://example.com/wall_$ritualDay.jpg',
       thumbnailUrl: 'https://example.com/thumb_$ritualDay.jpg',
@@ -561,6 +562,64 @@ void main() {
       expect(restarted.state, cubit.state);
       expect(restarted.state.copyWith(nextUnlockAtUtc: currentClock), isNot(cubit.state));
       await restarted.close();
+    });
+
+    test('a refused drop is replaced for the same day, and its wallpaper is never offered again', () async {
+      final _FakeDropProvider drops = _FakeDropProvider();
+      final First48hRitualCubit cubit = await cubitWithoutDrop(drops);
+      currentClock = DateTime(2026, 12, 2, 10);
+      await cubit.refreshSchedule();
+      final RitualDropPreview refused = cubit.state.day1Drop!;
+
+      drops.wallpaperId = 'second';
+      final RitualDropPreview? second = await cubit.replaceRefusedDrop(refused, fallbackStyleLabel: 'Curated');
+      expect(second?.wallpaperId, 'second');
+      expect(second?.unlockAtUtc, refused.unlockAtUtc);
+      expect(cubit.state.stage, RitualStage.day1Unlocked);
+      expect(ritualStore.read().day1Drop, second);
+      expect(drops.lastExcluded, <String>{'saved-wall', 'wall_day_1'});
+
+      // The old drop is gone, so a late answer about it changes nothing.
+      expect(await cubit.replaceRefusedDrop(refused, fallbackStyleLabel: 'Curated'), isNull);
+
+      drops.available = false;
+      expect(await cubit.replaceRefusedDrop(second!, fallbackStyleLabel: 'Curated'), isNull);
+      expect(cubit.state.day1Drop, second);
+
+      drops
+        ..available = true
+        ..wallpaperId = null;
+      await cubit.claimCurrentDrop(saveBucket: 'daily_free', streakLength: 2, fallbackStyleLabel: 'Curated');
+      expect(drops.lastExcluded, <String>{'saved-wall', 'wall_day_1', 'second'});
+
+      currentClock = DateTime(2026, 12, 3, 10);
+      await cubit.refreshSchedule();
+      expect(cubit.state.stage, RitualStage.day2Unlocked);
+      drops.wallpaperId = 'third';
+      await cubit.replaceRefusedDrop(cubit.state.day2Drop!, fallbackStyleLabel: 'Curated');
+      expect(cubit.state.day2Drop!.wallpaperId, 'third');
+      expect(cubit.state.day1Drop, second);
+      await cubit.close();
+    });
+
+    test('a reset while a refused drop is replaced does not bring the ritual back', () async {
+      final _FakeDropProvider drops = _FakeDropProvider();
+      final First48hRitualCubit cubit = await cubitWithoutDrop(drops);
+      currentClock = DateTime(2026, 12, 2, 10);
+      await cubit.refreshSchedule();
+      drops.gate = Completer<void>();
+      final Future<RitualDropPreview?> replaced = cubit.replaceRefusedDrop(
+        cubit.state.day1Drop!,
+        fallbackStyleLabel: 'Curated',
+      );
+      await drops.started.future;
+      await cubit.reset();
+      drops.gate!.complete();
+
+      expect(await replaced, isNull);
+      expect(cubit.state, First48hRitualState.initial());
+      expect(ritualStore.read(), First48hRitualState.initial());
+      await cubit.close();
     });
 
     test('a reset during a claim does not bring the ritual back', () async {

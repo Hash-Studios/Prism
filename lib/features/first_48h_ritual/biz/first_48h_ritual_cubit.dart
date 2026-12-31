@@ -28,6 +28,9 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
 
   bool _preparingDrop = false;
 
+  /// Walls that the server refused as locked or paid since the app started. No later drop offers them.
+  final Set<String> _refusedWallpaperIds = <String>{};
+
   /// The last state that reached the phone. It differs from [state] after a failed write.
   late First48hRitualState _stored;
 
@@ -338,7 +341,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
         unlockAtUtc: unlockAtUtc,
         tasteTags: before.tasteTags,
         fallbackStyleLabel: before.styleLabel,
-        excludeWallpaperIds: <String>{?before.firstSavedWallpaperId, ?before.day1Drop?.wallpaperId},
+        excludeWallpaperIds: _usedWallpaperIds(before),
       );
       // While the drop loaded, the flag may have turned off or an account clean-up may have reset the ritual.
       if (drop == null || isClosed || !First48hRitualConfig.enabled) return;
@@ -351,6 +354,38 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
     } finally {
       _preparingDrop = false;
     }
+  }
+
+  Set<String> _usedWallpaperIds(First48hRitualState from) => <String>{
+    ?from.firstSavedWallpaperId,
+    ?from.day1Drop?.wallpaperId,
+    ..._refusedWallpaperIds,
+  };
+
+  /// Puts another free wallpaper in the place of the unlocked [refused] drop, which the server refused as locked or
+  /// paid. The day and the unlock time stay. Null when nothing changed, and then the user can try again.
+  Future<RitualDropPreview?> replaceRefusedDrop(RitualDropPreview refused, {required String fallbackStyleLabel}) async {
+    bool isCurrent() =>
+        First48hRitualConfig.enabled && !isClosed && state.isDropUnlocked && state.activeDrop == refused;
+    if (!isCurrent()) return null;
+    _refusedWallpaperIds.add(refused.wallpaperId);
+    final RitualDropPreview? drop = await _dropProvider.prepareDrop(
+      ritualDay: refused.ritualDay,
+      unlockAtUtc: refused.unlockAtUtc,
+      tasteTags: state.tasteTags,
+      fallbackStyleLabel: fallbackStyleLabel,
+      excludeWallpaperIds: _usedWallpaperIds(state),
+    );
+    if (drop == null || !isCurrent()) return null;
+    try {
+      await _commit(
+        state.stage == RitualStage.day2Unlocked ? state.copyWith(day2Drop: drop) : state.copyWith(day1Drop: drop),
+      );
+    } catch (error, stackTrace) {
+      // [refreshSchedule] stores it again.
+      logger.w('Could not store the replaced drop.', tag: 'Ritual48h', error: error, stackTrace: stackTrace);
+    }
+    return drop;
   }
 
   /// Tracks opening the Day-1 or Day-2 reveal surface.
@@ -386,7 +421,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
             unlockAtUtc: day2UnlockLocal.toUtc(),
             tasteTags: state.tasteTags,
             fallbackStyleLabel: fallbackStyleLabel,
-            excludeWallpaperIds: <String>{?state.firstSavedWallpaperId, ?state.day1Drop?.wallpaperId},
+            excludeWallpaperIds: _usedWallpaperIds(state),
           );
       // An account clean-up may have reset the ritual while the next drop loaded.
       if (state.stage != RitualStage.day1Unlocked) return;
@@ -428,6 +463,7 @@ class First48hRitualCubit extends Cubit<First48hRitualState> {
   Future<void> reset() async {
     // The state goes first: a drop that arrives while the store clears then sees the reset and is not written back.
     emit(First48hRitualState.initial());
+    _refusedWallpaperIds.clear();
     await _store.clear();
     _stored = state;
   }

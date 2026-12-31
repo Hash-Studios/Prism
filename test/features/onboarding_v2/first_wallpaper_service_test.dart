@@ -19,6 +19,7 @@ import 'package:Prism/features/onboarding_v2/src/services/first_wallpaper_servic
 import 'package:Prism/features/wall_of_the_day/domain/entities/wall_of_the_day_entity.dart';
 import 'package:Prism/features/wall_of_the_day/domain/repositories/wall_of_the_day_repository.dart';
 import 'package:async_wallpaper/async_wallpaper.dart' as aw;
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -285,6 +286,47 @@ void main() {
         expect(savedRequests, isEmpty);
       }
     });
+
+    for (final (String name, Future<Map<String, dynamic>> Function() reply, bool notFree) in [
+      ('a creator lock', () async => {'status': 'creator_locked', 'requiredCoins': 40, 'currentBalance': 0}, true),
+      ('the premium price', () async => {'status': 'price_changed', 'requiredCoins': 25, 'currentBalance': 0}, true),
+      (
+        'a streak or Drop wall',
+        () async => throw FirebaseFunctionsException(
+          code: 'permission-denied',
+          message: 'This original requires a separate entitlement.',
+        ),
+        true,
+      ),
+      (
+        'the standard price, so no free save is left',
+        () async => {'status': 'price_changed', 'requiredCoins': 10, 'currentBalance': 0},
+        false,
+      ),
+      ('a lost connection', () async => throw const SocketException('offline'), false),
+      (
+        'a server error',
+        () async => throw FirebaseFunctionsException(code: 'unavailable', message: 'Original delivery is unavailable.'),
+        false,
+      ),
+      (
+        'a refusal from a proxy',
+        () async => throw FirebaseFunctionsException(code: 'permission-denied', message: 'Forbidden'),
+        false,
+      ),
+    ]) {
+      test('wallNotFree is $notFree after $name', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        final result = await build(
+          capabilities: bothSupported,
+          originalAccess: OriginalAccessService(owner: () => 'user', call: (_) => reply()),
+        ).performAction('', wallpaperId: 'protected', wallpaperSource: WallpaperSource.prism);
+
+        expect(result.success, isFalse);
+        expect(result.errorCode, FirstWallpaperService.originalUnavailable);
+        expect(result.wallNotFree, notFree);
+      });
+    }
 
     test('account change during original access reports account_changed instead of original_unavailable', () async {
       debugDefaultTargetPlatformOverride = TargetPlatform.android;

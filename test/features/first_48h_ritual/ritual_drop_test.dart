@@ -121,6 +121,7 @@ void main() {
   Future<First48hRitualCubit> claimDrop(
     WidgetTester tester, {
     required bool success,
+    bool wallNotFree = false,
     InMemoryLocalStore? store,
     VoidCallback? onReady,
   }) async {
@@ -132,7 +133,7 @@ void main() {
         wallpaperId: any(named: 'wallpaperId'),
         wallpaperSource: any(named: 'wallpaperSource'),
       ),
-    ).thenAnswer((_) async => FirstWallpaperResult(success: success));
+    ).thenAnswer((_) async => FirstWallpaperResult(success: success, wallNotFree: wallNotFree));
     getIt.registerSingleton<FirstWallpaperService>(service);
     final First48hRitualCubit cubit = First48hRitualCubit(
       First48hRitualStore(SettingsLocalDataSource(store ?? InMemoryLocalStore())),
@@ -217,4 +218,55 @@ void main() {
     expect(cubit.state.stage, RitualStage.day1Claimed);
     expect(find.text("Set with today's free save"), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  for (final bool wallNotFree in <bool>[true, false]) {
+    testWidgets(
+      'a ${wallNotFree ? 'locked or paid drop is swapped, and the next tap claims the new one' : 'failed claim without a refusal keeps the drop'}',
+      (WidgetTester tester) async {
+        const MethodChannel toastChannel = MethodChannel('PonnamKarthik/fluttertoast');
+        final List<Object?> toasts = <Object?>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, (MethodCall call) async {
+          if (call.method == 'showToast') toasts.add((call.arguments as Map<Object?, Object?>)['msg']);
+          return true;
+        });
+        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(toastChannel, null));
+        when(() => service.recommendForOnboarding(any())).thenAnswer(
+          (_) async => const OnboardingWallpaperVm(
+            fullUrl: '',
+            thumbnailUrl: 'https://example.com/2.jpg',
+            sourceCategory: '',
+            wallpaperId: 'wall-2',
+            wallpaperSource: WallpaperSource.prism,
+          ),
+        );
+        final First48hRitualCubit cubit = await claimDrop(tester, success: false, wallNotFree: wallNotFree);
+
+        final String shown = wallNotFree ? 'wall-2' : 'wall-1';
+        expect(cubit.state.stage, RitualStage.day1Unlocked);
+        expect(cubit.state.day1Drop!.wallpaperId, shown);
+        expect(toasts, wallNotFree ? <String>["That wallpaper isn't available. Here is one you can use."] : isEmpty);
+        // The new wallpaper is only shown. The user decides about it.
+        verifyNever(
+          () => service.performAction(
+            any(),
+            wallpaperId: 'wall-2',
+            wallpaperSource: any(named: 'wallpaperSource'),
+          ),
+        );
+
+        await tester.pump(const Duration(seconds: 1));
+        await tester.tap(find.text("Set with today's free save"));
+        await tester.pump(const Duration(milliseconds: 500));
+        verify(
+          () => service.performAction(
+            any(),
+            wallpaperId: shown,
+            wallpaperSource: any(named: 'wallpaperSource'),
+          ),
+        ).called(wallNotFree ? 1 : 2);
+        await tester.pump(const Duration(seconds: 2));
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+  }
 }

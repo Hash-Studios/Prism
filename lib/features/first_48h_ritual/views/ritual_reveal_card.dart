@@ -56,7 +56,7 @@ class RitualRevealCard extends StatelessWidget {
             child: AspectRatio(
               aspectRatio: 9 / 12,
               child: TweenAnimationBuilder<double>(
-                key: ValueKey<String>('reveal-${drop.dropId}-$reduceMotion'),
+                key: ValueKey<String>('reveal-${drop.dropId}-${drop.wallpaperId}-$reduceMotion'),
                 tween: Tween<double>(begin: reduceMotion ? 0 : _initialBlurSigma, end: 0),
                 duration: context.motion(PrismDurations.slow),
                 curve: PrismCurves.enter,
@@ -157,11 +157,16 @@ class _RevealArtwork extends StatelessWidget {
   }
 }
 
+/// What a tap on the claim button did. A [replacement] is the drop to show now, because the server refused the last one.
+typedef RitualClaimResult = ({bool claimed, RitualDropPreview? replacement});
+
+const RitualClaimResult ritualClaimFailed = (claimed: false, replacement: null);
+
 /// Presents the unlocked Day-1 or Day-2 morning reveal in a calm bottom sheet.
 Future<bool> showRitualRevealSheet(
   BuildContext context, {
   required RitualDropPreview drop,
-  required Future<bool> Function() onClaim,
+  required Future<RitualClaimResult> Function(RitualDropPreview drop) onClaim,
   required VoidCallback onMoreLikeThis,
   int streakDay = 2,
 }) async {
@@ -183,7 +188,7 @@ class _RitualRevealSheetContent extends StatefulWidget {
   });
 
   final RitualDropPreview drop;
-  final Future<bool> Function() onClaim;
+  final Future<RitualClaimResult> Function(RitualDropPreview drop) onClaim;
   final VoidCallback onMoreLikeThis;
   final int streakDay;
 
@@ -192,6 +197,7 @@ class _RitualRevealSheetContent extends StatefulWidget {
 }
 
 class _RitualRevealSheetContentState extends State<_RitualRevealSheetContent> {
+  late RitualDropPreview _drop = widget.drop;
   bool _busy = false;
   bool _claimed = false;
 
@@ -199,9 +205,12 @@ class _RitualRevealSheetContentState extends State<_RitualRevealSheetContent> {
     if (_busy || _claimed) return;
     setState(() => _busy = true);
     try {
-      final bool ok = await widget.onClaim();
-      if (mounted && ok) {
-        setState(() => _claimed = true);
+      final RitualClaimResult result = await widget.onClaim(_drop);
+      if (mounted) {
+        setState(() {
+          _claimed = result.claimed;
+          _drop = result.replacement ?? _drop;
+        });
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -213,7 +222,7 @@ class _RitualRevealSheetContentState extends State<_RitualRevealSheetContent> {
     return PrismSheetBody(
       title: context.l10n.ritual48hHomeStripReadyTitle,
       child: RitualRevealCard(
-        drop: widget.drop,
+        drop: _drop,
         busy: _busy,
         claimed: _claimed,
         streakDay: widget.streakDay,
