@@ -1,17 +1,20 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/draw/data/repositories/draw_repository_impl.dart';
 import 'package:Prism/features/draw/domain/entities/draw_entity.dart';
-import 'package:Prism/core/constants/app_constants.dart' as app_constants;
-import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_firestore_client.dart';
+import '../../support/fake_user_block_repository.dart';
 
 class _NeverCompletingQueryClient extends FakeFirestoreClient {
   @override
@@ -80,7 +83,11 @@ void main() {
   late DrawRepositoryImpl repository;
   late Directory directory;
 
+  late FakeUserBlockRepository blocks;
+
   setUp(() {
+    blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{});
+    getIt.registerSingleton<UserBlockRepository>(blocks);
     firestore = _MetadataFirestoreClient();
     directory = Directory.systemTemp.createTempSync('prism-draw-test');
     repository = DrawRepositoryImpl(firestore, store: DurableJsonStore('draws', directory: directory));
@@ -89,7 +96,8 @@ void main() {
       ..loggedIn = true;
   });
 
-  tearDown(() {
+  tearDown(() async {
+    await getIt.reset();
     app_state.prismUser = app_constants.createGuestPrismUser();
     directory.deleteSync(recursive: true);
   });
@@ -126,7 +134,13 @@ void main() {
     firestore.onQuery = (_) => <FakeDocRow>[
       (
         id: '2026-W41',
-        data: <String, dynamic>{'status': 'settled', 'winnerName': 'Ana', 'closesAt': 1, 'settledAt': 2},
+        data: <String, dynamic>{
+          'status': 'settled',
+          'winnerName': 'Ana',
+          'winnerUid': 'ana',
+          'closesAt': 1,
+          'settledAt': 2,
+        },
       ),
     ];
 
@@ -137,6 +151,28 @@ void main() {
     expect(spec.sourceTag, 'draw.last');
     expect(spec.filters.single.value, 'settled');
     expect((spec.orderBy.single.field, spec.orderBy.single.descending, spec.limit), ('settledAt', true, 1));
+  });
+
+  test('the saved winner name is hidden while blocked or while the block list is unknown', () async {
+    firestore.onQuery = (_) => [
+      (
+        id: '2026-W41',
+        data: <String, Object?>{'status': 'settled', 'winnerName': 'Ana', 'winnerUid': 'ana', 'closesAt': 1},
+      ),
+    ];
+    expect((await repository.fetchLastSettled()).data!.winnerName, 'Ana');
+
+    blocks.completeInitial(<String>{'ana'});
+    expect((await repository.readCachedLastSettled())!.winnerName, isNull);
+    firestore.queryError = FirestoreError(code: 'unavailable', message: 'offline');
+    expect((await repository.fetchLastSettled()).data!.winnerName, isNull);
+
+    blocks.emitUnknown();
+    blocks.timeOutInitialLoad();
+    expect((await repository.readCachedLastSettled())!.winnerName, isNull);
+
+    blocks.completeInitial(<String>{});
+    expect((await repository.readCachedLastSettled())!.winnerName, 'Ana');
   });
 
   test('fetchLastSettled is null when nothing settled', () async {
@@ -165,7 +201,10 @@ void main() {
 
   test('settled snapshot survives restart for transient errors, but authoritative empty clears it', () async {
     firestore.onQuery = (_) => [
-      (id: '2026-W41', data: <String, dynamic>{'status': 'settled', 'winnerName': 'Ana', 'closesAt': 1}),
+      (
+        id: '2026-W41',
+        data: <String, dynamic>{'status': 'settled', 'winnerName': 'Ana', 'winnerUid': 'ana', 'closesAt': 1},
+      ),
     ];
     expect((await repository.fetchLastSettled()).data!.winnerName, 'Ana');
 
@@ -237,7 +276,10 @@ void main() {
 
   test('repository timeout falls back to the saved settled read', () async {
     firestore.onQuery = (_) => [
-      (id: '2026-W41', data: <String, dynamic>{'status': 'settled', 'winnerName': 'Ana', 'closesAt': 1}),
+      (
+        id: '2026-W41',
+        data: <String, dynamic>{'status': 'settled', 'winnerName': 'Ana', 'winnerUid': 'ana', 'closesAt': 1},
+      ),
     ];
     await repository.fetchLastSettled();
     final DrawRepositoryImpl timedOut = DrawRepositoryImpl(

@@ -2,11 +2,15 @@ import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/router/app_router.dart';
+import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/features/leaderboard/biz/bloc/leaderboard_bloc.j.dart';
 import 'package:Prism/features/leaderboard/domain/entities/leaderboard_entry.dart';
+import 'package:Prism/features/leaderboard/domain/repositories/leaderboard_repository.dart';
 import 'package:Prism/features/leaderboard/views/pages/leaderboard_page.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -20,6 +24,14 @@ import 'package:mocktail/mocktail.dart';
 import '../../support/fake_app_analytics.dart';
 
 class _MockBloc extends MockBloc<LeaderboardEvent, LeaderboardState> implements LeaderboardBloc {}
+
+class _MockRepository extends Mock implements LeaderboardRepository {}
+
+class _LoadedLeaderboardBloc extends LeaderboardBloc {
+  _LoadedLeaderboardBloc(super.repository, LeaderboardState initial) {
+    emit(initial);
+  }
+}
 
 class _MockStackRouter extends Mock implements StackRouter {}
 
@@ -65,10 +77,11 @@ void main() {
     WidgetTester tester,
     LeaderboardState state, {
     Stream<LeaderboardState> states = const Stream<LeaderboardState>.empty(),
+    LeaderboardBloc? realBloc,
     double textScale = 1,
     TextDirection textDirection = TextDirection.ltr,
   }) {
-    whenListen(bloc, states, initialState: state);
+    if (realBloc == null) whenListen(bloc, states, initialState: state);
     return tester.pumpWidget(
       MaterialApp(
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -80,7 +93,7 @@ void main() {
         home: StackRouterScope(
           controller: router,
           stateHash: 0,
-          child: BlocProvider<LeaderboardBloc>.value(value: bloc, child: const LeaderboardPage()),
+          child: BlocProvider<LeaderboardBloc>.value(value: realBloc ?? bloc, child: const LeaderboardPage()),
         ),
       ),
     );
@@ -369,7 +382,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
 
-      verifyNever(() => bloc.add(const LeaderboardEvent.refreshed()));
+      verifyNever(() => bloc.add(any()));
       expect(find.byType(RefreshProgressIndicator), findsNothing);
     });
   }
@@ -385,17 +398,47 @@ void main() {
       await tester.drag(find.textContaining('Resets in'), const Offset(0, 500));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      verify(() => bloc.add(const LeaderboardEvent.refreshed())).called(1);
+      final event = verify(() => bloc.add(captureAny())).captured.single as LeaderboardEvent;
+      final completion = event.mapOrNull(refreshed: (event) => event.completion);
+      expect(completion, isNotNull);
 
       states.add(initial.copyWith(globalStatus: LoadStatus.loading));
       await tester.pump();
       states.add(loaded(global: const <LeaderboardEntry>[_ana]));
+      completion!.complete();
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       expect(find.text(AppLocalizationsEn().economyXp(1200)), findsOneWidget);
       expect(find.byType(RefreshProgressIndicator), findsNothing);
       expect(tester.takeException(), isNull);
     });
+  }
+
+  for (final LeaderboardTab tab in LeaderboardTab.values) {
+    for (final bool fails in [false, true]) {
+      testWidgets('${tab.name} refresh completes when the fetch ${fails ? 'fails' : 'is unchanged'}', (tester) async {
+        const entries = <LeaderboardEntry>[_ana];
+        final initial = loaded(tab: tab, friends: entries, global: entries);
+        final repository = _MockRepository();
+        final pending = Completer<Result<List<LeaderboardEntry>>>();
+        when(() => repository.fetchFriends(any(), any())).thenAnswer((_) => pending.future);
+        when(() => repository.fetchGlobal()).thenAnswer((_) => pending.future);
+        final realBloc = _LoadedLeaderboardBloc(repository, initial);
+        addTearDown(realBloc.close);
+        await pumpPage(tester, initial, realBloc: realBloc);
+
+        bool completed = false;
+        final refresh = tester.widget<PrismRefresh>(find.byType(PrismRefresh));
+        unawaited(refresh.onRefresh().then((_) => completed = true));
+        await tester.pump();
+        expect(completed, isFalse);
+
+        pending.complete(fails ? Result.error(const ServerFailure('offline')) : Result.success(entries));
+        await tester.pump();
+        expect(realBloc.state, initial);
+        expect(completed, isTrue);
+      });
+    }
   }
 
   test('resetCaption counts down to Monday 00:00 UTC', () {

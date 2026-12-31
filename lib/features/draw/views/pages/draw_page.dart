@@ -78,9 +78,9 @@ class DrawPage extends StatelessWidget implements AutoRouteWrapper {
 
   Future<void> _refresh(BuildContext context) {
     final DrawBloc bloc = context.read<DrawBloc>();
-    final Future<DrawState> settled = bloc.stream.firstWhere((s) => s.status != LoadStatus.loading);
-    bloc.add(const DrawEvent.refreshed());
-    return settled;
+    final Completer<void> completion = Completer<void>();
+    bloc.add(DrawEvent.refreshed(completion: completion));
+    return completion.future;
   }
 
   void _toast(BuildContext context, DrawTicketResult result) {

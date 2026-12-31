@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
@@ -11,9 +12,11 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/leaderboard/data/repositories/leaderboard_repository_impl.dart';
 import 'package:Prism/features/leaderboard/domain/entities/leaderboard_entry.dart';
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_firestore_client.dart';
+import '../../support/fake_user_block_repository.dart';
 
 class _NeverQueryClient extends FakeFirestoreClient {
   @override
@@ -86,7 +89,11 @@ void main() {
   late LeaderboardRepositoryImpl repository;
   late Directory directory;
 
+  late FakeUserBlockRepository blocks;
+
   setUp(() {
+    blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{});
+    getIt.registerSingleton<UserBlockRepository>(blocks);
     firestore = _MetadataFirestoreClient();
     directory = Directory.systemTemp.createTempSync('prism-leaderboard-test');
     repository = LeaderboardRepositoryImpl(firestore, store: DurableJsonStore('leaderboard', directory: directory));
@@ -98,10 +105,33 @@ void main() {
     CoinsService.instance.xpNotifier.value = XpStatus(xp: 700, weekXp: 50, rank: EconomyConfig.current.rankFor(700));
   });
 
-  tearDown(() {
+  tearDown(() async {
+    await getIt.reset();
     app_state.prismUser = app_constants.createGuestPrismUser();
     CoinsService.instance.xpNotifier.value = XpStatus.empty();
     directory.deleteSync(recursive: true);
+  });
+
+  test('both saved boards apply the current block list without deleting the saved rows', () async {
+    final store = DurableJsonStore('leaderboard', directory: directory);
+    final rows = [_boardRow('blocked', 100), _boardRow('visible', 80)];
+    await store.write('global', <String, Object?>{'entries': rows});
+    await store.write('friends-public-v2:me', <String, Object?>{'cacheVersion': 2, 'weekKey': _week, 'entries': rows});
+    blocks.completeInitial(<String>{'blocked'});
+    expect((await repository.readCachedGlobal())!.map((entry) => entry.uid), ['visible']);
+    expect((await repository.readCachedFriends(_week))!.map((entry) => entry.uid), ['visible']);
+
+    firestore.queryError = FirestoreError(code: 'unavailable', message: 'offline');
+    expect((await repository.fetchGlobal()).data!.map((entry) => entry.uid), ['visible']);
+    expect((await repository.fetchFriends([], _week)).data!.map((entry) => entry.uid), ['visible']);
+
+    blocks.emitUnknown();
+    blocks.timeOutInitialLoad();
+    expect(await repository.readCachedGlobal(), isEmpty);
+    expect(await repository.readCachedFriends(_week), isEmpty);
+
+    blocks.completeInitial(<String>{});
+    expect((await repository.readCachedGlobal())!.map((entry) => entry.uid), ['blocked', 'visible']);
   });
 
   group('fetchGlobal', () {

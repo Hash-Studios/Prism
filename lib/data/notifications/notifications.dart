@@ -59,16 +59,16 @@ List<String> _notificationModifiers() {
   ].where((value) => value.isNotEmpty).toSet().toList(growable: false);
 }
 
-Future<List<Map<String, dynamic>>> _fetchNotificationsSince({
+Future<List<Map<String, Object?>>> _fetchNotificationsSince({
   required DateTime sinceUtc,
   required String sourceTag,
   int limit = _defaultNotifLimit,
 }) async {
   final List<String> modifiers = _notificationModifiers();
   if (modifiers.isEmpty) {
-    return <Map<String, dynamic>>[];
+    return <Map<String, Object?>>[];
   }
-  return firestoreClient.query<Map<String, dynamic>>(
+  return firestoreClient.query<Map<String, Object?>>(
     FirestoreQuerySpec(
       collection: FirebaseCollections.notifications,
       sourceTag: sourceTag,
@@ -130,10 +130,10 @@ DateTime _createdAtFrom(Object? value) {
   return parseDateTime(value) ?? DateTime.now();
 }
 
-InAppNotificationEntity _toEntity(Map<String, dynamic> raw) {
-  final Map<String, dynamic> data = toJsonMap(raw['data']);
-  final Map<String, dynamic> notification = toJsonMap(raw['notification']);
-  final Map<String, dynamic> message = toJsonMap(raw['message']);
+InAppNotificationEntity _toEntity(Map<String, Object?> raw) {
+  final Map<String, Object?> data = toJsonMap(raw['data']);
+  final Map<String, Object?> notification = toJsonMap(raw['notification']);
+  final Map<String, Object?> message = toJsonMap(raw['message']);
   final DateTime createdAt = _createdAtFrom(raw['createdAt']).toUtc();
   final String title = notification['title']?.toString() ?? '';
   final String body = notification['body']?.toString() ?? '';
@@ -168,7 +168,7 @@ InAppNotificationEntity _toEntity(Map<String, dynamic> raw) {
   );
 }
 
-Future<void> syncInAppNotificationsFromRemote({bool force = false}) async {
+Future<void> syncInAppNotificationsFromRemote({bool force = false, bool fromPush = false}) async {
   if (!app_state.prismUser.loggedIn) {
     logger.d('Skipping in-app notification sync — user not signed in');
     return;
@@ -182,20 +182,26 @@ Future<void> syncInAppNotificationsFromRemote({bool force = false}) async {
     return;
   }
   final int sessionGeneration = _notificationSessionGeneration;
-  final Future<void>? existing = _syncInFlightByKey[gateKey];
-  if (existing != null) {
+  Future<void>? existing = _syncInFlightByKey[gateKey];
+  while (existing != null) {
     await existing;
-    return;
+    // An earlier query may not have seen this push yet.
+    if (!fromPush || sessionGeneration != _notificationSessionGeneration || gateKey != _notificationSyncGateKey()) {
+      return;
+    }
+    existing = _syncInFlightByKey[gateKey];
   }
+  final bool skipCooldown = force || fromPush;
   final DateTime now = DateTime.now();
   final DateTime? lastEnd = _lastSyncEndedAtByKey[gateKey];
-  if (!force && lastEnd != null && now.difference(lastEnd) < _syncCooldown) {
+  if (!skipCooldown && lastEnd != null && now.difference(lastEnd) < _syncCooldown) {
     return;
   }
 
   Future<void> runOne() async {
     final bool ok = await _syncInAppNotificationsFromRemoteBody(
       force: force,
+      skipCooldown: skipCooldown,
       gateKey: gateKey,
       sessionGeneration: sessionGeneration,
     );
@@ -218,6 +224,7 @@ Future<void> syncInAppNotificationsFromRemote({bool force = false}) async {
 /// Returns `true` if local state was updated from remote without error.
 Future<bool> _syncInAppNotificationsFromRemoteBody({
   required bool force,
+  required bool skipCooldown,
   required String gateKey,
   required int sessionGeneration,
 }) async {
@@ -244,7 +251,7 @@ Future<bool> _syncInAppNotificationsFromRemoteBody({
     // An unknown list would drop every follower notification from the cache for good. Sync again later.
     if (!isCurrentSession() || blocked is! KnownBlockedCreators) return false;
 
-    if (!force &&
+    if (!skipCooldown &&
         lastFetchTime != null &&
         !lastFetchTime.isAfter(nowUtc) &&
         nowUtc.difference(lastFetchTime) < _persistedSyncCooldown) {
@@ -263,7 +270,7 @@ Future<bool> _syncInAppNotificationsFromRemoteBody({
     if (force || lastFetchTime == null || lastFetchTime.isAfter(nowUtc)) {
       final DateTime fetchFloor = await tombstones.fetchFloor(nowUtc.subtract(const Duration(days: 30)));
       if (!isCurrentSession()) return false;
-      final List<Map<String, dynamic>> snap = await _fetchNotificationsSince(
+      final List<Map<String, Object?>> snap = await _fetchNotificationsSince(
         sinceUtc: fetchFloor,
         sourceTag: force ? 'notifications.force_backfill' : 'notifications.last_month',
       );
@@ -284,7 +291,7 @@ Future<bool> _syncInAppNotificationsFromRemoteBody({
       return true;
     }
 
-    final List<Map<String, dynamic>> snap = await _fetchNotificationsSince(
+    final List<Map<String, Object?>> snap = await _fetchNotificationsSince(
       sinceUtc: lastFetchTime,
       sourceTag: 'notifications.latest',
     );

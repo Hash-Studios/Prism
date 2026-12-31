@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -14,6 +15,7 @@ import 'package:Prism/core/wallpaper/parse_helpers.dart';
 import 'package:Prism/features/draw/domain/entities/draw_entity.dart';
 import 'package:Prism/features/draw/domain/repositories/draw_repository.dart';
 import 'package:Prism/features/leaderboard/domain/week_key.dart';
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: DrawRepository)
@@ -40,7 +42,7 @@ class DrawRepositoryImpl implements DrawRepository {
     try {
       final Object? saved = (await _store.read(_currentKey))?['draw'];
       if (saved is Map && saved['weekKey'] == weekKey) {
-        return _fromStoredDraw(Map<String, Object?>.from(saved));
+        return await _visibleWinner(_fromStoredDraw(Map<String, Object?>.from(saved)));
       }
     } on Object {}
     return null;
@@ -50,7 +52,7 @@ class DrawRepositoryImpl implements DrawRepository {
     try {
       final Object? saved = (await _store.read(_settledKey))?['draw'];
       if (saved is Map) {
-        return _fromStoredDraw(Map<String, Object?>.from(saved));
+        return await _visibleWinner(_fromStoredDraw(Map<String, Object?>.from(saved)));
       }
     } on Object {}
     return null;
@@ -83,12 +85,12 @@ class DrawRepositoryImpl implements DrawRepository {
           )
           .timeout(_readTimeout);
       await _saveDraw(_currentKey, draw);
-      return Result.success(draw ?? _defaultDraw(weekKey));
+      return Result.success(draw == null ? _defaultDraw(weekKey) : await _visibleWinner(draw));
     } catch (e) {
       try {
         final Object? saved = (await _store.read(_currentKey))?['draw'];
         if (_isTransient(e) && saved is Map && saved['weekKey'] == weekKey) {
-          return Result.success(_fromStoredDraw(Map<String, Object?>.from(saved)));
+          return Result.success(await _visibleWinner(_fromStoredDraw(Map<String, Object?>.from(saved))));
         }
       } on Object {
         return Result.error(ServerFailure("Couldn't load the draw: $e"));
@@ -132,12 +134,12 @@ class DrawRepositoryImpl implements DrawRepository {
           .timeout(_readTimeout);
       final DrawEntity? draw = rows.firstOrNull;
       await _saveDraw(_settledKey, draw);
-      return Result.success(draw);
+      return Result.success(draw == null ? null : await _visibleWinner(draw));
     } catch (e) {
       try {
         final Object? saved = (await _store.read(_settledKey))?['draw'];
         if (_isTransient(e) && saved is Map) {
-          return Result.success(_fromStoredDraw(Map<String, Object?>.from(saved)));
+          return Result.success(await _visibleWinner(_fromStoredDraw(Map<String, Object?>.from(saved))));
         }
       } on Object {
         return Result.error(ServerFailure("Couldn't load the last winner: $e"));
@@ -256,6 +258,21 @@ class DrawRepositoryImpl implements DrawRepository {
   static bool _isTicketRequestCurrent(String uid, int generation) =>
       app_state.prismUser.loggedIn && app_state.prismUser.id == uid && (_ticketGenerations[uid] ?? 0) == generation;
 
+  static Future<DrawEntity> _visibleWinner(DrawEntity draw) async {
+    if (draw.winnerName == null || !app_state.prismUser.loggedIn) return draw;
+    final String uid = draw.winnerUid?.trim() ?? '';
+    // Older snapshots didn't store the UID, so they cannot prove this winner is visible.
+    if (uid.isNotEmpty) {
+      final String owner = app_state.prismUser.id;
+      final UserBlockRepository blocks = getIt<UserBlockRepository>();
+      await blocks.loadBlockedCreators();
+      if (app_state.prismUser.loggedIn && app_state.prismUser.id == owner && !blocks.blockedCreators.blocks(uid)) {
+        return draw;
+      }
+    }
+    return draw.copyWith(winnerName: null, winnerUid: null);
+  }
+
   static Map<String, Object?> _drawToMap(DrawEntity draw) => <String, Object?>{
     'weekKey': draw.weekKey,
     'status': draw.status,
@@ -265,6 +282,7 @@ class DrawRepositoryImpl implements DrawRepository {
     'prizeProMonths': draw.prizeProMonths,
     'prizeItemId': draw.prizeItemId,
     'winnerName': draw.winnerName,
+    'winnerUid': draw.winnerUid,
   };
 
   static DrawEntity _fromStoredDraw(Map<String, Object?> data) => DrawEntity(
@@ -276,6 +294,7 @@ class DrawRepositoryImpl implements DrawRepository {
     prizeProMonths: parseIntOr(data['prizeProMonths'], fallback: 1),
     prizeItemId: data['prizeItemId'] as String? ?? _defaultItemId,
     winnerName: data['winnerName'] as String?,
+    winnerUid: data['winnerUid'] as String?,
   );
 
   static bool _isTransient(Object error) =>
@@ -290,8 +309,8 @@ class DrawRepositoryImpl implements DrawRepository {
 
   static bool _isPermissionDenied(Object error) => error is FirestoreError && error.code == 'permission-denied';
 
-  static DrawEntity _fromDoc(Map<String, dynamic> data, String docId) {
-    final Map<String, dynamic> prize = toJsonMap(data['prize']);
+  static DrawEntity _fromDoc(Map<String, Object?> data, String docId) {
+    final Map<String, Object?> prize = toJsonMap(data['prize']);
     final String winner = data['winnerName']?.toString().trim() ?? '';
     final String itemId = prize['itemId']?.toString().trim() ?? '';
     return DrawEntity(
@@ -303,6 +322,7 @@ class DrawRepositoryImpl implements DrawRepository {
       prizeProMonths: parseIntOr(prize['proMonths'], fallback: 1),
       prizeItemId: itemId.isEmpty ? _defaultItemId : itemId,
       winnerName: winner.isEmpty ? null : winner,
+      winnerUid: data['winnerUid']?.toString(),
     );
   }
 }

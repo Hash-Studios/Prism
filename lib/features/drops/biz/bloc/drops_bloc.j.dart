@@ -110,20 +110,30 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
           );
           _trackDropViewed(cachedLive);
         } else if (cachedPast.isNotEmpty) {
-          emit(state.copyWith(status: LoadStatus.loading, now: now, past: cachedPast, unlocked: unlocked));
+          paintedCached = true;
+          emit(state.copyWith(status: LoadStatus.success, now: now, drop: null, past: cachedPast, unlocked: unlocked));
         }
       }
     }
     if (!paintedCached) {
       emit(state.copyWith(status: LoadStatus.loading, now: now, unlocked: unlocked));
     }
-    await _load(emit, hadCached: paintedCached);
+    await _load(emit, hadCached: paintedCached, revalidateVault: _repository is DropsRepositoryImpl);
   }
 
-  Future<void> _onRefreshed(_Refreshed event, Emitter<DropsState> emit) =>
-      _load(emit, hadCached: state.drop != null, forceRefresh: true);
+  Future<void> _onRefreshed(_Refreshed event, Emitter<DropsState> emit) => _load(
+    emit,
+    hadCached: state.drop != null || state.past.isNotEmpty,
+    forceRefresh: true,
+    revalidateVault: _repository is DropsRepositoryImpl,
+  );
 
-  Future<void> _load(Emitter<DropsState> emit, {bool hadCached = false, bool forceRefresh = false}) async {
+  Future<void> _load(
+    Emitter<DropsState> emit, {
+    bool hadCached = false,
+    bool forceRefresh = false,
+    bool revalidateVault = false,
+  }) async {
     final DateTime now = DateTime.now();
     final String? weekKey = _weekKey;
     if (weekKey != null) {
@@ -153,7 +163,7 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
         if (!hadCached) emit(state.copyWith(status: LoadStatus.failure));
       },
     );
-    if (live.isSuccess && _loadVault) await _fillVault(emit);
+    if (live.isSuccess && _loadVault) await _fillVault(emit, revalidate: revalidateVault);
   }
 
   List<String> _ownedPastWeeks(Map<String, DropUnlock> unlocked, {String? liveWeek}) {
@@ -172,28 +182,33 @@ class DropsBloc extends Bloc<DropsEvent, DropsState> {
     if (_weekKey == null && _loadVault && state.status == LoadStatus.success) await _fillVault(emit);
   }
 
-  /// Loads the Drop of every past week the user owns a wall from. Loaded Drops stay in [DropsState.past].
-  Future<void> _fillVault(Emitter<DropsState> emit) async {
-    final String? liveWeek = state.drop?.weekKey;
-    final List<String> weeks =
-        state.unlocked.values
-            .map((DropUnlock u) => u.weekKey)
-            .where((String week) => week.isNotEmpty && week != liveWeek)
-            .toSet()
-            .toList()
-          ..sort((String a, String b) => b.compareTo(a));
-    final Set<String> cached = <String>{for (final DropEntity d in state.past) d.weekKey};
-    final List<String> missing = weeks.take(vaultCap).where((String week) => !cached.contains(week)).toList();
-    if (missing.isEmpty) return;
-    final List<Result<DropEntity?>> results = await Future.wait(missing.map(_repository.fetchByWeekKey));
-    final List<DropEntity> fetched = results.map((Result<DropEntity?> r) => r.data).nonNulls.toList();
-    if (fetched.isEmpty) return;
-    emit(
-      state.copyWith(
-        past: <DropEntity>[...state.past, ...fetched]
-          ..sort((DropEntity a, DropEntity b) => b.weekKey.compareTo(a.weekKey)),
-      ),
-    );
+  /// Loads the owned past weeks. On open or refresh the repository also revalidates expired snapshots.
+  Future<void> _fillVault(Emitter<DropsState> emit, {bool revalidate = false}) async {
+    final List<String> owned = _ownedPastWeeks(state.unlocked, liveWeek: state.drop?.weekKey);
+    if (owned.isEmpty) return;
+    final Set<String> stale = revalidate && _repository is DropsRepositoryImpl
+        ? await _repository.cachedWeeksNeedingRefresh()
+        : const <String>{};
+    if (emit.isDone) return;
+    final Set<String> cached = {for (final DropEntity drop in state.past) drop.weekKey};
+    final List<String> weeks = owned.where((week) => stale.contains(week) || !cached.contains(week)).toList();
+    if (weeks.isEmpty) return;
+    final List<Result<DropEntity?>> results = await Future.wait(weeks.map(_repository.fetchByWeekKey));
+    if (emit.isDone) return;
+    final Map<String, DropEntity> past = {for (final DropEntity drop in state.past) drop.weekKey: drop};
+    for (int i = 0; i < weeks.length; i++) {
+      results[i].fold(
+        onSuccess: (drop) {
+          if (drop == null) {
+            past.remove(weeks[i]);
+          } else {
+            past[weeks[i]] = drop;
+          }
+        },
+        onFailure: (_) {},
+      );
+    }
+    emit(state.copyWith(past: past.values.toList()..sort((a, b) => b.weekKey.compareTo(a.weekKey))));
   }
 
   Future<void> _onUnlockRequested(_UnlockRequested event, Emitter<DropsState> emit) async {

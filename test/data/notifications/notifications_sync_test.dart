@@ -397,6 +397,39 @@ void main() {
     expect(client.querySpecs, isEmpty);
   });
 
+  test('a foreground push bypasses cooldowns but fetches only newer notifications', () async {
+    final lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 10));
+    local.lastFetch = lastFetch;
+    await syncInAppNotificationsFromRemote();
+    expect(client.querySpecs, isEmpty);
+
+    final pushedAt = lastFetch.add(const Duration(minutes: 1));
+    client.onQuery = (_) => [(id: 'push', data: _remoteDoc('pushed', pushedAt))];
+    await syncInAppNotificationsFromRemote(fromPush: true);
+
+    expect(client.querySpecs.single.sourceTag, 'notifications.latest');
+    expect(client.querySpecs.single.filters.firstWhere((filter) => filter.field == 'createdAt').value, lastFetch);
+    expect(local.items.single.title, 'pushed');
+  });
+
+  test('a foreground push during an in-flight query gets its own incremental read', () async {
+    local.lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 35));
+    late Future<void> pushSync;
+    client.onQuery = (_) {
+      if (client.querySpecs.length == 1) {
+        pushSync = syncInAppNotificationsFromRemote(fromPush: true);
+        return [];
+      }
+      return [(id: 'push', data: _remoteDoc('pushed', DateTime.now().toUtc()))];
+    };
+
+    await syncInAppNotificationsFromRemote();
+    await pushSync;
+
+    expect(client.querySpecs.map((spec) => spec.sourceTag), ['notifications.latest', 'notifications.latest']);
+    expect(local.items.single.title, 'pushed');
+  });
+
   test('a startup sync fetches only newer notifications when the last fetch was over 30 minutes ago', () async {
     final DateTime lastFetch = DateTime.now().toUtc().subtract(const Duration(minutes: 35));
     local.lastFetch = lastFetch;

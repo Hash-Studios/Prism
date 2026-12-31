@@ -48,12 +48,9 @@ class _LeaderboardPageState extends State<LeaderboardPage> {
 
   Future<void> _refresh(BuildContext context) {
     final LeaderboardBloc bloc = context.read<LeaderboardBloc>();
-    final Future<LeaderboardState> settled = bloc.stream.firstWhere(
-      (s) => s.status != LoadStatus.loading,
-      orElse: () => bloc.state,
-    );
-    bloc.add(const LeaderboardEvent.refreshed());
-    return settled;
+    final Completer<void> completion = Completer<void>();
+    bloc.add(LeaderboardEvent.refreshed(completion: completion));
+    return completion.future;
   }
 
   @override

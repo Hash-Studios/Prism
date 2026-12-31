@@ -22,7 +22,15 @@ class LeaderboardBloc extends Bloc<LeaderboardEvent, LeaderboardState> {
   LeaderboardBloc(this._repository) : super(LeaderboardState.initial()) {
     on<_Started>((_, emit) => _load(LeaderboardTab.friends, emit));
     on<_TabChanged>(_onTabChanged);
-    on<_Refreshed>((_, emit) => _load(state.tab, emit));
+    on<_Refreshed>(_onRefreshed);
+  }
+
+  Future<void> _onRefreshed(_Refreshed event, Emitter<LeaderboardState> emit) async {
+    try {
+      await _load(state.tab, emit);
+    } finally {
+      event.completion?.complete();
+    }
   }
 
   final LeaderboardRepository _repository;

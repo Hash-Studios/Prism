@@ -3,6 +3,7 @@ import 'package:Prism/core/usecase/usecase.dart';
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
 import 'package:Prism/features/in_app_notifications/domain/entities/in_app_notification_entity.dart';
+import 'package:Prism/features/in_app_notifications/domain/repositories/notifications_repository.dart';
 import 'package:Prism/features/in_app_notifications/domain/usecases/notifications_usecases.dart';
 import 'package:bloc/bloc.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -75,12 +76,9 @@ class InAppNotificationsBloc extends Bloc<InAppNotificationsEvent, InAppNotifica
     final Result<List<InAppNotificationEntity>> local = await _serializeMutation(
       () => _fetchNotificationsUseCase(const FetchNotificationsParams(syncRemote: false)),
     );
-    bool paintedLocal = false;
-    if (local.isSuccess && (local.data?.isNotEmpty ?? false)) {
-      paintedLocal = true;
+    if (local.failure is NotificationsBlockListUnavailable || (local.data?.isNotEmpty ?? false)) {
       _apply(local, emit);
-    }
-    if (!paintedLocal) {
+    } else {
       emit(state.copyWith(status: LoadStatus.loading, actionStatus: ActionStatus.inProgress, failure: null));
     }
     final Result<List<InAppNotificationEntity>> remote = await _serializeMutation(
@@ -257,13 +255,19 @@ class InAppNotificationsBloc extends Bloc<InAppNotificationsEvent, InAppNotifica
           ),
         );
       },
-      onFailure: (failure) => emit(
-        state.copyWith(
-          status: failLoad ? LoadStatus.failure : state.status,
-          actionStatus: ActionStatus.failure,
-          failure: failure,
-        ),
-      ),
+      onFailure: (failure) {
+        final bool hideItems = failure is NotificationsBlockListUnavailable;
+        if (hideItems) _loadGeneration++;
+        emit(
+          state.copyWith(
+            status: failLoad || hideItems ? LoadStatus.failure : state.status,
+            actionStatus: ActionStatus.failure,
+            items: hideItems ? const <InAppNotificationEntity>[] : state.items,
+            unreadCount: hideItems ? 0 : state.unreadCount,
+            failure: failure,
+          ),
+        );
+      },
     );
   }
 }

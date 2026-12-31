@@ -1,12 +1,17 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/utils/status.dart';
+import 'package:Prism/core/widgets/prism_refresh.dart';
 import 'package:Prism/features/draw/biz/bloc/draw_bloc.j.dart';
 import 'package:Prism/features/draw/domain/entities/draw_entity.dart';
+import 'package:Prism/features/draw/domain/repositories/draw_repository.dart';
 import 'package:Prism/features/draw/views/pages/draw_page.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -16,6 +21,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+
+import '../../support/fake_app_analytics.dart';
+
+class _MockRepository extends Mock implements DrawRepository {}
+
+class _LoadedDrawBloc extends DrawBloc {
+  _LoadedDrawBloc(super.repository, DrawState initial) {
+    emit(initial);
+  }
+}
 
 class _MockBloc extends MockBloc<DrawEvent, DrawState> implements DrawBloc {}
 
@@ -172,6 +187,41 @@ void main() {
 
     expect(find.text('Your chance: 3/3'), findsOneWidget);
   });
+
+  for (final bool fails in [false, true]) {
+    testWidgets('refresh completes with a visible draw when the fetch ${fails ? 'fails' : 'is unchanged'}', (
+      tester,
+    ) async {
+      AnalyticsRuntime.instance = FakeAppAnalytics();
+      addTearDown(AnalyticsRuntime.reset);
+      final initial = loaded();
+      final repository = _MockRepository();
+      final pending = Completer<Result<DrawEntity>>();
+      when(() => repository.fetchCurrent(any())).thenAnswer((_) => pending.future);
+      when(() => repository.fetchLastSettled()).thenAnswer((_) async => Result.success(null));
+      when(() => repository.fetchMyTickets(any(), any())).thenAnswer((_) async => Result.success(initial.myTickets));
+      final realBloc = _LoadedDrawBloc(repository, initial);
+      addTearDown(realBloc.close);
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: BlocProvider<DrawBloc>.value(value: realBloc, child: const DrawPage()),
+        ),
+      );
+
+      bool completed = false;
+      final refresh = tester.widget<PrismRefresh>(find.byType(PrismRefresh));
+      unawaited(refresh.onRefresh().then((_) => completed = true));
+      await tester.pump();
+      expect(completed, isFalse);
+
+      pending.complete(fails ? Result.error(const ServerFailure('offline')) : Result.success(initial.draw!));
+      await tester.pump();
+      expect(realBloc.state, initial);
+      expect(completed, isTrue);
+    });
+  }
 
   testWidgets('shows a retry state when the load fails', (tester) async {
     await pumpPage(tester, DrawState.initial().copyWith(status: LoadStatus.failure));

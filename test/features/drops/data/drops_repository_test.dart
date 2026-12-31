@@ -1,16 +1,21 @@
 import 'dart:io';
 
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/drops/data/repositories/drops_repository_impl.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/coins_test_backend.dart';
 import '../../../support/fake_firestore_client.dart';
+import '../../../support/fake_user_block_repository.dart';
 
 class _NeverQueryClient extends FakeFirestoreClient {
   @override
@@ -84,11 +89,16 @@ void main() {
     repository = DropsRepositoryImpl(client, store: DurableJsonStore('drops', directory: directory));
   });
 
-  tearDown(() => directory.deleteSync(recursive: true));
+  tearDown(() async {
+    app_state.prismUser = app_constants.createGuestPrismUser();
+    await getIt.reset();
+    directory.deleteSync(recursive: true);
+  });
 
   test('rename updates the offline Drop snapshot used after a transient read failure', () async {
     final CoinsTestBackend backend = CoinsTestBackend();
     await backend.install();
+    getIt.registerSingleton<UserBlockRepository>(FakeUserBlockRepository.pending()..completeInitial(<String>{}));
     backend.onCall = (_, _) async => <String, Object?>{'title': 'Night Swim', 'applied': 'drop'};
     client.docs[FirebaseCollections.drops] = {'2026-W42': _doc(startsAt: ms - 1000, endsAt: ms + 5000)};
     expect((await repository.fetchByWeekKey('2026-W42')).data!.title, 'Autumn');
@@ -248,7 +258,78 @@ void main() {
     expect((await timedOut.fetchLive(now)).data!.weekKey, '2026-W42');
   });
 
-  test('caches up to 60 past weeks permanently on disk and skips server reads for ended Drops', () async {
+  test('saved Drops hide blocked walls and do not expose walls while the block list is unknown', () async {
+    const week = '2026-W42';
+    final blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{});
+    await getIt.reset();
+    getIt.registerSingleton<UserBlockRepository>(blocks);
+    app_state.prismUser = app_constants.createGuestPrismUser()
+      ..id = 'viewer'
+      ..loggedIn = true;
+    client.onQuery = (_) => [(id: week, data: _doc(startsAt: ms - 1000, endsAt: ms + 1000))];
+    expect((await repository.fetchLive(now)).data!.walls.map((wall) => wall.id), ['A', 'B']);
+
+    blocks.completeInitial(<String>{'uid-ana'});
+    expect((await repository.readCachedLive(now))!.walls.map((wall) => wall.id), ['B']);
+    expect((await repository.readCachedByWeekKey(week))!.walls.map((wall) => wall.id), ['B']);
+    expect((await repository.readCachedPast([week])).single.walls.map((wall) => wall.id), ['B']);
+    client.queryError = FirestoreError(code: 'unavailable', message: 'offline');
+    expect((await repository.fetchLive(now)).data!.walls.map((wall) => wall.id), ['B']);
+
+    blocks.emitUnknown();
+    blocks.timeOutInitialLoad();
+    expect(await repository.readCachedByWeekKey(week), isNull);
+    expect((await repository.fetchByWeekKey(week)).data, isNull);
+
+    blocks.completeInitial(<String>{});
+    expect((await repository.readCachedByWeekKey(week))!.walls.map((wall) => wall.id), ['A', 'B']);
+  });
+
+  test('an ended Drop uses its saved title until the revalidation window expires', () async {
+    const week = '2026-W42';
+    DateTime clock = now;
+    final store = DurableJsonStore('drops', directory: directory);
+    final repo = DropsRepositoryImpl(client, store: store, now: () => clock);
+    final doc = _doc(startsAt: ms - 5000, endsAt: ms - 1000);
+    client.docs[FirebaseCollections.drops] = {week: doc};
+    expect((await repo.fetchByWeekKey(week)).data!.title, 'Autumn');
+    doc['title'] = 'Renamed on another device';
+
+    clock = now.add(const Duration(hours: 1));
+    expect((await repo.fetchByWeekKey(week)).data!.title, 'Autumn');
+    expect(client.querySpecs, hasLength(1));
+
+    clock = now.add(const Duration(days: 2));
+    final restarted = DropsRepositoryImpl(client, store: store, now: () => clock);
+    expect((await restarted.readCachedByWeekKey(week))!.title, 'Autumn');
+    expect((await restarted.fetchByWeekKey(week)).data!.title, 'Renamed on another device');
+    expect(client.querySpecs, hasLength(2));
+  });
+
+  test('a live snapshot gets revalidated after closing and remains usable offline', () async {
+    const week = '2026-W42';
+    DateTime clock = now;
+    final store = DurableJsonStore('drops', directory: directory);
+    final doc = _doc(startsAt: ms - 1000, endsAt: ms + 1000)..['collectors'] = 2;
+    client.onQuery = (_) => [(id: week, data: doc)];
+    client.docs[FirebaseCollections.drops] = {week: doc};
+    final repo = DropsRepositoryImpl(client, store: store, now: () => clock);
+    expect((await repo.fetchLive(clock)).data!.collectors, 2);
+
+    clock = now.add(const Duration(seconds: 2));
+    final restarted = DropsRepositoryImpl(client, store: store, now: () => clock);
+    doc['collectors'] = 8;
+    client.queryError = FirestoreError(code: 'unavailable', message: 'offline');
+    expect((await restarted.fetchByWeekKey(week)).data!.collectors, 2);
+    expect(client.querySpecs, hasLength(2));
+
+    client.queryError = null;
+    expect((await restarted.fetchByWeekKey(week)).data!.collectors, 8);
+    expect((await restarted.fetchByWeekKey(week)).data!.collectors, 8);
+    expect(client.querySpecs, hasLength(3));
+  });
+
+  test('caches up to 60 past weeks on disk and skips repeat reads for fresh ended Drops', () async {
     final DurableJsonStore store = DurableJsonStore('drops', directory: directory);
     final DropsRepositoryImpl repo = DropsRepositoryImpl(client, store: store, now: () => now);
     client.docs[FirebaseCollections.drops] = <String, Map<String, dynamic>>{
