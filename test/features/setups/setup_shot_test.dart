@@ -312,4 +312,72 @@ void main() {
     await tester.pump();
     expect(shot.hidden, containsAll(<int>[0, 1, 4, 5]));
   });
+
+  testWidgets('adjacent squares share exact column edges with no gap or overlap on every layout', (tester) async {
+    await tester.runAsync(() async {
+      // Build an Android 4-column screen with a widget spanning columns 2 and 3, plus iPhone, Android 5 and narrow aspect.
+      Future<Uint8List> android4WidgetPng() async {
+        const int w = 780;
+        const int h = 1690;
+        const HomeLayout layout = HomeLayout.android4;
+        final ui.PictureRecorder recorder = ui.PictureRecorder();
+        final ui.Canvas canvas = ui.Canvas(recorder);
+        canvas.drawColor(const ui.Color(0xFF101820), ui.BlendMode.src);
+        ui.Rect px(ui.Rect r) => ui.Rect.fromLTRB(r.left * w, r.top * h, r.right * w, r.bottom * h);
+        final ui.Paint fill = ui.Paint()..color = const ui.Color(0xFFE8EEF5);
+        canvas.drawRect(px(layout.iconRect(2, h / w).expandToInclude(layout.iconRect(3, h / w))), fill);
+        for (final int cell in const <int>[8, 9, 10, 11]) {
+          canvas.drawRect(px(layout.iconRect(cell, h / w)), fill);
+        }
+        final ui.Image img = await recorder.endRecording().toImage(w, h);
+        final Uint8List png = (await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+        img.dispose();
+        return png;
+      }
+
+      final ui.Image iphoneImg = await _imageOf(homeFixtures().first);
+      final ui.Image pixelImg = await _imageOf(
+        homeFixtures().firstWhere((HomeFixture f) => f.name == 'pixel_launcher'),
+      );
+      final List<(String, SetupShot)> shots = <(String, SetupShot)>[
+        ('iosPhone', await SetupShot.decode(await _png(iphoneImg, 780), platform: SetupPlatform.ios, isHome: true)),
+        ('android4', await SetupShot.decode(await android4WidgetPng(), platform: SetupPlatform.android, isHome: true)),
+        ('android5', await SetupShot.decode(await _png(pixelImg, 780), platform: SetupPlatform.android, isHome: true)),
+        (
+          'tabletAspect',
+          await SetupShot.decode(await _png(iphoneImg, 780, height: 1264), platform: SetupPlatform.ios, isHome: true),
+        ),
+      ];
+      try {
+        for (final (String label, SetupShot shot) in shots) {
+          final List<int> all = shot.squares.toList();
+          final int cols = shot.mask!.layout.cols;
+          for (int i = 0; i < all.length; i++) {
+            final ui.Rect rect = shot.squareRect(all[i]);
+            if (i % cols + 1 < cols) {
+              final ui.Rect next = shot.squareRect(all[i + 1]);
+              expect(rect.right, next.left, reason: '$label square ${all[i]} -> ${all[i + 1]}');
+              for (final double x in <double>[rect.right, next.left]) {
+                final ui.Offset point = ui.Offset(x, rect.center.dy);
+                expect(
+                  shot.squares.where((int s) => shot.squareRect(s).contains(point)),
+                  hasLength(1),
+                  reason: '$label boundary $point',
+                );
+              }
+            }
+          }
+        }
+        final SetupShot android4 = shots[1].$2;
+        expect(android4.mask!.layout, HomeLayout.android4);
+        expect(android4.widgetAreas, hasLength(1));
+        expect(android4.toggleAt(android4.widgetAreas.single.center), isTrue);
+        expect(android4.isHidden(android4.widgetAreas.single), isTrue);
+      } finally {
+        for (final (_, SetupShot shot) in shots) {
+          shot.dispose();
+        }
+      }
+    });
+  });
 }

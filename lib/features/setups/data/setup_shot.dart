@@ -71,17 +71,18 @@ class SetupShot {
     ];
   }
 
+  /// The edges between the columns of squares, from the left of the screen to its right.
+  late final List<double> _colEdges = <double>[
+    0,
+    for (int col = 1; col < _layout.cols; col++) _layout.cellRect(col).left,
+    1,
+  ];
+
   /// The part of the screen a square covers. The outer columns reach the edge of the screen.
   ui.Rect squareRect(int square) {
     final int row = (square + _layout.cols) ~/ _layout.cols;
     final int col = square % _layout.cols;
-    final ui.Rect column = _layout.cellRect(col);
-    return ui.Rect.fromLTRB(
-      col == 0 ? 0 : column.left,
-      _rowEdges[row],
-      col == _layout.cols - 1 ? 1 : column.right,
-      _rowEdges[row + 1],
-    );
+    return ui.Rect.fromLTRB(_colEdges[col], _rowEdges[row], _colEdges[col + 1], _rowEdges[row + 1]);
   }
 
   /// Throws a [SetupShotProblem] when [bytes] is not a phone screenshot in portrait.
