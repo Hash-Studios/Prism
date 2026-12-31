@@ -26490,6 +26490,192 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Coin pack refund'**
   String get coreCoinCoinPackRefund;
+
+  /// Quiet status pill when clock readability, Depth, and Spatial checks are all clear.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock Screen ready'**
+  String get lscChipReady;
+
+  /// Quiet action pill when the Lock Screen clock has low contrast.
+  ///
+  /// In en, this message translates to:
+  /// **'Clock is hard to read · Auto-Frame'**
+  String get lscChipClockHardToRead;
+
+  /// Quiet action pill when a near-plane subject crowds the Lock Screen clock.
+  ///
+  /// In en, this message translates to:
+  /// **'Subject crowds clock · Auto-Frame'**
+  String get lscChipSubjectCrowdsClock;
+
+  /// Quiet action pill on iOS when a small shift unlocks Lock Screen Depth Effect.
+  ///
+  /// In en, this message translates to:
+  /// **'Shift to unlock Depth · Auto-Frame'**
+  String get lscChipShiftForDepth;
+
+  /// Quiet action pill when Auto-Frame recommends a soft top shade without over-zooming.
+  ///
+  /// In en, this message translates to:
+  /// **'Add soft top shade'**
+  String get lscChipAddTopShade;
+
+  /// Screen reader hint for the Lock Screen composer status pill.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens Lock Screen composer controls'**
+  String get lscChipHint;
+
+  /// Status label for Lock Screen clock legibility.
+  ///
+  /// In en, this message translates to:
+  /// **'Clock'**
+  String get lscStatusClock;
+
+  /// Status value when the Lock Screen clock is easy to read.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get lscStatusClockClear;
+
+  /// Status value when the Lock Screen clock has low contrast.
+  ///
+  /// In en, this message translates to:
+  /// **'Low contrast'**
+  String get lscStatusClockLowContrast;
+
+  /// Status label for iOS Lock Screen Depth Effect readiness.
+  ///
+  /// In en, this message translates to:
+  /// **'Depth'**
+  String get lscStatusDepth;
+
+  /// Status value when iOS turns Depth Effect on automatically.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get lscStatusDepthAuto;
+
+  /// Status value when Depth Effect is available in the iOS Lock Screen menu.
+  ///
+  /// In en, this message translates to:
+  /// **'Menu'**
+  String get lscStatusDepthMenu;
+
+  /// Status value when Depth Effect is not available for the current framing.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get lscStatusDepthOff;
+
+  /// Status label for Spatial 3D clock clearance.
+  ///
+  /// In en, this message translates to:
+  /// **'Spatial'**
+  String get lscStatusSpatial;
+
+  /// Status value when near-plane depth stays clear of the clock.
+  ///
+  /// In en, this message translates to:
+  /// **'3D clear'**
+  String get lscStatusSpatialClear;
+
+  /// Status value when near-plane depth layers cleanly at the clock edge.
+  ///
+  /// In en, this message translates to:
+  /// **'3D layered'**
+  String get lscStatusSpatialLayered;
+
+  /// Status value when near-plane depth crowds the clock.
+  ///
+  /// In en, this message translates to:
+  /// **'Clock crowded'**
+  String get lscStatusSpatialCrowded;
+
+  /// Button label that applies the optimal Lock Screen framing and top shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-Frame'**
+  String get lscActionAutoFrame;
+
+  /// Button label that resets Lock Screen composer framing and top shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get lscActionReset;
+
+  /// Control label for the feathered top shade behind the Lock Screen clock.
+  ///
+  /// In en, this message translates to:
+  /// **'Top shade'**
+  String get lscControlTopShade;
+
+  /// Top shade option that turns the top shade off.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get lscShadeOff;
+
+  /// Top shade option that applies a gentle feathered top shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft'**
+  String get lscShadeSoft;
+
+  /// Top shade option that applies a deeper feathered top shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep'**
+  String get lscShadeDeep;
+
+  /// Toggle chip that keeps near foreground subjects bright while shading behind the clock.
+  ///
+  /// In en, this message translates to:
+  /// **'Behind subject'**
+  String get lscControlBehindSubject;
+
+  /// Toggle chip for live 3D depth tilt preview inside the Lock Screen composer.
+  ///
+  /// In en, this message translates to:
+  /// **'3D tilt'**
+  String get lscControlTilt3d;
+
+  /// Short helper text explaining press-and-hold before/after comparison.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold wallpaper to compare'**
+  String get lscCompareHint;
+
+  /// Sheet title when a free user saves with the Pro depth-aware top shade active.
+  ///
+  /// In en, this message translates to:
+  /// **'Depth-aware top shade'**
+  String get lscProScrimTitle;
+
+  /// Sheet body offering free standard shade or Prism Pro.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeping the subject bright behind the clock is part of Prism Pro. You can still save with standard top shade for free.'**
+  String get lscProScrimBody;
+
+  /// Action button to save using the free uniform top shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Save with standard shade (Free)'**
+  String get lscProScrimUseStandard;
+
+  /// Action button to open Prism Pro from the depth-aware top shade choice.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock with Pro'**
+  String get lscProScrimUnlockPro;
+
+  /// Short post-save tip on iOS when Lock Screen Depth Effect was targeted.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved for Lock Screen. Keep the default framing in iOS Photos for Depth.'**
+  String get lscIosDepthSavedTip;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

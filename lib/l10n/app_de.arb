@@ -1,6 +1,8 @@
 {
   "economyAd": "Anzeige",
-  "@economyAd": {"description": "Label identifying a rewarded advertisement."},
+  "@economyAd": {
+    "description": "Label identifying a rewarded advertisement."
+  },
   "economyBadgePixelArtist": "Pixelkünstler",
   "@economyBadgePixelArtist": {
     "description": "Name of the Pixel Artist badge."
@@ -10,19 +12,51 @@
     "description": "Description of the Pixel Artist badge."
   },
   "economyWatchAdForCoins": "Anzeige für {reward} Münzen ansehen",
-  "@economyWatchAdForCoins": {"description": "Currently quoted rewarded ad amount.", "placeholders": {"reward": {"type": "int", "format": "decimalPattern"}}},
+  "@economyWatchAdForCoins": {
+    "description": "Currently quoted rewarded ad amount.",
+    "placeholders": {
+      "reward": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyCoinsMissing": "Dir fehlen noch {count} Münzen.",
-  "@economyCoinsMissing": {"description": "Coins missing for the selected purchase.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
+  "@economyCoinsMissing": {
+    "description": "Coins missing for the selected purchase.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyCoinsRemainAfterAd": "Nach der Anzeige fehlen dir möglicherweise noch {count} Münzen",
-  "@economyCoinsRemainAfterAd": {"description": "Estimated remaining shortfall after the quoted ad reward.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
+  "@economyCoinsRemainAfterAd": {
+    "description": "Estimated remaining shortfall after the quoted ad reward.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyAdAutomaticPurchase": "Wenn dein Guthaben nach der Belohnung den Preis deckt, wird dieser Artikel automatisch gekauft.",
-  "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
+  "@economyAdAutomaticPurchase": {
+    "description": "Disclosure of automatic purchase after a credited ad."
+  },
   "economyAdVerificationPending": "Deine Anzeigenbelohnung wird geprüft. Nach der Bestätigung erscheinen die Münzen.",
-  "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
+  "@economyAdVerificationPending": {
+    "description": "Ad reward awaiting server verification."
+  },
   "economyAdConfirming": "Deine Anzeigenbelohnung wird bestätigt. Sobald die Coins da sind, geht es von selbst weiter.",
-  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
+  "@economyAdConfirming": {
+    "description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."
+  },
   "economyAdConfirmingSlow": "Deine Anzeigenbelohnung ist noch nicht bestätigt. Tippe noch einmal, sobald die Coins da sind.",
-  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "@economyAdConfirmingSlow": {
+    "description": "Toast when the ad was not confirmed in time, so the save did not finish."
+  },
   "economyDailySaveLeft": "Heute 1 gratis",
   "economyGoalDailySave": "Heute 1 Standard-Hintergrundbild gratis und jeden Tag ein neues. Danach kostet jedes {price} Coins.",
   "economyDailySaveTomorrow": "Morgen kannst du wieder eins gratis speichern.",
@@ -1136,7 +1170,14 @@
     "description": "Message shown when an account is too new to send gifts."
   },
   "accountGiftsOpenOn": "Geschenke sind verfügbar, sobald dein Konto 7 Tage alt ist. Bei dir ist das am {date}.",
-  "@accountGiftsOpenOn": {"description": "Line above the disabled Send gift button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
+  "@accountGiftsOpenOn": {
+    "description": "Line above the disabled Send gift button on a new account. The date has a time.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "accountHapticFeedback": "Haptisches Feedback",
   "@accountHapticFeedback": {
     "description": "Settings row for haptic feedback."
@@ -3357,7 +3398,9 @@
   "coreWallpaperPreviewTitle": "Hintergrundbild auf Prism",
   "coreWallpaperSaveFailed": "Hintergrundbild konnte nicht festgelegt werden. Versuch es erneut.",
   "coreIosWallpaperNextStep": "In Fotos öffnen, dann „Teilen“ und „Als Hintergrundbild verwenden“ antippen.",
-  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
+  "@coreIosWallpaperNextStep": {
+    "description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."
+  },
   "coreWallpaperSavedPhotos": "In Fotos gespeichert.",
   "coreWallpaperSavedToast": "Deine Werbe-Belohnung wurde gutgeschrieben.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -3899,7 +3942,9 @@
   "economyAiPreparingShare": "Teilen wird vorbereitet",
   "economyAiPromptBlocked": "Diese Beschreibung ist nicht zulässig.",
   "economyAiPromptBlockedNoCoins": "Diese Beschreibung ist nicht zulässig. Ändere sie und versuche es erneut. Es wurden keine Coins verwendet.",
-  "@economyAiPromptBlockedNoCoins": {"description": "Toast when the app refuses an AI prompt before it takes any coins."},
+  "@economyAiPromptBlockedNoCoins": {
+    "description": "Toast when the app refuses an AI prompt before it takes any coins."
+  },
   "economyAiPromptTooLong": "Die Beschreibung ist zu lang (maximal {maximum} Zeichen).",
   "@economyAiPromptTooLong": {
     "placeholders": {
@@ -9203,7 +9248,9 @@
     "description": "Wallpaper and feed interface text: wallpaperSave."
   },
   "wallpaperStreakExclusive": "Exklusiv für Serien. Du kannst dieses Bild nicht speichern oder festlegen.",
-  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
+  "@wallpaperStreakExclusive": {
+    "description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."
+  },
   "wallpaperSaveToPhotos": "In Fotos speichern",
   "@wallpaperSaveToPhotos": {
     "description": "Wallpaper interface text: wallpaperSaveToPhotos."
@@ -11482,9 +11529,18 @@
     }
   },
   "wallpaperAutoRotateStoppedTooFew": "Automatischer Wechsel ist aus: Weniger als 2 Hintergrundbilder in {source} können wechseln.",
-  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because fewer than 2 wallpapers of its source can be used. The source can hold more, for example Prism wallpapers that are not downloaded. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "@wallpaperAutoRotateStoppedTooFew": {
+    "description": "Toast when auto-rotate stopped because fewer than 2 wallpapers of its source can be used. The source can hold more, for example Prism wallpapers that are not downloaded. source is a category name or a source label such as Favourites.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
   "wallpaperAutoRotateStoppedError": "Automatischer Wechsel ist aus, weil dein Hintergrundbild nicht geändert werden konnte. Schalte ihn ein, um es erneut zu versuchen.",
-  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
+  "@wallpaperAutoRotateStoppedError": {
+    "description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."
+  },
   "wallpaperAutoRotateStoppedFolderEmpty": "Automatischer Wechsel ist aus, weil der Ordner {folder} weniger als 2 Hintergrundbilder hat.",
   "@wallpaperAutoRotateStoppedFolderEmpty": {
     "description": "Toast when auto-rotate stopped because its folder has too few usable wallpapers. folder is the folder name the user typed.",
@@ -12065,7 +12121,13 @@
   "wallMetadataResubmitted": "Erneut eingereicht · Versuch {attempt} von 3",
   "wallMetadataPreviousReason": "Vorheriger Ablehnungsgrund",
   "wallMetadataContextUnavailable": "Details zur erneuten Einreichung nicht verfügbar",
-  "@wallMetadataResubmitted": {"placeholders": {"attempt": {"type": "int"}}},
+  "@wallMetadataResubmitted": {
+    "placeholders": {
+      "attempt": {
+        "type": "int"
+      }
+    }
+  },
   "reportSheetMessage": "Sag uns, was schiefgelaufen ist. Prism fügt nie deine E-Mail-Adresse oder Anmeldetokens hinzu. Prüfe Screenshots, bevor du sie sendest.",
   "@reportSheetMessage": {
     "description": "Intro text in the report a problem sheet."
@@ -12859,7 +12921,14 @@
     "description": "Toast for accounts younger than 7 days"
   },
   "tipOpensOn": "Du kannst 7 Tage nach deinem Beitritt zu Prism Trinkgeld senden. Bei dir ist das am {date}.",
-  "@tipOpensOn": {"description": "Line above the disabled Tip button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
+  "@tipOpensOn": {
+    "description": "Line above the disabled Tip button on a new account. The date has a time.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "tipSenderIneligible": "Melde dich mit einem verifizierten Konto an, um Trinkgeld zu senden.",
   "@tipSenderIneligible": {
     "description": "Toast for guest or unverified accounts"
@@ -13321,85 +13390,268 @@
     }
   },
   "wrappedTitle": "Prism Wrapped {year}",
-  "@wrappedTitle": {"description": "Title of the Wrapped yearly recap screen and share card.", "placeholders": {"year": {"type": "String"}}},
+  "@wrappedTitle": {
+    "description": "Title of the Wrapped yearly recap screen and share card.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedIntroHeadline": "Dein Jahr in Hintergrundbildern",
-  "@wrappedIntroHeadline": {"description": "Headline of the first Wrapped card."},
+  "@wrappedIntroHeadline": {
+    "description": "Headline of the first Wrapped card."
+  },
   "wrappedIntroBody": "Ein paar Karten zu den Hintergrundbildern, die dir dieses Jahr gefallen haben.",
-  "@wrappedIntroBody": {"description": "Body of the first Wrapped card."},
+  "@wrappedIntroBody": {
+    "description": "Body of the first Wrapped card."
+  },
   "wrappedSavesLabel": "Gespeichert",
-  "@wrappedSavesLabel": {"description": "Label of the Wrapped card that shows how many walls the user saved."},
+  "@wrappedSavesLabel": {
+    "description": "Label of the Wrapped card that shows how many walls the user saved."
+  },
   "wrappedSavesBody": "{count, plural, =1{Du hast {year} 1 Hintergrundbild gespeichert.} other{Du hast {year} {count} Hintergrundbilder gespeichert.}}",
-  "@wrappedSavesBody": {"description": "Body of the saves card. count is the number of saved walls this year.", "placeholders": {"count": {"type": "int"}, "year": {"type": "String"}}},
+  "@wrappedSavesBody": {
+    "description": "Body of the saves card. count is the number of saved walls this year.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedColoursLabel": "Deine Farben",
-  "@wrappedColoursLabel": {"description": "Label of the Wrapped card that shows the user top colours."},
+  "@wrappedColoursLabel": {
+    "description": "Label of the Wrapped card that shows the user top colours."
+  },
   "wrappedColoursBody": "{first}, {second} und {third} kamen in deinen Speicherungen am häufigsten vor.",
-  "@wrappedColoursBody": {"description": "Body of the colours card. first, second and third are the top three colour names.", "placeholders": {"first": {"type": "String"}, "second": {"type": "String"}, "third": {"type": "String"}}},
+  "@wrappedColoursBody": {
+    "description": "Body of the colours card. first, second and third are the top three colour names.",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      },
+      "third": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedCreatorLabel": "Dein beliebtester Creator",
-  "@wrappedCreatorLabel": {"description": "Label of the Wrapped card that shows the creator the user saved most."},
+  "@wrappedCreatorLabel": {
+    "description": "Label of the Wrapped card that shows the creator the user saved most."
+  },
   "wrappedCreatorBody": "{count, plural, =1{Du hast 1 Hintergrundbild von {name} gespeichert.} other{Du hast {count} Hintergrundbilder von {name} gespeichert.}}",
-  "@wrappedCreatorBody": {"description": "Body of the top creator card. count is the number of walls saved from that creator.", "placeholders": {"count": {"type": "int"}, "name": {"type": "String"}}},
+  "@wrappedCreatorBody": {
+    "description": "Body of the top creator card. count is the number of walls saved from that creator.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedStreakLabel": "Deine längste Serie",
-  "@wrappedStreakLabel": {"description": "Label of the Wrapped card that shows the longest daily check-in run."},
+  "@wrappedStreakLabel": {
+    "description": "Label of the Wrapped card that shows the longest daily check-in run."
+  },
   "wrappedStreakBody": "{count, plural, =1{Du warst 1 Tag in Folge aktiv.} other{Du warst {count} Tage in Folge aktiv.}}",
-  "@wrappedStreakBody": {"description": "Body of the longest run card. count is the number of days in the run.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedStreakBody": {
+    "description": "Body of the longest run card. count is the number of days in the run.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedDays": "{count, plural, =1{1 Tag} other{{count} Tage}}",
-  "@wrappedDays": {"description": "Short day count used inside other Wrapped text, such as \"3 days\".", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedDays": {
+    "description": "Short day count used inside other Wrapped text, such as \"3 days\".",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedAiLabel": "Mit KI erstellt",
-  "@wrappedAiLabel": {"description": "Label of the Wrapped card that shows AI walls the user made."},
+  "@wrappedAiLabel": {
+    "description": "Label of the Wrapped card that shows AI walls the user made."
+  },
   "wrappedAiBody": "{count, plural, =1{Du hast 1 KI-Hintergrundbild erstellt.} other{Du hast {count} KI-Hintergrundbilder erstellt.}}",
-  "@wrappedAiBody": {"description": "Body of the AI card. count is the number of AI walls the user made.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedAiBody": {
+    "description": "Body of the AI card. count is the number of AI walls the user made.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedCategoryLabel": "Deine wichtigste Kategorie",
-  "@wrappedCategoryLabel": {"description": "Label of the Wrapped card that shows the category the user saved from most."},
+  "@wrappedCategoryLabel": {
+    "description": "Label of the Wrapped card that shows the category the user saved from most."
+  },
   "wrappedCategoryBody": "{count, plural, =1{Du hast 1 Hintergrundbild aus {category} gespeichert.} other{Du hast {count} Hintergrundbilder aus {category} gespeichert.}}",
-  "@wrappedCategoryBody": {"description": "Body of the top category card. count is the number of walls saved from that category.", "placeholders": {"count": {"type": "int"}, "category": {"type": "String"}}},
+  "@wrappedCategoryBody": {
+    "description": "Body of the top category card. count is the number of walls saved from that category.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "category": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedFoldersLabel": "Ordner",
-  "@wrappedFoldersLabel": {"description": "Label of the Wrapped card that shows how many folders the user made."},
+  "@wrappedFoldersLabel": {
+    "description": "Label of the Wrapped card that shows how many folders the user made."
+  },
   "wrappedFoldersBody": "{count, plural, =1{Du hast 1 Ordner erstellt.} other{Du hast {count} Ordner erstellt.}}",
-  "@wrappedFoldersBody": {"description": "Body of the folders card. count is the number of folders the user made.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedFoldersBody": {
+    "description": "Body of the folders card. count is the number of folders the user made.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedOnScreenLabel": "Auf deinem Bildschirm",
-  "@wrappedOnScreenLabel": {"description": "Label of the Wrapped card that shows how often the user set or downloaded a wall."},
+  "@wrappedOnScreenLabel": {
+    "description": "Label of the Wrapped card that shows how often the user set or downloaded a wall."
+  },
   "wrappedOnScreenBody": "{count, plural, =1{Du hast dieses Hintergrundbild 1 Mal gesetzt oder heruntergeladen.} other{Du hast dieses Hintergrundbild {count} Mal gesetzt oder heruntergeladen.}}",
-  "@wrappedOnScreenBody": {"description": "Body of the on screen card. count is the number of times the wall was set or downloaded.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedOnScreenBody": {
+    "description": "Body of the on screen card. count is the number of times the wall was set or downloaded.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedChallengesLabel": "Wöchentliche Herausforderungen",
-  "@wrappedChallengesLabel": {"description": "Label of the Wrapped card that shows weekly challenge entries."},
+  "@wrappedChallengesLabel": {
+    "description": "Label of the Wrapped card that shows weekly challenge entries."
+  },
   "wrappedChallengesBody": "{count, plural, =1{Du hast an 1 wöchentlichen Herausforderung teilgenommen.} other{Du hast an {count} wöchentlichen Herausforderungen teilgenommen.}}",
-  "@wrappedChallengesBody": {"description": "Body of the challenges card. count is the number of weekly challenges entered.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedChallengesBody": {
+    "description": "Body of the challenges card. count is the number of weekly challenges entered.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedTipsLabel": "Trinkgelder",
-  "@wrappedTipsLabel": {"description": "Label of the Wrapped card that shows tips the user sent."},
+  "@wrappedTipsLabel": {
+    "description": "Label of the Wrapped card that shows tips the user sent."
+  },
   "wrappedTipsBody": "{count, plural, =1{Du hast 1 Trinkgeld an einen Creator gesendet.} other{Du hast {count} Trinkgelder an Creator gesendet.}}",
-  "@wrappedTipsBody": {"description": "Body of the tips card. count is the number of tips sent.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedTipsBody": {
+    "description": "Body of the tips card. count is the number of tips sent.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedSince": "Seit {date}",
-  "@wrappedSince": {"description": "Date line that shows when the Wrapped period starts.", "placeholders": {"date": {"type": "String"}}},
+  "@wrappedSince": {
+    "description": "Date line that shows when the Wrapped period starts.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedSummaryHeadline": "Dein {year} in Prism",
-  "@wrappedSummaryHeadline": {"description": "Headline of the Wrapped summary card.", "placeholders": {"year": {"type": "String"}}},
+  "@wrappedSummaryHeadline": {
+    "description": "Headline of the Wrapped summary card.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedShare": "Teilen",
-  "@wrappedShare": {"description": "Button that shares the Wrapped card."},
+  "@wrappedShare": {
+    "description": "Button that shares the Wrapped card."
+  },
   "wrappedShareCard": "Diese Karte teilen",
-  "@wrappedShareCard": {"description": "Accessible label for the share icon on a Wrapped card."},
+  "@wrappedShareCard": {
+    "description": "Accessible label for the share icon on a Wrapped card."
+  },
   "wrappedPause": "Pausieren",
-  "@wrappedPause": {"description": "Button that pauses the Wrapped card auto-advance."},
+  "@wrappedPause": {
+    "description": "Button that pauses the Wrapped card auto-advance."
+  },
   "wrappedPlay": "Abspielen",
-  "@wrappedPlay": {"description": "Button that resumes the Wrapped card auto-advance."},
+  "@wrappedPlay": {
+    "description": "Button that resumes the Wrapped card auto-advance."
+  },
   "wrappedClose": "Schließen",
-  "@wrappedClose": {"description": "Button that closes the Wrapped viewer."},
+  "@wrappedClose": {
+    "description": "Button that closes the Wrapped viewer."
+  },
   "wrappedNextCard": "Nächste Karte",
-  "@wrappedNextCard": {"description": "Accessible label for the button that moves to the next Wrapped card."},
+  "@wrappedNextCard": {
+    "description": "Accessible label for the button that moves to the next Wrapped card."
+  },
   "wrappedPreviousCard": "Vorherige Karte",
-  "@wrappedPreviousCard": {"description": "Accessible label for the button that moves to the previous Wrapped card."},
+  "@wrappedPreviousCard": {
+    "description": "Accessible label for the button that moves to the previous Wrapped card."
+  },
   "wrappedCardPosition": "Karte {index} von {count}",
-  "@wrappedCardPosition": {"description": "Accessible label that tells the position of the current Wrapped card. index is the current card, count is the total.", "placeholders": {"index": {"type": "int"}, "count": {"type": "int"}}},
+  "@wrappedCardPosition": {
+    "description": "Accessible label that tells the position of the current Wrapped card. index is the current card, count is the total.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedHomeTitle": "Dein {year} in Prism",
-  "@wrappedHomeTitle": {"description": "Title of the Wrapped entry card on the home screen.", "placeholders": {"year": {"type": "String"}}},
+  "@wrappedHomeTitle": {
+    "description": "Title of the Wrapped entry card on the home screen.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedHomeSubtitle": "Dein Jahr in Hintergrundbildern ist bereit.",
-  "@wrappedHomeSubtitle": {"description": "Subtitle of the Wrapped entry card on the home screen."},
+  "@wrappedHomeSubtitle": {
+    "description": "Subtitle of the Wrapped entry card on the home screen."
+  },
   "wrappedNotEligible": "Für dieses Konto gibt es dieses Jahr kein Wrapped.",
-  "@wrappedNotEligible": {"description": "Message shown when the account has no Wrapped for the year."},
+  "@wrappedNotEligible": {
+    "description": "Message shown when the account has no Wrapped for the year."
+  },
   "wrappedLoadFailed": "Dein Wrapped konnte nicht geladen werden. Prüfe deine Verbindung und versuche es erneut.",
-  "@wrappedLoadFailed": {"description": "Error message shown when Wrapped cannot load."},
+  "@wrappedLoadFailed": {
+    "description": "Error message shown when Wrapped cannot load."
+  },
   "notifPushWrappedReadyTitle": "Dein {year} in Prism ist da",
-  "@notifPushWrappedReadyTitle": {"description": "Title of the push notification that tells the user Wrapped is ready.", "placeholders": {"year": {"type": "String"}}},
+  "@notifPushWrappedReadyTitle": {
+    "description": "Title of the push notification that tells the user Wrapped is ready.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "notifPushWrappedReadyBody": "Sieh dir die Hintergrundbilder an, die du gespeichert hast, deine Farben und deine Creator.",
-  "@notifPushWrappedReadyBody": {"description": "Body of the push notification that tells the user Wrapped is ready."},
+  "@notifPushWrappedReadyBody": {
+    "description": "Body of the push notification that tells the user Wrapped is ready."
+  },
   "desktopVersionChip": "Desktop-Version",
   "@desktopVersionChip": {
     "description": "Chip on the wallpaper detail screen. Opens the desktop version of the wallpaper."
@@ -13695,47 +13947,143 @@
     }
   },
   "trialTimelineTitle": "So funktioniert deine kostenlose Testphase",
-  "@trialTimelineTitle": {"description": "Title of the screen that shows the annual free trial day by day, before the user starts it."},
+  "@trialTimelineTitle": {
+    "description": "Title of the screen that shows the annual free trial day by day, before the user starts it."
+  },
   "trialTimelineClose": "Schließen",
-  "@trialTimelineClose": {"description": "Tooltip and screen reader label of the close button on the free trial timeline."},
+  "@trialTimelineClose": {
+    "description": "Tooltip and screen reader label of the close button on the free trial timeline."
+  },
   "trialTimelinePlanSummary": "Prism Pro jährlich. {days, plural, =1{1 Tag} other{{days} Tage}} kostenlos, danach {price} pro Jahr.",
-  "@trialTimelinePlanSummary": {"description": "Plan summary at the top of the free trial timeline. {price} is the store's localized yearly price.", "placeholders": {"days": {"type": "int", "format": "decimalPattern"}, "price": {"type": "String"}}},
+  "@trialTimelinePlanSummary": {
+    "description": "Plan summary at the top of the free trial timeline. {price} is the store's localized yearly price.",
+    "placeholders": {
+      "days": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "price": {
+        "type": "String"
+      }
+    }
+  },
   "trialTimelineToday": "Heute",
-  "@trialTimelineToday": {"description": "Label of the first free trial timeline step. The date follows it."},
+  "@trialTimelineToday": {
+    "description": "Label of the first free trial timeline step. The date follows it."
+  },
   "trialTimelineTodayBody": "Du erhältst vollen Zugriff auf Prism Pro. Heute zahlst du nichts.",
-  "@trialTimelineTodayBody": {"description": "First free trial timeline step."},
+  "@trialTimelineTodayBody": {
+    "description": "First free trial timeline step."
+  },
   "trialTimelineDay": "Tag {day}",
-  "@trialTimelineDay": {"description": "Label of a later free trial timeline step, counted from today. The date follows it.", "placeholders": {"day": {"type": "int", "format": "decimalPattern"}}},
+  "@trialTimelineDay": {
+    "description": "Label of a later free trial timeline step, counted from today. The date follows it.",
+    "placeholders": {
+      "day": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "trialTimelineReminderBody": "Wir erinnern dich, dass deine Testphase bald endet.",
-  "@trialTimelineReminderBody": {"description": "Free trial timeline step when the reminder switch is on."},
+  "@trialTimelineReminderBody": {
+    "description": "Free trial timeline step when the reminder switch is on."
+  },
   "trialTimelineNoReminderBody": "Keine Erinnerung. Du hast sie unten ausgeschaltet.",
-  "@trialTimelineNoReminderBody": {"description": "Free trial timeline step when the reminder switch is off."},
+  "@trialTimelineNoReminderBody": {
+    "description": "Free trial timeline step when the reminder switch is off."
+  },
   "trialTimelineChargeBody": "Du zahlst {price}, sofern du nicht mindestens 24 Stunden vorher kündigst.",
-  "@trialTimelineChargeBody": {"description": "Last free trial timeline step, the day the trial ends. {price} is the store's localized yearly price.", "placeholders": {"price": {"type": "String"}}},
+  "@trialTimelineChargeBody": {
+    "description": "Last free trial timeline step, the day the trial ends. {price} is the store's localized yearly price.",
+    "placeholders": {
+      "price": {
+        "type": "String"
+      }
+    }
+  },
   "trialTimelineRemindToggle": "Erinnere mich 2 Tage vor dem Ende der Testphase",
-  "@trialTimelineRemindToggle": {"description": "Switch on the free trial timeline. On by default."},
+  "@trialTimelineRemindToggle": {
+    "description": "Switch on the free trial timeline. On by default."
+  },
   "trialTimelineRenewalTerms": "Nach der Testphase verlängert sich Prism Pro jährlich für {price} pro Jahr, bis du kündigst. {store} belastet dein Konto. Um eine Abbuchung zu vermeiden, kündige mindestens 24 Stunden vor Ende der Testphase oder einer Verlängerung.",
-  "@trialTimelineRenewalTerms": {"description": "Subscription terms on the free trial timeline. {store} is App Store or Google Play and is not translated.", "placeholders": {"price": {"type": "String"}, "store": {"type": "String"}}},
+  "@trialTimelineRenewalTerms": {
+    "description": "Subscription terms on the free trial timeline. {store} is App Store or Google Play and is not translated.",
+    "placeholders": {
+      "price": {
+        "type": "String"
+      },
+      "store": {
+        "type": "String"
+      }
+    }
+  },
   "trialTimelineCancelLink": "Jederzeit in den Einstellungen von {store} kündigen",
-  "@trialTimelineCancelLink": {"description": "Link that opens the store's subscription settings. {store} is App Store or Google Play and is not translated.", "placeholders": {"store": {"type": "String"}}},
+  "@trialTimelineCancelLink": {
+    "description": "Link that opens the store's subscription settings. {store} is App Store or Google Play and is not translated.",
+    "placeholders": {
+      "store": {
+        "type": "String"
+      }
+    }
+  },
   "trialTimelineSeeAllPlans": "Alle Pläne ansehen",
-  "@trialTimelineSeeAllPlans": {"description": "Action that opens every Prism Pro plan instead of the free trial."},
+  "@trialTimelineSeeAllPlans": {
+    "description": "Action that opens every Prism Pro plan instead of the free trial."
+  },
   "trialTimelineStart": "Kostenlose {days}-Tage-Testphase starten",
-  "@trialTimelineStart": {"description": "Main action on the free trial timeline. It starts the store purchase.", "placeholders": {"days": {"type": "int", "format": "decimalPattern"}}},
+  "@trialTimelineStart": {
+    "description": "Main action on the free trial timeline. It starts the store purchase.",
+    "placeholders": {
+      "days": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "trialTimelineStartFailed": "Die Testphase konnte nicht gestartet werden. Versuch es erneut.",
-  "@trialTimelineStartFailed": {"description": "Error toast when the store purchase for the free trial fails."},
+  "@trialTimelineStartFailed": {
+    "description": "Error toast when the store purchase for the free trial fails."
+  },
   "trialReminderTitle": "Deine kostenlose Testphase endet am {date}",
-  "@trialReminderTitle": {"description": "Title of the reminder notification 2 days before the free trial ends. {date} is a localized date.", "placeholders": {"date": {"type": "String"}}},
+  "@trialReminderTitle": {
+    "description": "Title of the reminder notification 2 days before the free trial ends. {date} is a localized date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "trialReminderBody": "Danach zahlst du für Prism Pro jährlich. Um die Abbuchung zu vermeiden, kündige mindestens 24 Stunden vorher in den Einstellungen von {store}.",
-  "@trialReminderBody": {"description": "Body of the free trial reminder notification. {store} is App Store or Google Play and is not translated.", "placeholders": {"store": {"type": "String"}}},
+  "@trialReminderBody": {
+    "description": "Body of the free trial reminder notification. {store} is App Store or Google Play and is not translated.",
+    "placeholders": {
+      "store": {
+        "type": "String"
+      }
+    }
+  },
   "notifChannelSubscription": "Abonnement",
-  "@notifChannelSubscription": {"description": "Android notification channel name for subscription reminders."},
+  "@notifChannelSubscription": {
+    "description": "Android notification channel name for subscription reminders."
+  },
   "notifChannelSubscriptionDescription": "Eine Erinnerung, bevor deine Testphase endet",
-  "@notifChannelSubscriptionDescription": {"description": "Android notification channel description for subscription reminders."},
+  "@notifChannelSubscriptionDescription": {
+    "description": "Android notification channel description for subscription reminders."
+  },
   "premiumTrialEnds": "Testphase, endet am {date}",
-  "@premiumTrialEnds": {"description": "Premium screen status while the user is in the free trial. {date} is a localized date.", "placeholders": {"date": {"type": "String"}}},
+  "@premiumTrialEnds": {
+    "description": "Premium screen status while the user is in the free trial. {date} is a localized date.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "premiumTrialAutoRenewOff": "Die automatische Verlängerung ist aus. Dir wird nach Ende der Testphase nichts berechnet.",
-  "@premiumTrialAutoRenewOff": {"description": "Premium screen note during a free trial that the user cancelled."},
+  "@premiumTrialAutoRenewOff": {
+    "description": "Premium screen note during a free trial that the user cancelled."
+  },
   "editorsChoiceTitle": "Empfehlungen der Redaktion",
   "@editorsChoiceTitle": {
     "description": "Title of the Editors' Choice page and its Home entry point."
@@ -14449,15 +14797,36 @@
     "description": "Toast when the picked photo cannot be decoded."
   },
   "searchMoreWallpapers": "Weitere Hintergrundbilder",
-  "@searchMoreWallpapers": {"description": "Section header for extra wallpaper results in search."},
+  "@searchMoreWallpapers": {
+    "description": "Section header for extra wallpaper results in search."
+  },
   "wallpaperPreviewNoEvents": "Heute keine Termine",
-  "@wallpaperPreviewNoEvents": {"description": "Calendar widget text in the wallpaper phone preview when there are no events."},
+  "@wallpaperPreviewNoEvents": {
+    "description": "Calendar widget text in the wallpaper phone preview when there are no events."
+  },
   "accountFollowersLabel": "{count, plural, one{Follower} other{Follower}}",
-  "@accountFollowersLabel": {"description": "Label under a profile's follower count. The number is shown separately.", "placeholders": {"count": {"type": "int"}}},
+  "@accountFollowersLabel": {
+    "description": "Label under a profile's follower count. The number is shown separately.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "profileBadgeCount": "{count, plural, one{1 Abzeichen} other{{count} Abzeichen}}",
-  "@profileBadgeCount": {"description": "Chip on a profile that opens the list of earned badges.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
+  "@profileBadgeCount": {
+    "description": "Chip on a profile that opens the list of earned badges.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyLeaderboardTopThisWeek": "Top dieser Woche",
-  "@economyLeaderboardTopThisWeek": {"description": "Section heading above the global top 5 on the Following leaderboard."},
+  "@economyLeaderboardTopThisWeek": {
+    "description": "Section heading above the global top 5 on the Following leaderboard."
+  },
   "foldersSaveAll": "Alle speichern",
   "@foldersSaveAll": {
     "description": "Button label that starts saving all wallpapers in a folder."
@@ -15227,113 +15596,256 @@
     "description": "Error state in the suggested sections sheet."
   },
   "photoWallEntryTitle": "Aus deinem Foto",
-  "@photoWallEntryTitle": {"description": "Entry card on the AI tab that opens photo to wallpaper."},
+  "@photoWallEntryTitle": {
+    "description": "Entry card on the AI tab that opens photo to wallpaper."
+  },
   "photoWallEntrySubtitle": "Passe ein Foto an deinen Bildschirm an oder gestalte es um",
-  "@photoWallEntrySubtitle": {"description": "Subtitle of the From your photo entry card."},
+  "@photoWallEntrySubtitle": {
+    "description": "Subtitle of the From your photo entry card."
+  },
   "photoWallPickPhoto": "Foto auswählen",
-  "@photoWallPickPhoto": {"description": "Button that opens the photo gallery."},
+  "@photoWallPickPhoto": {
+    "description": "Button that opens the photo gallery."
+  },
   "photoWallPickAnother": "Ein anderes Foto auswählen",
-  "@photoWallPickAnother": {"description": "Button that replaces the picked photo."},
+  "@photoWallPickAnother": {
+    "description": "Button that replaces the picked photo."
+  },
   "photoWallPrivacyNote": "Dein Foto wird nur für diesen Auftrag an unseren KI-Anbieter fal.ai und an Google Cloud Vision gesendet. Prism speichert das fertige Hintergrundbild, nicht dein Foto, und bittet fal.ai, das Foto nach dem Auftrag zu löschen.",
-  "@photoWallPrivacyNote": {"description": "Privacy note under the photo picker."},
+  "@photoWallPrivacyNote": {
+    "description": "Privacy note under the photo picker."
+  },
   "photoWallTargetLabel": "Erstellen für",
-  "@photoWallTargetLabel": {"description": "Label of the phone or desktop choice."},
+  "@photoWallTargetLabel": {
+    "description": "Label of the phone or desktop choice."
+  },
   "photoWallTargetPhone": "Handy",
-  "@photoWallTargetPhone": {"description": "Choice: make a phone wallpaper."},
+  "@photoWallTargetPhone": {
+    "description": "Choice: make a phone wallpaper."
+  },
   "photoWallTargetDesktop": "Desktop-Version",
-  "@photoWallTargetDesktop": {"description": "Choice: make a 16:10 desktop wallpaper."},
+  "@photoWallTargetDesktop": {
+    "description": "Choice: make a 16:10 desktop wallpaper."
+  },
   "photoWallPlanExtend": "Auf deinen Bildschirm erweitern",
-  "@photoWallPlanExtend": {"description": "Plan shown when the photo has the wrong shape for a phone."},
+  "@photoWallPlanExtend": {
+    "description": "Plan shown when the photo has the wrong shape for a phone."
+  },
   "photoWallPlanExtendDesktop": "Auf einen Desktop-Bildschirm erweitern",
-  "@photoWallPlanExtendDesktop": {"description": "Plan shown when the photo has the wrong shape for a desktop."},
+  "@photoWallPlanExtendDesktop": {
+    "description": "Plan shown when the photo has the wrong shape for a desktop."
+  },
   "photoWallPlanExtendDetail": "KI ergänzt die fehlenden Ränder um dein Foto.",
-  "@photoWallPlanExtendDetail": {"description": "Detail under the Extend plan."},
+  "@photoWallPlanExtendDetail": {
+    "description": "Detail under the Extend plan."
+  },
   "photoWallPlanUpscale": "Hochskalieren",
-  "@photoWallPlanUpscale": {"description": "Plan shown when the photo is too small."},
+  "@photoWallPlanUpscale": {
+    "description": "Plan shown when the photo is too small."
+  },
   "photoWallPlanUpscaleDetail": "KI ergänzt Details, damit das Foto auf deinem Bildschirm scharf bleibt.",
-  "@photoWallPlanUpscaleDetail": {"description": "Detail under the Upscale plan."},
+  "@photoWallPlanUpscaleDetail": {
+    "description": "Detail under the Upscale plan."
+  },
   "photoWallPlanFits": "Dieses Foto passt bereits auf deinen Bildschirm",
-  "@photoWallPlanFits": {"description": "Shown when no AI job is needed for a phone."},
+  "@photoWallPlanFits": {
+    "description": "Shown when no AI job is needed for a phone."
+  },
   "photoWallPlanFitsDesktop": "Dieses Foto passt bereits auf einen Desktop-Bildschirm",
-  "@photoWallPlanFitsDesktop": {"description": "Shown when no AI job is needed for a desktop."},
+  "@photoWallPlanFitsDesktop": {
+    "description": "Shown when no AI job is needed for a desktop."
+  },
   "photoWallPlanFitsDetail": "Form und Größe passen. Wähle ein anderes Foto oder ändere das Ziel.",
-  "@photoWallPlanFitsDetail": {"description": "Detail when no AI job is needed."},
+  "@photoWallPlanFitsDetail": {
+    "description": "Detail when no AI job is needed."
+  },
   "photoWallRunExtend": "{coins, plural, =1{Erweitern · 1 Coin} other{Erweitern · {coins} Coins}}",
-  "@photoWallRunExtend": {"description": "Main button. Starts an Extend job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRunExtend": {
+    "description": "Main button. Starts an Extend job and shows its coin cost.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallRunUpscale": "{coins, plural, =1{Hochskalieren · 1 Coin} other{Hochskalieren · {coins} Coins}}",
-  "@photoWallRunUpscale": {"description": "Main button. Starts an Upscale job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRunUpscale": {
+    "description": "Main button. Starts an Upscale job and shows its coin cost.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallToolFit": "Auf Bildschirm anpassen",
-  "@photoWallToolFit": {"description": "Segment on Photo to wallpaper. Extends or upscales the photo to fit the screen."},
+  "@photoWallToolFit": {
+    "description": "Segment on Photo to wallpaper. Extends or upscales the photo to fit the screen."
+  },
   "photoWallToolRestyle": "Umgestalten",
-  "@photoWallToolRestyle": {"description": "Segment on Photo to wallpaper. Redraws the photo in an AI style."},
+  "@photoWallToolRestyle": {
+    "description": "Segment on Photo to wallpaper. Redraws the photo in an AI style."
+  },
   "photoWallStyleTitle": "Stil",
-  "@photoWallStyleTitle": {"description": "Header above the Restyle style tiles."},
+  "@photoWallStyleTitle": {
+    "description": "Header above the Restyle style tiles."
+  },
   "photoWallPlanRestyle": "Im Stil {style} umgestalten",
-  "@photoWallPlanRestyle": {"description": "Plan card title for Restyle. style is the style name, for example Anime.", "placeholders": {"style": {"type": "String"}}},
+  "@photoWallPlanRestyle": {
+    "description": "Plan card title for Restyle. style is the style name, for example Anime.",
+    "placeholders": {
+      "style": {
+        "type": "String"
+      }
+    }
+  },
   "photoWallPlanRestyleDetail": "KI gestaltet dein Foto in diesem Stil neu und versucht, Layout und Gesichter zu erhalten.",
-  "@photoWallPlanRestyleDetail": {"description": "Plan card detail for Restyle."},
+  "@photoWallPlanRestyleDetail": {
+    "description": "Plan card detail for Restyle."
+  },
   "photoWallRunRestyle": "{coins, plural, =1{Umgestalten · 1 Coin} other{Umgestalten · {coins} Coins}}",
-  "@photoWallRunRestyle": {"description": "Main button. Starts a Restyle job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRunRestyle": {
+    "description": "Main button. Starts a Restyle job and shows its coin cost.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallWorkingRestyle": "Dein Foto wird umgestaltet",
-  "@photoWallWorkingRestyle": {"description": "Shown while a Restyle job runs."},
+  "@photoWallWorkingRestyle": {
+    "description": "Shown while a Restyle job runs."
+  },
   "photoWallGetCoins": "Coins holen · brauchst {coins}",
-  "@photoWallGetCoins": {"description": "Main button when the balance is too low. Opens Rewards.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallGetCoins": {
+    "description": "Main button when the balance is too low. Opens Rewards.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallPlaceTitle": "Platziere dein Foto",
-  "@photoWallPlaceTitle": {"description": "Header over the placement frame."},
+  "@photoWallPlaceTitle": {
+    "description": "Header over the placement frame."
+  },
   "photoWallPlaceHint": "Zum Verschieben ziehen. Zum Verkleinern zusammenziehen.",
-  "@photoWallPlaceHint": {"description": "Hint under the placement frame."},
+  "@photoWallPlaceHint": {
+    "description": "Hint under the placement frame."
+  },
   "photoWallPlaceReset": "Position zurücksetzen",
-  "@photoWallPlaceReset": {"description": "Button that puts the photo back in the centre at full size."},
+  "@photoWallPlaceReset": {
+    "description": "Button that puts the photo back in the centre at full size."
+  },
   "photoWallPlaceSemantics": "Position des Fotos im Rahmen",
-  "@photoWallPlaceSemantics": {"description": "Screen reader label of the placement frame."},
+  "@photoWallPlaceSemantics": {
+    "description": "Screen reader label of the placement frame."
+  },
   "photoWallPlaceMoveStart": "Zum Anfang verschieben",
-  "@photoWallPlaceMoveStart": {"description": "Screen reader action: move the photo to the top or left edge."},
+  "@photoWallPlaceMoveStart": {
+    "description": "Screen reader action: move the photo to the top or left edge."
+  },
   "photoWallPlaceMoveCentre": "In die Mitte verschieben",
-  "@photoWallPlaceMoveCentre": {"description": "Screen reader action: move the photo to the centre."},
+  "@photoWallPlaceMoveCentre": {
+    "description": "Screen reader action: move the photo to the centre."
+  },
   "photoWallPlaceMoveEnd": "Zum Ende verschieben",
-  "@photoWallPlaceMoveEnd": {"description": "Screen reader action: move the photo to the bottom or right edge."},
+  "@photoWallPlaceMoveEnd": {
+    "description": "Screen reader action: move the photo to the bottom or right edge."
+  },
   "photoWallWorkingExtend": "Dein Foto wird erweitert",
-  "@photoWallWorkingExtend": {"description": "Progress title during an Extend job."},
+  "@photoWallWorkingExtend": {
+    "description": "Progress title during an Extend job."
+  },
   "photoWallWorkingUpscale": "Dein Foto wird hochskaliert",
-  "@photoWallWorkingUpscale": {"description": "Progress title during an Upscale job."},
+  "@photoWallWorkingUpscale": {
+    "description": "Progress title during an Upscale job."
+  },
   "photoWallWorkingDetail": "Das dauert meist weniger als eine Minute.",
-  "@photoWallWorkingDetail": {"description": "Progress detail."},
+  "@photoWallWorkingDetail": {
+    "description": "Progress detail."
+  },
   "photoWallBefore": "Vorher",
-  "@photoWallBefore": {"description": "Label on the original side of the compare slider."},
+  "@photoWallBefore": {
+    "description": "Label on the original side of the compare slider."
+  },
   "photoWallAfter": "Nachher",
-  "@photoWallAfter": {"description": "Label on the result side of the compare slider."},
+  "@photoWallAfter": {
+    "description": "Label on the result side of the compare slider."
+  },
   "photoWallCompareSemantics": "Vorher und nachher. Wische nach oben oder unten, um zu vergleichen.",
-  "@photoWallCompareSemantics": {"description": "Screen reader label of the compare slider."},
+  "@photoWallCompareSemantics": {
+    "description": "Screen reader label of the compare slider."
+  },
   "photoWallSet": "Als Hintergrundbild festlegen",
-  "@photoWallSet": {"description": "Result button that sets the wallpaper."},
+  "@photoWallSet": {
+    "description": "Result button that sets the wallpaper."
+  },
   "photoWallDownload": "Herunterladen",
-  "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
+  "@photoWallDownload": {
+    "description": "Result button that saves the wallpaper to the device."
+  },
   "photoWallSaved": "Auf deinem Gerät gespeichert",
-  "@photoWallSaved": {"description": "Toast after Download."},
+  "@photoWallSaved": {
+    "description": "Toast after Download."
+  },
   "photoWallWillWatermark": "Ohne Pro bekommt dieses Hintergrundbild ein Prism-Wasserzeichen.",
-  "@photoWallWillWatermark": {"description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."},
+  "@photoWallWillWatermark": {
+    "description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."
+  },
   "photoWallWatermarked": "Dieses Hintergrundbild hat ein Prism-Wasserzeichen. Foto-Hintergrundbilder, die du mit Pro erstellst, haben keins.",
-  "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
+  "@photoWallWatermarked": {
+    "description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."
+  },
   "photoWallStartOver": "Anderes Foto verwenden",
-  "@photoWallStartOver": {"description": "Result button that returns to the picker."},
+  "@photoWallStartOver": {
+    "description": "Result button that returns to the picker."
+  },
   "photoWallErrorUnsafeInput": "Dieses Foto kann nicht verwendet werden. Wähle ein anderes Foto.",
-  "@photoWallErrorUnsafeInput": {"description": "Error when the content filter blocks the input photo."},
+  "@photoWallErrorUnsafeInput": {
+    "description": "Error when the content filter blocks the input photo."
+  },
   "photoWallErrorUnsafeOutput": "Das Ergebnis wurde blockiert. Versuche es erneut oder wähle ein anderes Foto.",
-  "@photoWallErrorUnsafeOutput": {"description": "Error when the content filter blocks the result."},
+  "@photoWallErrorUnsafeOutput": {
+    "description": "Error when the content filter blocks the result."
+  },
   "photoWallErrorLimit": "Du hast dein heutiges Limit von {count} Foto-Hintergrundbildern erreicht.",
-  "@photoWallErrorLimit": {"description": "Error when the daily cap is reached.", "placeholders": {"count": {"type": "int"}}},
+  "@photoWallErrorLimit": {
+    "description": "Error when the daily cap is reached.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallErrorBusy": "Foto-Hintergrundbilder sind gerade sehr gefragt. Versuche es später erneut.",
-  "@photoWallErrorBusy": {"description": "Error when the global daily cap is reached."},
+  "@photoWallErrorBusy": {
+    "description": "Error when the global daily cap is reached."
+  },
   "photoWallErrorUnreadable": "Dieses Foto kann nicht geöffnet werden. Wähle ein anderes Foto.",
-  "@photoWallErrorUnreadable": {"description": "Error when the photo does not decode."},
+  "@photoWallErrorUnreadable": {
+    "description": "Error when the photo does not decode."
+  },
   "photoWallErrorInProgress": "Dein letztes Foto wird noch bearbeitet.",
-  "@photoWallErrorInProgress": {"description": "Error when the same job is still running."},
+  "@photoWallErrorInProgress": {
+    "description": "Error when the same job is still running."
+  },
   "photoWallErrorGeneric": "Das Hintergrundbild konnte nicht erstellt werden. Versuche es erneut.",
-  "@photoWallErrorGeneric": {"description": "Error for any other failure."},
+  "@photoWallErrorGeneric": {
+    "description": "Error for any other failure."
+  },
   "photoWallRefunded": "{coins, plural, =1{Dein Coin wurde zurückgegeben.} other{Deine {coins} Coins wurden zurückgegeben.}}",
-  "@photoWallRefunded": {"description": "Added after an error when the server refunded the coins.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRefunded": {
+    "description": "Added after an error when the server refunded the coins.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallRefundPending": "Deine Coins werden zurückgegeben.",
-  "@photoWallRefundPending": {"description": "Added after an error when the refund is not confirmed yet."},
+  "@photoWallRefundPending": {
+    "description": "Added after an error when the refund is not confirmed yet."
+  },
   "photoWallTryAgain": "Erneut versuchen",
   "@photoWallTryAgain": {
     "description": "Button on the error card that runs the same job again."
@@ -15587,7 +16099,9 @@
   "@homeFitBadge": {
     "description": "Small badge on the wallpaper detail page: how well the wall suits the user's Home Screen.",
     "placeholders": {
-      "score": {"type": "int"}
+      "score": {
+        "type": "int"
+      }
     }
   },
   "homeFitBadgeTooltip": "Wie gut dieser Hintergrund zu deinen Home-Bildschirm-Symbolen passt",
@@ -15614,9 +16128,15 @@
   "@homeFitCellLabel": {
     "description": "Screen reader label of one square in the Home Screen grid. Tapping changes it.",
     "placeholders": {
-      "row": {"type": "int"},
-      "column": {"type": "int"},
-      "kind": {"type": "String"}
+      "row": {
+        "type": "int"
+      },
+      "column": {
+        "type": "int"
+      },
+      "kind": {
+        "type": "String"
+      }
     }
   },
   "settingsReadabilityTipsTitle": "Lesbarkeitstipps",
@@ -15628,91 +16148,203 @@
     "description": "Subtitle of the Readability tips switch."
   },
   "uploadKindPhoto": "Foto",
-  "@uploadKindPhoto": {"description": "Option: upload a still image wallpaper."},
+  "@uploadKindPhoto": {
+    "description": "Option: upload a still image wallpaper."
+  },
   "uploadKindPhotoBody": "Ein Standbild",
-  "@uploadKindPhotoBody": {"description": "Subtitle of the Photo option."},
+  "@uploadKindPhotoBody": {
+    "description": "Subtitle of the Photo option."
+  },
   "uploadKindLive": "Live",
-  "@uploadKindLive": {"description": "Option: upload a short looping video wallpaper."},
+  "@uploadKindLive": {
+    "description": "Option: upload a short looping video wallpaper."
+  },
   "uploadKindLiveBody": "Ein Video in Schleife, bis zu 15 Sekunden",
-  "@uploadKindLiveBody": {"description": "Subtitle of the Live option."},
+  "@uploadKindLiveBody": {
+    "description": "Subtitle of the Live option."
+  },
   "liveUploadChecking": "Dein Video wird geprüft",
-  "@liveUploadChecking": {"description": "Shown while the app reads the picked video and makes the poster frame."},
+  "@liveUploadChecking": {
+    "description": "Shown while the app reads the picked video and makes the poster frame."
+  },
   "liveUploadFacts": "{seconds} s · {width} × {height}",
-  "@liveUploadFacts": {"description": "Facts of the picked video: length in seconds, then the size in pixels.", "placeholders": {"seconds": {"type": "String"}, "width": {"type": "int"}, "height": {"type": "int"}}},
+  "@liveUploadFacts": {
+    "description": "Facts of the picked video: length in seconds, then the size in pixels.",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      },
+      "width": {
+        "type": "int"
+      },
+      "height": {
+        "type": "int"
+      }
+    }
+  },
   "liveUploadErrorFormat": "Verwende ein MP4-Video. Prism kann diese Datei nicht lesen.",
-  "@liveUploadErrorFormat": {"description": "Error: the picked file is not an MP4 video."},
+  "@liveUploadErrorFormat": {
+    "description": "Error: the picked file is not an MP4 video."
+  },
   "liveUploadErrorCodec": "Dieses Video ist nicht in H.264. Exportiere es als H.264-MP4 und versuche es dann erneut.",
-  "@liveUploadErrorCodec": {"description": "Error: the video uses another codec, such as HEVC."},
+  "@liveUploadErrorCodec": {
+    "description": "Error: the video uses another codec, such as HEVC."
+  },
   "liveUploadErrorTooLong": "Dieser Clip ist länger als 15 Sekunden. Kürze ihn und versuche es erneut.",
-  "@liveUploadErrorTooLong": {"description": "Error: the video is too long."},
+  "@liveUploadErrorTooLong": {
+    "description": "Error: the video is too long."
+  },
   "liveUploadErrorTooLarge": "Dieser Clip ist größer als 20 MB. Verwende einen kürzeren oder kleineren Clip.",
-  "@liveUploadErrorTooLarge": {"description": "Error: the video file is too big."},
+  "@liveUploadErrorTooLarge": {
+    "description": "Error: the video file is too big."
+  },
   "liveUploadErrorLandscape": "Verwende einen Clip im Hochformat, der höher als breit ist.",
-  "@liveUploadErrorLandscape": {"description": "Error: the video is landscape or square."},
+  "@liveUploadErrorLandscape": {
+    "description": "Error: the video is landscape or square."
+  },
   "liveUploadErrorFrameSize": "Dieser Clip ist größer als 1440 × 3200 Pixel. Verwende einen kleineren Clip.",
-  "@liveUploadErrorFrameSize": {"description": "Error: the video frame is too big."},
+  "@liveUploadErrorFrameSize": {
+    "description": "Error: the video frame is too big."
+  },
   "liveUploadErrorUnreadable": "Prism konnte dieses Video nicht lesen. Versuche einen anderen Clip.",
-  "@liveUploadErrorUnreadable": {"description": "Error: the video is damaged or could not be read."},
+  "@liveUploadErrorUnreadable": {
+    "description": "Error: the video is damaged or could not be read."
+  },
   "liveUploadPickAnother": "Anderes Video wählen",
-  "@liveUploadPickAnother": {"description": "Button: pick a different video after an error."},
+  "@liveUploadPickAnother": {
+    "description": "Button: pick a different video after an error."
+  },
   "coreLiveBadge": "Live",
-  "@coreLiveBadge": {"description": "Badge on a wallpaper tile that is a looping video."},
+  "@coreLiveBadge": {
+    "description": "Badge on a wallpaper tile that is a looping video."
+  },
   "coreLiveBadgeSemantic": "Live-Hintergrundbild",
-  "@coreLiveBadgeSemantic": {"description": "Screen reader label of the Live badge."},
+  "@coreLiveBadgeSemantic": {
+    "description": "Screen reader label of the Live badge."
+  },
   "liveWallPlay": "Video abspielen",
-  "@liveWallPlay": {"description": "Button and screen reader label: start the silent video of a live wallpaper."},
+  "@liveWallPlay": {
+    "description": "Button and screen reader label: start the silent video of a live wallpaper."
+  },
   "liveWallPause": "Video pausieren",
-  "@liveWallPause": {"description": "Button and screen reader label: pause the silent video of a live wallpaper."},
+  "@liveWallPause": {
+    "description": "Button and screen reader label: pause the silent video of a live wallpaper."
+  },
   "liveWallSetLive": "Live-Hintergrundbild festlegen",
-  "@liveWallSetLive": {"description": "Android button: set the video as a live wallpaper."},
+  "@liveWallSetLive": {
+    "description": "Android button: set the video as a live wallpaper."
+  },
   "liveWallPreparing": "Video wird geladen",
-  "@liveWallPreparing": {"description": "Shown while the app downloads the video before it opens the system preview."},
+  "@liveWallPreparing": {
+    "description": "Shown while the app downloads the video before it opens the system preview."
+  },
   "liveWallSetFailed": "Das Live-Hintergrundbild konnte nicht festgelegt werden. Versuch es erneut.",
-  "@liveWallSetFailed": {"description": "Error after a failed live wallpaper set."},
+  "@liveWallSetFailed": {
+    "description": "Error after a failed live wallpaper set."
+  },
   "liveWallIosTitle": "Dieses Live-Hintergrundbild verwenden",
-  "@liveWallIosTitle": {"description": "Title of the iPhone sheet with the options for a live wallpaper."},
+  "@liveWallIosTitle": {
+    "description": "Title of the iPhone sheet with the options for a live wallpaper."
+  },
   "liveWallIosBody": "Das iPhone kann kein Video als Hintergrundbild nutzen. Speichere das Video oder setze das Standbild als Hintergrundbild.",
-  "@liveWallIosBody": {"description": "Body of the iPhone sheet."},
+  "@liveWallIosBody": {
+    "description": "Body of the iPhone sheet."
+  },
   "liveWallSaveVideo": "Video in Fotos sichern",
-  "@liveWallSaveVideo": {"description": "Button: save the video to Photos."},
+  "@liveWallSaveVideo": {
+    "description": "Button: save the video to Photos."
+  },
   "liveWallSaveVideoDone": "Video in Fotos gesichert.",
-  "@liveWallSaveVideoDone": {"description": "Message after the video is saved."},
+  "@liveWallSaveVideoDone": {
+    "description": "Message after the video is saved."
+  },
   "liveWallSaveVideoFailed": "Das Video konnte nicht gesichert werden. Erlaube den Zugriff auf Fotos in den Einstellungen und versuche es erneut.",
-  "@liveWallSaveVideoFailed": {"description": "Error after a failed video save."},
+  "@liveWallSaveVideoFailed": {
+    "description": "Error after a failed video save."
+  },
   "liveWallSetStill": "Standbild festlegen",
-  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
+  "@liveWallSetStill": {
+    "description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."
+  },
   "liveWallSetPoster": "Standbild als Hintergrundbild festlegen",
-  "@liveWallSetPoster": {"description": "Button: set the still poster frame as the wallpaper."},
+  "@liveWallSetPoster": {
+    "description": "Button: set the still poster frame as the wallpaper."
+  },
   "adminLiveChecking": "Video wird geprüft",
-  "@adminLiveChecking": {"description": "Review queue: the server has not checked the video yet."},
+  "@adminLiveChecking": {
+    "description": "Review queue: the server has not checked the video yet."
+  },
   "adminLiveFailed": "Das Video hat die Serverprüfung nicht bestanden",
-  "@adminLiveFailed": {"description": "Review queue: the server refused the video. The admin can only reject it."},
+  "@adminLiveFailed": {
+    "description": "Review queue: the server refused the video. The admin can only reject it."
+  },
   "adminLiveFacts": "Live · {seconds} s",
-  "@adminLiveFacts": {"description": "Review queue: length of the live video in seconds.", "placeholders": {"seconds": {"type": "String"}}},
+  "@adminLiveFacts": {
+    "description": "Review queue: length of the live video in seconds.",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
   "searchFilterPrismSection": "Prism-Hintergrundbilder",
-  "@searchFilterPrismSection": {"description": "Search filter sheet: heading over the filters that only Prism walls have."},
+  "@searchFilterPrismSection": {
+    "description": "Search filter sheet: heading over the filters that only Prism walls have."
+  },
   "searchFilterPrismOnly": "Nur Prism-Hintergrundbilder",
-  "@searchFilterPrismOnly": {"description": "Search filter: switch, and active filter chip, that hides Wallhaven and Pexels results."},
+  "@searchFilterPrismOnly": {
+    "description": "Search filter: switch, and active filter chip, that hides Wallhaven and Pexels results."
+  },
   "searchFilterPrismOnlySubtitle": "Wallhaven- und Pexels-Ergebnisse ausblenden",
-  "@searchFilterPrismOnlySubtitle": {"description": "Search filter sheet: subtitle of the Prism walls only switch."},
+  "@searchFilterPrismOnlySubtitle": {
+    "description": "Search filter sheet: subtitle of the Prism walls only switch."
+  },
   "searchKindLive": "Live",
-  "@searchKindLive": {"description": "Search filter chip: live walls, which are short looping videos."},
+  "@searchKindLive": {
+    "description": "Search filter chip: live walls, which are short looping videos."
+  },
   "searchKindDesktop": "Desktop-Version",
-  "@searchKindDesktop": {"description": "Search filter chip: walls that also have a wide desktop version."},
+  "@searchKindDesktop": {
+    "description": "Search filter chip: walls that also have a wide desktop version."
+  },
   "searchKindLightDark": "Hell und dunkel",
-  "@searchKindLightDark": {"description": "Search filter chip: walls that come in colour variants, so one can be used by day and one by night."},
+  "@searchKindLightDark": {
+    "description": "Search filter chip: walls that come in colour variants, so one can be used by day and one by night."
+  },
   "searchFilterClearAll": "Alle löschen",
-  "@searchFilterClearAll": {"description": "Search: action that turns off every search filter."},
+  "@searchFilterClearAll": {
+    "description": "Search: action that turns off every search filter."
+  },
   "searchFiltersCount": "{count, plural, =0{Filter} =1{Filter, 1 aktiv} other{Filter, {count} aktiv}}",
-  "@searchFiltersCount": {"description": "Search: tooltip and screen reader label of the filter button with the number of filters that are on.", "placeholders": {"count": {"type": "int"}}},
+  "@searchFiltersCount": {
+    "description": "Search: tooltip and screen reader label of the filter button with the number of filters that are on.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "searchKindsPrismOnlyNote": "Nur Prism-Hintergrundbilder haben diese Arten, daher werden Wallhaven- und Pexels-Ergebnisse ausgeblendet.",
-  "@searchKindsPrismOnlyNote": {"description": "Search results: one line under the active filters when a Prism wall kind filter (Live, Desktop version, Light and dark) is on."},
+  "@searchKindsPrismOnlyNote": {
+    "description": "Search results: one line under the active filters when a Prism wall kind filter (Live, Desktop version, Light and dark) is on."
+  },
   "searchRemoveFilter": "{filter} entfernen",
-  "@searchRemoveFilter": {"description": "Search results: tooltip of an active filter chip. A tap removes that filter.", "placeholders": {"filter": {"type": "String"}}},
+  "@searchRemoveFilter": {
+    "description": "Search results: tooltip of an active filter chip. A tap removes that filter.",
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      }
+    }
+  },
   "discoverLiveWallsTitle": "Live-Hintergrundbilder",
-  "@discoverLiveWallsTitle": {"description": "Search discover: row that opens the live walls."},
+  "@discoverLiveWallsTitle": {
+    "description": "Search discover: row that opens the live walls."
+  },
   "discoverLiveWallsSubtitle": "Loop-Videos von Prism-Kreativen",
-  "@discoverLiveWallsSubtitle": {"description": "Search discover: subtitle of the Live walls row."},
+  "@discoverLiveWallsSubtitle": {
+    "description": "Search discover: subtitle of the Live walls row."
+  },
   "coinEventTitleWeekend": "Wochenende {multiplier}x",
   "coinEventTitle": "{multiplier}x Münzen",
   "coinEventLiveBody": "Anzeigen bringen bis {time} {multiplier}x Münzen.",
@@ -15852,18 +16484,57 @@
   "coinPacksTitle": "Münzen holen",
   "coinPacksSubtitle": "Gib Münzen für Downloads, KI-Hintergründe, Drops und Trinkgeld aus.",
   "coinPacksCoins": "{coins} Münzen",
-  "@coinPacksCoins": {"description": "Coins in one pack.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}}},
+  "@coinPacksCoins": {
+    "description": "Coins in one pack.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "coinPacksBonus": "+{percent}% Bonus",
-  "@coinPacksBonus": {"description": "Bonus coins a pack adds, as a percent.", "placeholders": {"percent": {"type": "int", "format": "decimalPattern"}}},
+  "@coinPacksBonus": {
+    "description": "Bonus coins a pack adds, as a percent.",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "coinPacksBuyLabel": "{coins} Münzen für {price} kaufen",
-  "@coinPacksBuyLabel": {"description": "Accessibility label of one pack row.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "price": {"type": "String"}}},
+  "@coinPacksBuyLabel": {
+    "description": "Accessibility label of one pack row.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "price": {
+        "type": "String"
+      }
+    }
+  },
   "coinPacksLoadFailed": "Die Münzpakete wurden nicht geladen. Prüfe deine Verbindung und versuche es erneut.",
   "coinPacksRetry": "Erneut versuchen",
   "coinPacksEmpty": "Gerade gibt es keine Münzpakete.",
   "coinPacksPurchasing": "Warte auf den Store…",
   "coinPacksVerifying": "Deine Münzen werden gutgeschrieben…",
   "coinPacksSuccess": "{coins} Münzen gutgeschrieben. Dein Guthaben: {balance}.",
-  "@coinPacksSuccess": {"description": "Coins were added after a purchase.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "balance": {"type": "int", "format": "decimalPattern"}}},
+  "@coinPacksSuccess": {
+    "description": "Coins were added after a purchase.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "balance": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "coinPacksPending": "Dein Kauf ist ausstehend. Deine Münzen kommen, sobald der Store ihn bestätigt.",
   "coinPacksFailed": "Für diesen Kauf konnten wir keine Münzen gutschreiben. Wenn der Store dir etwas berechnet hat, wende dich in den Einstellungen an den Support.",
   "coinPacksTestPurchase": "Das war ein Testkauf. Dir wurde nichts berechnet und es wurden keine Münzen gutgeschrieben.",
@@ -15871,5 +16542,129 @@
   "coinPacksBuyCoins": "Münzen kaufen",
   "coinPacksEarnInRewards": "Verdiene Münzen kostenlos unter Belohnungen",
   "coreCoinCoinPack": "Münzpaket",
-  "coreCoinCoinPackRefund": "Münzpaket erstattet"
+  "coreCoinCoinPackRefund": "Münzpaket erstattet",
+  "lscChipReady": "Sperrbildschirm bereit",
+  "@lscChipReady": {
+    "description": "Quiet status pill when clock readability, Depth, and Spatial checks are all clear."
+  },
+  "lscChipClockHardToRead": "Uhr schwer lesbar · Auto-Rahmen",
+  "@lscChipClockHardToRead": {
+    "description": "Quiet action pill when the Lock Screen clock has low contrast."
+  },
+  "lscChipSubjectCrowdsClock": "Motiv verdeckt Uhr · Auto-Rahmen",
+  "@lscChipSubjectCrowdsClock": {
+    "description": "Quiet action pill when a near-plane subject crowds the Lock Screen clock."
+  },
+  "lscChipShiftForDepth": "Verschieben für Tiefe · Auto-Rahmen",
+  "@lscChipShiftForDepth": {
+    "description": "Quiet action pill on iOS when a small shift unlocks Lock Screen Depth Effect."
+  },
+  "lscChipAddTopShade": "Sanften oberen Schatten hinzufügen",
+  "@lscChipAddTopShade": {
+    "description": "Quiet action pill when Auto-Frame recommends a soft top shade without over-zooming."
+  },
+  "lscChipHint": "Öffnet die Sperrbildschirm-Steuerung",
+  "@lscChipHint": {
+    "description": "Screen reader hint for the Lock Screen composer status pill."
+  },
+  "lscStatusClock": "Uhr",
+  "@lscStatusClock": {
+    "description": "Status label for Lock Screen clock legibility."
+  },
+  "lscStatusClockClear": "Klar",
+  "@lscStatusClockClear": {
+    "description": "Status value when the Lock Screen clock is easy to read."
+  },
+  "lscStatusClockLowContrast": "Wenig Kontrast",
+  "@lscStatusClockLowContrast": {
+    "description": "Status value when the Lock Screen clock has low contrast."
+  },
+  "lscStatusDepth": "Tiefe",
+  "@lscStatusDepth": {
+    "description": "Status label for iOS Lock Screen Depth Effect readiness."
+  },
+  "lscStatusDepthAuto": "Auto",
+  "@lscStatusDepthAuto": {
+    "description": "Status value when iOS turns Depth Effect on automatically."
+  },
+  "lscStatusDepthMenu": "Menü",
+  "@lscStatusDepthMenu": {
+    "description": "Status value when Depth Effect is available in the iOS Lock Screen menu."
+  },
+  "lscStatusDepthOff": "Aus",
+  "@lscStatusDepthOff": {
+    "description": "Status value when Depth Effect is not available for the current framing."
+  },
+  "lscStatusSpatial": "Spatial",
+  "@lscStatusSpatial": {
+    "description": "Status label for Spatial 3D clock clearance."
+  },
+  "lscStatusSpatialClear": "3D klar",
+  "@lscStatusSpatialClear": {
+    "description": "Status value when near-plane depth stays clear of the clock."
+  },
+  "lscStatusSpatialLayered": "3D gestaffelt",
+  "@lscStatusSpatialLayered": {
+    "description": "Status value when near-plane depth layers cleanly at the clock edge."
+  },
+  "lscStatusSpatialCrowded": "Uhr verdeckt",
+  "@lscStatusSpatialCrowded": {
+    "description": "Status value when near-plane depth crowds the clock."
+  },
+  "lscActionAutoFrame": "Auto-Rahmen",
+  "@lscActionAutoFrame": {
+    "description": "Button label that applies the optimal Lock Screen framing and top shade."
+  },
+  "lscActionReset": "Zurücksetzen",
+  "@lscActionReset": {
+    "description": "Button label that resets Lock Screen composer framing and top shade."
+  },
+  "lscControlTopShade": "Oberer Schatten",
+  "@lscControlTopShade": {
+    "description": "Control label for the feathered top shade behind the Lock Screen clock."
+  },
+  "lscShadeOff": "Aus",
+  "@lscShadeOff": {
+    "description": "Top shade option that turns the top shade off."
+  },
+  "lscShadeSoft": "Sanft",
+  "@lscShadeSoft": {
+    "description": "Top shade option that applies a gentle feathered top shade."
+  },
+  "lscShadeDeep": "Tief",
+  "@lscShadeDeep": {
+    "description": "Top shade option that applies a deeper feathered top shade."
+  },
+  "lscControlBehindSubject": "Hinter Motiv",
+  "@lscControlBehindSubject": {
+    "description": "Toggle chip that keeps near foreground subjects bright while shading behind the clock."
+  },
+  "lscControlTilt3d": "3D-Neigung",
+  "@lscControlTilt3d": {
+    "description": "Toggle chip for live 3D depth tilt preview inside the Lock Screen composer."
+  },
+  "lscCompareHint": "Zum Vergleichen gedrückt halten",
+  "@lscCompareHint": {
+    "description": "Short helper text explaining press-and-hold before/after comparison."
+  },
+  "lscProScrimTitle": "Tiefensensitiver Schatten",
+  "@lscProScrimTitle": {
+    "description": "Sheet title when a free user saves with the Pro depth-aware top shade active."
+  },
+  "lscProScrimBody": "Das Motiv hinter der Uhr hell zu halten ist Teil von Prism Pro. Du kannst kostenlos mit Standard-Schatten speichern.",
+  "@lscProScrimBody": {
+    "description": "Sheet body offering free standard shade or Prism Pro."
+  },
+  "lscProScrimUseStandard": "Mit Standard-Schatten speichern (Kostenlos)",
+  "@lscProScrimUseStandard": {
+    "description": "Action button to save using the free uniform top shade."
+  },
+  "lscProScrimUnlockPro": "Mit Pro freischalten",
+  "@lscProScrimUnlockPro": {
+    "description": "Action button to open Prism Pro from the depth-aware top shade choice."
+  },
+  "lscIosDepthSavedTip": "Für den Sperrbildschirm gespeichert. Behalte den Standardausschnitt in iOS Fotos für Tiefe bei.",
+  "@lscIosDepthSavedTip": {
+    "description": "Short post-save tip on iOS when Lock Screen Depth Effect was targeted."
+  }
 }

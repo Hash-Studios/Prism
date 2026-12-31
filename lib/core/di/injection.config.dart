@@ -161,6 +161,8 @@ import '../../features/live_wallpaper/data/repositories/live_wallpaper_repositor
     as _i1067;
 import '../../features/live_wallpaper/domain/repositories/live_wallpaper_repository.dart'
     as _i485;
+import '../../features/lock_screen_composer/biz/bloc/lock_screen_composer_bloc.j.dart'
+    as _i200;
 import '../../features/moods/biz/gallery_walls_cubit.dart' as _i722;
 import '../../features/moods/biz/mood_walls_cubit.dart' as _i727;
 import '../../features/moods/biz/moods_cubit.dart' as _i907;
@@ -357,6 +359,9 @@ _i174.GetIt initGetIt(
 }) {
   final gh = _i526.GetItHelper(getIt, environment, environmentFilter);
   final appModule = _$AppModule();
+  gh.factory<_i200.LockScreenComposerBloc>(
+    () => _i200.LockScreenComposerBloc(),
+  );
   gh.lazySingleton<_i974.FirebaseFirestore>(() => appModule.firebaseFirestore);
   gh.lazySingleton<_i393.FirestoreTelemetrySink>(
     () => appModule.firestoreTelemetrySink,

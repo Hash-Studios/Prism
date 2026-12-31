@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
 import {
+  spatialClockProfile,
+  spatialClockSafeTierFor,
   spatialMap,
   spatialScore,
   spatialTierFor,
@@ -328,4 +330,85 @@ test("256 px WebP depth map shrinks realistic depth maps dramatically vs 512 px 
   const url = await storeSpatialMap("spatial/v1/w1-abc.webp", bytes);
   assert.equal(url, "https://images.example.com/spatial/v1/w1-abc.webp");
   assert.deepEqual(contentTypes, ["image/webp"]);
+});
+
+test("spatialClockSafeTierFor classifies clear, layered, and crowded boundaries", () => {
+  assert.equal(spatialClockSafeTierFor(0, 0), "clear");
+  assert.equal(spatialClockSafeTierFor(0.039, 0.05), "clear");
+  assert.equal(spatialClockSafeTierFor(0.02, 0.12), "layered");
+  assert.equal(spatialClockSafeTierFor(0.04, 0), "layered");
+  assert.equal(spatialClockSafeTierFor(0.24, 0.5), "layered");
+  assert.equal(spatialClockSafeTierFor(0.241, 0.5), "crowded");
+  assert.equal(spatialClockSafeTierFor(0.95, 1), "crowded");
+});
+
+test("spatialClockProfile scores clear sky above the clock as clear with zero shift", () => {
+  const width = 118;
+  const height = 256;
+  const pixels = new Uint8Array(width * height);
+  // Top half far sky (20), bottom half near foreground (230). Clock sits at y ~ 22%..31%.
+  pixels.fill(20, 0, Math.floor(height * 0.5) * width);
+  pixels.fill(230, Math.floor(height * 0.5) * width);
+  const profile = spatialClockProfile(pixels, width, height);
+  assert.equal(profile.clockSafeTier, "clear");
+  assert.equal(profile.clockNearRatio, 0);
+  assert.equal(profile.clockEdgeOverlap, 0);
+  assert.equal(profile.suggestedOffsetY, 0);
+  assert.ok(profile.fgThreshold > 0.4 && profile.fgThreshold < 0.6);
+});
+
+test("spatialClockProfile scores near foreground touching bottom 25% of clock as layered", () => {
+  const width = 118;
+  const height = 256;
+  const pixels = new Uint8Array(width * height);
+  // Canonical clock top is 190/852 (22.3%), split is 242.5/852 (28.5%), bottom is 260/852 (30.5%).
+  // Put foreground starting right at 29% height so top 75% is clear and bottom 25% overlaps cleanly.
+  const startRow = Math.floor(height * 0.29);
+  pixels.fill(20, 0, startRow * width);
+  pixels.fill(235, startRow * width);
+  const profile = spatialClockProfile(pixels, width, height);
+  assert.equal(profile.clockSafeTier, "layered");
+  assert.ok(profile.clockNearRatio < 0.04, `expected clean top75, got ${profile.clockNearRatio}`);
+  assert.ok(profile.clockEdgeOverlap >= 0.5, `expected strong bottom25 edge, got ${profile.clockEdgeOverlap}`);
+});
+
+test("spatialClockProfile flags near-plane clutter behind the clock as crowded and suggests a shift", () => {
+  const width = 118;
+  const height = 256;
+  const pixels = new Uint8Array(width * height);
+  // Far sky at top 18%, near subject starting at 20% height (covering entire clock box).
+  const startRow = Math.floor(height * 0.20);
+  pixels.fill(20, 0, startRow * width);
+  pixels.fill(235, startRow * width);
+  const profile = spatialClockProfile(pixels, width, height);
+  assert.equal(profile.clockSafeTier, "crowded");
+  assert.ok(profile.clockNearRatio > 0.8, `expected high near ratio, got ${profile.clockNearRatio}`);
+  assert.ok(profile.suggestedOffsetY < 0, `expected negative shift to pull sky over clock, got ${profile.suggestedOffsetY}`);
+  assert.ok(profile.suggestedOffsetY >= -0.18 && profile.suggestedOffsetY <= 0.18);
+});
+
+test("spatialClockProfile treats flat or empty depth maps as clear without throwing", () => {
+  const flat = spatialClockProfile(new Uint8Array(100 * 200).fill(128), 100, 200);
+  assert.deepEqual(flat, {
+    clockNearRatio: 0,
+    clockEdgeOverlap: 0,
+    fgThreshold: 0.75,
+    clockSafeTier: "clear",
+    suggestedOffsetY: 0,
+  });
+  const empty = spatialClockProfile(new Uint8Array(0), 0, 0);
+  assert.equal(empty.clockSafeTier, "clear");
+  assert.equal(empty.suggestedOffsetY, 0);
+});
+
+test("wallSpatialFor attaches additive clockProfile while keeping tier, map, and v unchanged", async () => {
+  const result = await wallSpatialFor("w1", {url: WALL_URL}, deps({
+    fetch: falFetch([], await twoLevelPng(), MAP_URL, await twoLevelPng()),
+  }));
+  assert.ok(result);
+  assert.equal(result.tier, "great");
+  assert.equal(result.v, 1);
+  assert.ok(result.clockProfile);
+  assert.equal(result.clockProfile.clockSafeTier, "clear");
+  assert.equal(result.clockProfile.clockNearRatio, 0);
 });

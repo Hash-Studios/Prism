@@ -18,6 +18,8 @@ import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/original_access_service.dart';
+import 'package:Prism/core/wallpaper/wall_depth.dart';
+import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/original_access_prompt.dart';
@@ -161,6 +163,8 @@ class SetWallpaperFlow {
     String? thumbnailUrl,
     String? wallpaperId,
     WallpaperSource? wallpaperSource,
+    WallDepthTier? depthTier,
+    WallSpatial? spatial,
     bool forceScreen = false,
     bool duoReveal = false,
     bool allowDuo = false,
@@ -298,6 +302,8 @@ class SetWallpaperFlow {
         thumbnailUrl: thumbnailUrl,
         wallpaperId: wallpaperId,
         wallpaperSource: wallpaperSource,
+        depthTier: depthTier,
+        spatial: spatial,
         tint: previewTint,
         duoReveal: duoReveal,
         allowDuo: allowDuo,
@@ -1002,6 +1008,8 @@ class SetWallpaperButton extends StatefulWidget {
   final String? url;
   final String? wallpaperId;
   final WallpaperSource? wallpaperSource;
+  final WallDepthTier? depthTier;
+  final WallSpatial? spatial;
   final String? thumbnailUrl;
 
   /// When true, may show the OS notification permission prompt once after a successful set (e.g. wallpaper detail).
@@ -1047,6 +1055,8 @@ class SetWallpaperButton extends StatefulWidget {
     required this.url,
     this.wallpaperId,
     this.wallpaperSource,
+    this.depthTier,
+    this.spatial,
     this.thumbnailUrl,
     this.promptNotificationPermissionOnSuccess = false,
     this.onSet,
@@ -1130,6 +1140,8 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
         thumbnailUrl: widget.thumbnailUrl,
         wallpaperId: tap.wallpaperId,
         wallpaperSource: tap.wallpaperSource,
+        depthTier: tap.depthTier,
+        spatial: tap.spatial,
         prepareAuthorized: tap.prepareAuthorized,
         previewTint: tap.previewTint,
         duoReveal: widget.duoReveal,

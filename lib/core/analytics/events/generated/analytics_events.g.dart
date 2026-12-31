@@ -11711,3 +11711,194 @@ class CommentInteractionEvent extends AnalyticsEvent {
     };
   }
 }
+
+class LscAssessmentComputedEvent extends AnalyticsEvent {
+  const LscAssessmentComputedEvent({
+    this.wallId,
+    required this.platform,
+    required this.hasDepthMeta,
+    required this.hasSpatialMap,
+    required this.readabilityState,
+    this.depthState,
+    this.spatialClockTier,
+    required this.chipState,
+    required this.evalMs,
+  });
+
+  final String? wallId;
+  final String platform;
+  final bool hasDepthMeta;
+  final bool hasSpatialMap;
+  final String readabilityState;
+  final String? depthState;
+  final String? spatialClockTier;
+  final String chipState;
+  final int evalMs;
+
+  @override
+  String get eventName => 'lsc_assessment_computed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      if (wallId != null) 'wall_id': wallId!,
+      'platform': platform,
+      'has_depth_meta': hasDepthMeta ? 1 : 0,
+      'has_spatial_map': hasSpatialMap ? 1 : 0,
+      'readability_state': readabilityState,
+      if (depthState != null) 'depth_state': depthState!,
+      if (spatialClockTier != null) 'spatial_clock_tier': spatialClockTier!,
+      'chip_state': chipState,
+      'eval_ms': evalMs,
+    };
+  }
+}
+
+class LscChipTappedEvent extends AnalyticsEvent {
+  const LscChipTappedEvent({this.wallId, required this.chipState, required this.entrySurface});
+
+  final String? wallId;
+  final String chipState;
+  final String entrySurface;
+
+  @override
+  String get eventName => 'lsc_chip_tapped';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      if (wallId != null) 'wall_id': wallId!,
+      'chip_state': chipState,
+      'entry_surface': entrySurface,
+    };
+  }
+}
+
+class LscAutoFrameAppliedEvent extends AnalyticsEvent {
+  const LscAutoFrameAppliedEvent({
+    this.wallId,
+    required this.deltaYBucket,
+    required this.scalePercent,
+    required this.scrimStrength,
+    required this.depthAware,
+    required this.beforeState,
+    required this.afterState,
+    required this.solveMs,
+  });
+
+  final String? wallId;
+  final int deltaYBucket;
+  final int scalePercent;
+  final String scrimStrength;
+  final bool depthAware;
+  final String beforeState;
+  final String afterState;
+  final int solveMs;
+
+  @override
+  String get eventName => 'lsc_auto_frame_applied';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      if (wallId != null) 'wall_id': wallId!,
+      'delta_y_bucket': deltaYBucket,
+      'scale_percent': scalePercent,
+      'scrim_strength': scrimStrength,
+      'depth_aware': depthAware ? 1 : 0,
+      'before_state': beforeState,
+      'after_state': afterState,
+      'solve_ms': solveMs,
+    };
+  }
+}
+
+class LscManualAdjustedEvent extends AnalyticsEvent {
+  const LscManualAdjustedEvent({this.wallId, required this.control, required this.value});
+
+  final String? wallId;
+  final String control;
+  final String value;
+
+  @override
+  String get eventName => 'lsc_manual_adjusted';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{if (wallId != null) 'wall_id': wallId!, 'control': control, 'value': value};
+  }
+}
+
+class LscProScrimChoiceEvent extends AnalyticsEvent {
+  const LscProScrimChoiceEvent({this.wallId, required this.action});
+
+  final String? wallId;
+  final String action;
+
+  @override
+  String get eventName => 'lsc_pro_scrim_choice';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{if (wallId != null) 'wall_id': wallId!, 'action': action};
+  }
+}
+
+class LscCommitCompletedEvent extends AnalyticsEvent {
+  const LscCommitCompletedEvent({
+    this.wallId,
+    required this.commitType,
+    required this.usedAutoFrame,
+    required this.usedDepthScrim,
+    required this.finalReadability,
+    this.finalDepth,
+    this.finalSpatialTier,
+    required this.composerDurationMs,
+  });
+
+  final String? wallId;
+  final String commitType;
+  final bool usedAutoFrame;
+  final bool usedDepthScrim;
+  final String finalReadability;
+  final String? finalDepth;
+  final String? finalSpatialTier;
+  final int composerDurationMs;
+
+  @override
+  String get eventName => 'lsc_commit_completed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      if (wallId != null) 'wall_id': wallId!,
+      'commit_type': commitType,
+      'used_auto_frame': usedAutoFrame ? 1 : 0,
+      'used_depth_scrim': usedDepthScrim ? 1 : 0,
+      'final_readability': finalReadability,
+      if (finalDepth != null) 'final_depth': finalDepth!,
+      if (finalSpatialTier != null) 'final_spatial_tier': finalSpatialTier!,
+      'composer_duration_ms': composerDurationMs,
+    };
+  }
+}
+
+class LscPostSetUndoEvent extends AnalyticsEvent {
+  const LscPostSetUndoEvent({this.wallId, required this.secondsSinceSet, required this.usedAutoFrame});
+
+  final String? wallId;
+  final int secondsSinceSet;
+  final bool usedAutoFrame;
+
+  @override
+  String get eventName => 'lsc_post_set_undo';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      if (wallId != null) 'wall_id': wallId!,
+      'seconds_since_set': secondsSinceSet,
+      'used_auto_frame': usedAutoFrame ? 1 : 0,
+    };
+  }
+}

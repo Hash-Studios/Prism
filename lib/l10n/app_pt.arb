@@ -1,6 +1,8 @@
 {
   "economyAd": "Anúncio",
-  "@economyAd": {"description": "Label identifying a rewarded advertisement."},
+  "@economyAd": {
+    "description": "Label identifying a rewarded advertisement."
+  },
   "economyBadgePixelArtist": "Artista de Pixel",
   "@economyBadgePixelArtist": {
     "description": "Name of the Pixel Artist badge."
@@ -10,19 +12,51 @@
     "description": "Description of the Pixel Artist badge."
   },
   "economyWatchAdForCoins": "Assistir a anúncio por {reward} moedas",
-  "@economyWatchAdForCoins": {"description": "Currently quoted rewarded ad amount.", "placeholders": {"reward": {"type": "int", "format": "decimalPattern"}}},
+  "@economyWatchAdForCoins": {
+    "description": "Currently quoted rewarded ad amount.",
+    "placeholders": {
+      "reward": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyCoinsMissing": "Faltam {count} moedas.",
-  "@economyCoinsMissing": {"description": "Coins missing for the selected purchase.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
+  "@economyCoinsMissing": {
+    "description": "Coins missing for the selected purchase.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyCoinsRemainAfterAd": "Você ainda pode precisar de {count} moedas após o anúncio",
-  "@economyCoinsRemainAfterAd": {"description": "Estimated remaining shortfall after the quoted ad reward.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
+  "@economyCoinsRemainAfterAd": {
+    "description": "Estimated remaining shortfall after the quoted ad reward.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyAdAutomaticPurchase": "Se o seu saldo após a recompensa cobrir o preço, este item será comprado automaticamente.",
-  "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
+  "@economyAdAutomaticPurchase": {
+    "description": "Disclosure of automatic purchase after a credited ad."
+  },
   "economyAdVerificationPending": "Sua recompensa está aguardando verificação. As moedas aparecerão após a confirmação.",
-  "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
+  "@economyAdVerificationPending": {
+    "description": "Ad reward awaiting server verification."
+  },
   "economyAdConfirming": "Confirmando sua recompensa. Isto continua sozinho quando as moedas chegarem.",
-  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
+  "@economyAdConfirming": {
+    "description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."
+  },
   "economyAdConfirmingSlow": "Sua recompensa ainda não foi confirmada. Quando as moedas chegarem, toque de novo para terminar.",
-  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "@economyAdConfirmingSlow": {
+    "description": "Toast when the ad was not confirmed in time, so the save did not finish."
+  },
   "economyDailySaveLeft": "1 grátis hoje",
   "economyGoalDailySave": "Hoje você tem 1 papel de parede padrão grátis e um novo a cada dia. Depois, cada um custa {price} moedas.",
   "economyDailySaveTomorrow": "Amanhã você pode salvar outro grátis.",
@@ -461,7 +495,14 @@
   "accountGiftPassTooltip": "Presentear com um passe de 24 h",
   "accountGiftsOpenAfterSevenDays": "Você poderá enviar presentes quando sua conta tiver 7 dias.",
   "accountGiftsOpenOn": "Você poderá enviar presentes quando sua conta tiver 7 dias. No seu caso: {date}.",
-  "@accountGiftsOpenOn": {"description": "Line above the disabled Send gift button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
+  "@accountGiftsOpenOn": {
+    "description": "Line above the disabled Send gift button on a new account. The date has a time.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "accountHapticFeedback": "Resposta tátil",
   "accountHelp": "Ajuda",
   "accountHomeAndLockScreens": "Tela inicial e tela de bloqueio",
@@ -1253,7 +1294,9 @@
   "coreWallpaperPreviewTitle": "Papel de parede no Prism",
   "coreWallpaperSaveFailed": "Não foi possível definir o papel de parede. Tente novamente.",
   "coreIosWallpaperNextStep": "Para definir, abra em Fotos, toque em Compartilhar e depois em Usar como Papel de Parede.",
-  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
+  "@coreIosWallpaperNextStep": {
+    "description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."
+  },
   "coreWallpaperSavedPhotos": "Salvo em Fotos.",
   "coreWallpaperSavedToast": "Sua recompensa do anúncio foi adicionada.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -2818,7 +2861,9 @@
   "wallpaperReset": "Reiniciar",
   "wallpaperSave": "Salvar",
   "wallpaperStreakExclusive": "Exclusivo de sequência. Você não pode salvar nem definir este.",
-  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
+  "@wallpaperStreakExclusive": {
+    "description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."
+  },
   "wallpaperSaveToPhotos": "Salvar em fotos",
   "wallpaperSavedOnDevice": "Salvo neste dispositivo",
   "wallpaperSearchTag": "Pesquisar {tag}",
@@ -3421,9 +3466,18 @@
   "wallpaperAutoRotateConfirmFolderAction": "Rotacionar esta pasta",
   "wallpaperAutoRotateStoppedFolderDeleted": "A rotação automática está desativada porque a pasta {folder} foi excluída.",
   "wallpaperAutoRotateStoppedTooFew": "A rotação automática está desativada: menos de 2 papéis de parede em {source} podem ser alternados.",
-  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because fewer than 2 wallpapers of its source can be used. The source can hold more, for example Prism wallpapers that are not downloaded. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "@wallpaperAutoRotateStoppedTooFew": {
+    "description": "Toast when auto-rotate stopped because fewer than 2 wallpapers of its source can be used. The source can hold more, for example Prism wallpapers that are not downloaded. source is a category name or a source label such as Favourites.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
   "wallpaperAutoRotateStoppedError": "A rotação automática está desativada porque não conseguiu trocar seu papel de parede. Ative para tentar de novo.",
-  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
+  "@wallpaperAutoRotateStoppedError": {
+    "description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."
+  },
   "wallpaperAutoRotateStoppedFolderEmpty": "A rotação automática está desativada porque a pasta {folder} tem menos de 2 papéis de parede.",
   "foldersRotateThisFolder": "Rotacionar esta pasta",
   "foldersRotating": "Rotacionando",
@@ -3841,7 +3895,14 @@
   "tipCreatorLimit": "{name} não pode receber mais gorjetas hoje. Tente novamente amanhã.",
   "tipSenderTooNew": "Você pode enviar gorjetas 7 dias depois de entrar no Prism.",
   "tipOpensOn": "Você pode enviar gorjetas 7 dias depois de entrar no Prism. No seu caso: {date}.",
-  "@tipOpensOn": {"description": "Line above the disabled Tip button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
+  "@tipOpensOn": {
+    "description": "Line above the disabled Tip button on a new account. The date has a time.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "tipSenderIneligible": "Entre com uma conta verificada para enviar gorjetas.",
   "tipUnavailable": "Você não pode dar gorjeta para {name} agora.",
   "tipFailed": "Não foi possível enviar a gorjeta. Tente novamente.",
@@ -3945,85 +4006,268 @@
   "promoAdminLoadFailed": "Não foi possível carregar os códigos. Puxe para tentar de novo.",
   "promoAdminCreateFailed": "Não foi possível criar o código: {reason}",
   "wrappedTitle": "Prism Wrapped {year}",
-  "@wrappedTitle": {"description": "Title of the Wrapped yearly recap screen and share card.", "placeholders": {"year": {"type": "String"}}},
+  "@wrappedTitle": {
+    "description": "Title of the Wrapped yearly recap screen and share card.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedIntroHeadline": "Seu ano em papéis de parede",
-  "@wrappedIntroHeadline": {"description": "Headline of the first Wrapped card."},
+  "@wrappedIntroHeadline": {
+    "description": "Headline of the first Wrapped card."
+  },
   "wrappedIntroBody": "Alguns cards sobre os papéis de parede que você curtiu este ano.",
-  "@wrappedIntroBody": {"description": "Body of the first Wrapped card."},
+  "@wrappedIntroBody": {
+    "description": "Body of the first Wrapped card."
+  },
   "wrappedSavesLabel": "Salvos",
-  "@wrappedSavesLabel": {"description": "Label of the Wrapped card that shows how many walls the user saved."},
+  "@wrappedSavesLabel": {
+    "description": "Label of the Wrapped card that shows how many walls the user saved."
+  },
   "wrappedSavesBody": "{count, plural, =1{Você salvou 1 papel de parede em {year}.} other{Você salvou {count} papéis de parede em {year}.}}",
-  "@wrappedSavesBody": {"description": "Body of the saves card. count is the number of saved walls this year.", "placeholders": {"count": {"type": "int"}, "year": {"type": "String"}}},
+  "@wrappedSavesBody": {
+    "description": "Body of the saves card. count is the number of saved walls this year.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedColoursLabel": "Suas cores",
-  "@wrappedColoursLabel": {"description": "Label of the Wrapped card that shows the user top colours."},
+  "@wrappedColoursLabel": {
+    "description": "Label of the Wrapped card that shows the user top colours."
+  },
   "wrappedColoursBody": "{first}, {second} e {third} apareceram mais nos seus salvos.",
-  "@wrappedColoursBody": {"description": "Body of the colours card. first, second and third are the top three colour names.", "placeholders": {"first": {"type": "String"}, "second": {"type": "String"}, "third": {"type": "String"}}},
+  "@wrappedColoursBody": {
+    "description": "Body of the colours card. first, second and third are the top three colour names.",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      },
+      "third": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedCreatorLabel": "Seu criador favorito",
-  "@wrappedCreatorLabel": {"description": "Label of the Wrapped card that shows the creator the user saved most."},
+  "@wrappedCreatorLabel": {
+    "description": "Label of the Wrapped card that shows the creator the user saved most."
+  },
   "wrappedCreatorBody": "{count, plural, =1{Você salvou 1 papel de parede de {name}.} other{Você salvou {count} papéis de parede de {name}.}}",
-  "@wrappedCreatorBody": {"description": "Body of the top creator card. count is the number of walls saved from that creator.", "placeholders": {"count": {"type": "int"}, "name": {"type": "String"}}},
+  "@wrappedCreatorBody": {
+    "description": "Body of the top creator card. count is the number of walls saved from that creator.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedStreakLabel": "Sua sequência mais longa",
-  "@wrappedStreakLabel": {"description": "Label of the Wrapped card that shows the longest daily check-in run."},
+  "@wrappedStreakLabel": {
+    "description": "Label of the Wrapped card that shows the longest daily check-in run."
+  },
   "wrappedStreakBody": "{count, plural, =1{Você entrou 1 dia seguido.} other{Você entrou {count} dias seguidos.}}",
-  "@wrappedStreakBody": {"description": "Body of the longest run card. count is the number of days in the run.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedStreakBody": {
+    "description": "Body of the longest run card. count is the number of days in the run.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedDays": "{count, plural, =1{1 dia} other{{count} dias}}",
-  "@wrappedDays": {"description": "Short day count used inside other Wrapped text, such as \"3 days\".", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedDays": {
+    "description": "Short day count used inside other Wrapped text, such as \"3 days\".",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedAiLabel": "Feito com IA",
-  "@wrappedAiLabel": {"description": "Label of the Wrapped card that shows AI walls the user made."},
+  "@wrappedAiLabel": {
+    "description": "Label of the Wrapped card that shows AI walls the user made."
+  },
   "wrappedAiBody": "{count, plural, =1{Você criou 1 papel de parede com IA.} other{Você criou {count} papéis de parede com IA.}}",
-  "@wrappedAiBody": {"description": "Body of the AI card. count is the number of AI walls the user made.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedAiBody": {
+    "description": "Body of the AI card. count is the number of AI walls the user made.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedCategoryLabel": "Sua categoria principal",
-  "@wrappedCategoryLabel": {"description": "Label of the Wrapped card that shows the category the user saved from most."},
+  "@wrappedCategoryLabel": {
+    "description": "Label of the Wrapped card that shows the category the user saved from most."
+  },
   "wrappedCategoryBody": "{count, plural, =1{Você salvou 1 papel de parede de {category}.} other{Você salvou {count} papéis de parede de {category}.}}",
-  "@wrappedCategoryBody": {"description": "Body of the top category card. count is the number of walls saved from that category.", "placeholders": {"count": {"type": "int"}, "category": {"type": "String"}}},
+  "@wrappedCategoryBody": {
+    "description": "Body of the top category card. count is the number of walls saved from that category.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "category": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedFoldersLabel": "Pastas",
-  "@wrappedFoldersLabel": {"description": "Label of the Wrapped card that shows how many folders the user made."},
+  "@wrappedFoldersLabel": {
+    "description": "Label of the Wrapped card that shows how many folders the user made."
+  },
   "wrappedFoldersBody": "{count, plural, =1{Você criou 1 pasta.} other{Você criou {count} pastas.}}",
-  "@wrappedFoldersBody": {"description": "Body of the folders card. count is the number of folders the user made.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedFoldersBody": {
+    "description": "Body of the folders card. count is the number of folders the user made.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedOnScreenLabel": "Na sua tela",
-  "@wrappedOnScreenLabel": {"description": "Label of the Wrapped card that shows how often the user set or downloaded a wall."},
+  "@wrappedOnScreenLabel": {
+    "description": "Label of the Wrapped card that shows how often the user set or downloaded a wall."
+  },
   "wrappedOnScreenBody": "{count, plural, =1{Você definiu ou baixou este papel de parede 1 vez.} other{Você definiu ou baixou este papel de parede {count} vezes.}}",
-  "@wrappedOnScreenBody": {"description": "Body of the on screen card. count is the number of times the wall was set or downloaded.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedOnScreenBody": {
+    "description": "Body of the on screen card. count is the number of times the wall was set or downloaded.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedChallengesLabel": "Desafios semanais",
-  "@wrappedChallengesLabel": {"description": "Label of the Wrapped card that shows weekly challenge entries."},
+  "@wrappedChallengesLabel": {
+    "description": "Label of the Wrapped card that shows weekly challenge entries."
+  },
   "wrappedChallengesBody": "{count, plural, =1{Você participou de 1 desafio semanal.} other{Você participou de {count} desafios semanais.}}",
-  "@wrappedChallengesBody": {"description": "Body of the challenges card. count is the number of weekly challenges entered.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedChallengesBody": {
+    "description": "Body of the challenges card. count is the number of weekly challenges entered.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedTipsLabel": "Gorjetas",
-  "@wrappedTipsLabel": {"description": "Label of the Wrapped card that shows tips the user sent."},
+  "@wrappedTipsLabel": {
+    "description": "Label of the Wrapped card that shows tips the user sent."
+  },
   "wrappedTipsBody": "{count, plural, =1{Você enviou 1 gorjeta para um criador.} other{Você enviou {count} gorjetas para criadores.}}",
-  "@wrappedTipsBody": {"description": "Body of the tips card. count is the number of tips sent.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedTipsBody": {
+    "description": "Body of the tips card. count is the number of tips sent.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedSince": "Desde {date}",
-  "@wrappedSince": {"description": "Date line that shows when the Wrapped period starts.", "placeholders": {"date": {"type": "String"}}},
+  "@wrappedSince": {
+    "description": "Date line that shows when the Wrapped period starts.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedSummaryHeadline": "Seu {year} no Prism",
-  "@wrappedSummaryHeadline": {"description": "Headline of the Wrapped summary card.", "placeholders": {"year": {"type": "String"}}},
+  "@wrappedSummaryHeadline": {
+    "description": "Headline of the Wrapped summary card.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedShare": "Compartilhar",
-  "@wrappedShare": {"description": "Button that shares the Wrapped card."},
+  "@wrappedShare": {
+    "description": "Button that shares the Wrapped card."
+  },
   "wrappedShareCard": "Compartilhar este card",
-  "@wrappedShareCard": {"description": "Accessible label for the share icon on a Wrapped card."},
+  "@wrappedShareCard": {
+    "description": "Accessible label for the share icon on a Wrapped card."
+  },
   "wrappedPause": "Pausar",
-  "@wrappedPause": {"description": "Button that pauses the Wrapped card auto-advance."},
+  "@wrappedPause": {
+    "description": "Button that pauses the Wrapped card auto-advance."
+  },
   "wrappedPlay": "Reproduzir",
-  "@wrappedPlay": {"description": "Button that resumes the Wrapped card auto-advance."},
+  "@wrappedPlay": {
+    "description": "Button that resumes the Wrapped card auto-advance."
+  },
   "wrappedClose": "Fechar",
-  "@wrappedClose": {"description": "Button that closes the Wrapped viewer."},
+  "@wrappedClose": {
+    "description": "Button that closes the Wrapped viewer."
+  },
   "wrappedNextCard": "Próximo card",
-  "@wrappedNextCard": {"description": "Accessible label for the button that moves to the next Wrapped card."},
+  "@wrappedNextCard": {
+    "description": "Accessible label for the button that moves to the next Wrapped card."
+  },
   "wrappedPreviousCard": "Card anterior",
-  "@wrappedPreviousCard": {"description": "Accessible label for the button that moves to the previous Wrapped card."},
+  "@wrappedPreviousCard": {
+    "description": "Accessible label for the button that moves to the previous Wrapped card."
+  },
   "wrappedCardPosition": "Card {index} de {count}",
-  "@wrappedCardPosition": {"description": "Accessible label that tells the position of the current Wrapped card. index is the current card, count is the total.", "placeholders": {"index": {"type": "int"}, "count": {"type": "int"}}},
+  "@wrappedCardPosition": {
+    "description": "Accessible label that tells the position of the current Wrapped card. index is the current card, count is the total.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedHomeTitle": "Seu {year} no Prism",
-  "@wrappedHomeTitle": {"description": "Title of the Wrapped entry card on the home screen.", "placeholders": {"year": {"type": "String"}}},
+  "@wrappedHomeTitle": {
+    "description": "Title of the Wrapped entry card on the home screen.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedHomeSubtitle": "Seu ano em papéis de parede está pronto.",
-  "@wrappedHomeSubtitle": {"description": "Subtitle of the Wrapped entry card on the home screen."},
+  "@wrappedHomeSubtitle": {
+    "description": "Subtitle of the Wrapped entry card on the home screen."
+  },
   "wrappedNotEligible": "Não há Wrapped para esta conta este ano.",
-  "@wrappedNotEligible": {"description": "Message shown when the account has no Wrapped for the year."},
+  "@wrappedNotEligible": {
+    "description": "Message shown when the account has no Wrapped for the year."
+  },
   "wrappedLoadFailed": "Não foi possível carregar seu Wrapped. Verifique sua conexão e tente novamente.",
-  "@wrappedLoadFailed": {"description": "Error message shown when Wrapped cannot load."},
+  "@wrappedLoadFailed": {
+    "description": "Error message shown when Wrapped cannot load."
+  },
   "notifPushWrappedReadyTitle": "Seu {year} no Prism chegou",
-  "@notifPushWrappedReadyTitle": {"description": "Title of the push notification that tells the user Wrapped is ready.", "placeholders": {"year": {"type": "String"}}},
+  "@notifPushWrappedReadyTitle": {
+    "description": "Title of the push notification that tells the user Wrapped is ready.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "notifPushWrappedReadyBody": "Veja os papéis de parede que você salvou, suas cores e seus criadores.",
-  "@notifPushWrappedReadyBody": {"description": "Body of the push notification that tells the user Wrapped is ready."},
+  "@notifPushWrappedReadyBody": {
+    "description": "Body of the push notification that tells the user Wrapped is ready."
+  },
   "desktopVersionChip": "Versão para computador",
   "desktopVersionChipSemantic": "Abrir a versão para computador",
   "desktopVersionSheetTitle": "Versão para computador",
@@ -4312,15 +4556,36 @@
   "searchPhotoChooseAnother": "Escolher outra foto",
   "searchPhotoCouldNotOpen": "Não foi possível abrir essa foto. Tente outra.",
   "searchMoreWallpapers": "Mais papéis de parede",
-  "@searchMoreWallpapers": {"description": "Section header for extra wallpaper results in search."},
+  "@searchMoreWallpapers": {
+    "description": "Section header for extra wallpaper results in search."
+  },
   "wallpaperPreviewNoEvents": "Nenhum evento hoje",
-  "@wallpaperPreviewNoEvents": {"description": "Calendar widget text in the wallpaper phone preview when there are no events."},
+  "@wallpaperPreviewNoEvents": {
+    "description": "Calendar widget text in the wallpaper phone preview when there are no events."
+  },
   "accountFollowersLabel": "{count, plural, one{Seguidor} other{Seguidores}}",
-  "@accountFollowersLabel": {"description": "Label under a profile's follower count. The number is shown separately.", "placeholders": {"count": {"type": "int"}}},
+  "@accountFollowersLabel": {
+    "description": "Label under a profile's follower count. The number is shown separately.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "profileBadgeCount": "{count, plural, one{1 selo} other{{count} selos}}",
-  "@profileBadgeCount": {"description": "Chip on a profile that opens the list of earned badges.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
+  "@profileBadgeCount": {
+    "description": "Chip on a profile that opens the list of earned badges.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyLeaderboardTopThisWeek": "Top desta semana",
-  "@economyLeaderboardTopThisWeek": {"description": "Section heading above the global top 5 on the Following leaderboard."},
+  "@economyLeaderboardTopThisWeek": {
+    "description": "Section heading above the global top 5 on the Following leaderboard."
+  },
   "foldersSaveAll": "Salvar tudo",
   "foldersSaveAllTitle": "Salvar todos os papéis de parede",
   "foldersSaveAllChecking": "Verificando os papéis de parede…",
@@ -4459,25 +4724,70 @@
   "photoWallPlanFitsDesktop": "Esta foto já cabe em uma tela de computador",
   "photoWallPlanFitsDetail": "A forma e o tamanho estão certos. Escolha outra foto ou mude o destino.",
   "photoWallRunExtend": "{coins, plural, =1{Estender · 1 moeda} other{Estender · {coins} moedas}}",
-  "@photoWallRunExtend": {"description": "Main button. Starts an Extend job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRunExtend": {
+    "description": "Main button. Starts an Extend job and shows its coin cost.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallRunUpscale": "{coins, plural, =1{Aumentar · 1 moeda} other{Aumentar · {coins} moedas}}",
-  "@photoWallRunUpscale": {"description": "Main button. Starts an Upscale job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRunUpscale": {
+    "description": "Main button. Starts an Upscale job and shows its coin cost.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallToolFit": "Ajustar à tela",
-  "@photoWallToolFit": {"description": "Segment on Photo to wallpaper. Extends or upscales the photo to fit the screen."},
+  "@photoWallToolFit": {
+    "description": "Segment on Photo to wallpaper. Extends or upscales the photo to fit the screen."
+  },
   "photoWallToolRestyle": "Mudar estilo",
-  "@photoWallToolRestyle": {"description": "Segment on Photo to wallpaper. Redraws the photo in an AI style."},
+  "@photoWallToolRestyle": {
+    "description": "Segment on Photo to wallpaper. Redraws the photo in an AI style."
+  },
   "photoWallStyleTitle": "Estilo",
-  "@photoWallStyleTitle": {"description": "Header above the Restyle style tiles."},
+  "@photoWallStyleTitle": {
+    "description": "Header above the Restyle style tiles."
+  },
   "photoWallPlanRestyle": "Mudar para o estilo {style}",
-  "@photoWallPlanRestyle": {"description": "Plan card title for Restyle. style is the style name, for example Anime.", "placeholders": {"style": {"type": "String"}}},
+  "@photoWallPlanRestyle": {
+    "description": "Plan card title for Restyle. style is the style name, for example Anime.",
+    "placeholders": {
+      "style": {
+        "type": "String"
+      }
+    }
+  },
   "photoWallPlanRestyleDetail": "A IA redesenha sua foto neste estilo e tenta manter a composição e os rostos.",
-  "@photoWallPlanRestyleDetail": {"description": "Plan card detail for Restyle."},
+  "@photoWallPlanRestyleDetail": {
+    "description": "Plan card detail for Restyle."
+  },
   "photoWallRunRestyle": "{coins, plural, =1{Mudar estilo · 1 moeda} other{Mudar estilo · {coins} moedas}}",
-  "@photoWallRunRestyle": {"description": "Main button. Starts a Restyle job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRunRestyle": {
+    "description": "Main button. Starts a Restyle job and shows its coin cost.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallWorkingRestyle": "Mudando o estilo da sua foto",
-  "@photoWallWorkingRestyle": {"description": "Shown while a Restyle job runs."},
+  "@photoWallWorkingRestyle": {
+    "description": "Shown while a Restyle job runs."
+  },
   "photoWallGetCoins": "Obter moedas · precisa de {coins}",
-  "@photoWallGetCoins": {"description": "Main button when the balance is too low. Opens Rewards.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallGetCoins": {
+    "description": "Main button when the balance is too low. Opens Rewards.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallPlaceTitle": "Posicione sua foto",
   "photoWallPlaceHint": "Arraste para mover. Belisque para diminuir.",
   "photoWallPlaceReset": "Redefinir posição",
@@ -4500,13 +4810,27 @@
   "photoWallErrorUnsafeInput": "Não é possível usar esta foto. Escolha outra.",
   "photoWallErrorUnsafeOutput": "O resultado foi bloqueado. Tente novamente ou escolha outra foto.",
   "photoWallErrorLimit": "Você atingiu o limite de hoje de {count} papéis de parede com fotos.",
-  "@photoWallErrorLimit": {"description": "Error when the daily cap is reached.", "placeholders": {"count": {"type": "int"}}},
+  "@photoWallErrorLimit": {
+    "description": "Error when the daily cap is reached.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallErrorBusy": "Os papéis de parede com fotos estão muito ocupados agora. Tente novamente mais tarde.",
   "photoWallErrorUnreadable": "Não é possível abrir esta foto. Escolha outra.",
   "photoWallErrorInProgress": "Ainda estamos trabalhando na sua última foto.",
   "photoWallErrorGeneric": "Não foi possível criar o papel de parede. Tente novamente.",
   "photoWallRefunded": "{coins, plural, =1{Sua moeda foi devolvida.} other{Suas {coins} moedas foram devolvidas.}}",
-  "@photoWallRefunded": {"description": "Added after an error when the server refunded the coins.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRefunded": {
+    "description": "Added after an error when the server refunded the coins.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallRefundPending": "Suas moedas serão devolvidas.",
   "photoWallTryAgain": "Tentar novamente",
   "shareInImageTitle": "Usar esta imagem",
@@ -4713,7 +5037,9 @@
   "@homeFitBadge": {
     "description": "Small badge on the wallpaper detail page: how well the wall suits the user's Home Screen.",
     "placeholders": {
-      "score": {"type": "int"}
+      "score": {
+        "type": "int"
+      }
     }
   },
   "homeFitBadgeTooltip": "Quão bem este wallpaper combina com os ícones da sua tela inicial",
@@ -4740,9 +5066,15 @@
   "@homeFitCellLabel": {
     "description": "Screen reader label of one square in the Home Screen grid. Tapping changes it.",
     "placeholders": {
-      "row": {"type": "int"},
-      "column": {"type": "int"},
-      "kind": {"type": "String"}
+      "row": {
+        "type": "int"
+      },
+      "column": {
+        "type": "int"
+      },
+      "kind": {
+        "type": "String"
+      }
     }
   },
   "settingsReadabilityTipsTitle": "Dicas de legibilidade",
@@ -4780,7 +5112,9 @@
   "liveWallSaveVideoDone": "Vídeo salvo em Fotos.",
   "liveWallSaveVideoFailed": "Não foi possível salvar o vídeo. Permita o acesso a Fotos nos Ajustes e tente novamente.",
   "liveWallSetStill": "Definir imagem fixa",
-  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
+  "@liveWallSetStill": {
+    "description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."
+  },
   "liveWallSetPoster": "Definir o pôster como papel de parede",
   "adminLiveChecking": "Verificando o vídeo",
   "adminLiveFailed": "O vídeo não passou na verificação do servidor",
@@ -4863,18 +5197,57 @@
   "coinPacksTitle": "Obter moedas",
   "coinPacksSubtitle": "Use moedas em downloads, papéis de parede com IA, Drops e gorjetas.",
   "coinPacksCoins": "{coins} moedas",
-  "@coinPacksCoins": {"description": "Coins in one pack.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}}},
+  "@coinPacksCoins": {
+    "description": "Coins in one pack.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "coinPacksBonus": "+{percent}% de bônus",
-  "@coinPacksBonus": {"description": "Bonus coins a pack adds, as a percent.", "placeholders": {"percent": {"type": "int", "format": "decimalPattern"}}},
+  "@coinPacksBonus": {
+    "description": "Bonus coins a pack adds, as a percent.",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "coinPacksBuyLabel": "Comprar {coins} moedas por {price}",
-  "@coinPacksBuyLabel": {"description": "Accessibility label of one pack row.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "price": {"type": "String"}}},
+  "@coinPacksBuyLabel": {
+    "description": "Accessibility label of one pack row.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "price": {
+        "type": "String"
+      }
+    }
+  },
   "coinPacksLoadFailed": "Os pacotes de moedas não carregaram. Confira sua conexão e tente de novo.",
   "coinPacksRetry": "Tentar de novo",
   "coinPacksEmpty": "No momento não há pacotes de moedas à venda.",
   "coinPacksPurchasing": "Aguardando a loja…",
   "coinPacksVerifying": "Adicionando suas moedas…",
   "coinPacksSuccess": "{coins} moedas adicionadas. Seu saldo é {balance}.",
-  "@coinPacksSuccess": {"description": "Coins were added after a purchase.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "balance": {"type": "int", "format": "decimalPattern"}}},
+  "@coinPacksSuccess": {
+    "description": "Coins were added after a purchase.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "balance": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "coinPacksPending": "Sua compra está pendente. As moedas chegam quando a loja confirmar.",
   "coinPacksFailed": "Não conseguimos adicionar moedas desta compra. Se a loja cobrou você, fale com o suporte em Configurações.",
   "coinPacksTestPurchase": "Esta foi uma compra de teste. Você não foi cobrado e nenhuma moeda foi adicionada.",
@@ -4882,5 +5255,129 @@
   "coinPacksBuyCoins": "Comprar moedas",
   "coinPacksEarnInRewards": "Ganhe moedas grátis em Recompensas",
   "coreCoinCoinPack": "Pacote de moedas",
-  "coreCoinCoinPackRefund": "Reembolso de pacote de moedas"
+  "coreCoinCoinPackRefund": "Reembolso de pacote de moedas",
+  "lscChipReady": "Ecrã de bloqueio pronto",
+  "@lscChipReady": {
+    "description": "Quiet status pill when clock readability, Depth, and Spatial checks are all clear."
+  },
+  "lscChipClockHardToRead": "Relógio difícil de ler · Ajuste automático",
+  "@lscChipClockHardToRead": {
+    "description": "Quiet action pill when the Lock Screen clock has low contrast."
+  },
+  "lscChipSubjectCrowdsClock": "O assunto cobre o relógio · Ajuste automático",
+  "@lscChipSubjectCrowdsClock": {
+    "description": "Quiet action pill when a near-plane subject crowds the Lock Screen clock."
+  },
+  "lscChipShiftForDepth": "Desloque para Profundidade · Ajuste automático",
+  "@lscChipShiftForDepth": {
+    "description": "Quiet action pill on iOS when a small shift unlocks Lock Screen Depth Effect."
+  },
+  "lscChipAddTopShade": "Adicionar sombra superior suave",
+  "@lscChipAddTopShade": {
+    "description": "Quiet action pill when Auto-Frame recommends a soft top shade without over-zooming."
+  },
+  "lscChipHint": "Abre os controlos do ecrã de bloqueio",
+  "@lscChipHint": {
+    "description": "Screen reader hint for the Lock Screen composer status pill."
+  },
+  "lscStatusClock": "Relógio",
+  "@lscStatusClock": {
+    "description": "Status label for Lock Screen clock legibility."
+  },
+  "lscStatusClockClear": "Nítido",
+  "@lscStatusClockClear": {
+    "description": "Status value when the Lock Screen clock is easy to read."
+  },
+  "lscStatusClockLowContrast": "Baixo contraste",
+  "@lscStatusClockLowContrast": {
+    "description": "Status value when the Lock Screen clock has low contrast."
+  },
+  "lscStatusDepth": "Profundidade",
+  "@lscStatusDepth": {
+    "description": "Status label for iOS Lock Screen Depth Effect readiness."
+  },
+  "lscStatusDepthAuto": "Auto",
+  "@lscStatusDepthAuto": {
+    "description": "Status value when iOS turns Depth Effect on automatically."
+  },
+  "lscStatusDepthMenu": "Menu",
+  "@lscStatusDepthMenu": {
+    "description": "Status value when Depth Effect is available in the iOS Lock Screen menu."
+  },
+  "lscStatusDepthOff": "Desligado",
+  "@lscStatusDepthOff": {
+    "description": "Status value when Depth Effect is not available for the current framing."
+  },
+  "lscStatusSpatial": "Espacial",
+  "@lscStatusSpatial": {
+    "description": "Status label for Spatial 3D clock clearance."
+  },
+  "lscStatusSpatialClear": "3D nítido",
+  "@lscStatusSpatialClear": {
+    "description": "Status value when near-plane depth stays clear of the clock."
+  },
+  "lscStatusSpatialLayered": "3D em camadas",
+  "@lscStatusSpatialLayered": {
+    "description": "Status value when near-plane depth layers cleanly at the clock edge."
+  },
+  "lscStatusSpatialCrowded": "Relógio coberto",
+  "@lscStatusSpatialCrowded": {
+    "description": "Status value when near-plane depth crowds the clock."
+  },
+  "lscActionAutoFrame": "Ajuste automático",
+  "@lscActionAutoFrame": {
+    "description": "Button label that applies the optimal Lock Screen framing and top shade."
+  },
+  "lscActionReset": "Repor",
+  "@lscActionReset": {
+    "description": "Button label that resets Lock Screen composer framing and top shade."
+  },
+  "lscControlTopShade": "Sombra superior",
+  "@lscControlTopShade": {
+    "description": "Control label for the feathered top shade behind the Lock Screen clock."
+  },
+  "lscShadeOff": "Desligada",
+  "@lscShadeOff": {
+    "description": "Top shade option that turns the top shade off."
+  },
+  "lscShadeSoft": "Suave",
+  "@lscShadeSoft": {
+    "description": "Top shade option that applies a gentle feathered top shade."
+  },
+  "lscShadeDeep": "Forte",
+  "@lscShadeDeep": {
+    "description": "Top shade option that applies a deeper feathered top shade."
+  },
+  "lscControlBehindSubject": "Atrás do assunto",
+  "@lscControlBehindSubject": {
+    "description": "Toggle chip that keeps near foreground subjects bright while shading behind the clock."
+  },
+  "lscControlTilt3d": "Inclinação 3D",
+  "@lscControlTilt3d": {
+    "description": "Toggle chip for live 3D depth tilt preview inside the Lock Screen composer."
+  },
+  "lscCompareHint": "Mantenha premido o fundo para comparar",
+  "@lscCompareHint": {
+    "description": "Short helper text explaining press-and-hold before/after comparison."
+  },
+  "lscProScrimTitle": "Sombra superior com profundidade",
+  "@lscProScrimTitle": {
+    "description": "Sheet title when a free user saves with the Pro depth-aware top shade active."
+  },
+  "lscProScrimBody": "Manter o assunto iluminado atrás do relógio faz parte do Prism Pro. Pode guardar com sombra padrão gratuitamente.",
+  "@lscProScrimBody": {
+    "description": "Sheet body offering free standard shade or Prism Pro."
+  },
+  "lscProScrimUseStandard": "Guardar com sombra padrão (Grátis)",
+  "@lscProScrimUseStandard": {
+    "description": "Action button to save using the free uniform top shade."
+  },
+  "lscProScrimUnlockPro": "Desbloquear com Pro",
+  "@lscProScrimUnlockPro": {
+    "description": "Action button to open Prism Pro from the depth-aware top shade choice."
+  },
+  "lscIosDepthSavedTip": "Guardado para o ecrã de bloqueio. Mantenha o enquadramento padrão em Fotografias do iOS para Profundidade.",
+  "@lscIosDepthSavedTip": {
+    "description": "Short post-save tip on iOS when Lock Screen Depth Effect was targeted."
+  }
 }

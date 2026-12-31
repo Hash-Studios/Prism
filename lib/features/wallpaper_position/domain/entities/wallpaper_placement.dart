@@ -27,6 +27,7 @@ class WallpaperPlacement extends Equatable {
     this.dy = 0,
     this.zoom = minZoom,
     this.dim = 0,
+    this.topScrimStrength = 0,
     this.previewMode = PlacementPreviewMode.lock,
     this.fixes = const <ReadabilityFix>[],
   });
@@ -34,6 +35,7 @@ class WallpaperPlacement extends Equatable {
   static const double minZoom = 1;
   static const double maxZoom = 4;
   static const double maxDim = 0.6;
+  static const double maxTopScrim = 0.6;
 
   final PlacementFit fit;
   final double dx;
@@ -42,6 +44,9 @@ class WallpaperPlacement extends Equatable {
 
   /// Black overlay strength, from 0 to [maxDim].
   final double dim;
+
+  /// Feathered Lock Screen top scrim strength applied by Lock Screen Composer, from 0 to [maxTopScrim].
+  final double topScrimStrength;
   final PlacementPreviewMode previewMode;
 
   /// Readability fixes drawn over the placed wall, after the dim.
@@ -58,6 +63,7 @@ class WallpaperPlacement extends Equatable {
     double? dy,
     double? zoom,
     double? dim,
+    double? topScrimStrength,
     PlacementPreviewMode? previewMode,
     List<ReadabilityFix>? fixes,
   }) {
@@ -67,11 +73,12 @@ class WallpaperPlacement extends Equatable {
       dy: (dy ?? this.dy).clamp(-1.0, 1.0),
       zoom: (zoom ?? this.zoom).clamp(minZoom, maxZoom),
       dim: (dim ?? this.dim).clamp(0.0, maxDim),
+      topScrimStrength: (topScrimStrength ?? this.topScrimStrength).clamp(0.0, maxTopScrim),
       previewMode: previewMode ?? this.previewMode,
       fixes: fixes ?? this.fixes,
     );
   }
 
   @override
-  List<Object?> get props => <Object?>[fit, dx, dy, zoom, dim, previewMode, fixes];
+  List<Object?> get props => <Object?>[fit, dx, dy, zoom, dim, topScrimStrength, previewMode, fixes];
 }

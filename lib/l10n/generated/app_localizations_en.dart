@@ -16755,4 +16755,98 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get coreCoinCoinPackRefund => 'Coin pack refund';
+
+  @override
+  String get lscChipReady => 'Lock Screen ready';
+
+  @override
+  String get lscChipClockHardToRead => 'Clock is hard to read · Auto-Frame';
+
+  @override
+  String get lscChipSubjectCrowdsClock => 'Subject crowds clock · Auto-Frame';
+
+  @override
+  String get lscChipShiftForDepth => 'Shift to unlock Depth · Auto-Frame';
+
+  @override
+  String get lscChipAddTopShade => 'Add soft top shade';
+
+  @override
+  String get lscChipHint => 'Opens Lock Screen composer controls';
+
+  @override
+  String get lscStatusClock => 'Clock';
+
+  @override
+  String get lscStatusClockClear => 'Clear';
+
+  @override
+  String get lscStatusClockLowContrast => 'Low contrast';
+
+  @override
+  String get lscStatusDepth => 'Depth';
+
+  @override
+  String get lscStatusDepthAuto => 'Auto';
+
+  @override
+  String get lscStatusDepthMenu => 'Menu';
+
+  @override
+  String get lscStatusDepthOff => 'Off';
+
+  @override
+  String get lscStatusSpatial => 'Spatial';
+
+  @override
+  String get lscStatusSpatialClear => '3D clear';
+
+  @override
+  String get lscStatusSpatialLayered => '3D layered';
+
+  @override
+  String get lscStatusSpatialCrowded => 'Clock crowded';
+
+  @override
+  String get lscActionAutoFrame => 'Auto-Frame';
+
+  @override
+  String get lscActionReset => 'Reset';
+
+  @override
+  String get lscControlTopShade => 'Top shade';
+
+  @override
+  String get lscShadeOff => 'Off';
+
+  @override
+  String get lscShadeSoft => 'Soft';
+
+  @override
+  String get lscShadeDeep => 'Deep';
+
+  @override
+  String get lscControlBehindSubject => 'Behind subject';
+
+  @override
+  String get lscControlTilt3d => '3D tilt';
+
+  @override
+  String get lscCompareHint => 'Hold wallpaper to compare';
+
+  @override
+  String get lscProScrimTitle => 'Depth-aware top shade';
+
+  @override
+  String get lscProScrimBody =>
+      'Keeping the subject bright behind the clock is part of Prism Pro. You can still save with standard top shade for free.';
+
+  @override
+  String get lscProScrimUseStandard => 'Save with standard shade (Free)';
+
+  @override
+  String get lscProScrimUnlockPro => 'Unlock with Pro';
+
+  @override
+  String get lscIosDepthSavedTip => 'Saved for Lock Screen. Keep the default framing in iOS Photos for Depth.';
 }

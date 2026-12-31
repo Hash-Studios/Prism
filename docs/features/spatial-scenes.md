@@ -19,5 +19,5 @@ fal bills Depth Anything v2 at $0.00125 per compute second. One call took 3 to 4
 ## Limits
 
 - An open depth model only approximates Apple's own. iOS can refuse a `great` wall or accept a `none` wall.
-- The tiers do not know about the clock. A wall whose near part sits under the clock still scores well.
+- Older `spatial` documents written before `clockProfile` do not include server-side clock-zone scores. New runs attach `spatial.clockProfile` (`clockNearRatio`, `clockEdgeOverlap`, `fgThreshold`, `clockSafeTier`, `suggestedOffsetY`) at zero extra fal cost, and the client Lock Screen Composer (`docs/features/lock-screen-composer.md`) evaluates the cached depth map locally.
 - The iOS Simulator has no tilt sensor. A drag tilts the preview instead.

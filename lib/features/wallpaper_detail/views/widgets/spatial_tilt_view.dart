@@ -43,6 +43,11 @@ class SpatialTiltView extends StatefulWidget {
     this.onMode,
     this.tiltSource = phoneTilt,
     this.mapProvider,
+    this.tiltEnabled = true,
+    this.scrimStrength = 0.0,
+    this.scrimHeight = 0.42,
+    this.scrimDepthMask = false,
+    this.fgThreshold = 0.65,
   });
 
   final ImageProvider image;
@@ -56,6 +61,21 @@ class SpatialTiltView extends StatefulWidget {
 
   /// Overrides the network depth map. For tests.
   final ImageProvider? mapProvider;
+
+  /// When false, tilt stays at zero so callers can render the depth-aware top scrim without parallax.
+  final bool tiltEnabled;
+
+  /// Optional top scrim strength passed to `spatial_tilt.frag` (`0.0` disables scrim).
+  final double scrimStrength;
+
+  /// Normalized screen height covered by the top scrim when [scrimStrength] > 0.
+  final double scrimHeight;
+
+  /// When true, protects near foreground pixels from top scrim darkening using the depth map.
+  final bool scrimDepthMask;
+
+  /// Wall-specific foreground depth threshold [0..1] used when [scrimDepthMask] is true.
+  final double fgThreshold;
 
   @override
   State<SpatialTiltView> createState() => _SpatialTiltViewState();
@@ -109,11 +129,15 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
   @override
   void didUpdateWidget(covariant SpatialTiltView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.tiltSource != widget.tiltSource) {
+    if (oldWidget.tiltSource != widget.tiltSource || oldWidget.tiltEnabled != widget.tiltEnabled) {
       unawaited(_sensor?.cancel());
       _sensor = null;
       _baseline = null;
       _noSensor = false;
+      if (!widget.tiltEnabled) {
+        _settle.stop();
+        _tilt.value = Offset.zero;
+      }
       _syncSensor();
     }
     if (oldWidget.image != widget.image ||
@@ -189,7 +213,7 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
 
   /// Listens to the sensor only while it drives the tilt, the app is in front and the view is shown.
   void _syncSensor() {
-    final bool listen = _mode == SpatialTiltMode.sensor && _foreground && _shown;
+    final bool listen = widget.tiltEnabled && _mode == SpatialTiltMode.sensor && _foreground && _shown;
     if (listen && _sensor == null) {
       _settle.stop();
       _baseline = null;
@@ -199,7 +223,7 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
       unawaited(_sensor!.cancel());
       _sensor = null;
     }
-    if (_shown && (_mode == SpatialTiltMode.drag || _noSensor)) _report(SpatialTiltMode.drag);
+    if (widget.tiltEnabled && _shown && (_mode == SpatialTiltMode.drag || _noSensor)) _report(SpatialTiltMode.drag);
   }
 
   void _report(SpatialTiltMode mode) {
@@ -270,11 +294,23 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
     final ui.Image? map = _map;
     Widget picture = shader == null || image == null || map == null
         ? Image(image: widget.image, fit: BoxFit.cover)
-        : CustomPaint(painter: _SpatialPainter(shader, image, map, _tilt));
+        : CustomPaint(
+            painter: _SpatialPainter(
+              shader,
+              image,
+              map,
+              _tilt,
+              tiltEnabled: widget.tiltEnabled,
+              scrimStrength: widget.scrimStrength,
+              scrimHeight: widget.scrimHeight,
+              scrimDepthMask: widget.scrimDepthMask,
+              fgThreshold: widget.fgThreshold,
+            ),
+          );
     if (widget.tint != null) {
       picture = ColorFiltered(colorFilter: ColorFilter.mode(widget.tint!, BlendMode.hue), child: picture);
     }
-    final bool drag = _mode == SpatialTiltMode.drag;
+    final bool drag = widget.tiltEnabled && _mode == SpatialTiltMode.drag;
     return LayoutBuilder(
       builder: (context, constraints) {
         final Size size = constraints.biggest;
@@ -325,28 +361,56 @@ class _DragHint extends StatelessWidget {
 }
 
 class _SpatialPainter extends CustomPainter {
-  _SpatialPainter(this.shader, this.image, this.map, this.tilt) : super(repaint: tilt);
+  _SpatialPainter(
+    this.shader,
+    this.image,
+    this.map,
+    this.tilt, {
+    required this.tiltEnabled,
+    required this.scrimStrength,
+    required this.scrimHeight,
+    required this.scrimDepthMask,
+    required this.fgThreshold,
+  }) : super(repaint: tilt);
 
   final ui.FragmentShader shader;
   final ui.Image image;
   final ui.Image map;
   final ValueNotifier<Offset> tilt;
+  final bool tiltEnabled;
+  final double scrimStrength;
+  final double scrimHeight;
+  final bool scrimDepthMask;
+  final double fgThreshold;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final double effectiveScrim = scrimStrength.clamp(0.0, 0.9);
     shader
       ..setFloat(0, size.width)
       ..setFloat(1, size.height)
       ..setFloat(2, image.width.toDouble())
       ..setFloat(3, image.height.toDouble())
-      ..setFloat(4, tilt.value.dx)
-      ..setFloat(5, tilt.value.dy)
-      ..setFloat(6, _strength)
+      ..setFloat(4, tiltEnabled ? tilt.value.dx : 0.0)
+      ..setFloat(5, tiltEnabled ? tilt.value.dy : 0.0)
+      ..setFloat(6, tiltEnabled ? _strength : 0.0)
+      ..setFloat(7, effectiveScrim)
+      ..setFloat(8, effectiveScrim > 0 ? scrimHeight.clamp(0.0, 1.0) : 0.0)
+      ..setFloat(9, scrimDepthMask ? 1.0 : 0.0)
+      ..setFloat(10, fgThreshold.clamp(0.0, 1.0))
       ..setImageSampler(0, image, filterQuality: FilterQuality.low)
       ..setImageSampler(1, map, filterQuality: FilterQuality.low);
     canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
   }
 
   @override
-  bool shouldRepaint(_SpatialPainter old) => old.shader != shader || old.image != image || old.map != map;
+  bool shouldRepaint(_SpatialPainter old) =>
+      old.shader != shader ||
+      old.image != image ||
+      old.map != map ||
+      old.tiltEnabled != tiltEnabled ||
+      old.scrimStrength != scrimStrength ||
+      old.scrimHeight != scrimHeight ||
+      old.scrimDepthMask != scrimDepthMask ||
+      old.fgThreshold != fgThreshold;
 }

@@ -2519,6 +2519,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                               tint: state.tint,
                               saveAction: _saveAction,
                               spatialMapUrl: spatialOf(entity)?.mapUrl,
+                              depthTier: depthTierOf(entity),
+                              spatial: spatialOf(entity),
                               livePhotoAction: isDuoWallpaper(entity) || _liveOf(entity) != null || _noOriginal(state)
                                   ? null
                                   : (previewContext, preview) => _openLivePhoto(previewContext, state, preview),
@@ -3489,6 +3491,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             url: source,
             wallpaperId: entity.id,
             wallpaperSource: localFile == null ? entity.source : WallpaperSource.downloaded,
+            depthTier: depthTierOf(entity),
+            spatial: spatialOf(entity),
             prepareSource: prepareSource,
             prepareAuthorized: prepareAuthorized,
             thumbnailUrl: WallpaperDisplaySource.of(entity).thumbnail,

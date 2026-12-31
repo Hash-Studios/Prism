@@ -16925,4 +16925,98 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get coreCoinCoinPackRefund => 'सिक्का पैक रिफ़ंड';
+
+  @override
+  String get lscChipReady => 'लॉक स्क्रीन तैयार है';
+
+  @override
+  String get lscChipClockHardToRead => 'घड़ी पढ़ना कठिन है · ऑटो-फ़्रेम';
+
+  @override
+  String get lscChipSubjectCrowdsClock => 'विषय घड़ी के पीछे है · ऑटो-फ़्रेम';
+
+  @override
+  String get lscChipShiftForDepth => 'डेप्थ के लिए खिसकाएँ · ऑटो-फ़्रेम';
+
+  @override
+  String get lscChipAddTopShade => 'हल्की ऊपरी छाया जोड़ें';
+
+  @override
+  String get lscChipHint => 'लॉक स्क्रीन कंपोज़र नियंत्रण खोलता है';
+
+  @override
+  String get lscStatusClock => 'घड़ी';
+
+  @override
+  String get lscStatusClockClear => 'साफ़';
+
+  @override
+  String get lscStatusClockLowContrast => 'कम कंट्रास्ट';
+
+  @override
+  String get lscStatusDepth => 'डेप्थ';
+
+  @override
+  String get lscStatusDepthAuto => 'ऑटो';
+
+  @override
+  String get lscStatusDepthMenu => 'मेन्यू';
+
+  @override
+  String get lscStatusDepthOff => 'बंद';
+
+  @override
+  String get lscStatusSpatial => 'स्पेशल';
+
+  @override
+  String get lscStatusSpatialClear => '3D साफ़';
+
+  @override
+  String get lscStatusSpatialLayered => '3D परतदार';
+
+  @override
+  String get lscStatusSpatialCrowded => 'घड़ी ढकी है';
+
+  @override
+  String get lscActionAutoFrame => 'ऑटो-फ़्रेम';
+
+  @override
+  String get lscActionReset => 'रीसेट';
+
+  @override
+  String get lscControlTopShade => 'ऊपरी छाया';
+
+  @override
+  String get lscShadeOff => 'बंद';
+
+  @override
+  String get lscShadeSoft => 'हल्की';
+
+  @override
+  String get lscShadeDeep => 'गहरी';
+
+  @override
+  String get lscControlBehindSubject => 'विषय के पीछे';
+
+  @override
+  String get lscControlTilt3d => '3D टिल्ट';
+
+  @override
+  String get lscCompareHint => 'तुलना करने के लिए वॉलपेपर दबाए रखें';
+
+  @override
+  String get lscProScrimTitle => 'डेप्थ-अवेयर ऊपरी छाया';
+
+  @override
+  String get lscProScrimBody =>
+      'घड़ी के पीछे विषय को उजला रखना Prism Pro का हिस्सा है। आप अब भी मुफ़्त में सामान्य ऊपरी छाया के साथ सहेज सकते हैं।';
+
+  @override
+  String get lscProScrimUseStandard => 'सामान्य छाया के साथ सहेजें (मुफ़्त)';
+
+  @override
+  String get lscProScrimUnlockPro => 'Pro के साथ अनलॉक करें';
+
+  @override
+  String get lscIosDepthSavedTip => 'लॉक स्क्रीन के लिए सहेजा गया। डेप्थ के लिए iOS फ़ोटो में डिफ़ॉल्ट फ़्रेमिंग रखें।';
 }

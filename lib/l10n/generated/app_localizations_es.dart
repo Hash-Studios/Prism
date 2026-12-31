@@ -16977,4 +16977,99 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get coreCoinCoinPackRefund => 'Reembolso de paquete de monedas';
+
+  @override
+  String get lscChipReady => 'Pantalla de bloqueo lista';
+
+  @override
+  String get lscChipClockHardToRead => 'Reloj difícil de leer · Autoajuste';
+
+  @override
+  String get lscChipSubjectCrowdsClock => 'El sujeto tapa el reloj · Autoajuste';
+
+  @override
+  String get lscChipShiftForDepth => 'Mueve para activar Profundidad · Autoajuste';
+
+  @override
+  String get lscChipAddTopShade => 'Añadir sombra superior suave';
+
+  @override
+  String get lscChipHint => 'Abre los controles de pantalla de bloqueo';
+
+  @override
+  String get lscStatusClock => 'Reloj';
+
+  @override
+  String get lscStatusClockClear => 'Claro';
+
+  @override
+  String get lscStatusClockLowContrast => 'Bajo contraste';
+
+  @override
+  String get lscStatusDepth => 'Profundidad';
+
+  @override
+  String get lscStatusDepthAuto => 'Auto';
+
+  @override
+  String get lscStatusDepthMenu => 'Menú';
+
+  @override
+  String get lscStatusDepthOff => 'Desactivado';
+
+  @override
+  String get lscStatusSpatial => 'Espacial';
+
+  @override
+  String get lscStatusSpatialClear => '3D claro';
+
+  @override
+  String get lscStatusSpatialLayered => '3D en capas';
+
+  @override
+  String get lscStatusSpatialCrowded => 'Reloj cubierto';
+
+  @override
+  String get lscActionAutoFrame => 'Autoajuste';
+
+  @override
+  String get lscActionReset => 'Restablecer';
+
+  @override
+  String get lscControlTopShade => 'Sombra superior';
+
+  @override
+  String get lscShadeOff => 'No';
+
+  @override
+  String get lscShadeSoft => 'Suave';
+
+  @override
+  String get lscShadeDeep => 'Intensa';
+
+  @override
+  String get lscControlBehindSubject => 'Detrás del sujeto';
+
+  @override
+  String get lscControlTilt3d => 'Inclinación 3D';
+
+  @override
+  String get lscCompareHint => 'Mantén pulsado el fondo para comparar';
+
+  @override
+  String get lscProScrimTitle => 'Sombra superior con profundidad';
+
+  @override
+  String get lscProScrimBody =>
+      'Mantener el sujeto iluminado detrás del reloj forma parte de Prism Pro. Aún puedes guardar con sombra estándar gratis.';
+
+  @override
+  String get lscProScrimUseStandard => 'Guardar con sombra estándar (Gratis)';
+
+  @override
+  String get lscProScrimUnlockPro => 'Desbloquear con Pro';
+
+  @override
+  String get lscIosDepthSavedTip =>
+      'Guardado para pantalla de bloqueo. Mantén el encuadre predeterminado en Fotos de iOS para Profundidad.';
 }

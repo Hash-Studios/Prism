@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/core/utils/image_colors.dart';
 import 'package:Prism/core/wallpaper/image_encoder.dart';
+import 'package:Prism/features/lock_screen_composer/data/composer_buffers.dart';
 import 'package:Prism/features/readability/data/readability_render.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_edit_pipeline.dart';
 import 'package:Prism/features/wallpaper_position/domain/entities/wallpaper_placement.dart';
@@ -72,6 +73,9 @@ Future<EncodedImage> renderPlacement(
     canvas.restore();
     if (placement.dim > 0) {
       canvas.drawRect(bounds, Paint()..color = ui.Color.fromRGBO(0, 0, 0, placement.dim));
+    }
+    if (placement.topScrimStrength > 0) {
+      paintComposerTopScrim(canvas, frame, strength: placement.topScrimStrength);
     }
   }
 

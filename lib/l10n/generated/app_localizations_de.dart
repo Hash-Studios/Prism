@@ -17043,4 +17043,99 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get coreCoinCoinPackRefund => 'Münzpaket erstattet';
+
+  @override
+  String get lscChipReady => 'Sperrbildschirm bereit';
+
+  @override
+  String get lscChipClockHardToRead => 'Uhr schwer lesbar · Auto-Rahmen';
+
+  @override
+  String get lscChipSubjectCrowdsClock => 'Motiv verdeckt Uhr · Auto-Rahmen';
+
+  @override
+  String get lscChipShiftForDepth => 'Verschieben für Tiefe · Auto-Rahmen';
+
+  @override
+  String get lscChipAddTopShade => 'Sanften oberen Schatten hinzufügen';
+
+  @override
+  String get lscChipHint => 'Öffnet die Sperrbildschirm-Steuerung';
+
+  @override
+  String get lscStatusClock => 'Uhr';
+
+  @override
+  String get lscStatusClockClear => 'Klar';
+
+  @override
+  String get lscStatusClockLowContrast => 'Wenig Kontrast';
+
+  @override
+  String get lscStatusDepth => 'Tiefe';
+
+  @override
+  String get lscStatusDepthAuto => 'Auto';
+
+  @override
+  String get lscStatusDepthMenu => 'Menü';
+
+  @override
+  String get lscStatusDepthOff => 'Aus';
+
+  @override
+  String get lscStatusSpatial => 'Spatial';
+
+  @override
+  String get lscStatusSpatialClear => '3D klar';
+
+  @override
+  String get lscStatusSpatialLayered => '3D gestaffelt';
+
+  @override
+  String get lscStatusSpatialCrowded => 'Uhr verdeckt';
+
+  @override
+  String get lscActionAutoFrame => 'Auto-Rahmen';
+
+  @override
+  String get lscActionReset => 'Zurücksetzen';
+
+  @override
+  String get lscControlTopShade => 'Oberer Schatten';
+
+  @override
+  String get lscShadeOff => 'Aus';
+
+  @override
+  String get lscShadeSoft => 'Sanft';
+
+  @override
+  String get lscShadeDeep => 'Tief';
+
+  @override
+  String get lscControlBehindSubject => 'Hinter Motiv';
+
+  @override
+  String get lscControlTilt3d => '3D-Neigung';
+
+  @override
+  String get lscCompareHint => 'Zum Vergleichen gedrückt halten';
+
+  @override
+  String get lscProScrimTitle => 'Tiefensensitiver Schatten';
+
+  @override
+  String get lscProScrimBody =>
+      'Das Motiv hinter der Uhr hell zu halten ist Teil von Prism Pro. Du kannst kostenlos mit Standard-Schatten speichern.';
+
+  @override
+  String get lscProScrimUseStandard => 'Mit Standard-Schatten speichern (Kostenlos)';
+
+  @override
+  String get lscProScrimUnlockPro => 'Mit Pro freischalten';
+
+  @override
+  String get lscIosDepthSavedTip =>
+      'Für den Sperrbildschirm gespeichert. Behalte den Standardausschnitt in iOS Fotos für Tiefe bei.';
 }

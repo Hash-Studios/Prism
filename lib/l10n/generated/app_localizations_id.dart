@@ -16811,4 +16811,99 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get coreCoinCoinPackRefund => 'Pengembalian paket koin';
+
+  @override
+  String get lscChipReady => 'Layar Kunci siap';
+
+  @override
+  String get lscChipClockHardToRead => 'Jam sulit dibaca · Bingkai Otomatis';
+
+  @override
+  String get lscChipSubjectCrowdsClock => 'Subjek menutupi jam · Bingkai Otomatis';
+
+  @override
+  String get lscChipShiftForDepth => 'Geser untuk Kedalaman · Bingkai Otomatis';
+
+  @override
+  String get lscChipAddTopShade => 'Tambahkan bayangan atas lembut';
+
+  @override
+  String get lscChipHint => 'Membuka kontrol komposer Layar Kunci';
+
+  @override
+  String get lscStatusClock => 'Jam';
+
+  @override
+  String get lscStatusClockClear => 'Jelas';
+
+  @override
+  String get lscStatusClockLowContrast => 'Kontras rendah';
+
+  @override
+  String get lscStatusDepth => 'Kedalaman';
+
+  @override
+  String get lscStatusDepthAuto => 'Otomatis';
+
+  @override
+  String get lscStatusDepthMenu => 'Menu';
+
+  @override
+  String get lscStatusDepthOff => 'Mati';
+
+  @override
+  String get lscStatusSpatial => 'Spasial';
+
+  @override
+  String get lscStatusSpatialClear => '3D jelas';
+
+  @override
+  String get lscStatusSpatialLayered => '3D berlapis';
+
+  @override
+  String get lscStatusSpatialCrowded => 'Jam tertutup';
+
+  @override
+  String get lscActionAutoFrame => 'Bingkai Otomatis';
+
+  @override
+  String get lscActionReset => 'Atur ulang';
+
+  @override
+  String get lscControlTopShade => 'Bayangan atas';
+
+  @override
+  String get lscShadeOff => 'Mati';
+
+  @override
+  String get lscShadeSoft => 'Lembut';
+
+  @override
+  String get lscShadeDeep => 'Gelap';
+
+  @override
+  String get lscControlBehindSubject => 'Di belakang subjek';
+
+  @override
+  String get lscControlTilt3d => 'Miring 3D';
+
+  @override
+  String get lscCompareHint => 'Tahan wallpaper untuk membandingkan';
+
+  @override
+  String get lscProScrimTitle => 'Bayangan atas sadar kedalaman';
+
+  @override
+  String get lscProScrimBody =>
+      'Menjaga subjek tetap terang di belakang jam adalah bagian dari Prism Pro. Anda tetap dapat menyimpan dengan bayangan standar secara gratis.';
+
+  @override
+  String get lscProScrimUseStandard => 'Simpan dengan bayangan standar (Gratis)';
+
+  @override
+  String get lscProScrimUnlockPro => 'Buka dengan Pro';
+
+  @override
+  String get lscIosDepthSavedTip =>
+      'Disimpan untuk Layar Kunci. Pertahankan bingkai bawaan di Foto iOS untuk Kedalaman.';
 }

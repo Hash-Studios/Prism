@@ -1,6 +1,8 @@
 {
   "economyAd": "विज्ञापन",
-  "@economyAd": {"description": "Label identifying a rewarded advertisement."},
+  "@economyAd": {
+    "description": "Label identifying a rewarded advertisement."
+  },
   "economyBadgePixelArtist": "पिक्सल आर्टिस्ट",
   "@economyBadgePixelArtist": {
     "description": "Name of the Pixel Artist badge."
@@ -10,27 +12,72 @@
     "description": "Description of the Pixel Artist badge."
   },
   "economyWatchAdForCoins": "{reward} सिक्कों के लिए विज्ञापन देखें",
-  "@economyWatchAdForCoins": {"description": "Offer for the currently quoted rewarded ad amount.", "placeholders": {"reward": {"type": "int", "format": "decimalPattern"}}},
+  "@economyWatchAdForCoins": {
+    "description": "Offer for the currently quoted rewarded ad amount.",
+    "placeholders": {
+      "reward": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyCoinsMissing": "आपको {count} और सिक्के चाहिए।",
-  "@economyCoinsMissing": {"description": "Coins missing for the selected purchase.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
+  "@economyCoinsMissing": {
+    "description": "Coins missing for the selected purchase.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyCoinsRemainAfterAd": "विज्ञापन के बाद भी आपको {count} सिक्के चाहिए हो सकते हैं",
-  "@economyCoinsRemainAfterAd": {"description": "Estimated remaining shortfall after the quoted ad reward.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
+  "@economyCoinsRemainAfterAd": {
+    "description": "Estimated remaining shortfall after the quoted ad reward.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyAdAutomaticPurchase": "अगर इनाम मिलने के बाद आपका बैलेंस कीमत पूरी करता है, तो यह आइटम अपने आप खरीदा जाएगा।",
-  "@economyAdAutomaticPurchase": {"description": "Disclosure of the shop's automatic purchase after a credited ad."},
+  "@economyAdAutomaticPurchase": {
+    "description": "Disclosure of the shop's automatic purchase after a credited ad."
+  },
   "economyAdVerificationPending": "आपके विज्ञापन इनाम की पुष्टि बाकी है। पुष्टि होने पर सिक्के दिखेंगे।",
-  "@economyAdVerificationPending": {"description": "A completed ad reward is awaiting server verification."},
+  "@economyAdVerificationPending": {
+    "description": "A completed ad reward is awaiting server verification."
+  },
   "economyAdConfirming": "आपके विज्ञापन इनाम की पुष्टि हो रही है। कॉइन आते ही यह अपने आप आगे बढ़ेगा।",
-  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
+  "@economyAdConfirming": {
+    "description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."
+  },
   "economyAdConfirmingSlow": "आपके विज्ञापन इनाम की पुष्टि अभी बाकी है। कॉइन आने पर पूरा करने के लिए फिर से टैप करें।",
-  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
+  "@economyAdConfirmingSlow": {
+    "description": "Toast when the ad was not confirmed in time, so the save did not finish."
+  },
   "economyDailySaveLeft": "आज 1 मुफ़्त",
-  "@economyDailySaveLeft": {"description": "Under the Set label when only today's free save is left. Keep it very short."},
+  "@economyDailySaveLeft": {
+    "description": "Under the Set label when only today's free save is left. Keep it very short."
+  },
   "economyGoalDailySave": "आज 1 स्टैंडर्ड वॉलपेपर मुफ़्त है, और हर दिन एक नया। उसके बाद हर स्टैंडर्ड वॉलपेपर {price} कॉइन का है।",
-  "@economyGoalDailySave": {"description": "Rewards page: today's free save is left, and what a wallpaper costs after it.", "placeholders": {"price": {"type": "int"}}},
+  "@economyGoalDailySave": {
+    "description": "Rewards page: today's free save is left, and what a wallpaper costs after it.",
+    "placeholders": {
+      "price": {
+        "type": "int"
+      }
+    }
+  },
   "economyDailySaveTomorrow": "आप अगला वॉलपेपर कल मुफ़्त सेव कर सकते हैं।",
-  "@economyDailySaveTomorrow": {"description": "Added after the message of the sheet that says the user has too few coins."},
+  "@economyDailySaveTomorrow": {
+    "description": "Added after the message of the sheet that says the user has too few coins."
+  },
   "economyDownloadsDailyInfo": "साथ ही, आपको हर दिन 1 स्टैंडर्ड वॉलपेपर मुफ़्त मिलता है।",
-  "@economyDownloadsDailyInfo": {"description": "Added after economyDownloadsInfo on the Rewards page."},
+  "@economyDownloadsDailyInfo": {
+    "description": "Added after economyDownloadsInfo on the Rewards page."
+  },
   "economyFreeSavesLeft": "{count, plural, one{{count} मुफ़्त बाकी} other{{count} मुफ़्त बाकी}}",
   "@economyFreeSavesLeft": {
     "description": "Under the Set label: free saves the user has left. Keep it very short.",
@@ -1264,7 +1311,14 @@
     "description": "Message shown when an account is too new to send gifts."
   },
   "accountGiftsOpenOn": "खाते के 7 दिन पुराने होने पर उपहार भेजे जा सकते हैं। आपके लिए यह समय है: {date}।",
-  "@accountGiftsOpenOn": {"description": "Line above the disabled Send gift button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
+  "@accountGiftsOpenOn": {
+    "description": "Line above the disabled Send gift button on a new account. The date has a time.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "accountHapticFeedback": "हैप्टिक फ़ीडबैक",
   "@accountHapticFeedback": {
     "description": "Settings row for haptic feedback."
@@ -3544,7 +3598,9 @@
   "coreWallpaperPreviewTitle": "Prism पर वॉलपेपर",
   "coreWallpaperSaveFailed": "वॉलपेपर सेट नहीं हो सका। फिर कोशिश करें।",
   "coreIosWallpaperNextStep": "इसे सेट करने के लिए Photos में खोलें, शेयर करें पर और फिर वॉलपेपर के रूप में इस्तेमाल करें पर टैप करें।",
-  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
+  "@coreIosWallpaperNextStep": {
+    "description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."
+  },
   "coreWallpaperSavedPhotos": "Photos में सेव किया गया।",
   "coreWallpaperSavedToast": "आपका विज्ञापन इनाम जोड़ दिया गया।",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -4060,7 +4116,9 @@
   "economyAiPreparingShare": "शेयर करने की तैयारी हो रही है",
   "economyAiPromptBlocked": "यह विवरण स्वीकार्य नहीं है।",
   "economyAiPromptBlockedNoCoins": "यह विवरण स्वीकार्य नहीं है। इसे बदलकर फिर कोशिश करें। कोई कॉइन खर्च नहीं हुआ।",
-  "@economyAiPromptBlockedNoCoins": {"description": "Toast when the app refuses an AI prompt before it takes any coins."},
+  "@economyAiPromptBlockedNoCoins": {
+    "description": "Toast when the app refuses an AI prompt before it takes any coins."
+  },
   "economyAiPromptTooLong": "विवरण बहुत लंबा है (अधिकतम {maximum} अक्षर)।",
   "@economyAiPromptTooLong": {
     "placeholders": {
@@ -9466,7 +9524,9 @@
     "description": "Wallpaper and feed interface text: wallpaperSave."
   },
   "wallpaperStreakExclusive": "सिर्फ़ स्ट्रीक के लिए। आप इसे सेव या सेट नहीं कर सकते।",
-  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
+  "@wallpaperStreakExclusive": {
+    "description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."
+  },
   "wallpaperSaveToPhotos": "फ़ोटो में सेव करें",
   "@wallpaperSaveToPhotos": {
     "description": "Wallpaper interface text: wallpaperSaveToPhotos."
@@ -11803,9 +11863,18 @@
     }
   },
   "wallpaperAutoRotateStoppedTooFew": "ऑटो-रोटेशन बंद है: {source} में 2 से कम वॉलपेपर रोटेट हो सकते हैं।",
-  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because fewer than 2 wallpapers of its source can be used. The source can hold more, for example Prism wallpapers that are not downloaded. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
+  "@wallpaperAutoRotateStoppedTooFew": {
+    "description": "Toast when auto-rotate stopped because fewer than 2 wallpapers of its source can be used. The source can hold more, for example Prism wallpapers that are not downloaded. source is a category name or a source label such as Favourites.",
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
   "wallpaperAutoRotateStoppedError": "ऑटो-रोटेशन बंद है क्योंकि यह आपका वॉलपेपर नहीं बदल सका। फिर कोशिश करने के लिए इसे चालू करें।",
-  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
+  "@wallpaperAutoRotateStoppedError": {
+    "description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."
+  },
   "wallpaperAutoRotateStoppedFolderEmpty": "ऑटो-रोटेशन बंद है क्योंकि फ़ोल्डर {folder} में 2 से कम वॉलपेपर हैं।",
   "@wallpaperAutoRotateStoppedFolderEmpty": {
     "description": "Toast when auto-rotate stopped because its folder has too few usable wallpapers. folder is the folder name the user typed.",
@@ -12469,7 +12538,13 @@
   "wallMetadataResubmitted": "फिर से भेजा गया · प्रयास {attempt} / 3",
   "wallMetadataPreviousReason": "पिछली अस्वीकृति का कारण",
   "wallMetadataContextUnavailable": "फिर से भेजने की जानकारी उपलब्ध नहीं है",
-  "@wallMetadataResubmitted": {"placeholders": {"attempt": {"type": "int"}}},
+  "@wallMetadataResubmitted": {
+    "placeholders": {
+      "attempt": {
+        "type": "int"
+      }
+    }
+  },
   "reportSheetMessage": "हमें बताएं कि क्या गड़बड़ हुई। Prism कभी आपका ईमेल पता या साइन-इन टोकन नहीं जोड़ता। भेजने से पहले स्क्रीनशॉट जांच लें।",
   "@reportSheetMessage": {
     "description": "Intro text in the report a problem sheet."
@@ -13596,7 +13671,14 @@
     "description": "Toast for accounts younger than 7 days"
   },
   "tipOpensOn": "Prism से जुड़ने के 7 दिन बाद आप टिप्स भेज सकते हैं। आपके लिए यह समय है: {date}।",
-  "@tipOpensOn": {"description": "Line above the disabled Tip button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
+  "@tipOpensOn": {
+    "description": "Line above the disabled Tip button on a new account. The date has a time.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "tipSenderIneligible": "टिप भेजने के लिए सत्यापित खाते से साइन इन करें।",
   "@tipSenderIneligible": {
     "description": "Toast for guest or unverified accounts"
@@ -14352,85 +14434,268 @@
     }
   },
   "wrappedTitle": "Prism Wrapped {year}",
-  "@wrappedTitle": {"description": "Title of the Wrapped yearly recap screen and share card.", "placeholders": {"year": {"type": "String"}}},
+  "@wrappedTitle": {
+    "description": "Title of the Wrapped yearly recap screen and share card.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedIntroHeadline": "इस साल के आपके वॉलपेपर",
-  "@wrappedIntroHeadline": {"description": "Headline of the first Wrapped card."},
+  "@wrappedIntroHeadline": {
+    "description": "Headline of the first Wrapped card."
+  },
   "wrappedIntroBody": "इस साल आपको पसंद आए वॉलपेपर के बारे में कुछ कार्ड।",
-  "@wrappedIntroBody": {"description": "Body of the first Wrapped card."},
+  "@wrappedIntroBody": {
+    "description": "Body of the first Wrapped card."
+  },
   "wrappedSavesLabel": "सहेजे गए",
-  "@wrappedSavesLabel": {"description": "Label of the Wrapped card that shows how many walls the user saved."},
+  "@wrappedSavesLabel": {
+    "description": "Label of the Wrapped card that shows how many walls the user saved."
+  },
   "wrappedSavesBody": "{count, plural, =1{आपने {year} में 1 वॉलपेपर सहेजा।} other{आपने {year} में {count} वॉलपेपर सहेजे।}}",
-  "@wrappedSavesBody": {"description": "Body of the saves card. count is the number of saved walls this year.", "placeholders": {"count": {"type": "int"}, "year": {"type": "String"}}},
+  "@wrappedSavesBody": {
+    "description": "Body of the saves card. count is the number of saved walls this year.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedColoursLabel": "आपके रंग",
-  "@wrappedColoursLabel": {"description": "Label of the Wrapped card that shows the user top colours."},
+  "@wrappedColoursLabel": {
+    "description": "Label of the Wrapped card that shows the user top colours."
+  },
   "wrappedColoursBody": "आपके सहेजे गए वॉलपेपर में {first}, {second} और {third} सबसे ज़्यादा दिखे।",
-  "@wrappedColoursBody": {"description": "Body of the colours card. first, second and third are the top three colour names.", "placeholders": {"first": {"type": "String"}, "second": {"type": "String"}, "third": {"type": "String"}}},
+  "@wrappedColoursBody": {
+    "description": "Body of the colours card. first, second and third are the top three colour names.",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      },
+      "third": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedCreatorLabel": "आपके पसंदीदा क्रिएटर",
-  "@wrappedCreatorLabel": {"description": "Label of the Wrapped card that shows the creator the user saved most."},
+  "@wrappedCreatorLabel": {
+    "description": "Label of the Wrapped card that shows the creator the user saved most."
+  },
   "wrappedCreatorBody": "{count, plural, =1{आपने {name} का 1 वॉलपेपर सहेजा।} other{आपने {name} के {count} वॉलपेपर सहेजे।}}",
-  "@wrappedCreatorBody": {"description": "Body of the top creator card. count is the number of walls saved from that creator.", "placeholders": {"count": {"type": "int"}, "name": {"type": "String"}}},
+  "@wrappedCreatorBody": {
+    "description": "Body of the top creator card. count is the number of walls saved from that creator.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedStreakLabel": "आपकी सबसे लंबी लगातार शृंखला",
-  "@wrappedStreakLabel": {"description": "Label of the Wrapped card that shows the longest daily check-in run."},
+  "@wrappedStreakLabel": {
+    "description": "Label of the Wrapped card that shows the longest daily check-in run."
+  },
   "wrappedStreakBody": "{count, plural, =1{आप 1 दिन लगातार आए।} other{आप {count} दिन लगातार आए।}}",
-  "@wrappedStreakBody": {"description": "Body of the longest run card. count is the number of days in the run.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedStreakBody": {
+    "description": "Body of the longest run card. count is the number of days in the run.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedDays": "{count, plural, =1{1 दिन} other{{count} दिन}}",
-  "@wrappedDays": {"description": "Short day count used inside other Wrapped text, such as \"3 days\".", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedDays": {
+    "description": "Short day count used inside other Wrapped text, such as \"3 days\".",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedAiLabel": "AI से बना",
-  "@wrappedAiLabel": {"description": "Label of the Wrapped card that shows AI walls the user made."},
+  "@wrappedAiLabel": {
+    "description": "Label of the Wrapped card that shows AI walls the user made."
+  },
   "wrappedAiBody": "{count, plural, =1{आपने 1 AI वॉलपेपर बनाया।} other{आपने {count} AI वॉलपेपर बनाए।}}",
-  "@wrappedAiBody": {"description": "Body of the AI card. count is the number of AI walls the user made.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedAiBody": {
+    "description": "Body of the AI card. count is the number of AI walls the user made.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedCategoryLabel": "आपकी सबसे पसंदीदा श्रेणी",
-  "@wrappedCategoryLabel": {"description": "Label of the Wrapped card that shows the category the user saved from most."},
+  "@wrappedCategoryLabel": {
+    "description": "Label of the Wrapped card that shows the category the user saved from most."
+  },
   "wrappedCategoryBody": "{count, plural, =1{आपने {category} से 1 वॉलपेपर सहेजा।} other{आपने {category} से {count} वॉलपेपर सहेजे।}}",
-  "@wrappedCategoryBody": {"description": "Body of the top category card. count is the number of walls saved from that category.", "placeholders": {"count": {"type": "int"}, "category": {"type": "String"}}},
+  "@wrappedCategoryBody": {
+    "description": "Body of the top category card. count is the number of walls saved from that category.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "category": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedFoldersLabel": "फ़ोल्डर",
-  "@wrappedFoldersLabel": {"description": "Label of the Wrapped card that shows how many folders the user made."},
+  "@wrappedFoldersLabel": {
+    "description": "Label of the Wrapped card that shows how many folders the user made."
+  },
   "wrappedFoldersBody": "{count, plural, =1{आपने 1 फ़ोल्डर बनाया।} other{आपने {count} फ़ोल्डर बनाए।}}",
-  "@wrappedFoldersBody": {"description": "Body of the folders card. count is the number of folders the user made.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedFoldersBody": {
+    "description": "Body of the folders card. count is the number of folders the user made.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedOnScreenLabel": "आपकी स्क्रीन पर",
-  "@wrappedOnScreenLabel": {"description": "Label of the Wrapped card that shows how often the user set or downloaded a wall."},
+  "@wrappedOnScreenLabel": {
+    "description": "Label of the Wrapped card that shows how often the user set or downloaded a wall."
+  },
   "wrappedOnScreenBody": "{count, plural, =1{आपने यह वॉलपेपर 1 बार सेट या डाउनलोड किया।} other{आपने यह वॉलपेपर {count} बार सेट या डाउनलोड किया।}}",
-  "@wrappedOnScreenBody": {"description": "Body of the on screen card. count is the number of times the wall was set or downloaded.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedOnScreenBody": {
+    "description": "Body of the on screen card. count is the number of times the wall was set or downloaded.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedChallengesLabel": "साप्ताहिक चुनौतियाँ",
-  "@wrappedChallengesLabel": {"description": "Label of the Wrapped card that shows weekly challenge entries."},
+  "@wrappedChallengesLabel": {
+    "description": "Label of the Wrapped card that shows weekly challenge entries."
+  },
   "wrappedChallengesBody": "{count, plural, =1{आप 1 साप्ताहिक चुनौती में शामिल हुए।} other{आप {count} साप्ताहिक चुनौतियों में शामिल हुए।}}",
-  "@wrappedChallengesBody": {"description": "Body of the challenges card. count is the number of weekly challenges entered.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedChallengesBody": {
+    "description": "Body of the challenges card. count is the number of weekly challenges entered.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedTipsLabel": "टिप्स",
-  "@wrappedTipsLabel": {"description": "Label of the Wrapped card that shows tips the user sent."},
+  "@wrappedTipsLabel": {
+    "description": "Label of the Wrapped card that shows tips the user sent."
+  },
   "wrappedTipsBody": "{count, plural, =1{आपने एक क्रिएटर को 1 टिप भेजी।} other{आपने क्रिएटर्स को {count} टिप्स भेजीं।}}",
-  "@wrappedTipsBody": {"description": "Body of the tips card. count is the number of tips sent.", "placeholders": {"count": {"type": "int"}}},
+  "@wrappedTipsBody": {
+    "description": "Body of the tips card. count is the number of tips sent.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedSince": "{date} से",
-  "@wrappedSince": {"description": "Date line that shows when the Wrapped period starts.", "placeholders": {"date": {"type": "String"}}},
+  "@wrappedSince": {
+    "description": "Date line that shows when the Wrapped period starts.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedSummaryHeadline": "Prism पर आपका {year}",
-  "@wrappedSummaryHeadline": {"description": "Headline of the Wrapped summary card.", "placeholders": {"year": {"type": "String"}}},
+  "@wrappedSummaryHeadline": {
+    "description": "Headline of the Wrapped summary card.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedShare": "शेयर करें",
-  "@wrappedShare": {"description": "Button that shares the Wrapped card."},
+  "@wrappedShare": {
+    "description": "Button that shares the Wrapped card."
+  },
   "wrappedShareCard": "यह कार्ड शेयर करें",
-  "@wrappedShareCard": {"description": "Accessible label for the share icon on a Wrapped card."},
+  "@wrappedShareCard": {
+    "description": "Accessible label for the share icon on a Wrapped card."
+  },
   "wrappedPause": "रोकें",
-  "@wrappedPause": {"description": "Button that pauses the Wrapped card auto-advance."},
+  "@wrappedPause": {
+    "description": "Button that pauses the Wrapped card auto-advance."
+  },
   "wrappedPlay": "चलाएँ",
-  "@wrappedPlay": {"description": "Button that resumes the Wrapped card auto-advance."},
+  "@wrappedPlay": {
+    "description": "Button that resumes the Wrapped card auto-advance."
+  },
   "wrappedClose": "बंद करें",
-  "@wrappedClose": {"description": "Button that closes the Wrapped viewer."},
+  "@wrappedClose": {
+    "description": "Button that closes the Wrapped viewer."
+  },
   "wrappedNextCard": "अगला कार्ड",
-  "@wrappedNextCard": {"description": "Accessible label for the button that moves to the next Wrapped card."},
+  "@wrappedNextCard": {
+    "description": "Accessible label for the button that moves to the next Wrapped card."
+  },
   "wrappedPreviousCard": "पिछला कार्ड",
-  "@wrappedPreviousCard": {"description": "Accessible label for the button that moves to the previous Wrapped card."},
+  "@wrappedPreviousCard": {
+    "description": "Accessible label for the button that moves to the previous Wrapped card."
+  },
   "wrappedCardPosition": "{count} में से कार्ड {index}",
-  "@wrappedCardPosition": {"description": "Accessible label that tells the position of the current Wrapped card. index is the current card, count is the total.", "placeholders": {"index": {"type": "int"}, "count": {"type": "int"}}},
+  "@wrappedCardPosition": {
+    "description": "Accessible label that tells the position of the current Wrapped card. index is the current card, count is the total.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "wrappedHomeTitle": "Prism पर आपका {year}",
-  "@wrappedHomeTitle": {"description": "Title of the Wrapped entry card on the home screen.", "placeholders": {"year": {"type": "String"}}},
+  "@wrappedHomeTitle": {
+    "description": "Title of the Wrapped entry card on the home screen.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "wrappedHomeSubtitle": "इस साल के आपके वॉलपेपर तैयार हैं।",
-  "@wrappedHomeSubtitle": {"description": "Subtitle of the Wrapped entry card on the home screen."},
+  "@wrappedHomeSubtitle": {
+    "description": "Subtitle of the Wrapped entry card on the home screen."
+  },
   "wrappedNotEligible": "इस साल इस खाते के लिए कोई Wrapped नहीं है।",
-  "@wrappedNotEligible": {"description": "Message shown when the account has no Wrapped for the year."},
+  "@wrappedNotEligible": {
+    "description": "Message shown when the account has no Wrapped for the year."
+  },
   "wrappedLoadFailed": "आपका Wrapped लोड नहीं हो सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
-  "@wrappedLoadFailed": {"description": "Error message shown when Wrapped cannot load."},
+  "@wrappedLoadFailed": {
+    "description": "Error message shown when Wrapped cannot load."
+  },
   "notifPushWrappedReadyTitle": "Prism पर आपका {year} आ गया है",
-  "@notifPushWrappedReadyTitle": {"description": "Title of the push notification that tells the user Wrapped is ready.", "placeholders": {"year": {"type": "String"}}},
+  "@notifPushWrappedReadyTitle": {
+    "description": "Title of the push notification that tells the user Wrapped is ready.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
   "notifPushWrappedReadyBody": "अपने सहेजे वॉलपेपर, अपने रंग और अपने क्रिएटर देखें।",
-  "@notifPushWrappedReadyBody": {"description": "Body of the push notification that tells the user Wrapped is ready."},
+  "@notifPushWrappedReadyBody": {
+    "description": "Body of the push notification that tells the user Wrapped is ready."
+  },
   "trialTimelineTitle": "आपका मुफ़्त ट्रायल कैसे काम करता है",
   "@trialTimelineTitle": {
     "description": "Title of the screen that shows the annual free trial day by day, before the user starts it."
@@ -15393,15 +15658,36 @@
     "description": "Toast when the picked photo cannot be decoded."
   },
   "searchMoreWallpapers": "और वॉलपेपर",
-  "@searchMoreWallpapers": {"description": "Section header for extra wallpaper results in search."},
+  "@searchMoreWallpapers": {
+    "description": "Section header for extra wallpaper results in search."
+  },
   "wallpaperPreviewNoEvents": "आज कोई इवेंट नहीं",
-  "@wallpaperPreviewNoEvents": {"description": "Calendar widget text in the wallpaper phone preview when there are no events."},
+  "@wallpaperPreviewNoEvents": {
+    "description": "Calendar widget text in the wallpaper phone preview when there are no events."
+  },
   "accountFollowersLabel": "{count, plural, one{फ़ॉलोअर} other{फ़ॉलोअर्स}}",
-  "@accountFollowersLabel": {"description": "Label under a profile's follower count. The number is shown separately.", "placeholders": {"count": {"type": "int"}}},
+  "@accountFollowersLabel": {
+    "description": "Label under a profile's follower count. The number is shown separately.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "profileBadgeCount": "{count, plural, one{1 बैज} other{{count} बैज}}",
-  "@profileBadgeCount": {"description": "Chip on a profile that opens the list of earned badges.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
+  "@profileBadgeCount": {
+    "description": "Chip on a profile that opens the list of earned badges.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyLeaderboardTopThisWeek": "इस हफ़्ते के टॉप",
-  "@economyLeaderboardTopThisWeek": {"description": "Section heading above the global top 5 on the Following leaderboard."},
+  "@economyLeaderboardTopThisWeek": {
+    "description": "Section heading above the global top 5 on the Following leaderboard."
+  },
   "foldersSaveAll": "सभी सहेजें",
   "@foldersSaveAll": {
     "description": "Button label that starts saving all wallpapers in a folder."
@@ -15946,9 +16232,13 @@
     "description": "Confirm message when the owner makes a folder with editors private. The editors keep access."
   },
   "gestureHintHoldToSave": "सेव करने के लिए दबाकर रखें",
-  "@gestureHintHoldToSave": {"description": "One-time hint over a wallpaper tile: long-press it for quick actions such as save."},
+  "@gestureHintHoldToSave": {
+    "description": "One-time hint over a wallpaper tile: long-press it for quick actions such as save."
+  },
   "gestureHintSwipeForSimilar": "मिलते-जुलते वॉलपेपर के लिए ऊपर स्वाइप करें",
-  "@gestureHintSwipeForSimilar": {"description": "One-time hint over the wallpaper detail image: swipe up to see similar wallpapers."},
+  "@gestureHintSwipeForSimilar": {
+    "description": "One-time hint over the wallpaper detail image: swipe up to see similar wallpapers."
+  },
   "foldersSectionAdd": "सेक्शन जोड़ें",
   "@foldersSectionAdd": {
     "description": "Folder page menu item and name sheet button that add a named section to a folder."
@@ -16173,113 +16463,256 @@
     "description": "Error state in the suggested sections sheet."
   },
   "photoWallEntryTitle": "आपकी फ़ोटो से",
-  "@photoWallEntryTitle": {"description": "Entry card on the AI tab that opens photo to wallpaper."},
+  "@photoWallEntryTitle": {
+    "description": "Entry card on the AI tab that opens photo to wallpaper."
+  },
   "photoWallEntrySubtitle": "कोई भी फ़ोटो अपनी स्क्रीन के हिसाब से सेट करें या उसका स्टाइल बदलें",
-  "@photoWallEntrySubtitle": {"description": "Subtitle of the From your photo entry card."},
+  "@photoWallEntrySubtitle": {
+    "description": "Subtitle of the From your photo entry card."
+  },
   "photoWallPickPhoto": "कोई फ़ोटो चुनें",
-  "@photoWallPickPhoto": {"description": "Button that opens the photo gallery."},
+  "@photoWallPickPhoto": {
+    "description": "Button that opens the photo gallery."
+  },
   "photoWallPickAnother": "कोई और फ़ोटो चुनें",
-  "@photoWallPickAnother": {"description": "Button that replaces the picked photo."},
+  "@photoWallPickAnother": {
+    "description": "Button that replaces the picked photo."
+  },
   "photoWallPrivacyNote": "आपकी फ़ोटो इस काम के लिए ही हमारे AI प्रदाता fal.ai और Google Cloud Vision को भेजी जाती है। Prism तैयार वॉलपेपर रखता है, आपकी फ़ोटो नहीं, और काम के बाद fal.ai से फ़ोटो हटाने को कहता है।",
-  "@photoWallPrivacyNote": {"description": "Privacy note under the photo picker."},
+  "@photoWallPrivacyNote": {
+    "description": "Privacy note under the photo picker."
+  },
   "photoWallTargetLabel": "इसके लिए बनाएँ",
-  "@photoWallTargetLabel": {"description": "Label of the phone or desktop choice."},
+  "@photoWallTargetLabel": {
+    "description": "Label of the phone or desktop choice."
+  },
   "photoWallTargetPhone": "फ़ोन",
-  "@photoWallTargetPhone": {"description": "Choice: make a phone wallpaper."},
+  "@photoWallTargetPhone": {
+    "description": "Choice: make a phone wallpaper."
+  },
   "photoWallTargetDesktop": "डेस्कटॉप वर्शन",
-  "@photoWallTargetDesktop": {"description": "Choice: make a 16:10 desktop wallpaper."},
+  "@photoWallTargetDesktop": {
+    "description": "Choice: make a 16:10 desktop wallpaper."
+  },
   "photoWallPlanExtend": "आपकी स्क्रीन के हिसाब से बढ़ाएँ",
-  "@photoWallPlanExtend": {"description": "Plan shown when the photo has the wrong shape for a phone."},
+  "@photoWallPlanExtend": {
+    "description": "Plan shown when the photo has the wrong shape for a phone."
+  },
   "photoWallPlanExtendDesktop": "डेस्कटॉप स्क्रीन के हिसाब से बढ़ाएँ",
-  "@photoWallPlanExtendDesktop": {"description": "Plan shown when the photo has the wrong shape for a desktop."},
+  "@photoWallPlanExtendDesktop": {
+    "description": "Plan shown when the photo has the wrong shape for a desktop."
+  },
   "photoWallPlanExtendDetail": "AI आपकी फ़ोटो के आसपास के खाली किनारे भर देता है।",
-  "@photoWallPlanExtendDetail": {"description": "Detail under the Extend plan."},
+  "@photoWallPlanExtendDetail": {
+    "description": "Detail under the Extend plan."
+  },
   "photoWallPlanUpscale": "अपस्केल",
-  "@photoWallPlanUpscale": {"description": "Plan shown when the photo is too small."},
+  "@photoWallPlanUpscale": {
+    "description": "Plan shown when the photo is too small."
+  },
   "photoWallPlanUpscaleDetail": "AI विवरण जोड़ता है, ताकि आपकी स्क्रीन पर फ़ोटो साफ़ दिखे।",
-  "@photoWallPlanUpscaleDetail": {"description": "Detail under the Upscale plan."},
+  "@photoWallPlanUpscaleDetail": {
+    "description": "Detail under the Upscale plan."
+  },
   "photoWallPlanFits": "यह फ़ोटो आपकी स्क्रीन में पहले से फ़िट है",
-  "@photoWallPlanFits": {"description": "Shown when no AI job is needed for a phone."},
+  "@photoWallPlanFits": {
+    "description": "Shown when no AI job is needed for a phone."
+  },
   "photoWallPlanFitsDesktop": "यह फ़ोटो डेस्कटॉप स्क्रीन में पहले से फ़िट है",
-  "@photoWallPlanFitsDesktop": {"description": "Shown when no AI job is needed for a desktop."},
+  "@photoWallPlanFitsDesktop": {
+    "description": "Shown when no AI job is needed for a desktop."
+  },
   "photoWallPlanFitsDetail": "इसका आकार और साइज़ सही है। कोई और फ़ोटो चुनें या लक्ष्य बदलें।",
-  "@photoWallPlanFitsDetail": {"description": "Detail when no AI job is needed."},
+  "@photoWallPlanFitsDetail": {
+    "description": "Detail when no AI job is needed."
+  },
   "photoWallRunExtend": "{coins, plural, =1{बढ़ाएँ · 1 कॉइन} other{बढ़ाएँ · {coins} कॉइन}}",
-  "@photoWallRunExtend": {"description": "Main button. Starts an Extend job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRunExtend": {
+    "description": "Main button. Starts an Extend job and shows its coin cost.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallRunUpscale": "{coins, plural, =1{अपस्केल · 1 कॉइन} other{अपस्केल · {coins} कॉइन}}",
-  "@photoWallRunUpscale": {"description": "Main button. Starts an Upscale job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRunUpscale": {
+    "description": "Main button. Starts an Upscale job and shows its coin cost.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallToolFit": "स्क्रीन पर फ़िट करें",
-  "@photoWallToolFit": {"description": "Segment on Photo to wallpaper. Extends or upscales the photo to fit the screen."},
+  "@photoWallToolFit": {
+    "description": "Segment on Photo to wallpaper. Extends or upscales the photo to fit the screen."
+  },
   "photoWallToolRestyle": "रीस्टाइल करें",
-  "@photoWallToolRestyle": {"description": "Segment on Photo to wallpaper. Redraws the photo in an AI style."},
+  "@photoWallToolRestyle": {
+    "description": "Segment on Photo to wallpaper. Redraws the photo in an AI style."
+  },
   "photoWallStyleTitle": "स्टाइल",
-  "@photoWallStyleTitle": {"description": "Header above the Restyle style tiles."},
+  "@photoWallStyleTitle": {
+    "description": "Header above the Restyle style tiles."
+  },
   "photoWallPlanRestyle": "{style} स्टाइल में रीस्टाइल करें",
-  "@photoWallPlanRestyle": {"description": "Plan card title for Restyle. style is the style name, for example Anime.", "placeholders": {"style": {"type": "String"}}},
+  "@photoWallPlanRestyle": {
+    "description": "Plan card title for Restyle. style is the style name, for example Anime.",
+    "placeholders": {
+      "style": {
+        "type": "String"
+      }
+    }
+  },
   "photoWallPlanRestyleDetail": "AI आपकी फ़ोटो को इस स्टाइल में नए सिरे से बनाता है और लेआउट व चेहरे वही रखने की कोशिश करता है।",
-  "@photoWallPlanRestyleDetail": {"description": "Plan card detail for Restyle."},
+  "@photoWallPlanRestyleDetail": {
+    "description": "Plan card detail for Restyle."
+  },
   "photoWallRunRestyle": "{coins, plural, =1{रीस्टाइल · 1 कॉइन} other{रीस्टाइल · {coins} कॉइन}}",
-  "@photoWallRunRestyle": {"description": "Main button. Starts a Restyle job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRunRestyle": {
+    "description": "Main button. Starts a Restyle job and shows its coin cost.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallWorkingRestyle": "आपकी फ़ोटो रीस्टाइल की जा रही है",
-  "@photoWallWorkingRestyle": {"description": "Shown while a Restyle job runs."},
+  "@photoWallWorkingRestyle": {
+    "description": "Shown while a Restyle job runs."
+  },
   "photoWallGetCoins": "कॉइन पाएँ · {coins} चाहिए",
-  "@photoWallGetCoins": {"description": "Main button when the balance is too low. Opens Rewards.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallGetCoins": {
+    "description": "Main button when the balance is too low. Opens Rewards.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallPlaceTitle": "अपनी फ़ोटो सेट करें",
-  "@photoWallPlaceTitle": {"description": "Header over the placement frame."},
+  "@photoWallPlaceTitle": {
+    "description": "Header over the placement frame."
+  },
   "photoWallPlaceHint": "हिलाने के लिए खींचें। छोटा करने के लिए पिंच करें।",
-  "@photoWallPlaceHint": {"description": "Hint under the placement frame."},
+  "@photoWallPlaceHint": {
+    "description": "Hint under the placement frame."
+  },
   "photoWallPlaceReset": "स्थिति रीसेट करें",
-  "@photoWallPlaceReset": {"description": "Button that puts the photo back in the centre at full size."},
+  "@photoWallPlaceReset": {
+    "description": "Button that puts the photo back in the centre at full size."
+  },
   "photoWallPlaceSemantics": "फ़्रेम में फ़ोटो की स्थिति",
-  "@photoWallPlaceSemantics": {"description": "Screen reader label of the placement frame."},
+  "@photoWallPlaceSemantics": {
+    "description": "Screen reader label of the placement frame."
+  },
   "photoWallPlaceMoveStart": "शुरुआत तक ले जाएँ",
-  "@photoWallPlaceMoveStart": {"description": "Screen reader action: move the photo to the top or left edge."},
+  "@photoWallPlaceMoveStart": {
+    "description": "Screen reader action: move the photo to the top or left edge."
+  },
   "photoWallPlaceMoveCentre": "बीच में ले जाएँ",
-  "@photoWallPlaceMoveCentre": {"description": "Screen reader action: move the photo to the centre."},
+  "@photoWallPlaceMoveCentre": {
+    "description": "Screen reader action: move the photo to the centre."
+  },
   "photoWallPlaceMoveEnd": "आखिर तक ले जाएँ",
-  "@photoWallPlaceMoveEnd": {"description": "Screen reader action: move the photo to the bottom or right edge."},
+  "@photoWallPlaceMoveEnd": {
+    "description": "Screen reader action: move the photo to the bottom or right edge."
+  },
   "photoWallWorkingExtend": "आपकी फ़ोटो बढ़ाई जा रही है",
-  "@photoWallWorkingExtend": {"description": "Progress title during an Extend job."},
+  "@photoWallWorkingExtend": {
+    "description": "Progress title during an Extend job."
+  },
   "photoWallWorkingUpscale": "आपकी फ़ोटो की क्वालिटी बढ़ाई जा रही है",
-  "@photoWallWorkingUpscale": {"description": "Progress title during an Upscale job."},
+  "@photoWallWorkingUpscale": {
+    "description": "Progress title during an Upscale job."
+  },
   "photoWallWorkingDetail": "इसमें आमतौर पर एक मिनट से कम लगता है।",
-  "@photoWallWorkingDetail": {"description": "Progress detail."},
+  "@photoWallWorkingDetail": {
+    "description": "Progress detail."
+  },
   "photoWallBefore": "पहले",
-  "@photoWallBefore": {"description": "Label on the original side of the compare slider."},
+  "@photoWallBefore": {
+    "description": "Label on the original side of the compare slider."
+  },
   "photoWallAfter": "बाद में",
-  "@photoWallAfter": {"description": "Label on the result side of the compare slider."},
+  "@photoWallAfter": {
+    "description": "Label on the result side of the compare slider."
+  },
   "photoWallCompareSemantics": "पहले और बाद में। तुलना करने के लिए ऊपर या नीचे स्वाइप करें।",
-  "@photoWallCompareSemantics": {"description": "Screen reader label of the compare slider."},
+  "@photoWallCompareSemantics": {
+    "description": "Screen reader label of the compare slider."
+  },
   "photoWallSet": "वॉलपेपर के रूप में सेट करें",
-  "@photoWallSet": {"description": "Result button that sets the wallpaper."},
+  "@photoWallSet": {
+    "description": "Result button that sets the wallpaper."
+  },
   "photoWallDownload": "डाउनलोड करें",
-  "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
+  "@photoWallDownload": {
+    "description": "Result button that saves the wallpaper to the device."
+  },
   "photoWallSaved": "आपके डिवाइस में सहेजा गया",
-  "@photoWallSaved": {"description": "Toast after Download."},
+  "@photoWallSaved": {
+    "description": "Toast after Download."
+  },
   "photoWallWillWatermark": "Pro के बिना, इस वॉलपेपर पर Prism का वॉटरमार्क होगा।",
-  "@photoWallWillWatermark": {"description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."},
+  "@photoWallWillWatermark": {
+    "description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."
+  },
   "photoWallWatermarked": "इस वॉलपेपर पर Prism का वॉटरमार्क है। Pro के साथ बनाए गए फ़ोटो वॉलपेपर पर यह नहीं होता।",
-  "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
+  "@photoWallWatermarked": {
+    "description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."
+  },
   "photoWallStartOver": "कोई और फ़ोटो इस्तेमाल करें",
-  "@photoWallStartOver": {"description": "Result button that returns to the picker."},
+  "@photoWallStartOver": {
+    "description": "Result button that returns to the picker."
+  },
   "photoWallErrorUnsafeInput": "यह फ़ोटो इस्तेमाल नहीं की जा सकती। कोई और फ़ोटो चुनें।",
-  "@photoWallErrorUnsafeInput": {"description": "Error when the content filter blocks the input photo."},
+  "@photoWallErrorUnsafeInput": {
+    "description": "Error when the content filter blocks the input photo."
+  },
   "photoWallErrorUnsafeOutput": "नतीजे को रोक दिया गया। फिर से कोशिश करें या कोई और फ़ोटो चुनें।",
-  "@photoWallErrorUnsafeOutput": {"description": "Error when the content filter blocks the result."},
+  "@photoWallErrorUnsafeOutput": {
+    "description": "Error when the content filter blocks the result."
+  },
   "photoWallErrorLimit": "आज की {count} फ़ोटो वॉलपेपर की सीमा पूरी हो गई है।",
-  "@photoWallErrorLimit": {"description": "Error when the daily cap is reached.", "placeholders": {"count": {"type": "int"}}},
+  "@photoWallErrorLimit": {
+    "description": "Error when the daily cap is reached.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallErrorBusy": "फ़ोटो वॉलपेपर इस समय बहुत व्यस्त हैं। बाद में फिर कोशिश करें।",
-  "@photoWallErrorBusy": {"description": "Error when the global daily cap is reached."},
+  "@photoWallErrorBusy": {
+    "description": "Error when the global daily cap is reached."
+  },
   "photoWallErrorUnreadable": "यह फ़ोटो नहीं खुल सकती। कोई और फ़ोटो चुनें।",
-  "@photoWallErrorUnreadable": {"description": "Error when the photo does not decode."},
+  "@photoWallErrorUnreadable": {
+    "description": "Error when the photo does not decode."
+  },
   "photoWallErrorInProgress": "आपकी पिछली फ़ोटो पर अभी भी काम चल रहा है।",
-  "@photoWallErrorInProgress": {"description": "Error when the same job is still running."},
+  "@photoWallErrorInProgress": {
+    "description": "Error when the same job is still running."
+  },
   "photoWallErrorGeneric": "वॉलपेपर नहीं बनाया जा सका। फिर से कोशिश करें।",
-  "@photoWallErrorGeneric": {"description": "Error for any other failure."},
+  "@photoWallErrorGeneric": {
+    "description": "Error for any other failure."
+  },
   "photoWallRefunded": "{coins, plural, =1{आपका 1 कॉइन लौटा दिया गया है।} other{आपके {coins} कॉइन लौटा दिए गए हैं।}}",
-  "@photoWallRefunded": {"description": "Added after an error when the server refunded the coins.", "placeholders": {"coins": {"type": "int"}}},
+  "@photoWallRefunded": {
+    "description": "Added after an error when the server refunded the coins.",
+    "placeholders": {
+      "coins": {
+        "type": "int"
+      }
+    }
+  },
   "photoWallRefundPending": "आपके कॉइन लौटा दिए जाएँगे।",
-  "@photoWallRefundPending": {"description": "Added after an error when the refund is not confirmed yet."},
+  "@photoWallRefundPending": {
+    "description": "Added after an error when the refund is not confirmed yet."
+  },
   "photoWallTryAgain": "फिर से कोशिश करें",
   "@photoWallTryAgain": {
     "description": "Button on the error card that runs the same job again."
@@ -16533,7 +16966,9 @@
   "@homeFitBadge": {
     "description": "Small badge on the wallpaper detail page: how well the wall suits the user's Home Screen.",
     "placeholders": {
-      "score": {"type": "int"}
+      "score": {
+        "type": "int"
+      }
     }
   },
   "homeFitBadgeTooltip": "यह वॉलपेपर आपकी होम स्क्रीन के आइकन से कितना मेल खाता है",
@@ -16560,9 +16995,15 @@
   "@homeFitCellLabel": {
     "description": "Screen reader label of one square in the Home Screen grid. Tapping changes it.",
     "placeholders": {
-      "row": {"type": "int"},
-      "column": {"type": "int"},
-      "kind": {"type": "String"}
+      "row": {
+        "type": "int"
+      },
+      "column": {
+        "type": "int"
+      },
+      "kind": {
+        "type": "String"
+      }
     }
   },
   "settingsReadabilityTipsTitle": "पठनीयता सुझाव",
@@ -16574,141 +17015,395 @@
     "description": "Subtitle of the Readability tips switch."
   },
   "uploadKindPhoto": "फ़ोटो",
-  "@uploadKindPhoto": {"description": "Option: upload a still image wallpaper."},
+  "@uploadKindPhoto": {
+    "description": "Option: upload a still image wallpaper."
+  },
   "uploadKindPhotoBody": "एक स्थिर छवि",
-  "@uploadKindPhotoBody": {"description": "Subtitle of the Photo option."},
+  "@uploadKindPhotoBody": {
+    "description": "Subtitle of the Photo option."
+  },
   "uploadKindLive": "लाइव",
-  "@uploadKindLive": {"description": "Option: upload a short looping video wallpaper."},
+  "@uploadKindLive": {
+    "description": "Option: upload a short looping video wallpaper."
+  },
   "uploadKindLiveBody": "15 सेकंड तक का लूपिंग वीडियो",
-  "@uploadKindLiveBody": {"description": "Subtitle of the Live option."},
+  "@uploadKindLiveBody": {
+    "description": "Subtitle of the Live option."
+  },
   "liveUploadChecking": "आपका वीडियो जाँचा जा रहा है",
-  "@liveUploadChecking": {"description": "Shown while the app reads the picked video and makes the poster frame."},
+  "@liveUploadChecking": {
+    "description": "Shown while the app reads the picked video and makes the poster frame."
+  },
   "liveUploadFacts": "{seconds} सेकंड · {width} × {height}",
-  "@liveUploadFacts": {"description": "Facts of the picked video: length in seconds, then the size in pixels.", "placeholders": {"seconds": {"type": "String"}, "width": {"type": "int"}, "height": {"type": "int"}}},
+  "@liveUploadFacts": {
+    "description": "Facts of the picked video: length in seconds, then the size in pixels.",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      },
+      "width": {
+        "type": "int"
+      },
+      "height": {
+        "type": "int"
+      }
+    }
+  },
   "liveUploadErrorFormat": "MP4 वीडियो इस्तेमाल करें। Prism यह फ़ाइल नहीं पढ़ सकता।",
-  "@liveUploadErrorFormat": {"description": "Error: the picked file is not an MP4 video."},
+  "@liveUploadErrorFormat": {
+    "description": "Error: the picked file is not an MP4 video."
+  },
   "liveUploadErrorCodec": "यह वीडियो H.264 में नहीं है। इसे H.264 MP4 के रूप में एक्सपोर्ट करें, फिर दोबारा कोशिश करें।",
-  "@liveUploadErrorCodec": {"description": "Error: the video uses another codec, such as HEVC."},
+  "@liveUploadErrorCodec": {
+    "description": "Error: the video uses another codec, such as HEVC."
+  },
   "liveUploadErrorTooLong": "यह क्लिप 15 सेकंड से लंबी है। इसे छोटा करें, फिर दोबारा कोशिश करें।",
-  "@liveUploadErrorTooLong": {"description": "Error: the video is too long."},
+  "@liveUploadErrorTooLong": {
+    "description": "Error: the video is too long."
+  },
   "liveUploadErrorTooLarge": "यह क्लिप 20 MB से बड़ी है। कोई छोटी या हल्की क्लिप इस्तेमाल करें।",
-  "@liveUploadErrorTooLarge": {"description": "Error: the video file is too big."},
+  "@liveUploadErrorTooLarge": {
+    "description": "Error: the video file is too big."
+  },
   "liveUploadErrorLandscape": "ऐसी क्लिप इस्तेमाल करें जो चौड़ाई से लंबी हो।",
-  "@liveUploadErrorLandscape": {"description": "Error: the video is landscape or square."},
+  "@liveUploadErrorLandscape": {
+    "description": "Error: the video is landscape or square."
+  },
   "liveUploadErrorFrameSize": "यह क्लिप 1440 × 3200 पिक्सल से बड़ी है। कोई छोटी क्लिप इस्तेमाल करें।",
-  "@liveUploadErrorFrameSize": {"description": "Error: the video frame is too big."},
+  "@liveUploadErrorFrameSize": {
+    "description": "Error: the video frame is too big."
+  },
   "liveUploadErrorUnreadable": "Prism यह वीडियो नहीं पढ़ सका। कोई और क्लिप आज़माएँ।",
-  "@liveUploadErrorUnreadable": {"description": "Error: the video is damaged or could not be read."},
+  "@liveUploadErrorUnreadable": {
+    "description": "Error: the video is damaged or could not be read."
+  },
   "liveUploadPickAnother": "कोई और वीडियो चुनें",
-  "@liveUploadPickAnother": {"description": "Button: pick a different video after an error."},
+  "@liveUploadPickAnother": {
+    "description": "Button: pick a different video after an error."
+  },
   "coreLiveBadge": "लाइव",
-  "@coreLiveBadge": {"description": "Badge on a wallpaper tile that is a looping video."},
+  "@coreLiveBadge": {
+    "description": "Badge on a wallpaper tile that is a looping video."
+  },
   "coreLiveBadgeSemantic": "लाइव वॉलपेपर",
-  "@coreLiveBadgeSemantic": {"description": "Screen reader label of the Live badge."},
+  "@coreLiveBadgeSemantic": {
+    "description": "Screen reader label of the Live badge."
+  },
   "liveWallPlay": "वीडियो चलाएँ",
-  "@liveWallPlay": {"description": "Button and screen reader label: start the silent video of a live wallpaper."},
+  "@liveWallPlay": {
+    "description": "Button and screen reader label: start the silent video of a live wallpaper."
+  },
   "liveWallPause": "वीडियो रोकें",
-  "@liveWallPause": {"description": "Button and screen reader label: pause the silent video of a live wallpaper."},
+  "@liveWallPause": {
+    "description": "Button and screen reader label: pause the silent video of a live wallpaper."
+  },
   "liveWallSetLive": "लाइव वॉलपेपर सेट करें",
-  "@liveWallSetLive": {"description": "Android button: set the video as a live wallpaper."},
+  "@liveWallSetLive": {
+    "description": "Android button: set the video as a live wallpaper."
+  },
   "liveWallPreparing": "वीडियो लिया जा रहा है",
-  "@liveWallPreparing": {"description": "Shown while the app downloads the video before it opens the system preview."},
+  "@liveWallPreparing": {
+    "description": "Shown while the app downloads the video before it opens the system preview."
+  },
   "liveWallSetFailed": "लाइव वॉलपेपर सेट नहीं हो सका। फिर से कोशिश करें।",
-  "@liveWallSetFailed": {"description": "Error after a failed live wallpaper set."},
+  "@liveWallSetFailed": {
+    "description": "Error after a failed live wallpaper set."
+  },
   "liveWallIosTitle": "यह लाइव वॉलपेपर इस्तेमाल करें",
-  "@liveWallIosTitle": {"description": "Title of the iPhone sheet with the options for a live wallpaper."},
+  "@liveWallIosTitle": {
+    "description": "Title of the iPhone sheet with the options for a live wallpaper."
+  },
   "liveWallIosBody": "iPhone वीडियो को वॉलपेपर के रूप में इस्तेमाल नहीं कर सकता। वीडियो सेव करें, या पोस्टर को स्थिर वॉलपेपर बनाएँ।",
-  "@liveWallIosBody": {"description": "Body of the iPhone sheet."},
+  "@liveWallIosBody": {
+    "description": "Body of the iPhone sheet."
+  },
   "liveWallSaveVideo": "वीडियो Photos में सेव करें",
-  "@liveWallSaveVideo": {"description": "Button: save the video to Photos."},
+  "@liveWallSaveVideo": {
+    "description": "Button: save the video to Photos."
+  },
   "liveWallSaveVideoDone": "वीडियो Photos में सेव हो गया।",
-  "@liveWallSaveVideoDone": {"description": "Message after the video is saved."},
+  "@liveWallSaveVideoDone": {
+    "description": "Message after the video is saved."
+  },
   "liveWallSaveVideoFailed": "वीडियो सेव नहीं हो सका। सेटिंग्स में Photos की अनुमति दें, फिर दोबारा कोशिश करें।",
-  "@liveWallSaveVideoFailed": {"description": "Error after a failed video save."},
+  "@liveWallSaveVideoFailed": {
+    "description": "Error after a failed video save."
+  },
   "liveWallSetStill": "स्थिर इमेज सेट करें",
-  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
+  "@liveWallSetStill": {
+    "description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."
+  },
   "liveWallSetPoster": "पोस्टर को वॉलपेपर बनाएँ",
-  "@liveWallSetPoster": {"description": "Button: set the still poster frame as the wallpaper."},
+  "@liveWallSetPoster": {
+    "description": "Button: set the still poster frame as the wallpaper."
+  },
   "adminLiveChecking": "वीडियो जाँचा जा रहा है",
-  "@adminLiveChecking": {"description": "Review queue: the server has not checked the video yet."},
+  "@adminLiveChecking": {
+    "description": "Review queue: the server has not checked the video yet."
+  },
   "adminLiveFailed": "वीडियो सर्वर जाँच में फ़ेल हो गया",
-  "@adminLiveFailed": {"description": "Review queue: the server refused the video. The admin can only reject it."},
+  "@adminLiveFailed": {
+    "description": "Review queue: the server refused the video. The admin can only reject it."
+  },
   "adminLiveFacts": "लाइव · {seconds} s",
-  "@adminLiveFacts": {"description": "Review queue: length of the live video in seconds.", "placeholders": {"seconds": {"type": "String"}}},
+  "@adminLiveFacts": {
+    "description": "Review queue: length of the live video in seconds.",
+    "placeholders": {
+      "seconds": {
+        "type": "String"
+      }
+    }
+  },
   "searchFilterPrismSection": "Prism वॉलपेपर",
-  "@searchFilterPrismSection": {"description": "Search filter sheet: heading over the filters that only Prism walls have."},
+  "@searchFilterPrismSection": {
+    "description": "Search filter sheet: heading over the filters that only Prism walls have."
+  },
   "searchFilterPrismOnly": "केवल Prism वॉलपेपर",
-  "@searchFilterPrismOnly": {"description": "Search filter: switch, and active filter chip, that hides Wallhaven and Pexels results."},
+  "@searchFilterPrismOnly": {
+    "description": "Search filter: switch, and active filter chip, that hides Wallhaven and Pexels results."
+  },
   "searchFilterPrismOnlySubtitle": "Wallhaven और Pexels के परिणाम छिपाएँ",
-  "@searchFilterPrismOnlySubtitle": {"description": "Search filter sheet: subtitle of the Prism walls only switch."},
+  "@searchFilterPrismOnlySubtitle": {
+    "description": "Search filter sheet: subtitle of the Prism walls only switch."
+  },
   "searchKindLive": "लाइव",
-  "@searchKindLive": {"description": "Search filter chip: live walls, which are short looping videos."},
+  "@searchKindLive": {
+    "description": "Search filter chip: live walls, which are short looping videos."
+  },
   "searchKindDesktop": "डेस्कटॉप वर्शन",
-  "@searchKindDesktop": {"description": "Search filter chip: walls that also have a wide desktop version."},
+  "@searchKindDesktop": {
+    "description": "Search filter chip: walls that also have a wide desktop version."
+  },
   "searchKindLightDark": "लाइट और डार्क",
-  "@searchKindLightDark": {"description": "Search filter chip: walls that come in colour variants, so one can be used by day and one by night."},
+  "@searchKindLightDark": {
+    "description": "Search filter chip: walls that come in colour variants, so one can be used by day and one by night."
+  },
   "searchFilterClearAll": "सभी साफ़ करें",
-  "@searchFilterClearAll": {"description": "Search: action that turns off every search filter."},
+  "@searchFilterClearAll": {
+    "description": "Search: action that turns off every search filter."
+  },
   "searchFiltersCount": "{count, plural, =0{फ़िल्टर} =1{फ़िल्टर, 1 चालू} other{फ़िल्टर, {count} चालू}}",
-  "@searchFiltersCount": {"description": "Search: tooltip and screen reader label of the filter button with the number of filters that are on.", "placeholders": {"count": {"type": "int"}}},
+  "@searchFiltersCount": {
+    "description": "Search: tooltip and screen reader label of the filter button with the number of filters that are on.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "searchKindsPrismOnlyNote": "ये प्रकार केवल Prism वॉलपेपर में होते हैं, इसलिए Wallhaven और Pexels के परिणाम छिपे हैं।",
-  "@searchKindsPrismOnlyNote": {"description": "Search results: one line under the active filters when a Prism wall kind filter (Live, Desktop version, Light and dark) is on."},
+  "@searchKindsPrismOnlyNote": {
+    "description": "Search results: one line under the active filters when a Prism wall kind filter (Live, Desktop version, Light and dark) is on."
+  },
   "searchRemoveFilter": "{filter} हटाएँ",
-  "@searchRemoveFilter": {"description": "Search results: tooltip of an active filter chip. A tap removes that filter.", "placeholders": {"filter": {"type": "String"}}},
+  "@searchRemoveFilter": {
+    "description": "Search results: tooltip of an active filter chip. A tap removes that filter.",
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      }
+    }
+  },
   "discoverLiveWallsTitle": "लाइव वॉलपेपर",
-  "@discoverLiveWallsTitle": {"description": "Search discover: row that opens the live walls."},
+  "@discoverLiveWallsTitle": {
+    "description": "Search discover: row that opens the live walls."
+  },
   "discoverLiveWallsSubtitle": "Prism क्रिएटर्स के लूप वीडियो",
-  "@discoverLiveWallsSubtitle": {"description": "Search discover: subtitle of the Live walls row."},
+  "@discoverLiveWallsSubtitle": {
+    "description": "Search discover: subtitle of the Live walls row."
+  },
   "coinEventTitleWeekend": "वीकेंड {multiplier}x",
-  "@coinEventTitleWeekend": {"description": "Banner title for a weekly weekend coin event that multiplies ad rewards.", "placeholders": {"multiplier": {"type": "int"}}},
+  "@coinEventTitleWeekend": {
+    "description": "Banner title for a weekly weekend coin event that multiplies ad rewards.",
+    "placeholders": {
+      "multiplier": {
+        "type": "int"
+      }
+    }
+  },
   "coinEventTitle": "{multiplier}x सिक्के",
-  "@coinEventTitle": {"description": "Banner title for a one-off coin event that multiplies ad rewards.", "placeholders": {"multiplier": {"type": "int"}}},
+  "@coinEventTitle": {
+    "description": "Banner title for a one-off coin event that multiplies ad rewards.",
+    "placeholders": {
+      "multiplier": {
+        "type": "int"
+      }
+    }
+  },
   "coinEventLiveBody": "{time} तक विज्ञापनों से {multiplier}x सिक्के मिलेंगे।",
-  "@coinEventLiveBody": {"description": "Banner body while a coin event is live. time is the local end time, like Sun 23:59.", "placeholders": {"multiplier": {"type": "int"}, "time": {"type": "String"}}},
+  "@coinEventLiveBody": {
+    "description": "Banner body while a coin event is live. time is the local end time, like Sun 23:59.",
+    "placeholders": {
+      "multiplier": {
+        "type": "int"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "coinEventNextBody": "{time} से शुरू। विज्ञापनों से {multiplier}x सिक्के मिलेंगे।",
-  "@coinEventNextBody": {"description": "Banner body before a coin event starts. time is the local start time, like Sat 00:00.", "placeholders": {"multiplier": {"type": "int"}, "time": {"type": "String"}}},
+  "@coinEventNextBody": {
+    "description": "Banner body before a coin event starts. time is the local start time, like Sat 00:00.",
+    "placeholders": {
+      "multiplier": {
+        "type": "int"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "coinEventEndsIn": "{time} में समाप्त",
-  "@coinEventEndsIn": {"description": "Countdown to the end of a live coin event. time is a short duration, like 4d 2h.", "placeholders": {"time": {"type": "String"}}},
+  "@coinEventEndsIn": {
+    "description": "Countdown to the end of a live coin event. time is a short duration, like 4d 2h.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "coinEventStartsIn": "{time} में शुरू",
-  "@coinEventStartsIn": {"description": "Countdown to the start of a coin event. time is a short duration, like 4d 2h.", "placeholders": {"time": {"type": "String"}}},
+  "@coinEventStartsIn": {
+    "description": "Countdown to the start of a coin event. time is a short duration, like 4d 2h.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "coinEventAdBadge": "{multiplier}x",
-  "@coinEventAdBadge": {"description": "Short badge on the watch-ad row while a coin event is live, like 2x.", "placeholders": {"multiplier": {"type": "int"}}},
+  "@coinEventAdBadge": {
+    "description": "Short badge on the watch-ad row while a coin event is live, like 2x.",
+    "placeholders": {
+      "multiplier": {
+        "type": "int"
+      }
+    }
+  },
   "coinEventAdBadgeLabel": "{multiplier}x सिक्का इवेंट",
-  "@coinEventAdBadgeLabel": {"description": "Screen reader label for the coin event badge on the watch-ad row.", "placeholders": {"multiplier": {"type": "int"}}},
+  "@coinEventAdBadgeLabel": {
+    "description": "Screen reader label for the coin event badge on the watch-ad row.",
+    "placeholders": {
+      "multiplier": {
+        "type": "int"
+      }
+    }
+  },
   "coreCoinEventWeekend": "{action} · {multiplier}x वीकेंड",
-  "@coreCoinEventWeekend": {"description": "Coin history line for an ad paid during a weekend coin event. action is the base label, like Watched a video.", "placeholders": {"action": {"type": "String"}, "multiplier": {"type": "int"}}},
+  "@coreCoinEventWeekend": {
+    "description": "Coin history line for an ad paid during a weekend coin event. action is the base label, like Watched a video.",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      },
+      "multiplier": {
+        "type": "int"
+      }
+    }
+  },
   "coreCoinEventGeneric": "{action} · {multiplier}x इवेंट",
-  "@coreCoinEventGeneric": {"description": "Coin history line for an ad paid during a one-off coin event. action is the base label, like Watched a video.", "placeholders": {"action": {"type": "String"}, "multiplier": {"type": "int"}}},
+  "@coreCoinEventGeneric": {
+    "description": "Coin history line for an ad paid during a one-off coin event. action is the base label, like Watched a video.",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      },
+      "multiplier": {
+        "type": "int"
+      }
+    }
+  },
   "creatorFundTitle": "क्रिएटर फंड",
-  "@creatorFundTitle": {"description": "Creator fund section title on the creator stats page."},
+  "@creatorFundTitle": {
+    "description": "Creator fund section title on the creator stats page."
+  },
   "creatorFundAbout": "हर हफ़्ते, Prism Coins का एक पूल क्रिएटर्स में बाँटा जाता है। आपका हिस्सा इस पर निर्भर है कि कितने लोग आपके वॉलपेपर सेव, सेट, डाउनलोड, रीमिक्स और फ़ोल्डर में जोड़ते हैं।",
-  "@creatorFundAbout": {"description": "Explains how the weekly Creator fund share is calculated."},
+  "@creatorFundAbout": {
+    "description": "Explains how the weekly Creator fund share is calculated."
+  },
   "creatorFundPaid": "{coins, plural, =1{आपने पिछले हफ़्ते 1 कॉइन कमाया} other{आपने पिछले हफ़्ते {coins} कॉइन कमाए}}",
-  "@creatorFundPaid": {"description": "Creator fund: coins earned last week.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}}},
+  "@creatorFundPaid": {
+    "description": "Creator fund: coins earned last week.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "creatorFundShare": "यह फ़ंड का {share} है।",
-  "@creatorFundShare": {"description": "Creator fund: the user's share of the fund as a percentage.", "placeholders": {"share": {"type": "String"}}},
+  "@creatorFundShare": {
+    "description": "Creator fund: the user's share of the fund as a percentage.",
+    "placeholders": {
+      "share": {
+        "type": "String"
+      }
+    }
+  },
   "creatorFundOff": "क्रिएटर फ़ंड अभी चालू नहीं है।",
-  "@creatorFundOff": {"description": "Creator fund is not running this week."},
+  "@creatorFundOff": {
+    "description": "Creator fund is not running this week."
+  },
   "creatorFundPending": "हर हफ़्ते के नतीजे सोमवार को आते हैं।",
-  "@creatorFundPending": {"description": "Creator fund: the fund is on, but last week's results are not ready yet."},
+  "@creatorFundPending": {
+    "description": "Creator fund: the fund is on, but last week's results are not ready yet."
+  },
   "creatorFundNoActivity": "पिछले हफ़्ते किसी ने आपके वॉलपेपर से इंटरैक्ट नहीं किया।",
-  "@creatorFundNoActivity": {"description": "Creator fund not qualified: no engagement last week."},
+  "@creatorFundNoActivity": {
+    "description": "Creator fund not qualified: no engagement last week."
+  },
   "creatorFundFewUsers": "{count, plural, =1{पिछले हफ़्ते 1 व्यक्ति ने आपके वॉलपेपर से इंटरैक्ट किया। योग्य होने के लिए आपको कम से कम {min} चाहिए।} other{पिछले हफ़्ते {count} लोगों ने आपके वॉलपेपर से इंटरैक्ट किया। योग्य होने के लिए आपको कम से कम {min} चाहिए।}}",
-  "@creatorFundFewUsers": {"description": "Creator fund not qualified: too few people engaged.", "placeholders": {"count": {"type": "int"}, "min": {"type": "int"}}},
+  "@creatorFundFewUsers": {
+    "description": "Creator fund not qualified: too few people engaged.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "min": {
+        "type": "int"
+      }
+    }
+  },
   "creatorFundSmallShare": "{min, plural, =1{पिछले हफ़्ते आपका हिस्सा न्यूनतम भुगतान 1 कॉइन से कम था।} other{पिछले हफ़्ते आपका हिस्सा न्यूनतम भुगतान {min} कॉइन से कम था।}}",
-  "@creatorFundSmallShare": {"description": "Creator fund not qualified: share below the minimum payout.", "placeholders": {"min": {"type": "int"}}},
+  "@creatorFundSmallShare": {
+    "description": "Creator fund not qualified: share below the minimum payout.",
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
   "creatorFundModeration": "पिछला हफ़्ता नहीं गिना जाएगा, क्योंकि रिपोर्ट के कारण आपका एक वॉलपेपर समीक्षा के लिए रोका गया।",
-  "@creatorFundModeration": {"description": "Creator fund not qualified: a wall was held for moderation review."},
+  "@creatorFundModeration": {
+    "description": "Creator fund not qualified: a wall was held for moderation review."
+  },
   "creatorFundTeam": "Prism की टीम के अकाउंट क्रिएटर फ़ंड का हिस्सा नहीं हैं।",
-  "@creatorFundTeam": {"description": "Creator fund not qualified: team account."},
+  "@creatorFundTeam": {
+    "description": "Creator fund not qualified: team account."
+  },
   "creatorFundError": "क्रिएटर फ़ंड लोड नहीं हो सका। अपना कनेक्शन जाँचें और फिर से कोशिश करें।",
-  "@creatorFundError": {"description": "Creator fund failed to load."},
+  "@creatorFundError": {
+    "description": "Creator fund failed to load."
+  },
   "coreCoinCreatorFund": "क्रिएटर फ़ंड",
-  "@coreCoinCreatorFund": {"description": "Coin history label for a Creator fund payout."},
+  "@coreCoinCreatorFund": {
+    "description": "Coin history label for a Creator fund payout."
+  },
   "notifPushCreatorFundPaidTitle": "{coins, plural, =1{आपने क्रिएटर फ़ंड से 1 कॉइन कमाया} other{आपने क्रिएटर फ़ंड से {coins} कॉइन कमाए}}",
-  "@notifPushCreatorFundPaidTitle": {"description": "Push notification title for a Creator fund payout.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}}},
+  "@notifPushCreatorFundPaidTitle": {
+    "description": "Push notification title for a Creator fund payout.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "notifPushCreatorFundPaidBody": "अपनी क्रिएटर स्टैट्स में अपना हिस्सा देखें।",
-  "@notifPushCreatorFundPaidBody": {"description": "Push notification body for a Creator fund payout."},
+  "@notifPushCreatorFundPaidBody": {
+    "description": "Push notification body for a Creator fund payout."
+  },
   "creatorWallPriceTitle": "यह वॉल बेचें",
   "creatorWallPriceHelp": "खरीदार एक बार भुगतान करते हैं और पूरी क्वालिटी वाली मूल फ़ाइल अपने पास रखते हैं। आपको कॉइन्स का 70% मिलता है।",
   "creatorWallPriceFree": "मुफ़्त",
@@ -16821,41 +17516,234 @@
   "coreCoinCreatorWallRefund": "क्रिएटर वॉल रिफ़ंड",
   "coreCoinCreatorWallSaleReversal": "वॉल बिक्री रद्द हुई",
   "coinPacksTitle": "सिक्के पाएं",
-  "@coinPacksTitle": {"description": "Title of the sheet that sells coin packs."},
+  "@coinPacksTitle": {
+    "description": "Title of the sheet that sells coin packs."
+  },
   "coinPacksSubtitle": "डाउनलोड, AI वॉलपेपर, Drops और टिप पर सिक्के खर्च करें।",
-  "@coinPacksSubtitle": {"description": "Short line under the coin pack sheet title."},
+  "@coinPacksSubtitle": {
+    "description": "Short line under the coin pack sheet title."
+  },
   "coinPacksCoins": "{coins} सिक्के",
-  "@coinPacksCoins": {"description": "Coins in one pack.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}}},
+  "@coinPacksCoins": {
+    "description": "Coins in one pack.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "coinPacksBonus": "+{percent}% बोनस",
-  "@coinPacksBonus": {"description": "Bonus coins a pack adds, as a percent.", "placeholders": {"percent": {"type": "int", "format": "decimalPattern"}}},
+  "@coinPacksBonus": {
+    "description": "Bonus coins a pack adds, as a percent.",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "coinPacksBuyLabel": "{price} में {coins} सिक्के खरीदें",
-  "@coinPacksBuyLabel": {"description": "Accessibility label of one pack row.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "price": {"type": "String"}}},
+  "@coinPacksBuyLabel": {
+    "description": "Accessibility label of one pack row.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "price": {
+        "type": "String"
+      }
+    }
+  },
   "coinPacksLoadFailed": "सिक्का पैक लोड नहीं हुए। अपना कनेक्शन जांचें और फिर से कोशिश करें।",
-  "@coinPacksLoadFailed": {"description": "The coin packs could not load."},
+  "@coinPacksLoadFailed": {
+    "description": "The coin packs could not load."
+  },
   "coinPacksRetry": "फिर से कोशिश करें",
-  "@coinPacksRetry": {"description": "Button that loads the coin packs again."},
+  "@coinPacksRetry": {
+    "description": "Button that loads the coin packs again."
+  },
   "coinPacksEmpty": "अभी कोई सिक्का पैक उपलब्ध नहीं है।",
-  "@coinPacksEmpty": {"description": "No coin packs are for sale now."},
+  "@coinPacksEmpty": {
+    "description": "No coin packs are for sale now."
+  },
   "coinPacksPurchasing": "स्टोर का इंतज़ार…",
-  "@coinPacksPurchasing": {"description": "The store purchase is in progress."},
+  "@coinPacksPurchasing": {
+    "description": "The store purchase is in progress."
+  },
   "coinPacksVerifying": "आपके सिक्के जोड़े जा रहे हैं…",
-  "@coinPacksVerifying": {"description": "The server is checking the purchase and adding coins."},
+  "@coinPacksVerifying": {
+    "description": "The server is checking the purchase and adding coins."
+  },
   "coinPacksSuccess": "{coins} सिक्के जोड़े गए। आपका बैलेंस {balance} है।",
-  "@coinPacksSuccess": {"description": "Coins were added after a purchase.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "balance": {"type": "int", "format": "decimalPattern"}}},
+  "@coinPacksSuccess": {
+    "description": "Coins were added after a purchase.",
+    "placeholders": {
+      "coins": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "balance": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "coinPacksPending": "आपकी खरीद बाकी है। स्टोर के पुष्टि करने पर सिक्के आ जाएंगे।",
-  "@coinPacksPending": {"description": "The store has not confirmed the purchase yet."},
+  "@coinPacksPending": {
+    "description": "The store has not confirmed the purchase yet."
+  },
   "coinPacksFailed": "इस खरीद के सिक्के हम नहीं जोड़ पाए। अगर स्टोर ने पैसे लिए हैं, तो सेटिंग्स में सपोर्ट से संपर्क करें।",
-  "@coinPacksFailed": {"description": "Coins could not be added for a purchase."},
+  "@coinPacksFailed": {
+    "description": "Coins could not be added for a purchase."
+  },
   "coinPacksTestPurchase": "यह एक टेस्ट खरीद थी। आपसे पैसे नहीं लिए गए और कोई सिक्के नहीं जोड़े गए।",
-  "@coinPacksTestPurchase": {"description": "A TestFlight or Play test purchase. The store took no money and the user gets no coins."},
+  "@coinPacksTestPurchase": {
+    "description": "A TestFlight or Play test purchase. The store took no money and the user gets no coins."
+  },
   "coinPacksDone": "हो गया",
-  "@coinPacksDone": {"description": "Button that closes the coin pack sheet."},
+  "@coinPacksDone": {
+    "description": "Button that closes the coin pack sheet."
+  },
   "coinPacksBuyCoins": "सिक्के खरीदें",
-  "@coinPacksBuyCoins": {"description": "Button that opens the coin pack sheet."},
+  "@coinPacksBuyCoins": {
+    "description": "Button that opens the coin pack sheet."
+  },
   "coinPacksEarnInRewards": "रिवॉर्ड्स में मुफ़्त सिक्के कमाएं",
-  "@coinPacksEarnInRewards": {"description": "Link from the coin pack sheet to the free ways to earn coins."},
+  "@coinPacksEarnInRewards": {
+    "description": "Link from the coin pack sheet to the free ways to earn coins."
+  },
   "coreCoinCoinPack": "सिक्का पैक",
-  "@coreCoinCoinPack": {"description": "Coin history label for a bought coin pack."},
+  "@coreCoinCoinPack": {
+    "description": "Coin history label for a bought coin pack."
+  },
   "coreCoinCoinPackRefund": "सिक्का पैक रिफ़ंड",
-  "@coreCoinCoinPackRefund": {"description": "Coin history label for a refunded coin pack."}
+  "@coreCoinCoinPackRefund": {
+    "description": "Coin history label for a refunded coin pack."
+  },
+  "lscChipReady": "लॉक स्क्रीन तैयार है",
+  "@lscChipReady": {
+    "description": "Quiet status pill when clock readability, Depth, and Spatial checks are all clear."
+  },
+  "lscChipClockHardToRead": "घड़ी पढ़ना कठिन है · ऑटो-फ़्रेम",
+  "@lscChipClockHardToRead": {
+    "description": "Quiet action pill when the Lock Screen clock has low contrast."
+  },
+  "lscChipSubjectCrowdsClock": "विषय घड़ी के पीछे है · ऑटो-फ़्रेम",
+  "@lscChipSubjectCrowdsClock": {
+    "description": "Quiet action pill when a near-plane subject crowds the Lock Screen clock."
+  },
+  "lscChipShiftForDepth": "डेप्थ के लिए खिसकाएँ · ऑटो-फ़्रेम",
+  "@lscChipShiftForDepth": {
+    "description": "Quiet action pill on iOS when a small shift unlocks Lock Screen Depth Effect."
+  },
+  "lscChipAddTopShade": "हल्की ऊपरी छाया जोड़ें",
+  "@lscChipAddTopShade": {
+    "description": "Quiet action pill when Auto-Frame recommends a soft top shade without over-zooming."
+  },
+  "lscChipHint": "लॉक स्क्रीन कंपोज़र नियंत्रण खोलता है",
+  "@lscChipHint": {
+    "description": "Screen reader hint for the Lock Screen composer status pill."
+  },
+  "lscStatusClock": "घड़ी",
+  "@lscStatusClock": {
+    "description": "Status label for Lock Screen clock legibility."
+  },
+  "lscStatusClockClear": "साफ़",
+  "@lscStatusClockClear": {
+    "description": "Status value when the Lock Screen clock is easy to read."
+  },
+  "lscStatusClockLowContrast": "कम कंट्रास्ट",
+  "@lscStatusClockLowContrast": {
+    "description": "Status value when the Lock Screen clock has low contrast."
+  },
+  "lscStatusDepth": "डेप्थ",
+  "@lscStatusDepth": {
+    "description": "Status label for iOS Lock Screen Depth Effect readiness."
+  },
+  "lscStatusDepthAuto": "ऑटो",
+  "@lscStatusDepthAuto": {
+    "description": "Status value when iOS turns Depth Effect on automatically."
+  },
+  "lscStatusDepthMenu": "मेन्यू",
+  "@lscStatusDepthMenu": {
+    "description": "Status value when Depth Effect is available in the iOS Lock Screen menu."
+  },
+  "lscStatusDepthOff": "बंद",
+  "@lscStatusDepthOff": {
+    "description": "Status value when Depth Effect is not available for the current framing."
+  },
+  "lscStatusSpatial": "स्पेशल",
+  "@lscStatusSpatial": {
+    "description": "Status label for Spatial 3D clock clearance."
+  },
+  "lscStatusSpatialClear": "3D साफ़",
+  "@lscStatusSpatialClear": {
+    "description": "Status value when near-plane depth stays clear of the clock."
+  },
+  "lscStatusSpatialLayered": "3D परतदार",
+  "@lscStatusSpatialLayered": {
+    "description": "Status value when near-plane depth layers cleanly at the clock edge."
+  },
+  "lscStatusSpatialCrowded": "घड़ी ढकी है",
+  "@lscStatusSpatialCrowded": {
+    "description": "Status value when near-plane depth crowds the clock."
+  },
+  "lscActionAutoFrame": "ऑटो-फ़्रेम",
+  "@lscActionAutoFrame": {
+    "description": "Button label that applies the optimal Lock Screen framing and top shade."
+  },
+  "lscActionReset": "रीसेट",
+  "@lscActionReset": {
+    "description": "Button label that resets Lock Screen composer framing and top shade."
+  },
+  "lscControlTopShade": "ऊपरी छाया",
+  "@lscControlTopShade": {
+    "description": "Control label for the feathered top shade behind the Lock Screen clock."
+  },
+  "lscShadeOff": "बंद",
+  "@lscShadeOff": {
+    "description": "Top shade option that turns the top shade off."
+  },
+  "lscShadeSoft": "हल्की",
+  "@lscShadeSoft": {
+    "description": "Top shade option that applies a gentle feathered top shade."
+  },
+  "lscShadeDeep": "गहरी",
+  "@lscShadeDeep": {
+    "description": "Top shade option that applies a deeper feathered top shade."
+  },
+  "lscControlBehindSubject": "विषय के पीछे",
+  "@lscControlBehindSubject": {
+    "description": "Toggle chip that keeps near foreground subjects bright while shading behind the clock."
+  },
+  "lscControlTilt3d": "3D टिल्ट",
+  "@lscControlTilt3d": {
+    "description": "Toggle chip for live 3D depth tilt preview inside the Lock Screen composer."
+  },
+  "lscCompareHint": "तुलना करने के लिए वॉलपेपर दबाए रखें",
+  "@lscCompareHint": {
+    "description": "Short helper text explaining press-and-hold before/after comparison."
+  },
+  "lscProScrimTitle": "डेप्थ-अवेयर ऊपरी छाया",
+  "@lscProScrimTitle": {
+    "description": "Sheet title when a free user saves with the Pro depth-aware top shade active."
+  },
+  "lscProScrimBody": "घड़ी के पीछे विषय को उजला रखना Prism Pro का हिस्सा है। आप अब भी मुफ़्त में सामान्य ऊपरी छाया के साथ सहेज सकते हैं।",
+  "@lscProScrimBody": {
+    "description": "Sheet body offering free standard shade or Prism Pro."
+  },
+  "lscProScrimUseStandard": "सामान्य छाया के साथ सहेजें (मुफ़्त)",
+  "@lscProScrimUseStandard": {
+    "description": "Action button to save using the free uniform top shade."
+  },
+  "lscProScrimUnlockPro": "Pro के साथ अनलॉक करें",
+  "@lscProScrimUnlockPro": {
+    "description": "Action button to open Prism Pro from the depth-aware top shade choice."
+  },
+  "lscIosDepthSavedTip": "लॉक स्क्रीन के लिए सहेजा गया। डेप्थ के लिए iOS फ़ोटो में डिफ़ॉल्ट फ़्रेमिंग रखें।",
+  "@lscIosDepthSavedTip": {
+    "description": "Short post-save tip on iOS when Lock Screen Depth Effect was targeted."
+  }
 }
