@@ -79,13 +79,17 @@ test.describe("fourth wallpaper cliff story", () => {
       "Day-1 retention, early 2026",
       "DAU / MAU (2022)",
       "500-800 (early 2026 est.)",
+      "$0-$50 (2025-2026 est.)",
       "did not return the next day",
       "Pro on sale on Google Play",
       "lower prices in lower-income countries",
+      "India keeps its own local prices",
     ]) {
       expect(mainText, `expected story to contain "${claim}"`).toContain(claim);
     }
-    expect(mainText).not.toMatch(/never (returned|came back)/i);
+    expect(mainText).not.toMatch(/never (return|c[ao]me back)/i);
+    // India kept its own prices, so its column must not be labelled as PPP.
+    await expect(main.getByRole("columnheader", { name: "India" })).toHaveText("India price");
 
     await expect(main.getByRole("link", { name: "Get it on Google Play" })).toHaveAttribute("href", PLAY_URL);
     await expect(main.getByRole("link", { name: "Download on the App Store" })).toHaveAttribute("href", APP_STORE_URL);

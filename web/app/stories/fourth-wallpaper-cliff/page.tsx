@@ -135,7 +135,7 @@ const spikeRows = [
   {
     metric: "Monthly revenue",
     peak: "~$600",
-    after: "$0-$50",
+    after: "$0-$50 (2025-2026 est.)",
     note: "Dec 2021 peak was 100% one-time lifetime sales",
   },
 ];
@@ -417,7 +417,7 @@ export default function FourthWallpaperCliffStoryPage() {
               </div>
               <dl className="grid grid-cols-2 gap-px border-t border-neutral-200 bg-neutral-200 sm:grid-cols-4 dark:border-white/10 dark:bg-white/10">
                 {cohortMetrics.map((item) => (
-                  <div key={item.label} className="bg-neutral-50 px-5 py-4 dark:bg-base-900/60">
+                  <div key={item.label} className="flex flex-col justify-between bg-neutral-50 px-5 py-4 dark:bg-base-900/60">
                     <dt className="text-xs font-medium text-neutral-600 dark:text-neutral-400">{item.label}</dt>
                     <dd className="mt-1 text-lg font-bold tabular-nums text-black dark:text-white">{item.value}</dd>
                   </div>
@@ -634,7 +634,7 @@ export default function FourthWallpaperCliffStoryPage() {
                 <p className={`mt-4 ${bodyClass}`}>
                   We replaced our old lifetime-only model with a full tier structure. Pro is on sale in 174 regions on
                   Google Play, and World Bank purchasing power parity (PPP) data sets lower prices in lower-income
-                  countries:
+                  countries. India keeps its own local prices:
                 </p>
 
                 <div className="mt-6 overflow-hidden rounded-3xl border border-neutral-200 bg-white dark:border-white/10 dark:bg-base-850">
@@ -644,7 +644,7 @@ export default function FourthWallpaperCliffStoryPage() {
                         <tr className="border-b border-neutral-200 bg-neutral-50 text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:border-white/10 dark:bg-white/[0.03] dark:text-neutral-400">
                           <th scope="col" className="px-5 py-3.5">Prism Pro tier</th>
                           <th scope="col" className="px-5 py-3.5">US price</th>
-                          <th scope="col" className="px-5 py-3.5">India (PPP)</th>
+                          <th scope="col" className="px-5 py-3.5">India price</th>
                           <th scope="col" className="px-5 py-3.5">Notes</th>
                         </tr>
                       </thead>
@@ -671,7 +671,7 @@ export default function FourthWallpaperCliffStoryPage() {
                 <p className={`mt-6 ${bodyClass}`}>
                   We kept Lifetime because some people genuinely hate subscriptions and want to buy software once. This
                   time, it is priced sustainably instead of acting as an underpriced giveaway that starves the app. And
-                  with PPP pricing, a user in India is no longer asked to pay a US-calibrated price just to customize
+                  with local pricing, a user in India is no longer asked to pay a US-calibrated price just to customize
                   their phone.
                 </p>
               </div>
