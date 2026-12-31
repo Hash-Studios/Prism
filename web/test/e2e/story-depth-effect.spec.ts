@@ -87,6 +87,24 @@ test.describe("without JavaScript", () => {
     expect(text).toContain("0.281");
     expect(text).toContain("T_AUTO");
     expect(text).toContain("T_MENU");
+    expect(text).toContain("T_AUTO = 0.2 * clock_height / clock_width");
+    expect(text).toContain("T_MENU = T_AUTO + 0.25 * (1 - T_AUTO)");
+    expect(text).toContain("(~0.0414 on iPhone 15 Pro)");
+    expect(text).toContain("(~0.2811 on iPhone 15 Pro)");
+    expect(text).toContain("338 x 70 pt");
+    expect(text).toContain("must be above 0.002");
+    expect(text).toContain("under the wallpaper ID plus that hash");
+    expect(text).toContain("on iOS 16 to 18, Apple turns off Depth Effect");
+    // T_AUTO is 0.0414 and T_MENU is 0.2811, so neither is at or below its rounded value.
+    expect(text).not.toMatch(/T_(AUTO <= 0\.041|MENU <= 0\.281)/);
+
+    // The scale bar is a 0% to 100% scale, so each band must be as wide as its range.
+    const autoBand = (await main.getByTitle("Auto-on (<= 4.1%)").boundingBox())!;
+    const menuBand = (await main.getByTitle("Menu-toggle (4.1% to 28.1%)").boundingBox())!;
+    const blockedBand = (await main.getByTitle("Blocked (> 28.1%)").boundingBox())!;
+    const barWidth = autoBand.width + menuBand.width + blockedBand.width;
+    expect(autoBand.width / barWidth).toBeCloseTo(0.041, 2);
+    expect((autoBand.width + menuBand.width) / barWidth).toBeCloseTo(0.281, 2);
     expect(text).toContain("BiRefNet");
     expect(text).toContain("Depth Anything v2");
     expect(text).toContain("Cloudflare R2");
@@ -121,13 +139,18 @@ test("story page has no dead internal links or broken images", async ({ page, re
   }
   expect(dead).toEqual([]);
 
-  // Verify every visible image finishes loading cleanly
-  const brokenImages = await page.locator("img").evaluateAll((imgs) =>
-    imgs
-      .filter((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth === 0)
-      .map((img) => img.getAttribute("src")),
-  );
-  expect(brokenImages).toEqual([]);
+  // Lazy images load only near the viewport, so scroll to each one before checking it.
+  const images = await page.locator("img").all();
+  expect(images.length).toBeGreaterThan(0);
+  for (const image of images) {
+    const src = await image.getAttribute("src");
+    await image.evaluate((img) => img.scrollIntoView({ block: "center" }));
+    await expect
+      .poll(() => image.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0), {
+        message: `image loads: ${src}`,
+      })
+      .toBe(true);
+  }
 });
 
 test("both sitemaps include the story route", async ({ request }) => {

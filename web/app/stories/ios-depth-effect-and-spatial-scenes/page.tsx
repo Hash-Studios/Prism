@@ -96,10 +96,10 @@ const inlineCode =
   "rounded-md border border-neutral-200 bg-white px-1.5 py-0.5 font-mono text-[0.875em] text-neutral-900 [overflow-wrap:anywhere] dark:border-white/10 dark:bg-white/10 dark:text-white";
 
 const summaryFacts = [
-  { label: "Auto-on cutoff", value: "T_AUTO <= 0.041", note: "Top 75% of clock box" },
-  { label: "Menu-toggle cutoff", value: "T_MENU <= 0.281", note: "Top 75% of clock box" },
+  { label: "Auto-on cutoff", value: "T_AUTO (~0.041)", note: "Top 75% of clock box" },
+  { label: "Menu-toggle cutoff", value: "T_MENU (~0.281)", note: "Top 75% of clock box" },
   { label: "Min confident mask", value: "> 2% of pixels", note: "Confidence >= 0.6" },
-  { label: "Spatial depth cost", value: "~$0.005 / wall", note: "Depth Anything v2 + R2" },
+  { label: "Spatial depth cost", value: "~$0.005 / wall", note: "Depth Anything v2 via fal" },
 ];
 
 const thresholdRows = [
@@ -130,8 +130,10 @@ const decisionPseudocode = `1. subject_kind in {people, pets, sky}
 2. fraction(mask >= 0.6) > 0.02
 3. intersects(mask, clock_box) == true
 4. top75_mean = mean(mask[top_75_percent(clock_box)])
-   - if top75_mean <= 0.041 -> DEPTH_AUTO
-   - else if top75_mean <= 0.281 -> DEPTH_MENU
+   T_AUTO = 0.2 * clock_height / clock_width   (~0.0414 on iPhone 15 Pro)
+   T_MENU = T_AUTO + 0.25 * (1 - T_AUTO)       (~0.2811 on iPhone 15 Pro)
+   - if top75_mean <= T_AUTO -> DEPTH_AUTO
+   - else if top75_mean <= T_MENU -> DEPTH_MENU
    - else -> DEPTH_UNAVAILABLE`;
 
 const spatialSteps = [
@@ -143,7 +145,7 @@ const spatialSteps = [
   {
     step: "02",
     title: "Content-hashed storage in Cloudflare R2",
-    body: "Instead of regenerating depth maps or tying them to mutable database IDs, we hash the image content and store the depth map in Cloudflare R2 under its content hash. Identical images never pay for inference twice, and R2 keeps delivery costs low when thousands of users preview the same popular wallpaper.",
+    body: "Once the depth map comes back, we shrink it, hash the result, and store it in Cloudflare R2 under the wallpaper ID plus that hash. If a rerun produces a different map, it gets a new URL, so caches never serve a stale one. Every user who previews the wallpaper loads the same stored map, so previews never trigger another inference call.",
   },
   {
     step: "03",
@@ -341,8 +343,8 @@ export default function IosDepthEffectStoryPage() {
                       </p>
 
                       <div className="mt-4 flex h-3 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-white/10">
-                        <div className="h-full w-[12%] bg-emerald-600 dark:bg-emerald-400" title="Auto-on (<= 4.1%)" />
-                        <div className="h-full w-[28%] bg-amber-500 dark:bg-amber-400" title="Menu-toggle (4.1% to 28.1%)" />
+                        <div className="h-full w-[4.1%] bg-emerald-600 dark:bg-emerald-400" title="Auto-on (<= 4.1%)" />
+                        <div className="h-full w-[24%] bg-amber-500 dark:bg-amber-400" title="Menu-toggle (4.1% to 28.1%)" />
                         <div className="h-full flex-1 bg-rose-600 dark:bg-rose-400" title="Blocked (> 28.1%)" />
                       </div>
 
@@ -404,11 +406,18 @@ export default function IosDepthEffectStoryPage() {
                   into the upper three-quarters, legibility collapses quickly.
                 </p>
                 <p className={prose}>
-                  Those two constants also explain a quirk iPhone users have noticed for years without a name for it:
+                  Those two thresholds also explain a quirk iPhone users have noticed for years without a name for it:
                   why some wallpapers magically tuck the clock behind the subject the moment you pick them, while others
                   load flat and only turn on when you open the menu and tap Depth Effect yourself. The cutoff between
                   &ldquo;automatic&rdquo; and &ldquo;manual toggle&rdquo; is around 4.1% mean coverage over the top 75%
                   of the clock box. The hard cutoff where iOS refuses the toggle altogether is around 28.1%.
+                </p>
+                <p className={prose}>
+                  Both numbers are rounded, and both come from the shape of the clock box.{" "}
+                  <code className={inlineCode}>T_AUTO</code> is 0.2 times the box height divided by its width, and{" "}
+                  <code className={inlineCode}>T_MENU</code> adds a quarter of what is left above it. The values here
+                  are for the standard clock on an iPhone 15 Pro (338 x 70 pt). The tall clock in iOS 26 can tolerate
+                  more overlap, so our tiers can be strict there.
                 </p>
                 <p className={prose}>Put all four checks together and the decision function is clean:</p>
 
@@ -449,16 +458,18 @@ export default function IosDepthEffectStoryPage() {
               </li>
               <li className="rounded-3xl border border-neutral-200 bg-white p-6 dark:border-white/10 dark:bg-base-850">
                 <div className="text-xs font-semibold uppercase tracking-wide text-neutral-600 dark:text-accent">
-                  Stage 2: Exact overlap math
+                  Stage 2: Overlap math
                 </div>
                 <h3 className="mt-2 text-lg font-bold text-black dark:text-white">High-resolution mask only on matches</h3>
                 <p className="mt-3 text-sm leading-relaxed text-neutral-700 dark:text-neutral-300">
                   Only when Vision confirms a matching subject kind do we call BiRefNet on fal to generate the subject
-                  mask. From that mask, we run the exact four-condition check: pixel confidence (
+                  mask. From that mask, we check pixel confidence (
                   <code className={inlineCode}>&gt;2%</code> of pixels at <code className={inlineCode}>&gt;= 0.6</code>
-                  ), clock box intersection, and mean mask coverage over the top 75% of the clock box against{" "}
+                  ), clock contact, and mean mask coverage over the top 75% of the clock box against{" "}
                   <code className={inlineCode}>T_AUTO</code> (~0.041) and <code className={inlineCode}>T_MENU</code>{" "}
-                  (~0.281).
+                  (~0.281). For clock contact we are slightly stricter than a plain intersection: mean coverage over
+                  the full clock box must be above <code className={inlineCode}>0.002</code>, so a few stray mask pixels
+                  do not count as a touch.
                 </p>
               </li>
             </ol>
@@ -537,8 +548,8 @@ export default function IosDepthEffectStoryPage() {
               <div>
                 <h3 className={h3Style}>1. Open models are approximations of Apple&apos;s on-device segmenter</h3>
                 <p className={prose}>
-                  Our overlap math matches iOS 18.2 and 26.1, but the mask fed into that math comes from Vision plus
-                  BiRefNet, not Apple&apos;s private on-device segmentation stack.
+                  Our coverage thresholds match iOS 18.2 and 26.1 for the standard clock, but the mask we score comes from
+                  Vision plus BiRefNet, not Apple&apos;s private on-device segmentation stack.
                 </p>
                 <p className={prose}>
                   In practice, BiRefNet is occasionally <em className="italic">better</em> or sharper at isolating thin
@@ -559,7 +570,7 @@ export default function IosDepthEffectStoryPage() {
                   Our detector evaluates the default Lock Screen framing. The moment a user pinches to zoom in the iOS
                   editor, the subject moves relative to the clock bounding box and{" "}
                   <code className={inlineCode}>top75_mean</code> changes. And if you place widgets directly under the
-                  clock on iOS, Apple turns off Depth Effect regardless of how clean the segmentation is.
+                  clock on iOS 16 to 18, Apple turns off Depth Effect regardless of how clean the segmentation is.
                 </p>
               </div>
 
