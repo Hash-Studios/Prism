@@ -115,14 +115,23 @@ class _FakePexelsRepository implements PexelsWallpaperRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _TestCatalog extends OfflineWallpaperCatalog {
+  _TestCatalog(this.read);
+
+  final Future<List<FeedItemEntity>> Function() read;
+
+  @override
+  Future<List<FeedItemEntity>> search(String query, {int limit = 100}) => read();
+}
+
 class _DelayedPrismFirestore extends FakeFirestoreClient {
   _DelayedPrismFirestore(this.delay, {super.onQuery});
 
-  final Duration delay;
+  Duration delay;
 
   @override
   Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, dynamic> data, String docId) map) async {
-    if (spec.sourceTag.startsWith('PrismWallSearch')) await Future<void>.delayed(delay);
+    if (delay > Duration.zero && spec.sourceTag.startsWith('PrismWallSearch')) await Future<void>.delayed(delay);
     return super.query(spec, map);
   }
 }
@@ -194,6 +203,106 @@ class _ReverseScorer extends WallFitScorer {
 }
 
 void main() {
+  testWidgets('a timed-out Prism overlay retries alongside successful provider results', (tester) async {
+    final firestore = _DelayedPrismFirestore(
+      const Duration(seconds: 4),
+      onQuery: (_) => [(id: 'p1', data: _prismDoc('p1'))],
+    );
+    final service = WallpaperSearchService(
+      _FakeWallhavenRepository(Result.success([_wallhaven('remote')])),
+      _FakePexelsRepository(Result.success([])),
+      SettingsLocalDataSource(InMemoryLocalStore()),
+      PrismWallSearch(firestore, FakeUserBlockRepository.pending()..completeInitial(<String>{})),
+      _TestCatalog(() async => [WallhavenFeedItem(id: 'local', wallpaper: _wallhaven('local'))]),
+    );
+    final first = service.search('nature');
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    final page = await first;
+    expect(page.results.map((item) => item.id), ['remote']);
+    expect(page.prismResults, isEmpty);
+
+    await tester.pump(const Duration(seconds: 1));
+    firestore.delay = Duration.zero;
+    final retry = service.search('nature');
+    await tester.pump();
+    expect((await retry).prismResults.map((item) => item.id), ['p1']);
+  });
+
+  test('offline search rechecks blocks after waiting for the local catalog', () async {
+    final ready = Completer<List<FeedItemEntity>>();
+    final reading = Completer<void>();
+    BlockedCreators blocked = KnownBlockedCreators(<String>{});
+    final service = WallpaperSearchService(
+      _FakeWallhavenRepository(Result.success([])),
+      _FakePexelsRepository(Result.success([])),
+      SettingsLocalDataSource(InMemoryLocalStore()),
+      PrismWallSearch(FakeFirestoreClient(), FakeUserBlockRepository.pending()..completeInitial(<String>{})),
+      _TestCatalog(() {
+        reading.complete();
+        return ready.future;
+      }),
+      () => blocked,
+      () async => false,
+    );
+    final pending = service.search('nature', filters: const SearchFilters(source: SearchSource.prism));
+    await reading.future;
+    blocked = KnownBlockedCreators(<String>{'creator-id'});
+    ready.complete([
+      const PrismFeedItem(
+        id: 'p1',
+        wallpaper: PrismWallpaper(
+          core: WallpaperCore(
+            id: 'p1',
+            source: WallpaperSource.prism,
+            fullUrl: 'https://example.com/p1.jpg',
+            thumbnailUrl: 'https://example.com/p1-thumb.jpg',
+            authorUid: 'creator-id',
+            resolution: '1080x2400',
+          ),
+        ),
+      ),
+    ]);
+
+    expect((await pending).results, isEmpty);
+  });
+
+  testWidgets('a Prism-only timeout can retry instead of reusing an empty page', (tester) async {
+    final firestore = _DelayedPrismFirestore(
+      const Duration(seconds: 6),
+      onQuery: (_) => [(id: 'p1', data: _prismDoc('p1'))],
+    );
+    final service = WallpaperSearchService(
+      _FakeWallhavenRepository(Result.success([])),
+      _FakePexelsRepository(Result.success([])),
+      SettingsLocalDataSource(InMemoryLocalStore()),
+      PrismWallSearch(firestore, FakeUserBlockRepository.pending()..completeInitial(<String>{})),
+      _TestCatalog(() async => []),
+    );
+    const filters = SearchFilters(source: SearchSource.prism);
+    final first = service.search('nature', filters: filters);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    expect((await first).results, isEmpty);
+
+    await tester.pump(const Duration(seconds: 1));
+    firestore.delay = Duration.zero;
+    final retry = service.search('nature', filters: filters);
+    await tester.pump();
+    expect((await retry).results.map((item) => item.id), ['p1']);
+  });
+
+  test('a successful empty Prism-only search is cached', () async {
+    final firestore = FakeFirestoreClient();
+    final service = _service(wallhaven: Result.success([]), firestore: firestore);
+    const filters = SearchFilters(source: SearchSource.prism);
+    expect((await service.search('empty', filters: filters)).results, isEmpty);
+    final reads = firestore.querySpecs.length;
+    expect(reads, greaterThan(0));
+    expect((await service.search('empty', filters: filters)).results, isEmpty);
+    expect(firestore.querySpecs.length, reads);
+  });
+
   group('locally sorted search', () {
     late InMemoryLocalStore store;
     late SettingsLocalDataSource settings;

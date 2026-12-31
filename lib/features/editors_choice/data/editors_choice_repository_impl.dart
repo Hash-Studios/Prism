@@ -55,6 +55,8 @@ class EditorsChoiceRepositoryImpl implements EditorsChoiceRepository {
   final StreamController<void> _pickChanges = StreamController<void>.broadcast();
   ({List<PrismWallpaper> rawPicks, int fetchedLimit, DateTime cachedAt})? _cachedPicks;
 
+  int _pickGeneration = 0;
+
   @override
   Stream<void> watchPickChanges() => _pickChanges.stream;
 
@@ -71,13 +73,16 @@ class EditorsChoiceRepositoryImpl implements EditorsChoiceRepository {
     if (mem != null) {
       return _visible(mem.rawPicks, blocked).take(limit).toList(growable: false);
     }
+    final int generation = _pickGeneration;
     final List<PrismWallpaper>? disk = await _readDiskPicks();
-    if (disk == null) return null;
-    return _visible(disk, blocked).take(limit).toList(growable: false);
+    final BlockedCreators current = _userBlockRepository.blockedCreators;
+    if (disk == null || current is! KnownBlockedCreators || generation != _pickGeneration) return null;
+    return _visible(disk, current).take(limit).toList(growable: false);
   }
 
   @override
   Future<List<PrismWallpaper>> fetchPicks({required int limit}) async {
+    final int generation = _pickGeneration;
     final ({List<PrismWallpaper> rawPicks, int fetchedLimit, DateTime cachedAt})? mem = _cachedPicks;
     if (mem != null && mem.fetchedLimit >= limit && _now().difference(mem.cachedAt) < _memoryCacheTtl) {
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
@@ -99,13 +104,15 @@ class EditorsChoiceRepositoryImpl implements EditorsChoiceRepository {
             ? PrismWallDocDto.fromJson(data).toDomain(docId: docId)
             : null,
       )).whereType<PrismWallpaper>().toList(growable: false);
-      final ({List<PrismWallpaper> rawPicks, int fetchedLimit, DateTime cachedAt})? existing = _cachedPicks;
-      if (existing == null ||
-          limit >= existing.fetchedLimit ||
-          _now().difference(existing.cachedAt) >= _memoryCacheTtl) {
-        _cachedPicks = (rawPicks: picks, fetchedLimit: limit, cachedAt: _now());
+      if (generation == _pickGeneration) {
+        final ({List<PrismWallpaper> rawPicks, int fetchedLimit, DateTime cachedAt})? existing = _cachedPicks;
+        if (existing == null ||
+            limit >= existing.fetchedLimit ||
+            _now().difference(existing.cachedAt) >= _memoryCacheTtl) {
+          _cachedPicks = (rawPicks: picks, fetchedLimit: limit, cachedAt: _now());
+        }
+        unawaited(_writeDiskPicks(picks));
       }
-      unawaited(_writeDiskPicks(picks));
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
       return _visible(picks, blocked).take(limit).toList(growable: false);
     } catch (error) {
@@ -132,6 +139,7 @@ class EditorsChoiceRepositoryImpl implements EditorsChoiceRepository {
       if (error.code == 'failed-precondition') throw const EditorsChoiceNotEligible();
       rethrow;
     }
+    _pickGeneration++;
     _cachedPicks = null;
     unawaited(_store.delete(_snapshotKey).catchError((Object _) {}));
     _firestoreClient.invalidateQueryCache();

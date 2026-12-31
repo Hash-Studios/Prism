@@ -54,6 +54,7 @@ class _Client extends FakeFirestoreClient {
 
   final List<({String tag, _Batch batch})> batches = [];
   Future<void> Function(int)? onCommit;
+  Map<String, Map<String, Object?>>? cachedMembership;
   Object? membershipError;
   Completer<void>? queryGate;
 
@@ -78,7 +79,13 @@ class _Client extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    bool forceServer = false,
+    Duration? cacheWindow,
   }) {
+    final Map<String, Object?>? disk = cachedMembership?[id];
+    if (disk != null && (preferCacheFirst || membershipError != null && !forceServer)) {
+      return Future<T?>.value(map(disk, id));
+    }
     if (membershipError case final error?) return Future.error(error);
     return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
   }
@@ -510,6 +517,24 @@ void main() {
     );
   });
 
+  test('expired membership asks for a live result but still has SDK fallback offline', () async {
+    DateTime now = DateTime.utc(2026);
+    final client = _Client()..docs[FirebaseCollections.folderItems('a')] = {'prism_old': <String, Object?>{}};
+    final repo = FoldersRepositoryImpl(client, now: () => now);
+    Future<Set<String>?> containing() async => (await repo.foldersContaining(['a'], 'prism_old')).data;
+
+    expect(await containing(), {'a'});
+    client.cachedMembership = {'prism_old': <String, Object?>{}};
+    client.docs[FirebaseCollections.folderItems('a')]!.clear();
+    expect(await containing(), {'a'});
+    now = now.add(const Duration(seconds: 61));
+
+    expect(await containing(), isEmpty);
+    now = now.add(const Duration(seconds: 61));
+    client.membershipError = FirestoreError(code: 'unavailable', message: 'offline');
+    expect(await containing(), {'a'});
+  });
+
   test('denied orphan membership is absent while other read failures still fail', () async {
     final client = _Client()..membershipError = FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied');
     final repository = FoldersRepositoryImpl(client);
@@ -897,6 +922,24 @@ void main() {
 
       final Result<List<FolderItem>?> opened = await repository.fetchItems('n', userId: 'u1');
       expect(opened.data?.map((item) => folderItemKey(item.wall)), <String>['prism_new']);
+    });
+
+    test('a refused offline rename cannot reappear from the saved folder list', () async {
+      final commit = Completer<void>();
+      client.onCommit = (_) => commit.future;
+      final offline = FoldersRepositoryImpl(client, store: store, isOnline: () async => false);
+      await offline.fetchFolders('u1');
+      expect((await offline.renameFolder(_folder().copyWith(name: 'Rejected'))).isSuccess, isTrue);
+      expect((await offline.readCachedFolders('u1'))?.first.name, 'Rejected');
+
+      final refused = offline.writeFailures.first;
+      commit.completeError(FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'));
+      await refused;
+      goOffline();
+
+      expect(await offline.readCachedFolders('u1'), isNull);
+      final restarted = FoldersRepositoryImpl(client, store: store);
+      expect((await restarted.fetchFolders('u1')).isFailure, isTrue);
     });
 
     test('drops the walls of a folder when the server refuses a queued edit', () async {

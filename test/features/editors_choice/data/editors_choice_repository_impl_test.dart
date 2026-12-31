@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:Prism/core/firestore/firestore_collections.dart';
@@ -35,6 +36,14 @@ Map<String, dynamic> _wall(
   'dropWeek': null,
   'editorsChoiceAt': withPickTime ? '2026-10-30T10:00:00Z' : null,
 };
+
+class _PendingPicksClient extends FakeFirestoreClient {
+  final reply = Completer<List<FakeDocRow>>();
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, Object?>, String) map) async =>
+      (await reply.future).map((row) => map(row.data, row.id)).toList();
+}
 
 void main() {
   late FakeFirestoreClient client;
@@ -180,6 +189,60 @@ void main() {
         throwsA(isA<FirebaseFunctionsException>()),
       );
     });
+  });
+
+  for (final bool unknown in <bool>[false, true]) {
+    test('cached picks use blocks after the disk read (unknown: $unknown)', () async {
+      final Directory dir = Directory.systemTemp.createTempSync('prism-picks-blocks');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final started = Completer<void>();
+      final resume = Completer<void>();
+      final store = DurableJsonStore(
+        'picks',
+        directory: dir,
+        beforeReadContents: (_) async {
+          started.complete();
+          await resume.future;
+        },
+      );
+      client.onQuery = (_) => <FakeDocRow>[(id: 'A', data: _wall('A'))];
+      await EditorsChoiceRepositoryImpl(client, blocks, settings, store: store).fetchPicks(limit: 10);
+
+      final reader = EditorsChoiceRepositoryImpl(client, blocks, settings, store: store);
+      final pending = reader.readCachedPicks(limit: 10);
+      await started.future;
+      if (unknown) {
+        blocks.emitUnknown();
+      } else {
+        blocks.completeInitial(<String>{'creator-id'});
+      }
+      resume.complete();
+
+      expect(await pending, unknown ? isNull : isEmpty);
+    });
+  }
+
+  test('a fetch started before removing a pick cannot restore either snapshot', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-picks-mutation');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final store = DurableJsonStore('picks', directory: dir);
+    final pendingClient = _PendingPicksClient();
+    final repo = EditorsChoiceRepositoryImpl(
+      pendingClient,
+      blocks,
+      settings,
+      store: store,
+      caller: (_, _) async => null,
+    );
+    final pending = repo.fetchPicks(limit: 10);
+    await repo.setPick(wallDocId: 'A', picked: false);
+    pendingClient.reply.complete(<FakeDocRow>[(id: 'A', data: _wall('A'))]);
+    await pending;
+
+    final restarted = EditorsChoiceRepositoryImpl(client, blocks, settings, store: store);
+    final disk = await restarted.readCachedPicks(limit: 10);
+    final memoryOrDisk = await repo.readCachedPicks(limit: 10);
+    expect((disk, memoryOrDisk), (null, null));
   });
 
   group('disk SWR and memory cache', () {

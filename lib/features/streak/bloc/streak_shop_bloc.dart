@@ -2,12 +2,16 @@ import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/core/user_blocks/blocked_creators.dart';
+import 'package:Prism/core/user_blocks/blocked_creators_filter.dart';
 import 'package:Prism/core/utils/json_utils.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/category_feed/data/feed_item_cache_codec.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/prism_feed/domain/repositories/prism_wallpaper_repository.dart';
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:injectable/injectable.dart';
 
@@ -20,21 +24,48 @@ class StreakShopBloc extends Bloc<StreakShopEvent, StreakShopState> {
     : _store = store ?? DurableJsonStore('streak_shop_snapshots'),
       super(const StreakShopState()) {
     on<StreakShopLoaded>(_onLoaded);
+    on<_ShopBlocksChanged>((_, emit) {
+      final List<PrismWallpaper> visible = _visible(state.items);
+      if (visible.length != state.items.length) emit(state.copyWith(items: visible));
+    });
+    _blockChanges = _blocks?.watchBlockedCreators().listen((_) {
+      if (!isClosed) add(const _ShopBlocksChanged());
+    });
   }
 
   static const String _snapshotKey = 'items';
 
   final PrismWallpaperRepository _repository;
   final DurableJsonStore _store;
+  late final StreamSubscription<BlockedCreators>? _blockChanges;
+
+  static UserBlockRepository? get _blocks =>
+      getIt.isRegistered<UserBlockRepository>() ? getIt<UserBlockRepository>() : null;
+
+  @override
+  Future<void> close() async {
+    await _blockChanges?.cancel();
+    await super.close();
+  }
+
+  static List<PrismWallpaper> _visible(List<PrismWallpaper> items) {
+    final BlockedCreators blocked = _blocks?.blockedCreators ?? const UnknownBlockedCreators();
+    return items.where((wall) => !BlockedCreatorsFilter.hidesCreatorUid(wall.core.authorUid, blocked)).toList();
+  }
 
   Future<void> _onLoaded(StreakShopLoaded event, Emitter<StreakShopState> emit) async {
-    bool paintedCached = state.items.isNotEmpty;
+    final List<PrismWallpaper> shown = _visible(state.items);
+    if (shown.length != state.items.length) emit(state.copyWith(items: shown));
+    bool paintedCached = shown.isNotEmpty;
     if (!paintedCached) {
       final List<PrismWallpaper>? cached = await _readCached();
       if (emit.isDone) return;
-      if (cached != null && cached.isNotEmpty) {
-        paintedCached = true;
-        emit(state.copyWith(status: StreakShopStatus.success, items: cached));
+      if (cached != null) {
+        final List<PrismWallpaper> visible = _visible(cached);
+        if (visible.isNotEmpty) {
+          paintedCached = true;
+          emit(state.copyWith(status: StreakShopStatus.success, items: visible));
+        }
       }
     }
     if (!paintedCached) {
@@ -56,7 +87,7 @@ class StreakShopBloc extends Bloc<StreakShopEvent, StreakShopState> {
             ),
           ),
         );
-        emit(state.copyWith(status: StreakShopStatus.success, items: items));
+        emit(state.copyWith(status: StreakShopStatus.success, items: _visible(items)));
       },
       onFailure: (_) {
         unawaited(
@@ -96,4 +127,8 @@ class StreakShopBloc extends Bloc<StreakShopEvent, StreakShopState> {
       });
     } on Object {}
   }
+}
+
+class _ShopBlocksChanged extends StreakShopEvent {
+  const _ShopBlocksChanged();
 }

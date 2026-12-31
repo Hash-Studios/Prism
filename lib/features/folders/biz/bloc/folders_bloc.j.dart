@@ -87,6 +87,12 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
   Future<void> _serial(FoldersEvent event, Emitter<FoldersState> emit) async {
     final _FolderSession session = _eventSessions.removeFirst();
     _PreQueueOptimistic? preQueue = _applyOptimisticBeforeQueue(event, emit, session);
+    final (String, Type)? editKey = switch (event) {
+      _RenameRequested(:final folderId) when preQueue != null => (folderId, _RenameRequested),
+      _VisibilityRequested(:final folderId) when preQueue != null => (folderId, _VisibilityRequested),
+      _ => null,
+    };
+    if (editKey != null) session.latestFolderEdits[editKey] = event;
     final int foldersRevision = _foldersRevision;
     final Future<void> previous = session.queueTail;
     final Completer<void> done = Completer<void>();
@@ -140,6 +146,9 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
     } on _FolderSessionCancelled {
       // A request already sent to Firestore may finish, but cannot update another session or start more writes.
     } finally {
+      if (editKey != null && identical(session.latestFolderEdits[editKey], event)) {
+        session.latestFolderEdits.remove(editKey);
+      }
       done.complete();
     }
   }
@@ -515,12 +524,21 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
       emit(state.copyWith(folders: _replace(renamed)));
     }
     final Result<void> result = await session.wait(_repository.renameFolder(renamed));
-    if (result.isFailure) {
-      final FolderEntity? latest = state.folder(event.folderId);
-      if (latest != null && latest.name == renamed.name) {
+    final FolderEntity? latest = state.folder(event.folderId);
+    if (latest != null) {
+      if (result.isFailure && latest.name == renamed.name) {
         emit(
           state.copyWith(
             folders: _replace(latest.copyWith(name: prior.name, updatedAt: prior.updatedAt)),
+          ),
+        );
+      } else if (result.isSuccess &&
+          latest.name != renamed.name &&
+          session.isLatestFolderEdit(event.folderId, _RenameRequested, event)) {
+        // A replay while this rename waited may have replaced its optimistic name.
+        emit(
+          state.copyWith(
+            folders: _replace(latest.copyWith(name: renamed.name, updatedAt: renamed.updatedAt)),
           ),
         );
       }
@@ -549,9 +567,11 @@ class FoldersBloc extends Bloc<FoldersEvent, FoldersState> {
       if (latest != null && latest.isPublic == event.isPublic) {
         emit(state.copyWith(folders: _replace(latest.copyWith(isPublic: prior.isPublic))));
       }
-    } else if (result.data case final bool serverIsPublic when serverIsPublic != event.isPublic) {
+    } else if (result.data case final bool serverIsPublic) {
       final FolderEntity? latest = state.folder(event.folderId);
-      if (latest != null) {
+      if (latest != null &&
+          latest.isPublic != serverIsPublic &&
+          session.isLatestFolderEdit(event.folderId, _VisibilityRequested, event)) {
         emit(state.copyWith(folders: _replace(latest.copyWith(isPublic: serverIsPublic))));
       }
     }
@@ -1225,6 +1245,12 @@ class _FolderSession {
   final int writeBoundary;
   final Completer<void> cancelled = Completer<void>();
   Future<void> queueTail = Future<void>.value();
+  final Map<(String, Type), FoldersEvent> latestFolderEdits = <(String, Type), FoldersEvent>{};
+
+  bool isLatestFolderEdit(String folderId, Type type, FoldersEvent event) {
+    final FoldersEvent? latest = latestFolderEdits[(folderId, type)];
+    return latest == null || identical(latest, event);
+  }
 
   void ensureActive() {
     if (cancelled.isCompleted) throw const _FolderSessionCancelled();

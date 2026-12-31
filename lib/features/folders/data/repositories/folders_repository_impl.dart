@@ -168,10 +168,15 @@ class FoldersRepositoryImpl implements FoldersRepository {
       rejected = true;
       if (itemsFolderId != null) _forgetMembership(itemsFolderId);
       if (!queued) Error.throwWithStackTrace(error, stackTrace);
-      // The saved walls already have the refused change. The next open saves them again.
-      if (itemsFolderId != null) {
-        unawaited(_updateSnapshot(() => _store.delete('items:$ownerId:$itemsFolderId')));
-      }
+      // Both snapshots can contain the refused optimistic change.
+      unawaited(
+        _updateSnapshot(() async {
+          await _store.deleteBatch(<String>[
+            'folders:$ownerId',
+            if (itemsFolderId != null) 'items:$ownerId:$itemsFolderId',
+          ]);
+        }),
+      );
       logger.e('Queued folder write rejected: $sourceTag', tag: 'Folders', error: error, stackTrace: stackTrace);
       _writeFailures.add((
         ownerId: ownerId,
@@ -325,8 +330,8 @@ class FoldersRepositoryImpl implements FoldersRepository {
                         FirebaseCollections.folderItems(folderId),
                         itemKey,
                         (_, _) => true,
+                        // The SDK tries the server first and still falls back to its disk cache offline.
                         sourceTag: 'folders.membership',
-                        preferCacheFirst: true,
                       )
                       .then((value) => (present: value ?? false, cacheable: true))
                       .onError((Object error, StackTrace stackTrace) {

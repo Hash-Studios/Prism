@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/utils/result.dart';
@@ -9,15 +10,19 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/prism_feed/domain/repositories/prism_wallpaper_repository.dart';
 import 'package:Prism/features/streak/bloc/streak_shop_bloc.dart';
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../support/fake_user_block_repository.dart';
+
 class _MockPrismWallpaperRepository extends Mock implements PrismWallpaperRepository {}
 
-PrismWallpaper _streakWall(String id) => PrismWallpaper(
+PrismWallpaper _streakWall(String id, {String? creator}) => PrismWallpaper(
   core: WallpaperCore(
     id: id,
     source: WallpaperSource.prism,
+    authorUid: creator,
     fullUrl: 'https://example.com/$id.jpg',
     thumbnailUrl: 'https://example.com/$id-thumb.jpg',
   ),
@@ -27,6 +32,76 @@ PrismWallpaper _streakWall(String id) => PrismWallpaper(
 );
 
 void main() {
+  for (final bool unknown in <bool>[false, true]) {
+    test('offline rewards do not paint hidden saved walls (unknown: $unknown)', () async {
+      final Directory dir = Directory.systemTemp.createTempSync('prism-shop-blocks');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{});
+      getIt.registerSingleton<UserBlockRepository>(blocks);
+      addTearDown(() => getIt.unregister<UserBlockRepository>());
+      final store = DurableJsonStore('streak_shop', directory: dir);
+      final repo = _MockPrismWallpaperRepository();
+      when(() => repo.fetchStreakShopWallpapers()).thenAnswer(
+        (_) async => Result.success(<PrismWallpaper>[
+          _streakWall('blocked', creator: 'creator'),
+          _streakWall('visible', creator: 'other'),
+        ]),
+      );
+      final first = StreakShopBloc(repo, store: store)..add(const StreakShopLoaded());
+      await first.stream.firstWhere((s) => s.status == StreakShopStatus.success);
+      await first.close();
+
+      if (unknown) {
+        blocks.emitUnknown();
+      } else {
+        blocks.completeInitial(<String>{'creator'});
+      }
+      final refreshing = Completer<void>();
+      final pending = Completer<Result<List<PrismWallpaper>>>();
+      when(() => repo.fetchStreakShopWallpapers()).thenAnswer((_) {
+        refreshing.complete();
+        return pending.future;
+      });
+      final second = StreakShopBloc(repo, store: store);
+      addTearDown(second.close);
+      second.add(const StreakShopLoaded());
+      await refreshing.future;
+      final before = second.state.items.map((w) => w.id).toList();
+      pending.complete(Result.error(const ServerFailure('offline')));
+      await pumpEventQueue();
+      final after = second.state.items.map((w) => w.id).toList();
+      final expected = unknown ? <String>[] : <String>['visible'];
+      expect(before, expected);
+      expect(after, expected);
+    });
+  }
+
+  test('an already painted saved wall disappears when its creator is blocked', () async {
+    final Directory dir = Directory.systemTemp.createTempSync('prism-shop-active-block');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{});
+    getIt.registerSingleton<UserBlockRepository>(blocks);
+    addTearDown(() => getIt.unregister<UserBlockRepository>());
+    final store = DurableJsonStore('streak_shop', directory: dir);
+    final repo = _MockPrismWallpaperRepository();
+    when(
+      () => repo.fetchStreakShopWallpapers(),
+    ).thenAnswer((_) async => Result.success(<PrismWallpaper>[_streakWall('a', creator: 'creator')]));
+    final first = StreakShopBloc(repo, store: store)..add(const StreakShopLoaded());
+    await first.stream.firstWhere((s) => s.status == StreakShopStatus.success);
+    await first.close();
+
+    when(() => repo.fetchStreakShopWallpapers()).thenAnswer((_) async => Result.error(const ServerFailure('offline')));
+    final second = StreakShopBloc(repo, store: store);
+    addTearDown(second.close);
+    second.add(const StreakShopLoaded());
+    expect((await second.stream.firstWhere((s) => s.status == StreakShopStatus.success)).items.single.id, 'a');
+    blocks.completeInitial(<String>{'creator'});
+    await pumpEventQueue();
+
+    expect(second.state.items, isEmpty);
+  });
+
   test('paints cached streak shop walls immediately from disk and preserves them on offline failure', () async {
     final Directory dir = Directory.systemTemp.createTempSync('prism-streak-shop-test');
     addTearDown(() => dir.deleteSync(recursive: true));

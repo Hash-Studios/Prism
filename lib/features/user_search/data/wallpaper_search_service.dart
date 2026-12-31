@@ -35,6 +35,8 @@ typedef WallpaperSearchPage = ({
   bool isLocal,
 });
 
+typedef _SearchResult = ({WallpaperSearchPage page, bool prismTimedOut});
+
 /// Thrown by [WallpaperSearchService.search] when Wallhaven and Pexels both fail.
 class WallpaperSearchException implements Exception {
   const WallpaperSearchException(this.message);
@@ -200,7 +202,7 @@ class WallpaperSearchService {
           results: local,
           prismResults: const <FeedItemEntity>[],
           isLocal: local.isNotEmpty,
-        ), blocked: blocked);
+        ));
       }
       if (local.isNotEmpty) {
         return _withoutHidden((
@@ -208,14 +210,15 @@ class WallpaperSearchService {
           results: local,
           prismResults: const <FeedItemEntity>[],
           isLocal: true,
-        ), blocked: blocked);
+        ));
       }
       throw const WallpaperSearchException('Offline and no cached matches.');
     }
-    final WallpaperSearchPage page = filters.prismOnly
+    final (:page, :prismTimedOut) = filters.prismOnly
         ? await _prismOnlySearch(query, filters)
         : await _searchNetwork(query, filters);
-    if (!page.isLocal && (filters.prismOnly || page.provider != SearchProviderValue.prism)) {
+    // A missing Prism response does not mean it had no matches.
+    if (!prismTimedOut && !page.isLocal && (filters.prismOnly || page.provider != SearchProviderValue.prism)) {
       final String pageKey = filters.prismOnly ? cacheKey : _paginationKey(query, filters);
       if (!filters.prismOnly) {
         _pageCache.removeWhere((_, entry) => entry.pageKey == pageKey);
@@ -223,7 +226,7 @@ class WallpaperSearchService {
       _pageCache[cacheKey] = _CachedSearch(page, pageKey, DateTime.now().add(_pageCacheTtl));
       if (_pageCache.length > _pageCacheSize) _pageCache.remove(_pageCache.keys.first);
     }
-    return _withoutHidden(page, blocked: blocked);
+    return _withoutHidden(page);
   }
 
   String _cacheKey(String query, SearchFilters filters, BlockedCreators blocked) => jsonEncode(<Object?>[
@@ -272,7 +275,7 @@ class WallpaperSearchService {
       ? GetIt.instance<UserBlockRepository>().loadBlockedCreators()
       : KnownBlockedCreators(const <String>{});
 
-  Future<WallpaperSearchPage> _searchNetwork(String query, SearchFilters filters) async {
+  Future<_SearchResult> _searchNetwork(String query, SearchFilters filters) async {
     final Future<List<FeedItemEntity>> wallhavenFetch = _fetchPage(
       SearchProviderValue.wallhaven,
       query,
@@ -286,36 +289,24 @@ class WallpaperSearchService {
     } catch (error) {
       logger.w('Local wallpaper catalog search failed: $error');
     }
+    bool prismTimedOut = false;
     final Future<List<FeedItemEntity>> prism = cachedResults.isEmpty
         ? prismSearch
-        : prismSearch.timeout(_cachedSearchDecisionBudget, onTimeout: () => const <FeedItemEntity>[]);
+        : prismSearch.timeout(
+            _cachedSearchDecisionBudget,
+            onTimeout: () {
+              prismTimedOut = true;
+              return const <FeedItemEntity>[];
+            },
+          );
     bool usedLocalFallback = false;
     try {
       return (
-        provider: SearchProviderValue.wallhaven,
-        results: cachedResults.isEmpty
-            ? await wallhavenFetch
-            : await wallhavenFetch.timeout(
-                _cachedSearchDecisionBudget,
-                onTimeout: () {
-                  usedLocalFallback = true;
-                  return cachedResults;
-                },
-              ),
-        prismResults: await prism,
-        isLocal: usedLocalFallback,
-      );
-    } catch (error, stackTrace) {
-      logger.w('Wallhaven search failed; falling back to Pexels.', error: error, stackTrace: stackTrace);
-    }
-    Object failure = 'Wallhaven failed and there is no query for Pexels.';
-    if (query.trim().isNotEmpty) {
-      try {
-        return (
-          provider: SearchProviderValue.pexels,
+        page: (
+          provider: SearchProviderValue.wallhaven,
           results: cachedResults.isEmpty
-              ? await _fetchPage(SearchProviderValue.pexels, query, refresh: true, filters: filters)
-              : await _fetchPage(SearchProviderValue.pexels, query, refresh: true, filters: filters).timeout(
+              ? await wallhavenFetch
+              : await wallhavenFetch.timeout(
                   _cachedSearchDecisionBudget,
                   onTimeout: () {
                     usedLocalFallback = true;
@@ -324,6 +315,31 @@ class WallpaperSearchService {
                 ),
           prismResults: await prism,
           isLocal: usedLocalFallback,
+        ),
+        prismTimedOut: prismTimedOut,
+      );
+    } catch (error, stackTrace) {
+      logger.w('Wallhaven search failed; falling back to Pexels.', error: error, stackTrace: stackTrace);
+    }
+    Object failure = 'Wallhaven failed and there is no query for Pexels.';
+    if (query.trim().isNotEmpty) {
+      try {
+        return (
+          page: (
+            provider: SearchProviderValue.pexels,
+            results: cachedResults.isEmpty
+                ? await _fetchPage(SearchProviderValue.pexels, query, refresh: true, filters: filters)
+                : await _fetchPage(SearchProviderValue.pexels, query, refresh: true, filters: filters).timeout(
+                    _cachedSearchDecisionBudget,
+                    onTimeout: () {
+                      usedLocalFallback = true;
+                      return cachedResults;
+                    },
+                  ),
+            prismResults: await prism,
+            isLocal: usedLocalFallback,
+          ),
+          prismTimedOut: prismTimedOut,
         );
       } catch (error, stackTrace) {
         logger.e('Pexels search failed.', error: error, stackTrace: stackTrace);
@@ -333,19 +349,25 @@ class WallpaperSearchService {
     final List<FeedItemEntity> prismResults = await prism;
     if (prismResults.isNotEmpty) {
       return (
-        provider: SearchProviderValue.prism,
-        results: const <FeedItemEntity>[],
-        prismResults: prismResults,
-        isLocal: false,
+        page: (
+          provider: SearchProviderValue.prism,
+          results: const <FeedItemEntity>[],
+          prismResults: prismResults,
+          isLocal: false,
+        ),
+        prismTimedOut: prismTimedOut,
       );
     }
     try {
       if (cachedResults.isNotEmpty) {
         return (
-          provider: SearchProviderValue.wallhaven,
-          results: cachedResults,
-          prismResults: const <FeedItemEntity>[],
-          isLocal: true,
+          page: (
+            provider: SearchProviderValue.wallhaven,
+            results: cachedResults,
+            prismResults: const <FeedItemEntity>[],
+            isLocal: true,
+          ),
+          prismTimedOut: prismTimedOut,
         );
       }
     } catch (error) {
@@ -354,7 +376,7 @@ class WallpaperSearchService {
     throw WallpaperSearchException('Wallhaven and Pexels both failed: $failure');
   }
 
-  Future<WallpaperSearchPage> _prismOnlySearch(String query, SearchFilters filters) async {
+  Future<_SearchResult> _prismOnlySearch(String query, SearchFilters filters) async {
     final Future<List<FeedItemEntity>> prismFetch = _prismResults(query, filters)..ignore();
     List<FeedItemEntity> cachedResults = const <FeedItemEntity>[];
     try {
@@ -375,14 +397,15 @@ class WallpaperSearchService {
     if (results.isEmpty && cachedResults.isNotEmpty) {
       results = cachedResults;
       isLocal = true;
-    } else if (timedOut) {
-      isLocal = false;
     }
     return (
-      provider: SearchProviderValue.prism,
-      results: results,
-      prismResults: const <FeedItemEntity>[],
-      isLocal: isLocal,
+      page: (
+        provider: SearchProviderValue.prism,
+        results: results,
+        prismResults: const <FeedItemEntity>[],
+        isLocal: isLocal,
+      ),
+      prismTimedOut: timedOut,
     );
   }
 

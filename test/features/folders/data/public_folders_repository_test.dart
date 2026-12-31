@@ -1,15 +1,204 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:Prism/core/constants/app_constants.dart' as app_constants;
+import 'package:Prism/core/di/injection.dart';
+import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_error.dart';
+import 'package:Prism/core/firestore/firestore_query_specs.dart';
+import 'package:Prism/core/offline/durable_json_store.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/features/folders/data/repositories/public_folders_repository_impl.dart';
 import 'package:Prism/features/folders/domain/entities/folder_section.dart';
 import 'package:Prism/features/folders/domain/entities/public_folder_entity.dart';
 import 'package:Prism/features/folders/domain/repositories/public_folders_repository.dart';
+import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:cloud_functions/cloud_functions.dart' show FirebaseFunctionsException;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../support/fake_firestore_client.dart';
 
+import '../../../support/fake_user_block_repository.dart';
+
+class _PublicFolderClient extends FakeFirestoreClient {
+  Object? docError;
+  final Map<String, Object> docErrors = {};
+  Map<String, Object?>? cachedHeader;
+  Future<void>? ownerQueryGate;
+  int liveHeaderReads = 0;
+  bool offlineWithSdkCache = false;
+
+  @override
+  Future<List<T>> query<T>(FirestoreQuerySpec spec, T Function(Map<String, Object?>, String) map) async {
+    if (offlineWithSdkCache && spec.cachePolicy == FirestoreCachePolicy.serverOnly) {
+      throw FirestoreError(code: 'unavailable', message: 'offline');
+    }
+    final List<T> result = await super.query(spec, map);
+    if (spec.sourceTag == 'public_folders.fetch_owner_folders') await ownerQueryGate;
+    return result;
+  }
+
+  @override
+  Future<T?> getById<T>(
+    String collection,
+    String id,
+    T Function(Map<String, Object?>, String) map, {
+    required String sourceTag,
+    bool preferCacheFirst = false,
+    bool forceServer = false,
+    Duration? cacheWindow,
+  }) async {
+    if (preferCacheFirst && cachedHeader != null) return map(cachedHeader!, id);
+    liveHeaderReads++;
+    if (docErrors[id] ?? docError case final Object error) throw error;
+    return super.getById(collection, id, map, sourceTag: sourceTag);
+  }
+}
+
 void main() {
+  group('public folder snapshots', () {
+    const folder = <String, Object?>{'id': 'f', 'ownerId': 'owner', 'name': 'Folder'};
+    const other = <String, Object?>{'id': 'other', 'ownerId': 'owner', 'name': 'Other'};
+    late DurableJsonStore store;
+    late _PublicFolderClient client;
+    late PublicFoldersRepositoryImpl repo;
+    late FakeUserBlockRepository blocks;
+    late DateTime now;
+
+    setUp(() {
+      final Directory dir = Directory.systemTemp.createTempSync('prism-public-folders');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      store = DurableJsonStore('public_folders', directory: dir);
+      client = _PublicFolderClient()
+        ..docs[FirebaseCollections.publicFolders] = {'f': folder, 'other': other}
+        ..onQuery = (_) => [(id: 'f', data: folder), (id: 'other', data: other)];
+      now = DateTime.utc(2026);
+      blocks = FakeUserBlockRepository.pending()..completeInitial(<String>{});
+      getIt.registerSingleton<UserBlockRepository>(blocks);
+      addTearDown(() => getIt.unregister<UserBlockRepository>());
+      final oldUser = app_state.prismUser;
+      app_state.prismUser = app_constants.createGuestPrismUser()..id = 'viewer';
+      addTearDown(() => app_state.prismUser = oldUser);
+      repo = PublicFoldersRepositoryImpl(client, store: store, now: () => now, callFunction: (_, _) async => null);
+    });
+
+    FirestoreError unavailable() => FirestoreError(code: 'unavailable', message: 'offline');
+
+    test('unfollow removes just that folder from the offline followed list', () async {
+      await repo.fetchFollowedFolders('viewer');
+      await repo.fetchFollowedFolders('another-viewer');
+      expect((await repo.setFollowing('f', following: false)).isSuccess, isTrue);
+      client.queryError = unavailable();
+
+      expect((await repo.fetchFollowedFolders('viewer')).data?.map((f) => f.id), ['other']);
+      expect((await repo.fetchFollowedFolders('another-viewer')).data?.map((f) => f.id), ['f', 'other']);
+    });
+
+    test('making a folder private removes it from the offline owner list', () async {
+      await repo.fetchOwnerFolders('owner');
+      final gate = Completer<void>();
+      client.ownerQueryGate = gate.future;
+      final stale = repo.fetchOwnerFolders('owner');
+      expect((await repo.setPublic('f', isPublic: false)).data, isFalse);
+      gate.complete();
+      await stale;
+      client.queryError = unavailable();
+
+      expect((await repo.fetchOwnerFolders('owner')).data?.map((f) => f.id), ['other']);
+    });
+
+    test('making a folder private also removes it from offline followed and discover lists', () async {
+      await repo.fetchFollowedFolders('viewer');
+      client.docs[FirebaseCollections.folderTrending] = {
+        'current': <String, Object?>{
+          'trending': [folder, other],
+          'new': [folder],
+        },
+      };
+      await repo.fetchDiscover();
+      expect((await repo.setPublic('f', isPublic: false)).data, isFalse);
+      client.queryError = unavailable();
+      client.docError = unavailable();
+
+      expect((await repo.fetchFollowedFolders('viewer')).data?.map((f) => f.id), ['other']);
+      final discover = (await repo.fetchDiscover()).data;
+      expect(discover?.trending.map((f) => f.id), ['other']);
+      expect(discover?.fresh, isEmpty);
+    });
+
+    test('stale Firestore query snapshots do not undo offline list patches', () async {
+      await repo.fetchOwnerFolders('owner');
+      await repo.fetchFollowedFolders('viewer');
+      await repo.setFollowing('f', following: false);
+      await repo.setPublic('f', isPublic: false);
+      client.offlineWithSdkCache = true;
+
+      expect((await repo.fetchOwnerFolders('owner')).data?.map((f) => f.id), ['other']);
+      expect((await repo.fetchFollowedFolders('viewer')).data?.map((f) => f.id), ['other']);
+    });
+
+    test('unknown blocks hide a fresh followed list without erasing its offline copy', () async {
+      blocks.emitUnknown();
+      expect((await repo.fetchFollowedFolders('viewer')).data, isEmpty);
+      blocks.completeInitial(<String>{});
+      client.queryError = unavailable();
+
+      expect((await repo.fetchFollowedFolders('viewer')).data?.map((f) => f.id), ['f', 'other']);
+    });
+
+    test('a transient header read uses the followed snapshot, but a permission denial does not', () async {
+      expect((await repo.fetchFollowedFolders('viewer')).data?.map((f) => f.id), ['f', 'other']);
+      now = now.add(const Duration(minutes: 6));
+      client.docError = unavailable();
+
+      expect((await repo.fetchFollowedFolders('viewer')).data?.map((f) => f.id), ['f', 'other']);
+
+      client.docError = FirestoreError(code: 'permission-denied', message: 'private');
+      expect((await repo.fetchFollowedFolders('viewer')).data, isEmpty);
+    });
+
+    test('a followed fallback cannot bring back a folder confirmed private', () async {
+      await repo.fetchFollowedFolders('viewer');
+      now = now.add(const Duration(minutes: 6));
+      client.docErrors['f'] = FirestoreError(code: 'permission-denied', message: 'private');
+      client.docErrors['other'] = unavailable();
+
+      expect((await repo.fetchFollowedFolders('viewer')).data?.map((f) => f.id), ['other']);
+    });
+
+    test('header expiry checks the live document even if Firestore still has a disk hit', () async {
+      expect((await repo.fetchFolder('f')).data?.name, 'Folder');
+      client.cachedHeader = folder;
+      client.docs[FirebaseCollections.publicFolders]!['f'] = {...folder, 'name': 'Renamed'};
+      expect((await repo.fetchFolder('f')).data?.name, 'Folder');
+      expect(client.liveHeaderReads, 1);
+      now = now.add(const Duration(minutes: 6));
+
+      expect((await repo.fetchFolder('f')).data?.name, 'Renamed');
+      client.docs[FirebaseCollections.publicFolders]!.remove('f');
+      now = now.add(const Duration(minutes: 6));
+      expect((await repo.fetchFolder('f')).data, isNull);
+    });
+
+    for (final bool unknown in <bool>[false, true]) {
+      test('public folder snapshots hide blocked owners (unknown: $unknown)', () async {
+        await repo.fetchOwnerFolders('owner');
+        await repo.fetchFollowedFolders('viewer');
+        if (unknown) {
+          blocks.emitUnknown();
+        } else {
+          blocks.completeInitial(<String>{'owner'});
+        }
+        client.queryError = unavailable();
+
+        expect(await repo.readCachedOwnerFolders('owner'), isEmpty);
+        expect((await repo.fetchFollowedFolders('viewer')).data, isEmpty);
+        expect((await repo.fetchFolder('f')).data, isNull);
+      });
+    }
+  });
+
   group('publicFolderFailure', () {
     FirebaseFunctionsException callable(String code, [String message = '']) =>
         FirebaseFunctionsException(code: code, message: message);

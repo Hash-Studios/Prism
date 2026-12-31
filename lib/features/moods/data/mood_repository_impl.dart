@@ -65,6 +65,7 @@ class MoodRepositoryImpl implements MoodRepository {
   final Map<String, ({PrismWallpaper wall, DateTime cachedAt})> _wallCache =
       <String, ({PrismWallpaper wall, DateTime cachedAt})>{};
   Map<String, PrismWallpaper>? _diskWallsCache;
+  Future<void> _diskWallsTail = Future<void>.value();
 
   Future<List<MoodList>?> readCachedMoods() async {
     final List<MoodList>? mem = _cachedMoods;
@@ -74,9 +75,11 @@ class MoodRepositoryImpl implements MoodRepository {
 
   Future<List<PrismWallpaper>?> readCachedMoodWalls(List<String> ids, {bool keepOrder = false}) async {
     if (ids.isEmpty) return const <PrismWallpaper>[];
+    if (_userBlockRepository.blockedCreators is! KnownBlockedCreators) return null;
+    await _diskWallsTail;
+    final Map<String, PrismWallpaper> disk = await _readDiskWalls();
     final BlockedCreators blocked = _userBlockRepository.blockedCreators;
     if (blocked is! KnownBlockedCreators) return null;
-    final Map<String, PrismWallpaper> disk = await _readDiskWalls();
     final List<PrismWallpaper> resolved = <PrismWallpaper>[];
     for (final String id in ids) {
       final PrismWallpaper? wall = _wallCache[id]?.wall ?? disk[id];
@@ -94,7 +97,7 @@ class MoodRepositoryImpl implements MoodRepository {
       return cached;
     }
     try {
-      final Map<String, dynamic>? doc = await _firestoreClient.getById<Map<String, dynamic>>(
+      final Map<String, Object?>? doc = await _firestoreClient.getById<Map<String, Object?>>(
         FirebaseCollections.moods,
         'current',
         (data, _) => data,
@@ -163,8 +166,8 @@ class MoodRepositoryImpl implements MoodRepository {
     final blockedFuture = _userBlockRepository.loadBlockedCreators();
     blockedFuture.ignore();
     final List<PrismWallpaper> walls = await _loadWalls(ids);
-    final BlockedCreators blocked = await blockedFuture;
-    return _rankOrKeep(walls, blocked, keepOrder: keepOrder);
+    await blockedFuture;
+    return _rankOrKeep(walls, _userBlockRepository.blockedCreators, keepOrder: keepOrder);
   }
 
   List<PrismWallpaper> _rankOrKeep(List<PrismWallpaper> walls, BlockedCreators blocked, {required bool keepOrder}) {
@@ -233,11 +236,14 @@ class MoodRepositoryImpl implements MoodRepository {
             fetched.add(wall);
           }
         }
-        if (fetched.isNotEmpty) {
-          unawaited(_mergeDiskWalls(fetched));
+        final Set<String> excluded = missing.where((id) => !byId.containsKey(id)).toSet();
+        for (final String id in excluded) {
+          _wallCache.remove(id);
         }
+        _diskWallsTail = _diskWallsTail.then((_) => _mergeDiskWalls(fetched, excluded));
       } catch (error) {
         if (_isTransient(error)) {
+          await _diskWallsTail;
           final Map<String, PrismWallpaper> disk = await _readDiskWalls();
           bool hadAny = byId.isNotEmpty;
           for (final String id in missing) {
@@ -300,16 +306,18 @@ class MoodRepositoryImpl implements MoodRepository {
         final PrismWallpaper? wall = _decodeWall(Map<String, Object?>.from(entry));
         if (wall != null) walls[wall.id] = wall;
       }
-      _diskWallsCache = walls;
-      return walls;
+      return _diskWallsCache ??= walls;
     } on Object {
       return const <String, PrismWallpaper>{};
     }
   }
 
-  Future<void> _mergeDiskWalls(List<PrismWallpaper> incoming) async {
+  Future<void> _mergeDiskWalls(List<PrismWallpaper> incoming, Set<String> excluded) async {
     try {
-      final Map<String, PrismWallpaper> merged = Map<String, PrismWallpaper>.of(await _readDiskWalls());
+      final Map<String, PrismWallpaper> saved = await _readDiskWalls();
+      if (incoming.isEmpty && !excluded.any(saved.containsKey)) return;
+      final Map<String, PrismWallpaper> merged = Map<String, PrismWallpaper>.of(saved)
+        ..removeWhere((id, _) => excluded.contains(id));
       for (final PrismWallpaper wall in incoming) {
         merged.remove(wall.id);
         merged[wall.id] = wall;
