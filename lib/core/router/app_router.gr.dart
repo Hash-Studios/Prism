@@ -315,7 +315,7 @@ class ClockPreviewRoute extends PageRouteInfo<ClockPreviewRouteArgs> {
     WallpaperSource? wallpaperSource,
     String? thumbnailUrl,
     Color? tint,
-    Widget Function(String, List<ReadabilityFix>)? saveAction,
+    PreviewSaveAction? saveAction,
     SetScreenRequest? request,
     String? spatialMapUrl,
     WallDepthTier? depthTier,
@@ -410,7 +410,7 @@ class ClockPreviewRouteArgs {
 
   final Color? tint;
 
-  final Widget Function(String, List<ReadabilityFix>)? saveAction;
+  final PreviewSaveAction? saveAction;
 
   final SetScreenRequest? request;
 

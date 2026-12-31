@@ -87,6 +87,7 @@ import 'package:Prism/features/live_photo/views/open_live_photo.dart';
 import 'package:Prism/features/live_wallpaper/domain/repositories/live_wallpaper_repository.dart';
 import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.dart';
 import 'package:Prism/features/public_profile/domain/creator_label.dart';
+import 'package:Prism/features/lock_screen_composer/domain/composed_save.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:Prism/features/session/data/low_data_mode.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
@@ -813,7 +814,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   StreamSubscription<BlockedCreators>? _blockedCreatorSubscription;
 
   /// iOS only: builds Save to Photos for the phone preview.
-  Widget Function(String label, List<ReadabilityFix> fixes)? _saveAction;
+  PreviewSaveAction? _saveAction;
 
   /// A priced creator wall the user has not unlocked. It has no Save or Set, so the header has none to show.
   bool _creatorLocked(WallpaperDetailLoaded state) {
@@ -3390,18 +3391,38 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       final String? savedKey = _savedTintKeyOf(localFile.path);
       if (savedKey != null) variant = DownloadVariant(key: savedKey, prepare: () async => localFile.path);
     }
-    // A readability fix saves a screen-size copy with the fix, made from the variation or the authorized original.
-    DownloadVariant? variantWith(List<ReadabilityFix> fixes) {
-      if (fixes.isEmpty || desktop != null) return variant;
+    // A readability fix or a composer edit saves a screen-size copy, made from the variation or the authorized original.
+    DownloadVariant? variantWith(List<ReadabilityFix> fixes, ComposedSave? composed) {
+      if ((fixes.isEmpty && composed == null) || desktop != null) return variant;
       final Size screenPixels = _screenPixels(context);
       final WallpaperPlacement placement = WallpaperPlacement(fixes: fixes);
-      Future<String> fix(String path) async =>
-          (await PlacedWallpaper.render(path, placement, screenPixels, lossless: true)).path;
+      Future<String> fix(String path) async {
+        if (composed == null) return (await PlacedWallpaper.render(path, placement, screenPixels, lossless: true)).path;
+        // The composer worked on the fixed picture, so its edits go over that one.
+        final PlacedWallpaper? fixed = fixes.isEmpty
+            ? null
+            : await PlacedWallpaper.render(path, placement, screenPixels, lossless: true);
+        try {
+          return (await PlacedWallpaper.render(
+            fixed?.path ?? path,
+            composed.placement,
+            screenPixels,
+            lossless: true,
+          )).path;
+        } finally {
+          await fixed?.discard();
+        }
+      }
+
       // Deletes only the folder of the copy [fix] rendered, never the source or a tinted copy.
       Future<void> discard(String rendered) => PlacedWallpaper(path: rendered, placement: placement).discard();
 
       final DownloadVariant? base = variant;
-      final String key = <String?>[base?.key, readabilityFixesKey(fixes)].nonNulls.join('-');
+      final String key = <String?>[
+        base?.key,
+        if (fixes.isNotEmpty) readabilityFixesKey(fixes),
+        composed?.key,
+      ].nonNulls.join('-');
       if (base == null) {
         return DownloadVariant(
           key: key,
@@ -3427,6 +3448,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       bool compact = false,
       bool expand = false,
       List<ReadabilityFix> fixes = const <ReadabilityFix>[],
+      ComposedSave? composed,
     }) {
       DownloadButton build({required bool owned}) => DownloadButton(
         owned: owned,
@@ -3434,7 +3456,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         primary: compact || expand,
         expand: expand,
         link: source,
-        variant: variantWith(fixes),
+        variant: variantWith(fixes, composed),
+        confirm: composed == null ? null : () async => await composed.confirm() != null,
         desktop: desktop,
         isPremiumContent: isPremiumFeedItem(entity, app_state.premiumCollections),
         contentId: entity.id,
@@ -3526,7 +3549,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     final bool noOriginal = _noOriginal(state);
     final bool withheld = _withheld(state);
     _saveAction = hideSetWallpaperUi && !noOriginal
-        ? (label, fixes) => downloadButton(label: label, expand: true, fixes: fixes)
+        ? (label, fixes, composed) => downloadButton(label: label, expand: true, fixes: fixes, composed: composed)
         : null;
     _headerSave = hideSetWallpaperUi && !noOriginal
         ? () => downloadButton(label: context.l10n.wallpaperSave, compact: true)

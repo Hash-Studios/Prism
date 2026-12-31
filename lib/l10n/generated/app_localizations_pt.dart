@@ -17186,7 +17186,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get lscChipClockHardToRead => 'Relógio difícil de ler · Autoajuste';
 
   @override
-  String get lscChipSubjectCrowdsClock => 'O assunto cobre o relógio · Autoajuste';
+  String get lscChipSubjectCrowdsClock => 'O elemento principal cobre o relógio · Autoajuste';
 
   @override
   String get lscChipShiftForDepth => 'Mova para Profundidade · Autoajuste';
@@ -17249,7 +17249,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get lscShadeDeep => 'Forte';
 
   @override
-  String get lscControlBehindSubject => 'Atrás do assunto';
+  String get lscControlBehindSubject => 'Atrás do elemento principal';
 
   @override
   String get lscControlTilt3d => 'Inclinação 3D';
@@ -17262,7 +17262,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get lscProScrimBody =>
-      'Manter o assunto iluminado atrás do relógio faz parte do Prism Pro. Você ainda pode salvar com sombra padrão de graça.';
+      'Manter o elemento principal iluminado atrás do relógio faz parte do Prism Pro. Você ainda pode salvar com sombra padrão de graça.';
 
   @override
   String get lscProScrimUseStandard => 'Salvar com sombra padrão (Grátis)';
@@ -34455,7 +34455,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get lscChipClockHardToRead => 'Relógio difícil de ler · Autoajuste';
 
   @override
-  String get lscChipSubjectCrowdsClock => 'O assunto cobre o relógio · Autoajuste';
+  String get lscChipSubjectCrowdsClock => 'O elemento principal cobre o relógio · Autoajuste';
 
   @override
   String get lscChipShiftForDepth => 'Mova para Profundidade · Autoajuste';
@@ -34518,7 +34518,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get lscShadeDeep => 'Forte';
 
   @override
-  String get lscControlBehindSubject => 'Atrás do assunto';
+  String get lscControlBehindSubject => 'Atrás do elemento principal';
 
   @override
   String get lscControlTilt3d => 'Inclinação 3D';
@@ -34531,7 +34531,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get lscProScrimBody =>
-      'Manter o assunto iluminado atrás do relógio faz parte do Prism Pro. Você ainda pode salvar com sombra padrão de graça.';
+      'Manter o elemento principal iluminado atrás do relógio faz parte do Prism Pro. Você ainda pode salvar com sombra padrão de graça.';
 
   @override
   String get lscProScrimUseStandard => 'Salvar com sombra padrão (Grátis)';

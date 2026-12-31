@@ -176,6 +176,46 @@ void main() {
     expect(find.byKey(const ValueKey<String>('lsc-action-reset')), findsOneWidget);
   });
 
+  testWidgets('each shade keeps a 44 px target in German on a 320 px screen at 1.5x text', (tester) async {
+    tester.view.physicalSize = const Size(320, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('de'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: LockScreenComposerTray(
+              platform: TargetPlatform.android,
+              assessment: _assessment(),
+              transform: ComposerTransform.identity,
+              hasDepthMap: true,
+              isTiltActive: false,
+              usedAutoFrame: false,
+              onAutoFrame: () {},
+              onReset: () {},
+              onScrimChanged: (_) {},
+              onDepthMaskToggled: (_) {},
+              onTiltToggled: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final double width = tester.getSize(find.byKey(const ValueKey<String>('lsc-control-top-shade'))).width;
+    expect(width / ScrimStrength.values.length, greaterThanOrEqualTo(44));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Pro depth-aware scrim sheet offers free standard fallback and Pro unlock cleanly', (tester) async {
     ProDepthScrimChoice? picked;
     await tester.pumpWidget(

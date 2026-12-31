@@ -23,18 +23,37 @@ part 'lock_screen_composer_bloc.j.freezed.dart';
 @injectable
 class LockScreenComposerBloc extends Bloc<LockScreenComposerEvent, LockScreenComposerState> {
   LockScreenComposerBloc() : super(LockScreenComposerState.initial()) {
-    on<_Started>(_onStarted);
-    on<_CropChanged>(_onCropChanged);
-    on<_DepthMapHydrated>(_onDepthMapHydrated);
-    on<_FiltersChanged>(_onFiltersChanged);
-    on<_AutoFrameTapped>(_onAutoFrameTapped);
-    on<_ScrimChanged>(_onScrimChanged);
-    on<_TiltPreviewToggled>(_onTiltPreviewToggled);
-    on<_CompareOriginalChanged>(_onCompareOriginalChanged);
-    on<_TrayToggled>(_onTrayToggled);
-    on<_ResetTapped>(_onResetTapped);
-    on<_AndroidClockStyleChanged>(_onAndroidClockStyleChanged);
-    on<_CommitRecorded>(_onCommitRecorded);
+    // One queue for every event. An evaluation takes time, and a later event must see and build on its result.
+    on<LockScreenComposerEvent>(_onEvent, transformer: (events, mapper) => events.asyncExpand(mapper));
+  }
+
+  Future<void> _onEvent(LockScreenComposerEvent event, Emitter<LockScreenComposerState> emit) async {
+    switch (event) {
+      case final _Started event:
+        await _onStarted(event, emit);
+      case final _CropChanged event:
+        await _onCropChanged(event, emit);
+      case final _DepthMapHydrated event:
+        await _onDepthMapHydrated(event, emit);
+      case final _FiltersChanged event:
+        await _onFiltersChanged(event, emit);
+      case final _AutoFrameTapped event:
+        await _onAutoFrameTapped(event, emit);
+      case final _ScrimChanged event:
+        await _onScrimChanged(event, emit);
+      case final _TiltPreviewToggled event:
+        _onTiltPreviewToggled(event, emit);
+      case final _CompareOriginalChanged event:
+        _onCompareOriginalChanged(event, emit);
+      case final _TrayToggled event:
+        _onTrayToggled(event, emit);
+      case final _ResetTapped event:
+        await _onResetTapped(event, emit);
+      case final _AndroidClockStyleChanged event:
+        await _onAndroidClockStyleChanged(event, emit);
+      case final _CommitRecorded event:
+        _onCommitRecorded(event, emit);
+    }
   }
 
   /// False runs evaluation/solver on the calling isolate for deterministic widget tests.
@@ -51,7 +70,6 @@ class LockScreenComposerBloc extends Bloc<LockScreenComposerEvent, LockScreenCom
   WallSpatial? _wallSpatial;
   ReadabilityFrame? _frame;
   DepthMapGrid? _depthMap;
-  int _generation = 0;
   final Stopwatch _sessionWatch = Stopwatch();
 
   PlatformClockBox get _clockBox => PlatformClockBox.forPlatform(
@@ -64,7 +82,6 @@ class LockScreenComposerBloc extends Bloc<LockScreenComposerEvent, LockScreenCom
   String? get _safeWallId => ReadabilityTips.sanitizeItemId(_wallId);
 
   Future<void> _onStarted(_Started event, Emitter<LockScreenComposerState> emit) async {
-    final int gen = ++_generation;
     _wallId = event.wallId;
     _platform = event.platform;
     _viewport = event.viewport;
@@ -85,10 +102,12 @@ class LockScreenComposerBloc extends Bloc<LockScreenComposerEvent, LockScreenCom
         : expectsDepth
         ? ComposerHydration.loadingDepth
         : ComposerHydration.localOnly;
+    // Nothing from the previous picture may show on this one while it is checked.
+    emit(LockScreenComposerState(hydration: hydration, androidClockStyle: event.androidClockStyle));
 
     final ({LockScreenAssessment assessment, AutoFrameProposal proposal, int evalMs, int solveMs}) computed =
         await _evaluateAndSolve(transform: ComposerTransform.identity);
-    if (isClosed || gen != _generation) return;
+    if (isClosed) return;
 
     final LockScreenAssessment effectiveAssessment = _withProposalChip(computed.assessment, computed.proposal);
     emit(
@@ -111,11 +130,10 @@ class LockScreenComposerBloc extends Bloc<LockScreenComposerEvent, LockScreenCom
   }
 
   Future<void> _onDepthMapHydrated(_DepthMapHydrated event, Emitter<LockScreenComposerState> emit) async {
-    final int gen = _generation;
     _depthMap = event.depthMap;
     final ({LockScreenAssessment assessment, AutoFrameProposal proposal, int evalMs, int solveMs}) computed =
         await _evaluateAndSolve(transform: state.transform);
-    if (isClosed || gen != _generation) return;
+    if (isClosed) return;
 
     final LockScreenAssessment effectiveAssessment = _withProposalChip(computed.assessment, computed.proposal);
     emit(
@@ -133,11 +151,10 @@ class LockScreenComposerBloc extends Bloc<LockScreenComposerEvent, LockScreenCom
   }
 
   Future<void> _onFiltersChanged(_FiltersChanged event, Emitter<LockScreenComposerState> emit) async {
-    final int gen = _generation;
     _frame = event.frame;
     final ({LockScreenAssessment assessment, AutoFrameProposal proposal, int evalMs, int solveMs}) computed =
         await _evaluateAndSolve(transform: state.transform);
-    if (isClosed || gen != _generation) return;
+    if (isClosed) return;
 
     emit(
       state.copyWith(
@@ -150,10 +167,9 @@ class LockScreenComposerBloc extends Bloc<LockScreenComposerEvent, LockScreenCom
   }
 
   Future<void> _onCropChanged(_CropChanged event, Emitter<LockScreenComposerState> emit) async {
-    final int gen = _generation;
     final ComposerTransform next = state.transform.copyWith(dx: event.dx, dy: event.dy, zoom: event.zoom);
     final ({LockScreenAssessment assessment, int evalMs}) evaluated = await _evaluateOnly(transform: next);
-    if (isClosed || gen != _generation) return;
+    if (isClosed) return;
     emit(state.copyWith(transform: next, assessment: evaluated.assessment, evalMs: evaluated.evalMs));
     unawaited(
       analytics.track(
@@ -203,12 +219,13 @@ class LockScreenComposerBloc extends Bloc<LockScreenComposerEvent, LockScreenCom
     final ComposerTransform next = state.transform.copyWith(scrimStrength: event.strength, depthAwareScrim: depthAware);
     final ({LockScreenAssessment assessment, int evalMs}) evaluated = await _evaluateOnly(transform: next);
     if (isClosed) return;
+    final bool strengthChanged = event.strength != state.transform.scrimStrength;
     emit(state.copyWith(transform: next, assessment: evaluated.assessment, evalMs: evaluated.evalMs));
     unawaited(
       analytics.track(
         LscManualAdjustedEvent(
           wallId: _safeWallId,
-          control: event.strength != state.transform.scrimStrength ? 'scrim' : 'depth_mask',
+          control: strengthChanged ? 'scrim' : 'depth_mask',
           value: depthAware ? '${event.strength.name}_depth' : event.strength.name,
         ),
       ),

@@ -5264,7 +5264,7 @@
   "@lscChipClockHardToRead": {
     "description": "Quiet action pill when the Lock Screen clock has low contrast."
   },
-  "lscChipSubjectCrowdsClock": "O assunto cobre o relógio · Autoajuste",
+  "lscChipSubjectCrowdsClock": "O elemento principal cobre o relógio · Autoajuste",
   "@lscChipSubjectCrowdsClock": {
     "description": "Quiet action pill when a near-plane subject crowds the Lock Screen clock."
   },
@@ -5348,7 +5348,7 @@
   "@lscShadeDeep": {
     "description": "Top shade option that applies a deeper feathered top shade."
   },
-  "lscControlBehindSubject": "Atrás do assunto",
+  "lscControlBehindSubject": "Atrás do elemento principal",
   "@lscControlBehindSubject": {
     "description": "Toggle chip that keeps near foreground subjects bright while shading behind the clock."
   },
@@ -5364,7 +5364,7 @@
   "@lscProScrimTitle": {
     "description": "Sheet title when a free user saves with the Pro depth-aware top shade active."
   },
-  "lscProScrimBody": "Manter o assunto iluminado atrás do relógio faz parte do Prism Pro. Você ainda pode salvar com sombra padrão de graça.",
+  "lscProScrimBody": "Manter o elemento principal iluminado atrás do relógio faz parte do Prism Pro. Você ainda pode salvar com sombra padrão de graça.",
   "@lscProScrimBody": {
     "description": "Sheet body offering free standard shade or Prism Pro."
   },

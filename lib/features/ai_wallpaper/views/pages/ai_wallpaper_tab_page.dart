@@ -1847,10 +1847,15 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         wallpaperId: record.id,
         wallpaperSource: WallpaperSource.downloaded,
         paywallSource: 'first_ai_set',
-        saveAction: (label, fixes) => Builder(
+        saveAction: (label, fixes, composed) => Builder(
           builder: (BuildContext button) => PrismButton(
             label: label,
-            onPressed: () => _save(record, fixes: fixes, preview: ModalRoute.of(button)?.subtreeContext),
+            onPressed: () async {
+              final BuildContext? preview = ModalRoute.of(button)?.subtreeContext;
+              final WallpaperPlacement? composition = await composed?.confirm();
+              if (composed != null && composition == null) return;
+              await _save(record, fixes: fixes, composition: composition, preview: preview);
+            },
           ),
         ),
       );
@@ -1931,6 +1936,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   Future<void> _save(
     AiGenerationRecord record, {
     List<ReadabilityFix> fixes = const <ReadabilityFix>[],
+    WallpaperPlacement? composition,
     BuildContext? preview,
   }) async {
     if (!mounted || _saving || !_isLoggedIn || record.userId != app_state.prismUser.id) return;
@@ -1942,6 +1948,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
     final link = record.displayUrl(isPremium: app_state.prismUser.premium);
     final Size screenPixels = SetWallpaperFlow.screenPixels(context);
     PlacedWallpaper? fixed;
+    PlacedWallpaper? composed;
     try {
       final File localFile = await aiResolveAsset(link);
       if (!ownsSession()) return;
@@ -1955,8 +1962,17 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         );
         if (!ownsSession()) return;
       }
+      if (composition != null) {
+        composed = await PlacedWallpaper.render(
+          fixed?.path ?? localFile.path,
+          composition,
+          screenPixels,
+          lossless: true,
+        );
+        if (!ownsSession()) return;
+      }
       final request = DownloadRequest(
-        link: fixed?.path ?? localFile.path,
+        link: composed?.path ?? fixed?.path ?? localFile.path,
         filenameWithoutExtension: downloadBaseName(link),
         isLocalFile: true,
       );
@@ -1995,6 +2011,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       if (ownsSession()) toasts.error(aiDownloadFailureMessage(l10n, error));
     } finally {
       unawaited(fixed?.discard());
+      unawaited(composed?.discard());
       _saving = false;
     }
   }

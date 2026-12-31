@@ -7,9 +7,11 @@
 - `functions/src/wallSpatial.ts` computes `spatial.clockProfile` directly from the in-memory depth map buffer before R2 upload. This adds zero extra fal inference cost and keeps `tier`, `map`, and `v` backward compatible.
 - `ClockZoneEvaluator` in `lib/features/lock_screen_composer/domain/clock_zone_evaluator.dart` reuses the decompiled iOS Depth Effect bounds (`T_AUTO` about `0.041`, `T_MENU` about `0.281`) and runs on the local readability buffer and downsampled depth grid.
 - `AutoFrameSolver` in `lib/features/lock_screen_composer/domain/auto_frame_solver.dart` is deterministic and caps zoom at `1.18x` to keep 4K detail sharp. It leaves AMOLED dark walls and bright minimalist walls without a forced dark scrim.
-- `shaders/spatial_tilt.frag` adds four optional scrim uniforms (`uScrimStrength`, `uScrimHeight`, `uScrimDepthMask`, `uFgThreshold`) that default to `0.0`, so plain Spatial tilt previews stay unchanged.
+- The preview, the clock check and the export share one crop (`PlacementGeometry.filledRect`) and one shade (`paintComposerTopScrim` and `composerScrimFalloff`), so the file matches the preview. The shade is not in `shaders/spatial_tilt.frag`, because the tilt shader cannot draw the crop or the export.
 - Android omits the iOS Depth status pill completely. Depth-aware top shade (`Behind subject`) is previewable by all users and uses Prism Pro on save or set, with a one-tap free standard top shade fallback.
-- Composed framing and top shade export through `WallpaperPlacement` in `lib/features/wallpaper_position/domain/entities/wallpaper_placement.dart` and `lib/features/wallpaper_position/data/placement_renderer.dart` without modifying the original cached wallpaper.
+- Composed framing and top shade export through `WallpaperPlacement` in `lib/features/wallpaper_position/domain/entities/wallpaper_placement.dart` and `lib/features/wallpaper_position/data/placement_renderer.dart` without modifying the original cached wallpaper. Set, the plain local file preview and Save to Photos all use it. `scrimSubject` carries the depth map, so Behind subject reaches the file.
+- After Adjust or a readability fix, the composer works on that rendered picture. Behind subject and the server depth data are off there, because the depth map belongs to the uncropped wall.
+- If the composed picture cannot be rendered, Set stops and the screen stays open. It never sets the plain wall instead.
 
 ## Deploy order
 
@@ -18,6 +20,8 @@
 
 ## Limits
 
+- `spatial.clockProfile` describes one iPhone clock on the uncropped wall. The client uses it only there. Android and other crops wait for the depth map.
+- A flat depth map has no subject, so Behind subject and 3D tilt stay hidden.
 - Local depth map evaluation runs on a downsampled grid (up to `216` px on the long side). Very thin subject edges can differ from Apple's on-device segmenter.
 - iOS prevents apps from writing the Lock Screen directly. On iOS, the user saves the composed copy to Photos and keeps default framing for Depth Effect.
 - When `lock_screen_composer_enabled` is `false`, `ClockOverlay` keeps the standalone Readability chip and does not start `LockScreenComposerBloc`.

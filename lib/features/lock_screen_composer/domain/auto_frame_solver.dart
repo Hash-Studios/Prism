@@ -17,6 +17,9 @@ abstract final class AutoFrameSolver {
   static const List<double> _dySteps = <double>[-1.0, -0.8, -0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0];
   static const List<double> _dxSteps = <double>[-0.1, 0.0, 0.1];
 
+  /// Keeps the depth-aware shade first when both shades make the clock readable.
+  static const double _standardShadeCost = 1.0;
+
   /// Computes a deterministic [AutoFrameProposal] bounded by [maxAutoFrameZoom].
   static AutoFrameProposal solve({
     required TargetPlatform platform,
@@ -44,6 +47,21 @@ abstract final class AutoFrameSolver {
       return AutoFrameProposal(transform: ComposerTransform.identity, before: baseline, after: baseline);
     }
 
+    // Without a depth map the server profile covers only the uncropped wall, so no crop can be compared with it. The
+    // search then looks at readability alone.
+    final WallSpatial? searchSpatial = depthMap == null ? null : wallSpatial;
+    LockScreenAssessment assess(ComposerTransform candidate) => ClockZoneEvaluator.evaluate(
+      platform: platform,
+      clockBox: clockBox,
+      transform: candidate,
+      frame: frame,
+      depthMap: depthMap,
+      wallDepthTier: wallDepthTier,
+      wallSpatial: searchSpatial,
+      clockTextColor: clockTextColor,
+      viewport: viewport,
+    );
+
     // Never force a dark top scrim onto already-dark AMOLED walls or bright minimalist pastel/white walls.
     final List<ScrimStrength> scrimOptions = baseline.isAmoledDark || baseline.isBrightMinimalist
         ? const <ScrimStrength>[ScrimStrength.off]
@@ -51,7 +69,16 @@ abstract final class AutoFrameSolver {
 
     ComposerTransform bestTransform = ComposerTransform.identity;
     LockScreenAssessment bestAssessment = baseline;
-    double bestScore = _objective(baseline, ComposerTransform.identity, platform);
+    double bestScore = _objective(assess(ComposerTransform.identity), ComposerTransform.identity, platform);
+
+    void consider(ComposerTransform candidate, LockScreenAssessment assessment, {double extraCost = 0}) {
+      final double score = _objective(assessment, candidate, platform) + extraCost;
+      if (_isBetter(score, candidate, bestScore, bestTransform)) {
+        bestScore = score;
+        bestTransform = candidate;
+        bestAssessment = assessment;
+      }
+    }
 
     // Search deterministic grid: zoom -> dy -> dx -> scrim.
     for (final double zoom in _zoomSteps) {
@@ -69,22 +96,12 @@ abstract final class AutoFrameSolver {
               scrimStrength: scrim,
               depthAwareScrim: depthMap != null && scrim != ScrimStrength.off,
             );
-            final LockScreenAssessment assessment = ClockZoneEvaluator.evaluate(
-              platform: platform,
-              clockBox: clockBox,
-              transform: candidate,
-              frame: frame,
-              depthMap: depthMap,
-              wallDepthTier: wallDepthTier,
-              wallSpatial: wallSpatial,
-              clockTextColor: clockTextColor,
-              viewport: viewport,
-            );
-            final double score = _objective(assessment, candidate, platform);
-            if (_isBetter(score, candidate, bestScore, bestTransform)) {
-              bestScore = score;
-              bestTransform = candidate;
-              bestAssessment = assessment;
+            final LockScreenAssessment assessment = assess(candidate);
+            consider(candidate, assessment);
+            // A subject behind the whole clock keeps the shade off it, so only the standard shade can help the clock.
+            if (candidate.depthAwareScrim && assessment.readability == ClockReadabilityStatus.lowContrast) {
+              final ComposerTransform standard = candidate.copyWith(depthAwareScrim: false);
+              consider(standard, assess(standard), extraCost: _standardShadeCost);
             }
           }
         }

@@ -189,5 +189,53 @@ void main() {
       expect(proposal.transform.depthAwareScrim, isTrue);
       expect(proposal.after.readability, ClockReadabilityStatus.clear);
     });
+
+    test('uses the standard shade when the subject fills the whole clock zone', () {
+      final ReadabilityFrame frame = _frameWithBand(
+        width: 108,
+        height: 234,
+        darkUntilFraction: 1.0,
+        topRgb: 175,
+        bottomRgb: 175,
+      );
+      final Uint8List pixels = Uint8List(108 * 234)..fillRange(0, 108 * 187, 238);
+      final DepthMapGrid depth = DepthMapGrid(
+        pixels: pixels,
+        width: 108,
+        height: 234,
+        fgThreshold: ClockZoneEvaluator.computeFgThreshold(pixels),
+      );
+      final AutoFrameProposal proposal = AutoFrameSolver.solve(
+        platform: TargetPlatform.android,
+        clockBox: PlatformClockBox.forPlatform(TargetPlatform.android),
+        frame: frame,
+        depthMap: depth,
+      );
+
+      expect(proposal.after.readability, ClockReadabilityStatus.clear);
+      expect(proposal.transform.scrimStrength, isNot(ScrimStrength.off));
+      expect(proposal.transform.depthAwareScrim, isFalse);
+    });
+
+    test('does not crop to escape a server warning it cannot measure without the depth map', () {
+      final AutoFrameProposal proposal = AutoFrameSolver.solve(
+        platform: TargetPlatform.iOS,
+        clockBox: PlatformClockBox.forPlatform(TargetPlatform.iOS),
+        frame: _frameWithBand(width: 108, height: 234, darkUntilFraction: 1.0, topRgb: 20),
+        wallSpatial: const WallSpatial(
+          tier: WallSpatialTier.great,
+          clockProfile: SpatialClockProfile(
+            clockNearRatio: 0.65,
+            clockEdgeOverlap: 0.9,
+            fgThreshold: 0.55,
+            clockSafeTier: SpatialClockSafeTier.crowded,
+            suggestedOffsetY: -0.12,
+          ),
+        ),
+      );
+
+      expect(proposal.before.spatialTier, SpatialClockSafeTier.crowded);
+      expect(proposal.hasChange, isFalse);
+    });
   });
 }

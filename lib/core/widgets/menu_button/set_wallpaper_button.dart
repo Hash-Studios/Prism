@@ -149,6 +149,7 @@ class SetWallpaperFlow {
   /// Returns null when the user closed it.
   ///
   /// [target] sets that screen without the Set screen, like a saved default. [forceScreen] still opens it.
+  /// [placed] is the wall already rendered for [target]. The caller deletes it when this returns null.
   ///
   /// [notes] are short warnings for the Set screen, [entryPoint] names the screen for analytics, and [onMatchAccent]
   /// adds "Match accent" to the success snackbar. [previewTint] is the colour variation [prepareAuthorized] applies
@@ -169,6 +170,7 @@ class SetWallpaperFlow {
     bool duoReveal = false,
     bool allowDuo = false,
     WallpaperTarget? target,
+    PlacedWallpaper? placed,
     bool recordHistory = true,
     ValueChanged<bool>? onBusy,
     String? entryPoint,
@@ -229,7 +231,7 @@ class SetWallpaperFlow {
     final WallpaperTarget? saved = forceScreen ? null : target ?? defaultTarget();
     bool usedDefault = false;
     if (saved != null && await supportsTarget(saved)) {
-      choice = SetWallpaperChoice(saved);
+      choice = SetWallpaperChoice(saved, placed: placed);
       usedDefault = target == null;
     }
     if (!context.mounted || !stillActive()) return null;

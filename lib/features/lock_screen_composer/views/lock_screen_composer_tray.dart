@@ -155,27 +155,22 @@ class LockScreenComposerTray extends StatelessWidget {
             ),
             const SizedBox(height: PrismSpace.sm),
             // Control 2: Top shade preset + optional Behind subject depth mask toggle.
-            Row(
-              children: <Widget>[
-                Text(
-                  l10n.lscControlTopShade,
-                  style: PrismTextStyles.caption(context).copyWith(color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(width: PrismSpace.sm),
-                Expanded(
-                  child: PrismSegmented<ScrimStrength>(
-                    key: const ValueKey<String>('lsc-control-top-shade'),
-                    values: ScrimStrength.values,
-                    selected: transform.scrimStrength,
-                    labelOf: (value) => switch (value) {
-                      ScrimStrength.off => l10n.lscShadeOff,
-                      ScrimStrength.soft => l10n.lscShadeSoft,
-                      ScrimStrength.deep => l10n.lscShadeDeep,
-                    },
-                    onChanged: onScrimChanged,
-                  ),
-                ),
-              ],
+            // The label sits above, so a long word cannot squeeze the tap targets.
+            Text(
+              l10n.lscControlTopShade,
+              style: PrismTextStyles.caption(context).copyWith(color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: PrismSpace.xxs),
+            PrismSegmented<ScrimStrength>(
+              key: const ValueKey<String>('lsc-control-top-shade'),
+              values: ScrimStrength.values,
+              selected: transform.scrimStrength,
+              labelOf: (value) => switch (value) {
+                ScrimStrength.off => l10n.lscShadeOff,
+                ScrimStrength.soft => l10n.lscShadeSoft,
+                ScrimStrength.deep => l10n.lscShadeDeep,
+              },
+              onChanged: onScrimChanged,
             ),
             if (hasDepthMap) ...<Widget>[
               const SizedBox(height: PrismSpace.xs),
@@ -247,9 +242,13 @@ class _StatusBadge extends StatelessWidget {
               child: const SizedBox.square(dimension: 6),
             ),
             const SizedBox(width: PrismSpace.xxs),
-            Text(label, style: PrismTextStyles.caption(context).copyWith(color: scheme.onSurfaceVariant)),
+            Flexible(
+              child: Text(label, style: PrismTextStyles.caption(context).copyWith(color: scheme.onSurfaceVariant)),
+            ),
             const SizedBox(width: PrismSpace.xxs),
-            Text(value, style: PrismTextStyles.caption(context).copyWith(color: scheme.onSurface)),
+            Flexible(
+              child: Text(value, style: PrismTextStyles.caption(context).copyWith(color: scheme.onSurface)),
+            ),
           ],
         ),
       ),

@@ -32,8 +32,22 @@ const double amoledDarkMaxLuma = 0.16;
 const double brightMinimalistMinLuma = 0.85;
 const double brightMinimalistMaxEdgeShare = 0.08;
 
-/// Default normalized top height of the Lock Screen scrim matching `shaders/spatial_tilt.frag`.
+/// Normalized height at which the Lock Screen top scrim has faded to nothing.
 const double defaultScrimHeight = 0.42;
+
+/// Share of the top scrim strength at normalized screen height [y]: full at the top, then a smooth fade to zero at
+/// [defaultScrimHeight]. The clock check and the scrim painter both read it, so what is assessed is what is drawn.
+double composerScrimFalloff(double y) {
+  const double fadeStart = defaultScrimHeight * 0.55;
+  final double t = ((y - fadeStart) / (defaultScrimHeight - fadeStart)).clamp(0.0, 1.0);
+  return 1.0 - t * t * (3.0 - 2.0 * t);
+}
+
+/// Share of the top scrim that reaches a pixel with near-plane value [depth] when the subject is protected.
+double composerSubjectShade(double depth, double fgThreshold) {
+  final double t = ((depth - (fgThreshold - 0.08)) / 0.16).clamp(0.0, 1.0);
+  return 1.0 - t * t * (3.0 - 2.0 * t) * 0.85;
+}
 
 /// Normalized Lock Screen clock box geometry for a given platform and viewport.
 class PlatformClockBox {
@@ -78,9 +92,15 @@ class PlatformClockBox {
 // ignore: avoid_classes_with_only_static_members
 abstract final class ClockZoneEvaluator {
   /// Computes an Otsu midpoint foreground cutoff [0..1] from 8-bit grayscale depth pixels (bright is near).
-  static double computeFgThreshold(Uint8List pixels) {
+  static double computeFgThreshold(Uint8List pixels) => _splitDepth(pixels) ?? 0.75;
+
+  /// True when [pixels] have no separate near plane. The server calls such a map clear, whatever its brightness.
+  static bool isFlatDepth(Uint8List pixels) => _splitDepth(pixels) == null;
+
+  /// The Otsu midpoint between the far and near planes, or null for a flat map.
+  static double? _splitDepth(Uint8List pixels) {
     final int total = pixels.length;
-    if (total == 0) return 0.75;
+    if (total == 0) return null;
     final Int32List histogram = Int32List(256);
     for (int i = 0; i < total; i++) {
       histogram[pixels[i]]++;
@@ -96,7 +116,7 @@ abstract final class ClockZoneEvaluator {
       variance += histogram[i] * diff * diff;
     }
     variance /= total;
-    if (variance <= 0) return 0.75;
+    if (variance <= 0) return null;
 
     double bestBetween = -1;
     double bestFarMean = 0;
@@ -117,7 +137,7 @@ abstract final class ClockZoneEvaluator {
         bestNearMean = nearMean;
       }
     }
-    if ((bestNearMean - bestFarMean) / 255.0 < 0.12) return 0.75;
+    if ((bestNearMean - bestFarMean) / 255.0 < 0.12) return null;
     return (((bestFarMean + bestNearMean) / 2.0) / 255.0).clamp(0.1, 0.95);
   }
 
@@ -165,7 +185,8 @@ abstract final class ClockZoneEvaluator {
     if (localDepth != null) {
       spatialNearRatio = localDepth.top75NearRatio;
       spatialTier = _classifySpatialTier(localDepth.top75NearRatio, localDepth.bottom25NearRatio);
-    } else if (wallSpatial?.clockProfile case final SpatialClockProfile profile?) {
+    } else if (wallSpatial?.clockProfile case final SpatialClockProfile profile?
+        when _matchesServerProfile(platform, clockBox, transform, screenAspect)) {
       spatialNearRatio = profile.clockNearRatio;
       spatialTier = profile.clockSafeTier;
     }
@@ -225,6 +246,20 @@ abstract final class ClockZoneEvaluator {
     );
   }
 
+  /// The server measures [SpatialClockProfile] on one iPhone clock box and an uncropped wall. It says nothing about
+  /// another clock, another screen shape or another crop.
+  static bool _matchesServerProfile(
+    TargetPlatform platform,
+    PlatformClockBox clockBox,
+    ComposerTransform transform,
+    double screenAspect,
+  ) =>
+      platform == TargetPlatform.iOS &&
+      !transform.hasCropChange &&
+      (screenAspect - 393.0 / 852.0).abs() < 0.02 &&
+      (clockBox.clockRect.top - 190.0 / 852.0).abs() < 0.005 &&
+      (clockBox.clockRect.bottom - 260.0 / 852.0).abs() < 0.005;
+
   /// Classifies iOS Depth Effect status against the decompiled `T_AUTO` (~0.041) and `T_MENU` (~0.281) bounds.
   static DepthEffectStatus classifyDepthOverlap({
     required double top75Overlap,
@@ -267,12 +302,6 @@ abstract final class ClockZoneEvaluator {
     return (u: (originU + sx * visW).clamp(0.0, 1.0), v: (originV + sy * visH).clamp(0.0, 1.0));
   }
 
-  static double _smoothstep(double edge0, double edge1, double x) {
-    if (edge0 == edge1) return x < edge0 ? 0.0 : 1.0;
-    final double t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-  }
-
   static _ReadabilityMetrics _evaluateReadability({
     required ReadabilityFrame frame,
     required DepthMapGrid? depthMap,
@@ -310,7 +339,7 @@ abstract final class ClockZoneEvaluator {
 
     for (int r = 0; r < rows; r++) {
       final double sy = clock.top + ((r + 0.5) / rows) * clock.height;
-      final double grad = scrimOpacity > 0 ? _smoothstep(defaultScrimHeight, defaultScrimHeight * 0.55, sy) : 0.0;
+      final double grad = scrimOpacity > 0 ? composerScrimFalloff(sy) : 0.0;
       for (int c = 0; c < cols; c++) {
         final double sx = clock.left + ((c + 0.5) / cols) * clock.width;
         final ({double u, double v}) uv = screenToImageUv(
@@ -336,8 +365,7 @@ abstract final class ClockZoneEvaluator {
             final int dpx = (uv.u * depthMap.width).floor().clamp(0, depthMap.width - 1);
             final int dpy = (uv.v * depthMap.height).floor().clamp(0, depthMap.height - 1);
             final double depthVal = depthMap.pixels[dpy * depthMap.width + dpx] / 255.0;
-            final double fgProtect = _smoothstep(depthMap.fgThreshold - 0.08, depthMap.fgThreshold + 0.08, depthVal);
-            fgMask = 1.0 - fgProtect * 0.85;
+            fgMask = composerSubjectShade(depthVal, depthMap.fgThreshold);
           }
           final double factor = 1.0 - (scrimOpacity * grad * fgMask).clamp(0.0, 0.9);
           rChan *= factor;

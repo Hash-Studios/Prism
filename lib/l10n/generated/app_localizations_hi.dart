@@ -16933,7 +16933,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get lscChipClockHardToRead => 'घड़ी पढ़ना कठिन है · ऑटो-फ़्रेम';
 
   @override
-  String get lscChipSubjectCrowdsClock => 'विषय घड़ी के पीछे है · ऑटो-फ़्रेम';
+  String get lscChipSubjectCrowdsClock => 'विषय घड़ी को ढक रहा है · ऑटो-फ़्रेम';
 
   @override
   String get lscChipShiftForDepth => 'डेप्थ के लिए खिसकाएँ · ऑटो-फ़्रेम';
@@ -16966,7 +16966,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get lscStatusDepthOff => 'बंद';
 
   @override
-  String get lscStatusSpatial => 'स्पेशल';
+  String get lscStatusSpatial => 'स्पेशियल';
 
   @override
   String get lscStatusSpatialClear => '3D साफ़';

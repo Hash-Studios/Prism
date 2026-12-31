@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -6,13 +8,14 @@ import 'package:Prism/features/lock_screen_composer/domain/lock_screen_composer_
 import 'package:Prism/features/readability/data/readability_render.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_edit_pipeline.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:Prism/features/wallpaper_position/domain/placement_geometry.dart';
 import 'package:flutter/painting.dart';
 
 /// Maximum long side of the downsampled depth grid kept in RAM (~25 KB).
 const int composerDepthGridLongSide = 216;
 
-/// Decodes an R2 depth map [provider] into a lightweight grayscale [DepthMapGrid].
+/// Decodes an R2 depth map [provider] into a lightweight grayscale [DepthMapGrid]. A flat map has no subject to
+/// protect or to clear, so it gives null.
 Future<DepthMapGrid?> loadDepthMapGrid(ImageProvider provider, {double? serverFgThreshold}) async {
   final ui.Image decoded = await decodeForFrame(provider, composerDepthGridLongSide);
   try {
@@ -25,6 +28,7 @@ Future<DepthMapGrid?> loadDepthMapGrid(ImageProvider provider, {double? serverFg
     for (int i = 0, offset = 0; i < pixelCount; i++, offset += 4) {
       gray[i] = bytes[offset];
     }
+    if (ClockZoneEvaluator.isFlatDepth(gray)) return null;
     final double threshold = serverFgThreshold ?? ClockZoneEvaluator.computeFgThreshold(gray);
     return DepthMapGrid(pixels: gray, width: decoded.width, height: decoded.height, fgThreshold: threshold);
   } finally {
@@ -32,89 +36,98 @@ Future<DepthMapGrid?> loadDepthMapGrid(ImageProvider provider, {double? serverFg
   }
 }
 
-/// Decodes [provider] into a small [ReadabilityFrame] matching the wallpaper's natural aspect ratio.
-Future<ReadabilityFrame?> loadComposerReadabilityFrame(ImageProvider provider, {Size? viewport, ui.Color? tint}) async {
-  final Size screen = viewport != null && !viewport.isEmpty ? viewport : const Size(393, 852);
-  final int frameHeight = (analysisWidth * screen.height / screen.width).round().clamp(108, 260);
-  final ui.Image source = await decodeForFrame(provider, frameHeight * 2);
+/// The pixels the clock check reads, with the size of the picture they were made from.
+typedef ComposerBuffer = ({ReadabilityFrame frame, Size imageSize});
+
+/// Decodes [provider] into a small [ComposerBuffer] of the whole wall. The clock check applies the crop itself.
+Future<ComposerBuffer> loadComposerBuffer(ImageProvider provider, {required Size viewport, ui.Color? tint}) async {
+  final ui.Image source = await decodeForFrame(provider, _frameHeight(viewport) * 2);
   try {
-    final ui.Image frame = await renderReadabilityFrame(
-      source,
-      width: analysisWidth,
-      height: frameHeight,
-      platform: defaultTargetPlatform,
-      tint: tint,
-    );
-    try {
-      return await readabilityFrameOf(frame);
-    } finally {
-      frame.dispose();
-    }
+    return await composerBufferOf(source, viewport: viewport, tint: tint);
   } finally {
     source.dispose();
   }
 }
 
-/// Paints a smooth uniform top scrim matching the `spatial_tilt.frag` vertical falloff.
+/// [source] scaled down until it just covers the analysis frame of [viewport], with nothing cut off.
+Future<ComposerBuffer> composerBufferOf(ui.Image source, {required Size viewport, ui.Color? tint}) async {
+  final Size image = Size(source.width.toDouble(), source.height.toDouble());
+  final Size target = Size(analysisWidth.toDouble(), _frameHeight(viewport).toDouble());
+  final double scale = math.min(1, PlacementGeometry.coverScale(image, target));
+  final int width = math.max(2, (image.width * scale).round());
+  final int height = math.max(2, (image.height * scale).round());
+  final ui.PictureRecorder recorder = ui.PictureRecorder();
+  Canvas(recorder).drawImageRect(
+    source,
+    Offset.zero & image,
+    Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+    Paint()
+      ..filterQuality = FilterQuality.medium
+      ..colorFilter = tint == null ? null : ui.ColorFilter.mode(tint, BlendMode.hue),
+  );
+  final ui.Image small = await rasterizePicture(recorder.endRecording(), width, height);
+  try {
+    return (frame: await readabilityFrameOf(small), imageSize: image);
+  } finally {
+    small.dispose();
+  }
+}
+
+int _frameHeight(Size viewport) {
+  final Size screen = viewport.isEmpty ? const Size(393, 852) : viewport;
+  return (analysisWidth * screen.height / screen.width).round().clamp(108, 260);
+}
+
+/// An image the size of [grid] whose alpha is how much of the top scrim reaches each pixel. The caller disposes it.
+Future<ui.Image> subjectShadeMask(DepthMapGrid grid) {
+  final Uint8List rgba = Uint8List(grid.width * grid.height * 4);
+  for (int i = 0; i < grid.width * grid.height; i++) {
+    rgba[i * 4 + 3] = (composerSubjectShade(grid.pixels[i] / 255.0, grid.fgThreshold) * 255.0).round();
+  }
+  final Completer<ui.Image> done = Completer<ui.Image>();
+  ui.decodeImageFromPixels(rgba, grid.width, grid.height, ui.PixelFormat.rgba8888, done.complete);
+  return done.future;
+}
+
+/// Paints the Lock Screen top scrim over [frame]. The preview and the export both paint through here.
+///
+/// [subjectMask] is a [subjectShadeMask] of the wall, and [wallRect] is where the whole wall sits in the frame. With
+/// them the subject stays lit.
 void paintComposerTopScrim(
   Canvas canvas,
   Size frame, {
   required double strength,
-  double heightFraction = defaultScrimHeight,
+  ui.Image? subjectMask,
+  Rect? wallRect,
 }) {
   final double alpha = strength.clamp(0.0, 0.9);
-  if (alpha <= 0 || heightFraction <= 0) return;
-  final double endY = frame.height * heightFraction.clamp(0.05, 1.0);
+  if (alpha <= 0) return;
   final Rect bounds = Offset.zero & frame;
-  canvas.drawRect(
-    bounds,
-    Paint()
-      ..shader = ui.Gradient.linear(
-        Offset.zero,
-        Offset(0, endY),
-        <ui.Color>[
-          ui.Color.fromRGBO(0, 0, 0, alpha),
-          ui.Color.fromRGBO(0, 0, 0, alpha * 0.55),
-          const ui.Color(0x00000000),
-        ],
-        const <double>[0.0, 0.55, 1.0],
-      ),
-  );
-}
-
-/// Renders a depth-aware top scrim using `shaders/spatial_tilt.frag` with zero tilt so preview and export match 1:1.
-Future<ui.Image?> renderDepthAwareScrimImage(
-  ui.Image source,
-  ui.Image depthMap, {
-  required int width,
-  required int height,
-  required double scrimStrength,
-  required double fgThreshold,
-  double scrimHeight = defaultScrimHeight,
-}) async {
-  final ui.FragmentProgram program = await ui.FragmentProgram.fromAsset('shaders/spatial_tilt.frag');
-  final ui.FragmentShader shader = program.fragmentShader();
-  try {
-    final Size size = Size(width.toDouble(), height.toDouble());
-    final double clampedScrim = scrimStrength.clamp(0.0, 0.9);
-    shader
-      ..setFloat(0, size.width)
-      ..setFloat(1, size.height)
-      ..setFloat(2, source.width.toDouble())
-      ..setFloat(3, source.height.toDouble())
-      ..setFloat(4, 0.0)
-      ..setFloat(5, 0.0)
-      ..setFloat(6, 0.0)
-      ..setFloat(7, clampedScrim)
-      ..setFloat(8, clampedScrim > 0 ? scrimHeight.clamp(0.0, 1.0) : 0.0)
-      ..setFloat(9, 1.0)
-      ..setFloat(10, fgThreshold.clamp(0.0, 1.0))
-      ..setImageSampler(0, source, filterQuality: FilterQuality.high)
-      ..setImageSampler(1, depthMap, filterQuality: FilterQuality.medium);
-    final ui.PictureRecorder recorder = ui.PictureRecorder();
-    Canvas(recorder).drawRect(Offset.zero & size, Paint()..shader = shader);
-    return await rasterizePicture(recorder.endRecording(), width, height);
-  } finally {
-    shader.dispose();
+  const int steps = 16;
+  final Paint shade = Paint()
+    ..shader = ui.Gradient.linear(
+      Offset.zero,
+      Offset(0, frame.height * defaultScrimHeight),
+      <ui.Color>[
+        for (int i = 0; i <= steps; i++)
+          ui.Color.fromRGBO(0, 0, 0, alpha * composerScrimFalloff(defaultScrimHeight * i / steps)),
+      ],
+      <double>[for (int i = 0; i <= steps; i++) i / steps],
+    );
+  if (subjectMask == null || wallRect == null) {
+    canvas.drawRect(bounds, shade);
+    return;
   }
+  canvas
+    ..saveLayer(bounds, Paint())
+    ..drawRect(bounds, shade)
+    ..drawImageRect(
+      subjectMask,
+      Offset.zero & Size(subjectMask.width.toDouble(), subjectMask.height.toDouble()),
+      wallRect,
+      Paint()
+        ..blendMode = BlendMode.dstIn
+        ..filterQuality = FilterQuality.medium,
+    )
+    ..restore();
 }

@@ -219,6 +219,40 @@ void main() {
     });
   });
 
+  test('the server profile applies only to the iPhone clock and the uncropped wall it was measured on', () {
+    SpatialClockSafeTier? tierFor(
+      TargetPlatform platform, {
+      ComposerTransform transform = ComposerTransform.identity,
+      Size viewport = const Size(393, 852),
+    }) => ClockZoneEvaluator.evaluate(
+      platform: platform,
+      clockBox: PlatformClockBox.forPlatform(platform, viewport: viewport),
+      transform: transform,
+      viewport: viewport,
+      wallSpatial: const WallSpatial(
+        tier: WallSpatialTier.great,
+        clockProfile: SpatialClockProfile(
+          clockNearRatio: 0.6,
+          clockEdgeOverlap: 0.9,
+          fgThreshold: 0.55,
+          clockSafeTier: SpatialClockSafeTier.crowded,
+          suggestedOffsetY: -0.12,
+        ),
+      ),
+    ).spatialTier;
+
+    expect(tierFor(TargetPlatform.iOS), SpatialClockSafeTier.crowded);
+    expect(tierFor(TargetPlatform.android), isNull);
+    expect(tierFor(TargetPlatform.iOS, transform: const ComposerTransform(zoom: 1.1)), isNull);
+    expect(tierFor(TargetPlatform.iOS, viewport: const Size(375, 667)), isNull);
+  });
+
+  test('a flat depth map is flat at any brightness, and one with a subject is not', () {
+    expect(ClockZoneEvaluator.isFlatDepth(Uint8List(400)..fillRange(0, 400, 240)), isTrue);
+    expect(ClockZoneEvaluator.isFlatDepth(Uint8List(400)..fillRange(0, 400, 10)), isTrue);
+    expect(ClockZoneEvaluator.isFlatDepth(Uint8List(400)..fillRange(0, 200, 240)), isFalse);
+  });
+
   group('WallSpatial clockProfile additive parsing', () {
     test('parses legacy spatial payloads without clockProfile and new payloads with clockProfile', () {
       final WallSpatial? legacy = WallSpatial.parse(<String, Object?>{

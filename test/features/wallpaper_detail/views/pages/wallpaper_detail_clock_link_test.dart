@@ -175,12 +175,12 @@ void main() {
       final firstSave =
           overlay.saveAction!('Save', const <ReadabilityFix>[
                 ReadabilityFix(ReadabilityZone.clock, ReadabilityFixKind.dim),
-              ])
+              ], null)
               as DownloadButton;
       final secondSave =
           overlay.saveAction!('Save', const <ReadabilityFix>[
                 ReadabilityFix(ReadabilityZone.icons, ReadabilityFixKind.dim),
-              ])
+              ], null)
               as DownloadButton;
       await tester.runAsync(() async {
         final first = await firstSave.variant!.prepareAuthorized!('unused');
@@ -197,7 +197,7 @@ void main() {
       final save =
           overlay.saveAction!('Save', const <ReadabilityFix>[
                 ReadabilityFix(ReadabilityZone.clock, ReadabilityFixKind.dim),
-              ])
+              ], null)
               as DownloadButton;
       await tester.runAsync(() async {
         final File source = File('${offlineAssets.directory.path}/source/wall.png')..createSync(recursive: true);
@@ -221,7 +221,7 @@ void main() {
       final save =
           overlay.saveAction!('Save', const <ReadabilityFix>[
                 ReadabilityFix(ReadabilityZone.clock, ReadabilityFixKind.dim),
-              ])
+              ], null)
               as DownloadButton;
       await tester.runAsync(() async {
         final String rendered = await save.variant!.prepareAuthorized!(source.path);
@@ -246,7 +246,7 @@ void main() {
       final save =
           overlay.saveAction!('Save', const <ReadabilityFix>[
                 ReadabilityFix(ReadabilityZone.clock, ReadabilityFixKind.dim),
-              ])
+              ], null)
               as DownloadButton;
       await tester.runAsync(() async {
         final String rendered = await save.variant!.prepare();

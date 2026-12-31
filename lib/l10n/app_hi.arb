@@ -17630,7 +17630,7 @@
   "@lscChipClockHardToRead": {
     "description": "Quiet action pill when the Lock Screen clock has low contrast."
   },
-  "lscChipSubjectCrowdsClock": "विषय घड़ी के पीछे है · ऑटो-फ़्रेम",
+  "lscChipSubjectCrowdsClock": "विषय घड़ी को ढक रहा है · ऑटो-फ़्रेम",
   "@lscChipSubjectCrowdsClock": {
     "description": "Quiet action pill when a near-plane subject crowds the Lock Screen clock."
   },
@@ -17674,7 +17674,7 @@
   "@lscStatusDepthOff": {
     "description": "Status value when Depth Effect is not available for the current framing."
   },
-  "lscStatusSpatial": "स्पेशल",
+  "lscStatusSpatial": "स्पेशियल",
   "@lscStatusSpatial": {
     "description": "Status label for Spatial 3D clock clearance."
   },

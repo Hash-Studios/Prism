@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 import 'dart:ui' show Color, Size;
 
+import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/wallpaper/wall_depth.dart';
 import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/features/lock_screen_composer/biz/bloc/lock_screen_composer_bloc.j.dart';
@@ -10,6 +12,8 @@ import 'package:Prism/features/lock_screen_composer/domain/lock_screen_composer_
 import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../support/fake_app_analytics.dart';
 
 ReadabilityFrame _solidFrame(int r, int g, int b) {
   const int w = 108;
@@ -106,6 +110,59 @@ void main() {
     expect(bloc.state.transform, ComposerTransform.identity);
     expect(bloc.state.usedAutoFrame, isFalse);
     expect(bloc.state.isTiltActive, isFalse);
+  });
+
+  test('rapid events keep their order while evaluations run in the background', () async {
+    LockScreenComposerBloc.useIsolate = true;
+    final LockScreenComposerBloc bloc = LockScreenComposerBloc();
+    addTearDown(bloc.close);
+
+    bloc
+      ..add(
+        LockScreenComposerEvent.started(
+          platform: TargetPlatform.android,
+          viewport: const Size(393, 852),
+          wallSpatial: const WallSpatial(tier: WallSpatialTier.great, mapUrl: 'https://img.example/m.webp'),
+          frame: _solidFrame(175, 175, 175),
+        ),
+      )
+      ..add(LockScreenComposerEvent.depthMapHydrated(_depthGrid(startFraction: 0.5)))
+      ..add(const LockScreenComposerEvent.cropChanged(dx: 0, dy: 0.4, zoom: 1.1))
+      ..add(const LockScreenComposerEvent.scrimChanged(strength: ScrimStrength.soft, depthAware: false))
+      ..add(const LockScreenComposerEvent.scrimChanged(strength: ScrimStrength.deep, depthAware: false))
+      ..add(const LockScreenComposerEvent.trayToggled(open: true));
+    final LockScreenComposerState last = await bloc.stream.firstWhere((state) => state.isTrayOpen);
+
+    expect(last.hydration, ComposerHydration.complete);
+    expect(last.assessment?.spatialTier, isNotNull);
+    expect(last.transform, const ComposerTransform(dy: 0.4, zoom: 1.1, scrimStrength: ScrimStrength.deep));
+  });
+
+  test('a shade change is tracked as scrim and a Behind subject change as depth_mask', () async {
+    final FakeAppAnalytics recorded = FakeAppAnalytics();
+    AnalyticsRuntime.instance = recorded;
+    addTearDown(AnalyticsRuntime.reset);
+    // Events that earlier tests left in the queue arrive now.
+    await pumpEventQueue();
+    recorded.events.clear();
+    final LockScreenComposerBloc bloc = LockScreenComposerBloc();
+    addTearDown(bloc.close);
+    bloc
+      ..add(
+        LockScreenComposerEvent.started(
+          platform: TargetPlatform.android,
+          viewport: const Size(393, 852),
+          depthMap: _depthGrid(startFraction: 0.5),
+        ),
+      )
+      ..add(const LockScreenComposerEvent.scrimChanged(strength: ScrimStrength.soft, depthAware: false))
+      ..add(const LockScreenComposerEvent.scrimChanged(strength: ScrimStrength.soft, depthAware: true));
+    await pumpEventQueue();
+
+    expect(recorded.events.whereType<LscManualAdjustedEvent>().map((event) => event.control), <String>[
+      'scrim',
+      'depth_mask',
+    ]);
   });
 
   test('LockScreenComposerBloc re-evaluates readability on filtersChanged and cropChanged', () async {

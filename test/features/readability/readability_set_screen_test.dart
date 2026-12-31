@@ -586,7 +586,7 @@ void main() {
               link: _previewPath,
               file: true,
               wallpaperId: 'ios-wall',
-              saveAction: (label, fixes) => PrismButton(label: label, onPressed: () => saved.add(fixes)),
+              saveAction: (label, fixes, _) => PrismButton(label: label, onPressed: () => saved.add(fixes)),
               livePhotoAction: (_, _) {},
             ),
             child: const Text('open'),
