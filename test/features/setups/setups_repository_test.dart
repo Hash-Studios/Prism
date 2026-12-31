@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/features/setups/biz/setups_list_cubit.dart';
 import 'package:Prism/features/setups/data/saved_setups_store.dart';
 import 'package:Prism/features/setups/data/setups_repository.dart';
 import 'package:Prism/features/setups/domain/home_setup.dart';
-import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:cloud_functions/cloud_functions.dart' as cf;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -315,7 +315,7 @@ class _DeniedDocFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
-  }) async => throw FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied');
+  }) async => throw FirestoreError(code: 'permission-denied', message: 'denied');
 }
 
 class _PausedSkipFirestore extends FakeFirestoreClient {

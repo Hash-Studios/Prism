@@ -17196,11 +17196,14 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String setupsSaves(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count-mal gespeichert',
-      one: '$count-mal gespeichert',
+      other: '$countString-mal gespeichert',
+      one: '$countString-mal gespeichert',
       zero: 'Noch nicht gespeichert',
     );
     return '$_temp0';
@@ -17452,7 +17455,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get setupsScreensTitle => 'Füge deine Bildschirme hinzu';
 
   @override
-  String get setupsScreensHide => 'Tippe auf ein Widget, um es unkenntlich zu machen, bevor es jemand sieht.';
+  String get setupsScreensHide =>
+      'Tippe auf alles, was du verbergen willst. Es wird unkenntlich gemacht, bevor es jemand sieht.';
 
   @override
   String get setupsScreensIphone =>

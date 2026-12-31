@@ -17130,11 +17130,14 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String setupsSaves(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Guardado $count veces',
-      one: 'Guardado $count vez',
+      other: 'Guardado $countString veces',
+      one: 'Guardado $countString vez',
       zero: 'Nadie lo ha guardado aún',
     );
     return '$_temp0';
@@ -17384,7 +17387,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get setupsScreensTitle => 'Añade tus pantallas';
 
   @override
-  String get setupsScreensHide => 'Toca un widget para difuminarlo antes de que lo vea nadie.';
+  String get setupsScreensHide => 'Toca lo que quieras ocultar. Se difumina antes de que lo vea nadie.';
 
   @override
   String get setupsScreensIphone =>

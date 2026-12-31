@@ -27172,7 +27172,7 @@ abstract class AppLocalizations {
   /// Home screen setups.
   ///
   /// In en, this message translates to:
-  /// **'Tap a widget to blur it before anyone sees it.'**
+  /// **'Tap anything you want to hide. It is blurred before anyone sees it.'**
   String get setupsScreensHide;
 
   /// Home screen setups.

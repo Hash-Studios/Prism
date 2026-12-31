@@ -4,12 +4,12 @@ import 'dart:typed_data';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/firestore/firestore_error.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/user_blocks/blocked_creators.dart';
 import 'package:Prism/core/user_blocks/blocked_creators_filter.dart';
 import 'package:Prism/features/setups/domain/home_setup.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
-import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseException;
 import 'package:cloud_functions/cloud_functions.dart' as cf;
 import 'package:injectable/injectable.dart';
 
@@ -173,8 +173,9 @@ class SetupsRepository {
         (Map<String, dynamic> data, String docId) => HomeSetup.fromData(docId, data),
         sourceTag: 'setups.by_id',
       );
-    } on FirebaseException catch (error) {
-      if (error.code == 'permission-denied') return null;
+    } catch (error) {
+      // The rules refuse a setup that went back to review, and to others it is gone.
+      if (mapFirestoreError(error).code == 'permission-denied') return null;
       rethrow;
     }
     return setup == null ? null : (await _visible(<HomeSetup?>[setup])).firstOrNull;

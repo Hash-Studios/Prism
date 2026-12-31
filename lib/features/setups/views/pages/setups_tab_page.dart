@@ -172,6 +172,7 @@ class _SetupsBrowseViewState extends State<SetupsBrowseView> {
             child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: <Widget>[
+                const SliverToBoxAdapter(child: SizedBox(height: PrismSpace.sm)),
                 ..._content(context, state),
                 if (state.setups?.isNotEmpty ?? false)
                   const SliverToBoxAdapter(child: SizedBox(height: PrismSpace.bottomBarClearance)),
@@ -277,7 +278,8 @@ class _FilterRow extends StatelessWidget {
         padding: PrismSpace.pageInsets,
         children: <Widget>[
           PrismChip(
-            icon: PrismIcons.smartphone,
+            // It opens a list, so it shows an arrow and not a phone.
+            icon: PrismIcons.expandMore,
             label: platform?.label(l10n) ?? l10n.setupsPlatformAll,
             onTap: onPlatform,
           ),

@@ -16908,11 +16908,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String setupsSaves(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count saves',
-      one: '$count save',
+      other: '$countString saves',
+      one: '$countString save',
       zero: 'No saves yet',
     );
     return '$_temp0';
@@ -17162,7 +17165,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get setupsScreensTitle => 'Add your screens';
 
   @override
-  String get setupsScreensHide => 'Tap a widget to blur it before anyone sees it.';
+  String get setupsScreensHide => 'Tap anything you want to hide. It is blurred before anyone sees it.';
 
   @override
   String get setupsScreensIphone => 'Take a screenshot of your Home Screen first. Press the side button and volume up.';

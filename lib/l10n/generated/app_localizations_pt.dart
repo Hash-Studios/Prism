@@ -17331,11 +17331,14 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String setupsSaves(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Salvo $count vezes',
-      one: 'Salvo $count vez',
+      other: 'Salvo $countString vezes',
+      one: 'Salvo $countString vez',
       zero: 'Ninguém salvou ainda',
     );
     return '$_temp0';
@@ -17586,7 +17589,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get setupsScreensTitle => 'Adicione suas telas';
 
   @override
-  String get setupsScreensHide => 'Toque em um widget para desfocar antes que alguém veja.';
+  String get setupsScreensHide => 'Toque no que quiser esconder. Fica desfocado antes que alguém veja.';
 
   @override
   String get setupsScreensIphone =>
@@ -35158,11 +35161,14 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String setupsSaves(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Salvo $count vezes',
-      one: 'Salvo $count vez',
+      other: 'Salvo $countString vezes',
+      one: 'Salvo $countString vez',
       zero: 'Ninguém salvou ainda',
     );
     return '$_temp0';
@@ -35413,7 +35419,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get setupsScreensTitle => 'Adicione suas telas';
 
   @override
-  String get setupsScreensHide => 'Toque em um widget para desfocar antes que alguém veja.';
+  String get setupsScreensHide => 'Toque no que quiser esconder. Fica desfocado antes que alguém veja.';
 
   @override
   String get setupsScreensIphone =>

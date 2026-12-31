@@ -16964,10 +16964,13 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String setupsSaves(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: 'Disimpan $count kali',
+      other: 'Disimpan $countString kali',
       zero: 'Belum ada yang menyimpan',
     );
     return '$_temp0';
@@ -17217,7 +17220,8 @@ class AppLocalizationsId extends AppLocalizations {
   String get setupsScreensTitle => 'Tambahkan layar kamu';
 
   @override
-  String get setupsScreensHide => 'Ketuk widget untuk mengaburkannya sebelum dilihat orang.';
+  String get setupsScreensHide =>
+      'Ketuk apa pun yang ingin kamu sembunyikan. Bagian itu dikaburkan sebelum dilihat orang.';
 
   @override
   String get setupsScreensIphone => 'Ambil tangkapan Layar Utama dulu. Tekan tombol samping dan tombol volume naik.';

@@ -227,56 +227,60 @@ class _StepTile extends StatelessWidget {
       ),
       _ => null,
     };
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(PrismSpace.xs, PrismSpace.xs, PrismSpace.md, PrismSpace.xs),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          PrismIconButton(
-            icon: done ? PrismIcons.checkCircleFilled : PrismIcons.radioButtonUnchecked,
-            tooltip: done ? l10n.setupsMarkNotDone(title) : l10n.setupsMarkDone(title),
-            filled: false,
-            color: done ? cs.primary : cs.onSurfaceVariant,
-            onPressed: () => onDone(!done),
-          ),
-          const SizedBox(width: PrismSpace.xs),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 11),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    title,
-                    style: PrismTextStyles.rowTitle(context).copyWith(color: done ? cs.onSurfaceVariant : null),
-                  ),
-                  if (open) ...<Widget>[
-                    const SizedBox(height: PrismSpace.xxs),
-                    Text(_how(l10n), style: PrismTextStyles.body(context)),
-                    const SizedBox(height: PrismSpace.sm),
-                    if (action case (final String label, final Future<bool> Function() run))
-                      PrismButton(
-                        label: label,
-                        size: PrismButtonSize.compact,
-                        // Coming back from the store, the user finds the next step open. The tick can be taken off.
-                        onPressed: () async {
-                          if (await run()) onDone(true);
-                        },
-                      )
-                    else
-                      PrismButton(
-                        label: l10n.actionDone,
-                        size: PrismButtonSize.compact,
-                        variant: PrismButtonVariant.tonal,
-                        haptic: false,
-                        onPressed: () => onDone(true),
-                      ),
+    // A container, so a screen reader reads one step at a time.
+    return Semantics(
+      container: true,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.fromSTEB(PrismSpace.xs, PrismSpace.xs, PrismSpace.md, PrismSpace.xs),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            PrismIconButton(
+              icon: done ? PrismIcons.checkCircleFilled : PrismIcons.radioButtonUnchecked,
+              tooltip: done ? l10n.setupsMarkNotDone(title) : l10n.setupsMarkDone(title),
+              filled: false,
+              color: done ? cs.primary : cs.onSurfaceVariant,
+              onPressed: () => onDone(!done),
+            ),
+            const SizedBox(width: PrismSpace.xs),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      title,
+                      style: PrismTextStyles.rowTitle(context).copyWith(color: done ? cs.onSurfaceVariant : null),
+                    ),
+                    if (open) ...<Widget>[
+                      const SizedBox(height: PrismSpace.xxs),
+                      Text(_how(l10n), style: PrismTextStyles.body(context)),
+                      const SizedBox(height: PrismSpace.sm),
+                      if (action case (final String label, final Future<bool> Function() run))
+                        PrismButton(
+                          label: label,
+                          size: PrismButtonSize.compact,
+                          // Coming back from the store, the user finds the next step open. The tick can be taken off.
+                          onPressed: () async {
+                            if (await run()) onDone(true);
+                          },
+                        )
+                      else
+                        PrismButton(
+                          label: l10n.actionDone,
+                          size: PrismButtonSize.compact,
+                          variant: PrismButtonVariant.tonal,
+                          haptic: false,
+                          onPressed: () => onDone(true),
+                        ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

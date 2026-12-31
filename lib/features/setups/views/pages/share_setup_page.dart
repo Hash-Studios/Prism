@@ -505,22 +505,24 @@ class _ShareSetupPageState extends State<ShareSetupPage> {
           padding: const EdgeInsets.all(PrismSpace.sm),
           semanticLabel: isHome ? l10n.setupsAddHome : l10n.setupsAddLock,
           onTap: opening ? null : () => unawaited(_pick(isHome: isHome)),
-          child: Center(
-            child: opening
-                ? const PrismSpinner()
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Icon(PrismIcons.addPhotoAlternate, color: Theme.of(context).colorScheme.primary),
-                      const SizedBox(height: PrismSpace.xs),
-                      Text(label, textAlign: TextAlign.center, style: PrismTextStyles.rowTitle(context)),
-                      Text(
-                        isHome ? l10n.setupsChooseScreenshot : l10n.setupsOptional,
-                        textAlign: TextAlign.center,
-                        style: PrismTextStyles.caption(context),
-                      ),
-                    ],
-                  ),
+          child: ExcludeSemantics(
+            child: Center(
+              child: opening
+                  ? const PrismSpinner()
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Icon(PrismIcons.addPhotoAlternate, color: Theme.of(context).colorScheme.primary),
+                        const SizedBox(height: PrismSpace.xs),
+                        Text(label, textAlign: TextAlign.center, style: PrismTextStyles.rowTitle(context)),
+                        Text(
+                          isHome ? l10n.setupsChooseScreenshot : l10n.setupsOptional,
+                          textAlign: TextAlign.center,
+                          style: PrismTextStyles.caption(context),
+                        ),
+                      ],
+                    ),
+            ),
           ),
         ),
       );
@@ -581,7 +583,7 @@ class _ShareSetupPageState extends State<ShareSetupPage> {
             title: setupWallpaperLabel(wallpaper, l10n),
             subtitle: wallpaper is PrismSetupWallpaper
                 ? (widget.fix == null ? l10n.setupsWallGuess : l10n.setupsWallpaper)
-                : l10n.setupsWallpaper,
+                : l10n.setupsWallNotOnPrism,
             onTap: _editWallpaper,
           ),
           if (_platform == SetupPlatform.android)

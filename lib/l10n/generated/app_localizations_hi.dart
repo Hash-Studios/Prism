@@ -17078,11 +17078,14 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String setupsSaves(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count बार सेव किया गया',
-      one: '$count बार सेव किया गया',
+      other: '$countString बार सेव किया गया',
+      one: '$countString बार सेव किया गया',
       zero: 'अभी किसी ने सेव नहीं किया',
     );
     return '$_temp0';
@@ -17333,7 +17336,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get setupsScreensTitle => 'अपनी स्क्रीन जोड़ें';
 
   @override
-  String get setupsScreensHide => 'किसी के देखने से पहले विजेट को धुंधला करने के लिए उस पर टैप करें।';
+  String get setupsScreensHide => 'जो छिपाना है उस पर टैप करें। किसी के देखने से पहले वह धुंधला हो जाता है।';
 
   @override
   String get setupsScreensIphone =>

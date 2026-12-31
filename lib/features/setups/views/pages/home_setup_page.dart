@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/core/utils/edge_to_edge_overlay_style.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/content_report/content_report_sheet.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -22,6 +23,7 @@ import 'package:Prism/logger/logger.dart';
 import 'package:Prism/theme/toasts.dart' as toasts;
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Opens the wallpaper of a setup on its own page.
@@ -129,6 +131,9 @@ class _SetupViewState extends State<_SetupView> {
   final PageController _pages = PageController();
   bool _showsLock = false;
 
+  /// The text has reached the status bar, so the strip under it turns solid.
+  final ValueNotifier<bool> _pastStage = ValueNotifier<bool>(false);
+
   HomeSetup get setup => widget.setup;
   SetupPlatform get _device => SetupPlatform.device;
   bool get _forThisPhone => setup.platform == _device;
@@ -136,6 +141,7 @@ class _SetupViewState extends State<_SetupView> {
   @override
   void dispose() {
     _pages.dispose();
+    _pastStage.dispose();
     super.dispose();
   }
 
@@ -236,45 +242,104 @@ class _SetupViewState extends State<_SetupView> {
           ),
         ),
       ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: PrismSpace.xl),
+      body: Stack(
         children: <Widget>[
-          _stage(context, own: own),
-          PrismMaxWidth(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.lg, PrismSpace.page, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Semantics(header: true, child: Text(setup.name, style: PrismTextStyles.screenTitle(context))),
-                  if (setup.note.isNotEmpty) ...<Widget>[
-                    const SizedBox(height: PrismSpace.xs),
-                    Text(setup.note, style: PrismTextStyles.body(context)),
-                  ],
-                  const SizedBox(height: PrismSpace.md),
-                  _creator(context),
-                  if (!_forThisPhone) ...<Widget>[const SizedBox(height: PrismSpace.md), _otherPhone(context, steps)],
-                  PrismSectionHeader(title: l10n.setupsParts),
-                  _parts(context),
-                ],
-              ),
+          NotificationListener<ScrollUpdateNotification>(
+            onNotification: (ScrollUpdateNotification scroll) {
+              if (scroll.metrics.axis == Axis.vertical) {
+                _pastStage.value =
+                    scroll.metrics.pixels > _stageHeight(context) - MediaQuery.paddingOf(context).top - _barHeight;
+              }
+              return false;
+            },
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: PrismSpace.xl),
+              children: <Widget>[
+                _stage(context),
+                PrismMaxWidth(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.lg, PrismSpace.page, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        Semantics(header: true, child: Text(setup.name, style: PrismTextStyles.screenTitle(context))),
+                        if (setup.note.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: PrismSpace.xs),
+                          Text(setup.note, style: PrismTextStyles.body(context)),
+                        ],
+                        const SizedBox(height: PrismSpace.md),
+                        _creator(context),
+                        if (!_forThisPhone) ...<Widget>[
+                          const SizedBox(height: PrismSpace.md),
+                          _otherPhone(context, steps),
+                        ],
+                        PrismSectionHeader(title: l10n.setupsParts),
+                        _parts(context),
+                      ],
+                    ),
+                  ),
+                ),
+                SetupsRailSection(
+                  title: _forThisPhone ? l10n.wallpaperMoreLikeThis : l10n.setupsSimilarForPhone(_device.label(l10n)),
+                  load: _similar,
+                  surface: 'similar',
+                ),
+              ],
             ),
           ),
-          SetupsRailSection(
-            title: _forThisPhone ? l10n.wallpaperMoreLikeThis : l10n.setupsSimilarForPhone(_device.label(l10n)),
-            load: _similar,
-            surface: 'similar',
-          ),
+          Positioned(top: 0, left: 0, right: 0, child: _bar(context, own: own)),
         ],
       ),
     );
   }
 
-  Widget _stage(BuildContext context, {required bool own}) {
+  static const double _barHeight = 60;
+
+  double _stageHeight(BuildContext context) =>
+      MediaQuery.paddingOf(context).top + (MediaQuery.sizeOf(context).height * 0.58).clamp(360.0, 640.0) + 120;
+
+  /// Back and More stay on screen while the page scrolls under them.
+  Widget _bar(BuildContext context, {required bool own}) {
     final AppLocalizations l10n = context.l10n;
-    final Size screen = MediaQuery.sizeOf(context);
+    final ThemeData theme = Theme.of(context);
+    return ValueListenableBuilder<bool>(
+      valueListenable: _pastStage,
+      builder: (BuildContext context, bool solid, _) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: edgeToEdgeOverlayStyle(
+          statusBarIconBrightness: solid && theme.brightness == Brightness.light ? Brightness.dark : Brightness.light,
+          systemNavigationBarIconBrightness: theme.brightness == Brightness.light ? Brightness.dark : Brightness.light,
+        ),
+        child: AnimatedContainer(
+          duration: context.motion(PrismDurations.fast),
+          color: theme.colorScheme.surface.withValues(alpha: solid ? 1 : 0),
+          height: MediaQuery.paddingOf(context).top + _barHeight,
+          padding: EdgeInsets.fromLTRB(PrismSpace.page, MediaQuery.paddingOf(context).top, PrismSpace.page, 0),
+          child: Row(
+            children: <Widget>[
+              PrismIconButton(
+                icon: PrismIcons.arrowBack,
+                tooltip: l10n.coreBack,
+                onImage: !solid,
+                onPressed: () => context.router.maybePop(),
+              ),
+              const Spacer(),
+              if (!own)
+                PrismIconButton(
+                  icon: PrismIcons.moreHoriz,
+                  tooltip: l10n.navMore,
+                  onImage: !solid,
+                  onPressed: _openMenu,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _stage(BuildContext context) {
+    final AppLocalizations l10n = context.l10n;
     final double top = MediaQuery.paddingOf(context).top;
-    final double height = (screen.height * 0.58).clamp(360.0, 640.0);
     final SetupScreen? lock = setup.lock;
     final SetupWallpaper wall = setup.wallpaper;
     final String backdrop = wall is PrismSetupWallpaper && wall.thumbUrl.isNotEmpty
@@ -294,7 +359,7 @@ class _SetupViewState extends State<_SetupView> {
       ),
     );
     return SizedBox(
-      height: top + height + 120,
+      height: _stageHeight(context),
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
@@ -307,30 +372,11 @@ class _SetupViewState extends State<_SetupView> {
               ),
             ),
           ),
-          ColoredBox(color: PrismColors.imageScrim.withValues(alpha: 0.25)),
+          ColoredBox(color: PrismColors.imageScrim.withValues(alpha: 0.35)),
           Padding(
-            padding: EdgeInsets.fromLTRB(PrismSpace.page, top + PrismSpace.xs, PrismSpace.page, PrismSpace.sm),
+            padding: EdgeInsets.fromLTRB(PrismSpace.page, top + _barHeight, PrismSpace.page, PrismSpace.sm),
             child: Column(
               children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    PrismIconButton(
-                      icon: PrismIcons.arrowBack,
-                      tooltip: l10n.coreBack,
-                      onImage: true,
-                      onPressed: () => context.router.maybePop(),
-                    ),
-                    const Spacer(),
-                    if (!own)
-                      PrismIconButton(
-                        icon: PrismIcons.moreHoriz,
-                        tooltip: l10n.navMore,
-                        onImage: true,
-                        onPressed: _openMenu,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: PrismSpace.xs),
                 Expanded(
                   child: PageView(
                     controller: _pages,
