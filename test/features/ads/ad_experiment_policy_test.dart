@@ -35,6 +35,7 @@ class _CountingFirestore extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) {
     getByIdCalls++;
     final Object? error = getByIdError;

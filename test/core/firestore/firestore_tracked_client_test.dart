@@ -987,6 +987,75 @@ void main() {
       expect(calls, 3);
     });
 
+    test('FirestoreClient interface exposes cacheWindow and forwards it to FirestoreTrackedClient', () async {
+      DateTime now = DateTime.utc(2026, 6, 1, 12);
+      final FirestoreClient iface = FirestoreTrackedClient(firestore, sink, clock: () => now);
+      var calls = 0;
+      when(() => doc.get()).thenAnswer((_) async => docSnap('a', <String, dynamic>{'v': ++calls}));
+
+      expect(
+        await iface.getById<int>(
+          'walls',
+          'a',
+          (data, _) => data['v'] as int,
+          sourceTag: 'iface',
+          cacheWindow: const Duration(seconds: 60),
+        ),
+        1,
+      );
+      now = now.add(const Duration(seconds: 30));
+      expect(
+        await iface.getById<int>(
+          'walls',
+          'a',
+          (data, _) => data['v'] as int,
+          sourceTag: 'iface',
+          cacheWindow: const Duration(seconds: 60),
+        ),
+        1,
+      );
+      expect(calls, 1);
+    });
+
+    test('narrow write invalidation keeps unrelated filtered queries cached on single-doc updateDoc', () async {
+      final filteredQuery = _MockQuery();
+      final docSnapB = _MockQueryDoc();
+      when(() => docSnapB.id).thenReturn('b');
+      when(() => docSnapB.exists).thenReturn(true);
+      when(() => docSnapB.data()).thenReturn(<String, dynamic>{'category': 'Nature'});
+      final filteredSnap = _MockQuerySnapshot();
+      when(() => filteredSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[docSnapB]);
+      when(() => collection.where('category', isEqualTo: 'Nature')).thenReturn(filteredQuery);
+      var filteredReads = 0;
+      when(() => filteredQuery.get()).thenAnswer((_) async {
+        filteredReads++;
+        return filteredSnap;
+      });
+      when(() => doc.update(any())).thenAnswer((_) async {});
+
+      const spec = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'walls.nature',
+        filters: <FirestoreFilter>[
+          FirestoreFilter(field: 'category', op: FirestoreFilterOp.isEqualTo, value: 'Nature'),
+        ],
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+      );
+
+      expect(await client.query<String>(spec, (_, id) => id), <String>['b']);
+      expect(filteredReads, 1);
+
+      // Updating unrelated field on non-matching doc 'a' keeps filtered query cached.
+      await client.updateDoc('walls', 'a', <String, dynamic>{'views': 42}, sourceTag: 'w.views');
+      expect(await client.query<String>(spec, (_, id) => id), <String>['b']);
+      expect(filteredReads, 1);
+
+      // Updating the filtered field ('category') DOES invalidate the query.
+      await client.updateDoc('walls', 'a', <String, dynamic>{'category': 'Nature'}, sourceTag: 'w.cat');
+      expect(await client.query<String>(spec, (_, id) => id), <String>['b']);
+      expect(filteredReads, 2);
+    });
+
     test('cache-first disk hits are never stored in memory or shared with network readers', () async {
       var serverReads = 0;
       when(
@@ -1309,6 +1378,72 @@ void main() {
       refetch.complete(emptySnap);
       expect(await pendingRead, isEmpty);
       expect(calls, 2);
+    });
+
+    test('a read that networkOnly displaced cannot fill the cache after a write', () async {
+      final Completer<QuerySnapshot<Map<String, dynamic>>> first = Completer<QuerySnapshot<Map<String, dynamic>>>();
+      final emptySnap = _MockQuerySnapshot();
+      when(() => emptySnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[]);
+      final oldDoc = _MockQueryDoc();
+      when(() => oldDoc.id).thenReturn('old');
+      when(() => oldDoc.exists).thenReturn(true);
+      when(() => oldDoc.data()).thenReturn(<String, dynamic>{});
+      final oldSnap = _MockQuerySnapshot();
+      when(() => oldSnap.docs).thenReturn(<QueryDocumentSnapshot<Map<String, dynamic>>>[oldDoc]);
+      var calls = 0;
+      when(
+        () => collection.get(),
+      ).thenAnswer((_) => ++calls == 1 ? first.future : Future<QuerySnapshot<Map<String, dynamic>>>.value(emptySnap));
+      final docRef = _MockDoc();
+      when(() => collection.doc('old')).thenReturn(docRef);
+      when(() => docRef.delete()).thenAnswer((_) async {});
+      const memory = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'mem',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+        dedupeWindowMs: 30000,
+      );
+
+      final Future<List<String>> displaced = client.query<String>(memory, (_, id) => id);
+      await pumpEventQueue();
+      await client.query<String>(const FirestoreQuerySpec(collection: 'walls', sourceTag: 'net'), (_, id) => id);
+      await client.deleteDoc('walls', 'old', sourceTag: 'write');
+      first.complete(oldSnap);
+      expect(await displaced, <String>['old']);
+
+      expect(await client.query<String>(memory, (_, id) => id), isEmpty);
+    });
+
+    test('a count that networkOnly displaced cannot fill the cache after a write', () async {
+      final aggQuery = _MockAggregateQuery();
+      final oldCount = _MockAggregateQuerySnapshot();
+      final newCount = _MockAggregateQuerySnapshot();
+      when(() => oldCount.count).thenReturn(1);
+      when(() => newCount.count).thenReturn(0);
+      final Completer<AggregateQuerySnapshot> first = Completer<AggregateQuerySnapshot>();
+      var calls = 0;
+      when(() => collection.count()).thenReturn(aggQuery);
+      when(
+        () => aggQuery.get(),
+      ).thenAnswer((_) => ++calls == 1 ? first.future : Future<AggregateQuerySnapshot>.value(newCount));
+      final docRef = _MockDoc();
+      when(() => collection.doc('old')).thenReturn(docRef);
+      when(() => docRef.delete()).thenAnswer((_) async {});
+      const memory = FirestoreQuerySpec(
+        collection: 'walls',
+        sourceTag: 'mem',
+        cachePolicy: FirestoreCachePolicy.memoryFirst,
+        dedupeWindowMs: 30000,
+      );
+
+      final Future<int> displaced = client.count(memory);
+      await pumpEventQueue();
+      await client.count(const FirestoreQuerySpec(collection: 'walls', sourceTag: 'net'));
+      await client.deleteDoc('walls', 'old', sourceTag: 'write');
+      first.complete(oldCount);
+      expect(await displaced, 1);
+
+      expect(await client.count(memory), 0);
     });
 
     test('networkOnly never joins an in-flight memoryFirst read', () async {

@@ -191,6 +191,7 @@ class _RecordingFirestoreClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     requestedWallIds.add(id);
     return map(<String, dynamic>{'wallpaper_thumb': 'https://example.com/$id.png'}, id);

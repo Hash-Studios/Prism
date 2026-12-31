@@ -199,14 +199,95 @@ void main() {
     expect(result.wallpaper.collections, <String>['premium']);
   });
 
-  test('local fallback also hydrates without removing saved membership', () async {
+  test('offline fallback returns saved membership immediately without waiting on remote hydration', () async {
     await local.updateWallSnapshot('user', (_) => <FavouriteWallEntity>[prismFav('cached')]);
     firestore.offline = true;
-    canonical.lookup = (id) async => Result.success(_current(id, 'premium'));
+    canonical.lookup = (id) => Completer<Result<PrismWallpaper?>>().future;
     final repository = FavouriteWallsRepositoryImpl(firestore, local, unusedGuestStore(), canonical);
     final result = (await repository.fetchFavourites(userId: 'user')).data!.single as PrismFavouriteWall;
     expect(result.id, 'cached');
-    expect(result.wallpaper.collections, <String>['premium']);
+    expect(canonical.calls, isEmpty, reason: 'offline catch path must pass fetchMissing: false to avoid 8s hang');
+  });
+
+  test('the saved copy of a hydrated wall keeps its price, streak lock and AI mark', () async {
+    firestore.walls = <FavouriteWallEntity>[prismFav('paid')];
+    canonical.lookup = (id) async => Result.success(
+      PrismWallpaper(
+        core: _current(id, 'premium').core,
+        collections: const <String>['premium'],
+        title: 'Dunes',
+        review: true,
+        firestoreDocumentId: 'canonical-doc',
+        isStreakExclusive: true,
+        requiredStreakDays: 7,
+        streakShopCoinCost: 50,
+        creatorPrice: 40,
+        isAiGenerated: true,
+        variantGroupId: 'group',
+      ),
+    );
+    await FavouriteWallsRepositoryImpl(firestore, local, unusedGuestStore(), canonical).fetchFavourites(userId: 'user');
+    await pumpEventQueue();
+
+    final restarted = FavouriteWallsRepositoryImpl(firestore, local, unusedGuestStore(), canonical);
+    final wall = (await restarted.fetchFavourites(userId: 'user')).data!.single as PrismFavouriteWall;
+
+    expect(canonical.calls, <String>['paid'], reason: 'the saved copy answers the second open');
+    expect(wall.wallpaper.creatorPrice, 40);
+    expect(wall.wallpaper.isStreakExclusive, isTrue);
+    expect(wall.wallpaper.requiredStreakDays, 7);
+    expect(wall.wallpaper.streakShopCoinCost, 50);
+    expect(wall.wallpaper.isAiGenerated, isTrue);
+    expect(wall.wallpaper.title, 'Dunes');
+    expect(wall.wallpaper.variantGroupId, 'group');
+  });
+
+  test('persisted canonical hydration skips already-hydrated walls on cold start and hydrates only deltas', () async {
+    final saved = PrismWallpaper(
+      core: const WallpaperCore(
+        id: 'existing',
+        source: WallpaperSource.prism,
+        fullUrl: 'https://example.com/existing.jpg',
+        thumbnailUrl: 'https://example.com/existing-canonical-thumb.jpg',
+        authorUid: 'creator-1',
+      ),
+      collections: const <String>['premium'],
+      review: true,
+      firestoreDocumentId: 'canonical-doc-existing',
+    );
+    final delta = PrismWallpaper(
+      core: const WallpaperCore(
+        id: 'delta',
+        source: WallpaperSource.prism,
+        fullUrl: 'https://example.com/delta.jpg',
+        thumbnailUrl: 'https://example.com/delta-canonical-thumb.jpg',
+        authorUid: 'creator-2',
+      ),
+      collections: const <String>['free'],
+      review: true,
+      firestoreDocumentId: 'canonical-doc-delta',
+    );
+    firestore.walls = <FavouriteWallEntity>[prismFav('existing')];
+    canonical.lookup = (id) async => Result.success(id == 'existing' ? saved : delta);
+
+    final firstSession = FavouriteWallsRepositoryImpl(firestore, local, unusedGuestStore(), canonical);
+    final firstResult = await firstSession.fetchFavourites(userId: 'user');
+    expect(firstResult.isSuccess, isTrue);
+    await pumpEventQueue();
+    expect(canonical.calls, <String>['existing']);
+
+    // Cold restart with a new favourite added: only 'delta' should be hydrated.
+    firestore.walls = <FavouriteWallEntity>[prismFav('existing'), prismFav('delta')];
+    final coldStartSession = FavouriteWallsRepositoryImpl(firestore, local, unusedGuestStore(), canonical);
+    final secondResult = await coldStartSession.fetchFavourites(userId: 'user');
+    expect(secondResult.isSuccess, isTrue);
+    expect(canonical.calls, <String>['existing', 'delta']);
+    final PrismFavouriteWall existingAfterRestart = secondResult.data!.whereType<PrismFavouriteWall>().firstWhere(
+      (w) => w.id == 'existing',
+    );
+    expect(existingAfterRestart.wallpaper.firestoreDocumentId, 'canonical-doc-existing');
+    expect(existingAfterRestart.wallpaper.review, isTrue);
+    expect(existingAfterRestart.thumbnailUrl, 'https://example.com/existing-canonical-thumb.jpg');
   });
 
   test('a pending removal is not restored by canonical hydration', () async {

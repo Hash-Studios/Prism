@@ -79,11 +79,10 @@ class _Client extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
-    bool forceServer = false,
     Duration? cacheWindow,
   }) {
     final Map<String, Object?>? disk = cachedMembership?[id];
-    if (disk != null && (preferCacheFirst || membershipError != null && !forceServer)) {
+    if (disk != null && (preferCacheFirst || membershipError != null)) {
       return Future<T?>.value(map(disk, id));
     }
     if (membershipError case final error?) return Future.error(error);

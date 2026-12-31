@@ -53,6 +53,7 @@ class _FailingPointerClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async => throw error;
 }
 
@@ -70,6 +71,7 @@ class _DelayedNoAppClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     final inner = Completer<T?>();
     scheduleMicrotask(() {

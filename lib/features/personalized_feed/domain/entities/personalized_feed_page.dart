@@ -7,7 +7,13 @@ class PersonalizedFeedPage {
     this.usedKeys = const <String>[],
     this.isStale = false,
     this.fromCache = false,
-  });
+    void Function()? onStartupAccepted,
+  }) : _onStartupAccepted = onStartupAccepted;
+
+  final void Function()? _onStartupAccepted;
+
+  /// Claims a completed prime only if this page replaces the startup fetch.
+  void acceptForStartup() => _onStartupAccepted?.call();
 
   final List<FeedItemEntity> items;
   final bool hasMore;

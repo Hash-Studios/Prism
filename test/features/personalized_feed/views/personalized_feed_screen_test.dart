@@ -254,15 +254,29 @@ void main() {
       ),
     ).thenAnswer((_) => Stream<FileResponse>.error(const SocketException('offline')));
     when(() => feedRepository.readCached()).thenAnswer((_) async => null);
+    when(() => feedRepository.readCachedFollowing()).thenAnswer((_) async => null);
+    when(() => feedRepository.readCachedPopular()).thenAnswer((_) async => null);
     when(() => feedRepository.recordShown(any())).thenAnswer((_) async {});
     when(() => feedRepository.lessLikeThis(any())).thenAnswer((_) async {});
     when(() => feedRepository.undoLessLikeThis(any())).thenAnswer((_) async {});
     when(
-      () => feedRepository.fetchFollowing(page: any(named: 'page')),
+      () => feedRepository.fetchFollowing(
+        page: any(named: 'page'),
+        forceRefresh: any(named: 'forceRefresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
+      ),
     ).thenAnswer((_) async => Result.success(_page(<String>[])));
-    when(() => feedRepository.fetchPopular()).thenAnswer((_) async => Result.success(_page(<String>['pop1', 'pop2'])));
     when(
-      () => prismRepository.fetchFeed(refresh: any(named: 'refresh')),
+      () => feedRepository.fetchPopular(
+        forceRefresh: any(named: 'forceRefresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
+      ),
+    ).thenAnswer((_) async => Result.success(_page(<String>['pop1', 'pop2'])));
+    when(
+      () => prismRepository.fetchFeed(
+        refresh: any(named: 'refresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
+      ),
     ).thenAnswer((_) async => Result.success(<PrismWallpaper>[_wall('late1')]));
     when(() => prismRepository.hasMore).thenReturn(false);
     when(
@@ -597,19 +611,35 @@ void main() {
       hasMore: false,
     );
 
-    when(() => feedRepository.fetchFollowing(page: any(named: 'page'))).thenAnswer((_) async {
+    when(
+      () => feedRepository.fetchFollowing(
+        page: any(named: 'page'),
+        forceRefresh: any(named: 'forceRefresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
+      ),
+    ).thenAnswer((_) async {
       if (!settings.get<bool>('showAiWallpapers', defaultValue: true)) {
         return Result.error(const NetworkFailure('offline'));
       }
       return Result.success(mixedPage('following'));
     });
-    when(() => feedRepository.fetchPopular()).thenAnswer((_) async {
+    when(
+      () => feedRepository.fetchPopular(
+        forceRefresh: any(named: 'forceRefresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
+      ),
+    ).thenAnswer((_) async {
       if (!settings.get<bool>('showAiWallpapers', defaultValue: true)) {
         return Result.error(const NetworkFailure('offline'));
       }
       return Result.success(mixedPage('popular'));
     });
-    when(() => prismRepository.fetchFeed(refresh: any(named: 'refresh'))).thenAnswer((_) async {
+    when(
+      () => prismRepository.fetchFeed(
+        refresh: any(named: 'refresh'),
+        allowSavedFallback: any(named: 'allowSavedFallback'),
+      ),
+    ).thenAnswer((_) async {
       if (!settings.get<bool>('showAiWallpapers', defaultValue: true)) {
         return Result.error(const NetworkFailure('offline'));
       }
@@ -662,7 +692,12 @@ void main() {
     getIt.registerSingleton<SettingsLocalDataSource>(settings);
     await settings.set('showAiWallpapers', false);
     int pageTwoCalls = 0;
-    when(() => feedRepository.fetchFollowing(page: any(named: 'page'))).thenAnswer((invocation) async {
+    when(
+      () => feedRepository.fetchFollowing(
+        page: any(named: 'page'),
+        forceRefresh: any(named: 'forceRefresh'),
+      ),
+    ).thenAnswer((invocation) async {
       final int page = invocation.namedArguments[#page] as int;
       if (page == 1) {
         return Result.success(
@@ -814,7 +849,12 @@ void main() {
     getIt.registerSingleton<SettingsLocalDataSource>(settings);
     await settings.set('showAiWallpapers', false);
     int pageTwoCalls = 0;
-    when(() => feedRepository.fetchFollowing(page: any(named: 'page'))).thenAnswer((invocation) async {
+    when(
+      () => feedRepository.fetchFollowing(
+        page: any(named: 'page'),
+        forceRefresh: any(named: 'forceRefresh'),
+      ),
+    ).thenAnswer((invocation) async {
       final int page = invocation.namedArguments[#page] as int;
       if (page == 1) {
         return Result.success(
@@ -1223,7 +1263,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
-    verify(() => prismRepository.fetchFeed(refresh: true)).called(1);
+    verify(() => prismRepository.fetchFeed(refresh: true, allowSavedFallback: false)).called(1);
     verifyNever(() => fetchTrending(any(), forceRefresh: any(named: 'forceRefresh')));
   });
 
@@ -1354,13 +1394,13 @@ void main() {
     await tapTab(tester, 'Popular');
     await _settle(tester);
 
-    verify(() => feedRepository.fetchPopular()).called(1);
+    verify(() => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh'))).called(1);
     expect(find.byType(WallpaperTile), findsNWidgets(2));
   });
 
   testWidgets('a failed Popular load offers Try again and loads the walls', (tester) async {
     int calls = 0;
-    when(() => feedRepository.fetchPopular()).thenAnswer(
+    when(() => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh'))).thenAnswer(
       (_) async => ++calls == 1
           ? Result.error(const ServerFailure('Failed to fetch popular feed: blocked accounts did not load'))
           : Result.success(_page(<String>['retried-popular'])),
@@ -1378,12 +1418,12 @@ void main() {
 
     expect(find.text("Couldn't load popular wallpapers"), findsNothing);
     expect(find.byType(WallpaperTile), findsOneWidget);
-    verify(() => feedRepository.fetchPopular()).called(2);
+    verify(() => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh'))).called(2);
   });
 
   testWidgets('an empty Popular page can refresh after a failure and load walls', (tester) async {
     int calls = 0;
-    when(() => feedRepository.fetchPopular()).thenAnswer(
+    when(() => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh'))).thenAnswer(
       (_) async => switch (++calls) {
         1 => Result.success(_page(<String>[])),
         2 => Result.error(const ServerFailure('Failed to fetch popular feed: blocked accounts did not load')),
@@ -1405,7 +1445,7 @@ void main() {
     await _settle(tester);
 
     expect(find.byType(WallpaperTile), findsOneWidget);
-    verify(() => feedRepository.fetchPopular()).called(3);
+    verify(() => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh'))).called(3);
   });
 
   testWidgets('turning on reduce motion ends an in-progress tab transition', (tester) async {
@@ -1430,7 +1470,7 @@ void main() {
       await _settle(tester);
     }
 
-    verify(() => feedRepository.fetchPopular()).called(1);
+    verify(() => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh'))).called(1);
   });
 
   testWidgets('the Trending tab reports the daily trending quest once a day', (tester) async {
@@ -1493,7 +1533,7 @@ void main() {
 
   testWidgets('Following lists the followed creators walls', (tester) async {
     when(
-      () => feedRepository.fetchFollowing(page: 1),
+      () => feedRepository.fetchFollowing(page: 1, forceRefresh: any(named: 'forceRefresh')),
     ).thenAnswer((_) async => Result.success(_page(<String>['f1', 'f2', 'f3'])));
     await pumpScreen(tester);
 
@@ -1511,7 +1551,12 @@ void main() {
     await _settle(tester);
 
     expect(find.text('Sign in to use Following'), findsOneWidget);
-    verifyNever(() => feedRepository.fetchFollowing(page: any(named: 'page')));
+    verifyNever(
+      () => feedRepository.fetchFollowing(
+        page: any(named: 'page'),
+        forceRefresh: any(named: 'forceRefresh'),
+      ),
+    );
   });
 
   testWidgets('signing in as another account from the Following SignInPrompt replaces the previous account feed', (
@@ -1519,7 +1564,7 @@ void main() {
   ) async {
     final Future<bool> Function(BuildContext) previousSignIn = signedInActionSignIn;
     addTearDown(() => signedInActionSignIn = previousSignIn);
-    when(() => feedRepository.fetchFollowing(page: 1)).thenAnswer((_) async {
+    when(() => feedRepository.fetchFollowing(page: 1, forceRefresh: any(named: 'forceRefresh'))).thenAnswer((_) async {
       final String id = app_state.prismUser.id;
       return Result.success(PersonalizedFeedPage(items: <FeedItemEntity>[_item('wall_$id')], hasMore: false));
     });
@@ -1528,7 +1573,7 @@ void main() {
 
     await tapTab(tester, 'Following');
     await _settle(tester);
-    verify(() => feedRepository.fetchFollowing(page: 1)).called(1);
+    verify(() => feedRepository.fetchFollowing(page: 1, forceRefresh: any(named: 'forceRefresh'))).called(1);
 
     // Session ends without restarting, then another user signs in in-place from the Following prompt.
     app_state.prismUser = app_constants.createGuestPrismUser();
@@ -1546,7 +1591,7 @@ void main() {
     await _settle(tester);
 
     expect(find.text('Sign in to use Following'), findsNothing);
-    verify(() => feedRepository.fetchFollowing(page: 1)).called(1);
+    verify(() => feedRepository.fetchFollowing(page: 1, forceRefresh: any(named: 'forceRefresh'))).called(1);
   });
 
   testWidgets('a failed Latest load offers Try again', (tester) async {
@@ -1566,7 +1611,7 @@ void main() {
     final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
     when(
       () => feedRepository.readCached(),
-    ).thenAnswer((_) async => _page(<String>['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7']));
+    ).thenAnswer((_) async => _page(<String>['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7'], isStale: true));
     when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
     await pumpScreen(tester);
 
@@ -2198,7 +2243,7 @@ void main() {
       testWidgets('a tab comes back where the user left it, with the header on screen'
           '${reduceMotion ? ', also with reduce motion on' : ''}', (tester) async {
         when(
-          () => feedRepository.fetchPopular(),
+          () => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh')),
         ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'pop$i'))));
         when(
           () => fetchUseCase(any()),
@@ -2281,7 +2326,7 @@ void main() {
         final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
         when(
           () => feedRepository.readCached(),
-        ).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i')));
+        ).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i'), isStale: true));
         when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
         await pumpScreen(tester, viewSize: const Size(600, 800));
         final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
@@ -2322,7 +2367,9 @@ void main() {
       tester,
     ) async {
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
-      when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i')));
+      when(
+        () => feedRepository.readCached(),
+      ).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i'), isStale: true));
       when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
       await pumpScreen(tester, viewSize: const Size(600, 800));
       Map<String, Rect> visibleWalls() => <String, Rect>{
@@ -2356,7 +2403,9 @@ void main() {
       tester,
     ) async {
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
-      when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i')));
+      when(
+        () => feedRepository.readCached(),
+      ).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i'), isStale: true));
       when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
       await pumpScreen(tester, viewSize: const Size(600, 800));
       await scroll(tester, -700);
@@ -2397,6 +2446,7 @@ void main() {
         (_) async => PersonalizedFeedPage(
           items: cachedItems,
           hasMore: true,
+          isStale: true,
           usedKeys: cachedItems.map((item) => item.canonicalKey).toList(growable: false),
         ),
       );
@@ -2456,7 +2506,9 @@ void main() {
           _wall('old0', boostedUntil: DateTime.now().add(const Duration(hours: 2))),
         ]),
       );
-      when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i')));
+      when(
+        () => feedRepository.readCached(),
+      ).thenAnswer((_) async => _page(List<String>.generate(24, (i) => 'old$i'), isStale: true));
       when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
       await pumpScreen(tester, viewSize: const Size(600, 800), sessionStartedAt: sessionStart);
       final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
@@ -2491,10 +2543,12 @@ void main() {
 
     testWidgets('a fresh For you page moves For you to the top and leaves the shown tab alone', (tester) async {
       final Completer<Result<PersonalizedFeedPage>> fresh = Completer<Result<PersonalizedFeedPage>>();
-      when(() => feedRepository.readCached()).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i')));
+      when(
+        () => feedRepository.readCached(),
+      ).thenAnswer((_) async => _page(List<String>.generate(60, (i) => 'old$i'), isStale: true));
       when(() => fetchUseCase(any())).thenAnswer((_) => fresh.future);
       when(
-        () => feedRepository.fetchPopular(),
+        () => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh')),
       ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'pop$i'))));
       await pumpScreen(tester, viewSize: const Size(600, 800));
       final ScrollPosition position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
@@ -2517,7 +2571,12 @@ void main() {
 
     testWidgets('returning to a shorter tab clamps the offset without bouncing past the end', (tester) async {
       int popularCalls = 0;
-      when(() => feedRepository.fetchPopular()).thenAnswer((_) async {
+      when(
+        () => feedRepository.fetchPopular(
+          forceRefresh: any(named: 'forceRefresh'),
+          allowSavedFallback: any(named: 'allowSavedFallback'),
+        ),
+      ).thenAnswer((_) async {
         popularCalls++;
         final int count = popularCalls == 1 ? 60 : 2;
         return Result.success(_page(List<String>.generate(count, (i) => 'pop$i')));
@@ -2553,7 +2612,7 @@ void main() {
       final FakeAppAnalytics tracked = FakeAppAnalytics();
       AnalyticsRuntime.instance = tracked;
       when(
-        () => feedRepository.fetchPopular(),
+        () => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh')),
       ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'pop$i'))));
       when(
         () => fetchUseCase(any()),
@@ -2624,7 +2683,7 @@ void main() {
 
     testWidgets('a programmatic tab change while scrolling stops the snap and reveals the header', (tester) async {
       when(
-        () => feedRepository.fetchPopular(),
+        () => feedRepository.fetchPopular(forceRefresh: any(named: 'forceRefresh')),
       ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'pop$i'))));
       when(
         () => fetchUseCase(any()),
@@ -2654,7 +2713,10 @@ void main() {
 
     testWidgets('signing out drops saved Following scroll offset before showing sign-in prompt', (tester) async {
       when(
-        () => feedRepository.fetchFollowing(page: any(named: 'page')),
+        () => feedRepository.fetchFollowing(
+          page: any(named: 'page'),
+          forceRefresh: any(named: 'forceRefresh'),
+        ),
       ).thenAnswer((_) async => Result.success(_page(List<String>.generate(60, (i) => 'fol$i'))));
       when(
         () => fetchUseCase(any()),

@@ -40,17 +40,27 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
   static const int _feedTtlHours = 6;
   static const Duration _queryTimeout = Duration(seconds: 10);
 
+  /// The cursor before the load-more in flight. Null when none runs.
+  ({String? lastDocId, bool hasMore})? _loadMoreStart;
+
   @override
   bool get hasMore => _hasMore;
 
   @override
-  Future<Result<List<PrismWallpaper>>> fetchFeed({required bool refresh}) async {
+  Future<Result<List<PrismWallpaper>>> fetchFeed({required bool refresh, bool allowSavedFallback = true}) async {
+    // A refresh invalidates older requests, but doesn't move the committed cursor until it has a new page.
+    final int generation = refresh ? ++_feedGeneration : _feedGeneration;
     if (refresh) {
-      _feedGeneration++;
-      _lastDocId = null;
-      _hasMore = true;
+      // The caller never gets the walls of an interrupted load-more, so its cursor must not count.
+      final start = _loadMoreStart;
+      if (start != null) {
+        _lastDocId = start.lastDocId;
+        _hasMore = start.hasMore;
+        _loadMoreStart = null;
+      }
+    } else {
+      _loadMoreStart = (lastDocId: _lastDocId, hasMore: _hasMore);
     }
-    final int generation = _feedGeneration;
 
     try {
       final BlockedCreators blocked = await _userBlockRepository.loadBlockedCreators();
@@ -74,8 +84,8 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
                 orderBy: const <FirestoreOrderBy>[FirestoreOrderBy(field: 'createdAt', descending: true)],
                 startAfterDocId: nextCursor,
                 limit: _pageSize,
-                dedupeWindowMs: 1000,
-                cachePolicy: refresh ? FirestoreCachePolicy.networkOnly : FirestoreCachePolicy.memoryFirst,
+                // Offline, an incomplete SDK disk cache would replace the saved page or end the list early.
+                cachePolicy: FirestoreCachePolicy.serverOnly,
               ),
               (data, docId) => (docId: docId, doc: PrismWallDocDto.fromJson(data)),
             )
@@ -129,7 +139,9 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
       logger.i('[PrismWallpaperRepository] fetchFeed success', fields: <String, Object?>{'count': visibleWalls.length});
       return Result.success(visibleWalls);
     } catch (error, stackTrace) {
-      final cached = refresh && generation == _feedGeneration ? await _readCached(generation: generation) : null;
+      final List<PrismWallpaper>? cached = refresh && allowSavedFallback && generation == _feedGeneration
+          ? await _readCached(generation: generation)
+          : null;
       if (cached != null) {
         logger.w(
           '[PrismWallpaperRepository] remote fetch failed; returning cached snapshot',
@@ -140,6 +152,8 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
       }
       logger.e('[PrismWallpaperRepository] fetchFeed failed', error: error, stackTrace: stackTrace);
       return Result.error(ServerFailure('Failed to fetch Prism feed: $error'));
+    } finally {
+      if (!refresh && generation == _feedGeneration) _loadMoreStart = null;
     }
   }
 
@@ -310,9 +324,9 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
 
   /// Loads canonical reviewed walls for [wallIds] in `whereIn(30)` batches.
   ///
-  /// Uses [FirestoreCachePolicy.serverOnly] like [fetchCanonicalById], so an offline SDK cache read
-  /// never reports a wall as missing. Hides blocked creators and omits any wall id whose identity is
-  /// ambiguous (multiple docs sharing one `id`).
+  /// Uses [FirestoreCachePolicy.serverOnly] like [fetchCanonicalById], so an SDK disk cache that holds
+  /// only some of the walls never reports the others as missing. Hides blocked creators and omits any
+  /// wall id whose identity is ambiguous (multiple docs sharing one `id`).
   Future<Result<Map<String, PrismWallpaper>>> fetchCanonicalByIds(Iterable<String> wallIds) async {
     final List<String> uniqueIds = wallIds
         .map((String id) => id.trim())
@@ -529,8 +543,8 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
 
   Future<List<PrismWallpaper>?> _readCached({required int generation}) async {
     final snapshot = await _feedCacheLocal.read(source: 'prism', scope: 'main');
-    if (generation != _feedGeneration) return null;
-    final payload = toJsonMap(snapshot?.payload);
+    if (generation != _feedGeneration || snapshot == null) return null;
+    final payload = toJsonMap(snapshot.payload);
     final mappedRows = ((payload['rows'] as List?) ?? const <Object?>[])
         .map(toJsonMap)
         .map((entry) {
@@ -552,9 +566,7 @@ class PrismWallpaperRepositoryImpl implements PrismWallpaperRepository {
     if (generation != _feedGeneration || blocked is UnknownBlockedCreators) return null;
     _hasMore = payload['hasMore'] == true;
     final String? cachedLastDocId = payload['lastDocId']?.toString();
-    if (cachedLastDocId != null && cachedLastDocId.isNotEmpty) {
-      _lastDocId = cachedLastDocId;
-    }
+    _lastDocId = cachedLastDocId == null || cachedLastDocId.isEmpty ? null : cachedLastDocId;
 
     return mappedRows
         .map((row) => row.doc.toDomain(docId: row.docId))

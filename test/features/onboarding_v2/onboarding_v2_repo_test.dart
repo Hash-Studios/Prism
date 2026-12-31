@@ -1,17 +1,21 @@
 import 'dart:async';
 
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_query_specs.dart';
 import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/onboarding_v2/src/data/repo/onboarding_v2_repo_impl.dart';
 import 'package:Prism/features/onboarding_v2/src/domain/entities/onboarding_starter_creator_entity.dart';
+import 'package:Prism/features/personalized_feed/domain/repositories/personalized_feed_repository.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../support/fake_firestore_client.dart';
 import '../../support/in_memory_local_store.dart';
+
+class _MockFeedRepository extends Mock implements PersonalizedFeedRepository {}
 
 class _MockRemoteConfig extends Mock implements FirebaseRemoteConfig {}
 
@@ -108,6 +112,10 @@ void main() {
 
   test('starter pack follows creators through the UID callable', () async {
     final followed = <String>[];
+    final feed = _MockFeedRepository();
+    when(() => feed.invalidateFollowingCache(userId: any(named: 'userId'))).thenAnswer((_) async {});
+    getIt.registerSingleton<PersonalizedFeedRepository>(feed);
+    addTearDown(() => getIt.unregister<PersonalizedFeedRepository>());
     repository = OnboardingV2RepositoryImpl(
       firestore,
       settings,
@@ -134,7 +142,46 @@ void main() {
     );
     expect(result.isSuccess, isTrue);
     expect(followed, <String>['creator-1']);
+    verify(() => feed.invalidateFollowingCache(userId: 'owner')).called(1);
     expect(firestore.writes, isEmpty);
+  });
+
+  test('each follow makes the saved follow list old while another follow is still running', () async {
+    final slow = Completer<void>();
+    final feed = _MockFeedRepository();
+    when(() => feed.invalidateFollowingCache(userId: any(named: 'userId'))).thenAnswer((_) async {});
+    getIt.registerSingleton<PersonalizedFeedRepository>(feed);
+    addTearDown(() => getIt.unregister<PersonalizedFeedRepository>());
+    repository = OnboardingV2RepositoryImpl(
+      firestore,
+      settings,
+      remoteConfig: _MockRemoteConfig(),
+      setFollow: (String uid, bool following) async {
+        if (uid == 'slow') await slow.future;
+      },
+    );
+    final result = repository.followCreators(
+      currentUserId: 'owner',
+      currentUserEmail: 'owner@example.test',
+      creators: <OnboardingStarterCreatorEntity>[
+        for (final String uid in <String>['fast', 'slow'])
+          OnboardingStarterCreatorEntity(
+            userId: uid,
+            email: uid,
+            name: uid,
+            photoUrl: '',
+            previewUrls: const <String>[],
+            rank: 1,
+            followerCount: 0,
+          ),
+      ],
+    );
+    await pumpEventQueue();
+    verify(() => feed.invalidateFollowingCache(userId: 'owner')).called(1);
+
+    slow.complete();
+    expect((await result).isSuccess, isTrue);
+    verify(() => feed.invalidateFollowingCache(userId: 'owner')).called(1);
   });
 
   test('a user doc without the onboarding map is not completed', () async {
@@ -359,6 +406,7 @@ class _ThrowingFirestoreClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) => Future<T?>.error(StateError('offline'));
 }
 
@@ -382,6 +430,7 @@ class _CountingFirestoreClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) {
     getByIdCalls++;
     return super.getById(collection, id, map, sourceTag: sourceTag, preferCacheFirst: preferCacheFirst);
@@ -408,6 +457,7 @@ class _GatedFirestoreClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic> data, String docId) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     if (!userReadStarted.isCompleted) userReadStarted.complete();
     await userReadGate.future;

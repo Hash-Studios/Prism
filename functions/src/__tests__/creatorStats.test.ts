@@ -903,7 +903,90 @@ test("schemaVersion 2 supports cursor pagination and rejects invalid inputs", as
     {schemaVersion: 2, cursor: Buffer.from(JSON.stringify({v: 1, afterWallId: "w0"})).toString("base64url")},
     {schemaVersion: 2, cursor: Buffer.from(JSON.stringify({v: 2, afterWallId: "w0", extra: 1})).toString("base64url")},
     {schemaVersion: 2, uid: "bob"},
+    {schemaVersion: 2, ifSnapshot: ""},
+    {schemaVersion: 2, ifSnapshot: "not-a-snapshot"},
+    {schemaVersion: 2, ifSnapshot: "A".repeat(64)},
+    {schemaVersion: 2, ifSnapshot: 12345},
   ]) {
     await assert.rejects(readCreatorStats("alice", bad, NOW), fails("invalid-argument"), JSON.stringify(bad));
+  }
+});
+
+test("schemaVersion 2 ifSnapshot sends the full stats after a wall leaves, though asOf stays the same", async (t) => {
+  const store = installFakeDb(t, seed());
+  store.set("walls/wall2", wall({id: "WALL2", title: "Second"}));
+  store.set("wallpaper_stats/WALL2", {views: 5});
+  const first = await readCreatorStats("alice", {schemaVersion: 2}, NOW);
+  assert.equal(first.approvedWallCount, 2);
+  store.delete("walls/wall2");
+  const next = await readCreatorStats("alice", {schemaVersion: 2, ifSnapshot: first.snapshotId}, NOW + 60_000);
+  assert.equal(next.asOf, first.asOf);
+  assert.equal("notModified" in next, false);
+  if (!("notModified" in next)) assert.equal(next.approvedWallCount, 1);
+});
+
+test("schemaVersion 2 ifSnapshot never answers a creator without walls with an asOf they do not have", async (t) => {
+  installFakeDb(t, {"usersv2/alice": {email: "alice@example.com"}});
+  const first = await readCreatorStats("alice", {schemaVersion: 2}, NOW);
+  assert.equal(first.approvedWallCount, 0);
+  // Without walls asOf is the time of the call, and the app takes notModified only for the asOf that it holds.
+  const next = await readCreatorStats("alice", {schemaVersion: 2, ifSnapshot: first.snapshotId}, NOW + 60_000);
+  assert.equal("notModified" in next, false);
+  assert.equal(next.asOf, new Date(NOW + 60_000).toISOString());
+});
+
+test("schemaVersion 2 ifSnapshot sends the full stats after a tip, after a sale and for another page", async (t) => {
+  const store = installFakeDb(t, seed());
+  let last = await readCreatorStats("alice", {schemaVersion: 2}, NOW);
+  const otherPage = await readCreatorStats("alice", {schemaVersion: 2, limit: 1, ifSnapshot: last.snapshotId}, NOW + 1000);
+  assert.equal("notModified" in otherPage, false);
+  for (const path of ["creatorTips/alice", "creatorSales/alice"]) {
+    store.set(path, {count: 1, coins: 10, weeks: {}, walls: {}});
+    const next = await readCreatorStats("alice", {schemaVersion: 2, ifSnapshot: last.snapshotId}, NOW + 2000);
+    assert.equal(next.asOf, last.asOf);
+    if ("notModified" in next) assert.fail(`${path} changed`);
+    last = next;
+  }
+  assert.deepEqual([last.tips.coins, last.sales.coins], [10, 10]);
+});
+
+test("schemaVersion 2 ifSnapshot returns notModified when warm cache is unchanged and refreshes on change or expiry", async (t) => {
+  const store = installFakeDb(t, seed());
+  const first = await readCreatorStats("alice", {schemaVersion: 2, limit: 30}, NOW);
+  assert.equal(first.schemaVersion, 2);
+  assert.equal(first.asOf, new Date(NOW).toISOString());
+
+  // Revalidating within 5-minute cache window with the same snapshot returns compact notModified response.
+  const unchanged = await readCreatorStats("alice", {schemaVersion: 2, limit: 30, ifSnapshot: first.snapshotId}, NOW + 60_000);
+  assert.deepEqual(unchanged, {schemaVersion: 2, notModified: true, asOf: first.asOf});
+
+  // Adding a new wall triggers a cache write -> returns full updated v2 payload instead of notModified.
+  store.set("walls/wall2", wall({id: "WALL2", title: "Second"}));
+  store.set("wallpaper_stats/WALL2", {views: 5});
+  const afterNewWall = await readCreatorStats("alice", {schemaVersion: 2, limit: 30, ifSnapshot: first.snapshotId}, NOW + 61_000);
+  assert.equal("notModified" in afterNewWall, false);
+  if (!("notModified" in afterNewWall)) {
+    assert.equal(afterNewWall.approvedWallCount, 2);
+  }
+
+  // After 5-minute cache expiry of wall1, wall1 refreshes (wall2 is still warm from NOW+61s) -> full v2 payload.
+  const expired = await readCreatorStats("alice", {schemaVersion: 2, limit: 30, ifSnapshot: first.snapshotId}, NOW + 300_000);
+  assert.equal("notModified" in expired, false);
+  if (!("notModified" in expired)) {
+    assert.equal(expired.asOf, new Date(NOW + 61_000).toISOString());
+  }
+
+  // Once wall2 expires too, wall1 is still warm from NOW+300s so asOf advances to NOW+300s.
+  const wall2Expired = await readCreatorStats("alice", {schemaVersion: 2, limit: 30, ifSnapshot: first.snapshotId}, NOW + 361_000);
+  assert.equal("notModified" in wall2Expired, false);
+  if (!("notModified" in wall2Expired)) {
+    assert.equal(wall2Expired.asOf, new Date(NOW + 300_000).toISOString());
+    // Revalidating immediately with the new snapshot returns notModified again.
+    const unchangedAgain = await readCreatorStats(
+      "alice",
+      {schemaVersion: 2, limit: 30, ifSnapshot: wall2Expired.snapshotId},
+      NOW + 362_000,
+    );
+    assert.deepEqual(unchangedAgain, {schemaVersion: 2, notModified: true, asOf: wall2Expired.asOf});
   }
 });

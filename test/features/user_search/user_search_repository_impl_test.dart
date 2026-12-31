@@ -203,6 +203,7 @@ class _GatedSearchClient extends FakeFirestoreClient {
     T Function(Map<String, dynamic>, String) map, {
     required String sourceTag,
     bool preferCacheFirst = false,
+    Duration? cacheWindow,
   }) async {
     profileReads.add(id);
     if (holdProfiles) await profileGate.future;
