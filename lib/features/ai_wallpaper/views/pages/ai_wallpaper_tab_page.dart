@@ -1821,7 +1821,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
         await _removeQueued(queued);
       if (mounted) {
         setState(() => _loadingGeneration = false);
-        if (queued == null && _queuedGenerations.isNotEmpty) unawaited(_reconcileOfflineWork());
+        if (queued == null && !generationFailed && _queuedGenerations.isNotEmpty) unawaited(_reconcileOfflineWork());
       }
     }
     return !generationFailed;

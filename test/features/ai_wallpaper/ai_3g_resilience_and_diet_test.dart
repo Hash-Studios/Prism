@@ -1955,6 +1955,73 @@ void main() {
       expect((await repo.loadQueuedGenerations(userId: 'user-1')).single.id, 'queued-aaa');
     });
 
+    test('a replayed variation keeps the style and quality of its job when the parent is missing', () async {
+      getIt.registerSingleton<FirestoreClient>(FakeFirestoreClient());
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient(
+          (http.Request request) async => request.method == 'POST'
+              ? http.Response(jsonEncode(_workerSuccessPayload), 200)
+              : http.Response('{}', 404),
+        ),
+        auth: _FakeAuth(),
+        localStore: _MemoryDurableStore(),
+        chargePollDelays: const <Duration>[],
+      );
+
+      final AiChargeRecoveryResult result = await repo.recoverPendingJob(
+        const PendingAiJob(
+          userId: 'user-1',
+          chargeTxId: 'tx-variation',
+          prompt: 'warmer',
+          stylePreset: AiStylePreset.ukiyoE,
+          qualityTier: AiQualityTier.quality,
+          targetSize: '1080x1920',
+          chargeMode: AiChargeMode.coinSpend,
+          coinsSpent: 10,
+          createdAtMs: 1,
+          parentGenerationId: 'gen-missing',
+        ),
+      );
+
+      final AiGenerationRecord record = (result as AiChargeRecovered).record;
+      expect(record.stylePreset, AiStylePreset.ukiyoE);
+      expect(record.qualityTier, AiQualityTier.quality);
+    });
+
+    testWidgets('a failed manual generation does not start the queue', (tester) async {
+      final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
+      addTearDown(connectivity.dispose);
+      final AiGenerationRepositoryImpl repo = AiGenerationRepositoryImpl.forTest(
+        client: MockClient(
+          (_) async => http.Response(jsonEncode(<String, Object?>{'error': 'provider_error', 'message': 'down'}), 502),
+        ),
+        auth: _FakeAuth(),
+        localStore: _MemoryDurableStore(),
+        providerRetryDelays: const <Duration>[],
+        chargePollDelays: const <Duration>[],
+      );
+      await repo.enqueueGeneration(queuedItem('queued-aaa'));
+      final List<Object?> spends = <Object?>[];
+      await pumpStudio(
+        tester,
+        repository: repo,
+        connectivity: connectivity,
+        onCall: lossySpend(answers: () => true, spends: spends, refunds: <Object?>[]),
+      );
+
+      // Online for the tap only: no connection event, so nothing but the manual generation can start the queue.
+      connectivity.online = true;
+      await tester.ensureVisible(find.text('Generate'));
+      await tester.tap(find.text('Generate'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(spends, hasLength(1));
+      expect(spends, isNot(contains('queued-aaa')));
+      expect((await repo.loadQueuedGenerations(userId: 'user-1')).single.id, 'queued-aaa');
+    });
+
     testWidgets('an account that signs in while a charge is prepared does not pay for it', (tester) async {
       final _ControllableConnectivity connectivity = _ControllableConnectivity(online: false);
       addTearDown(connectivity.dispose);

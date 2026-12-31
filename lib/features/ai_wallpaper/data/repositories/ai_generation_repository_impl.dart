@@ -215,6 +215,29 @@ class AiGenerationRepositoryImpl {
     double strength = 0.45,
     String? chargeTxId,
     String? remixOf,
+  }) => _generateVariation(
+    generationId: generationId,
+    originalRecord: originalRecord,
+    chargeMode: chargeMode,
+    coinsSpent: coinsSpent,
+    variationPrompt: variationPrompt,
+    strength: strength,
+    chargeTxId: chargeTxId,
+    remixOf: remixOf,
+  );
+
+  /// [fallbackStyle] and [fallbackQuality] describe the parent when its record cannot be found.
+  Future<AiGenerationRecord> _generateVariation({
+    required String generationId,
+    AiGenerationRecord? originalRecord,
+    AiStylePreset fallbackStyle = AiStylePreset.abstract,
+    AiQualityTier fallbackQuality = AiQualityTier.balanced,
+    required AiChargeMode chargeMode,
+    required int coinsSpent,
+    String variationPrompt = '',
+    double strength = 0.45,
+    String? chargeTxId,
+    String? remixOf,
   }) async {
     final user = _requireUser();
     final int ownerGeneration = _generationFor(user.uid);
@@ -235,8 +258,8 @@ class AiGenerationRepositoryImpl {
         data: data,
         userId: user.uid,
         prompt: variationPrompt.isEmpty ? (original?.prompt ?? '') : variationPrompt,
-        stylePreset: original?.stylePreset ?? AiStylePreset.abstract,
-        qualityTier: original?.qualityTier ?? AiQualityTier.balanced,
+        stylePreset: original?.stylePreset ?? fallbackStyle,
+        qualityTier: original?.qualityTier ?? fallbackQuality,
         chargeMode: chargeMode,
         coinsSpent: coinsSpent,
         parentGenerationId: generationId,
@@ -455,8 +478,10 @@ class AiGenerationRepositoryImpl {
     try {
       AiGenerationRecord record;
       if (job.isVariation) {
-        record = await generateVariation(
+        record = await _generateVariation(
           generationId: job.parentGenerationId!,
+          fallbackStyle: job.stylePreset,
+          fallbackQuality: job.qualityTier,
           chargeMode: job.chargeMode,
           coinsSpent: job.coinsSpent,
           variationPrompt: job.prompt,
