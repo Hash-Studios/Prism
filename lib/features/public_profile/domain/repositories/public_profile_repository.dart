@@ -19,11 +19,13 @@ abstract class PublicProfileRepository {
 
   /// Loads the [relationPageSize] edges after [cursor] from `profiles/{uid}/followers` or `/following`, newest first.
   /// A null [cursor] loads the first page. Users the viewer blocked and users without a profile are left out, so a
-  /// page can have fewer users than edges. [RelationPage.next] is null at the end of the list.
+  /// page can have fewer users than edges. [RelationPage.next] is null at the end of the list. [refresh] skips the
+  /// saved first page and fails when the server cannot be read.
   Future<Result<RelationPage>> fetchRelationPage({
     required String profileUid,
     required UserRelationKind kind,
     RelationCursor? cursor,
+    bool refresh = false,
   });
 
   /// Live profile for a UID or canonical username. Email identifiers fail closed.
