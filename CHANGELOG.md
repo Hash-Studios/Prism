@@ -1,5 +1,14 @@
 ## Changelog
 
+### v3.44.0
+- A fresh look across the whole app, with a floating bottom bar, new lettering and softer shapes
+- Home, collections, folders and profiles open at once from what you saw last, also without internet
+- Downloads continue where they stopped on a slow connection, and previews use less data
+- AI wallpapers you paid for come back after a lost connection, and new ones can wait until you are online
+- Set and Save work as soon as a wallpaper opens, and setting is faster on Android
+- A shorter welcome page, and smaller uploads for creators
+- Security and stability fixes
+
 ### v3.43.1
 - Creators can earn their creator badge after an email change
 - Upload rewards always go to the creator who owns the wallpaper
