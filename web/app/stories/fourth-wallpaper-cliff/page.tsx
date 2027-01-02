@@ -205,7 +205,7 @@ const economyV2Rules = [
   },
   {
     title: "Server-owned fairness",
-    body: "Prism Coins, balances, and unlocks live on the server, not in client-side state. No loopholes, no client-trusted amounts.",
+    body: "Prism Coins, balances, and unlocks live on the server, not in client-side state. The server sets every reward amount.",
   },
   {
     title: "Separate currency from status",
