@@ -56,6 +56,7 @@ void main() {
   Object? failure;
   Future<dynamic> Function(String, dynamic)? actionReply;
   Map<String, Object?> response = <String, Object?>{'ok': true};
+  bool hasFirebaseUser = true;
 
   setUpAll(() async {
     setupFirebaseCoreMocks();
@@ -77,7 +78,8 @@ void main() {
       return response;
     });
     firestore = FakeFirestoreClient();
-    repository = FirebaseViewStatsRepository(firestore);
+    hasFirebaseUser = true;
+    repository = FirebaseViewStatsRepository(firestore, hasFirebaseUser: () => hasFirebaseUser);
   });
 
   tearDown(() => DailyMomentConfig.enabledOverride = null);
@@ -85,6 +87,75 @@ void main() {
   tearDownAll(() => FirebaseFunctionsPlatform.instance = previous);
 
   group('recordWallpaperView', () {
+    test('guest with no Firebase user sends no call, and opening the same wall after sign-in calls once', () async {
+      final String previousId = app_state.prismUser.id;
+      final bool previousLoggedIn = app_state.prismUser.loggedIn;
+      addTearDown(() {
+        app_state.prismUser
+          ..id = previousId
+          ..loggedIn = previousLoggedIn;
+      });
+      app_state.prismUser
+        ..loggedIn = false
+        ..id = '';
+      hasFirebaseUser = false;
+
+      final guestResult = await repository.recordWallpaperView('abc');
+      expect(guestResult.isFailure, isTrue);
+      expect(calls, isEmpty);
+
+      app_state.prismUser
+        ..loggedIn = true
+        ..id = 'user-a';
+      hasFirebaseUser = true;
+      response = <String, Object?>{'views': 9};
+
+      final signedInResult = await repository.recordWallpaperView('abc');
+      expect(signedInResult.data, '9');
+      expect(calls, hasLength(1));
+      expect((calls.single.$2 as Map)['wallId'], 'ABC');
+    });
+
+    test('saved profile signed in while Firebase user is still empty still sends the call', () async {
+      final String previousId = app_state.prismUser.id;
+      final bool previousLoggedIn = app_state.prismUser.loggedIn;
+      addTearDown(() {
+        app_state.prismUser
+          ..id = previousId
+          ..loggedIn = previousLoggedIn;
+      });
+      app_state.prismUser
+        ..loggedIn = true
+        ..id = 'user-a';
+      hasFirebaseUser = false;
+      response = <String, Object?>{'views': 11};
+
+      final result = await repository.recordWallpaperView('abc');
+
+      expect(result.data, '11');
+      expect(calls, hasLength(1));
+    });
+
+    test('Firebase user without a saved profile still sends the call', () async {
+      final String previousId = app_state.prismUser.id;
+      final bool previousLoggedIn = app_state.prismUser.loggedIn;
+      addTearDown(() {
+        app_state.prismUser
+          ..id = previousId
+          ..loggedIn = previousLoggedIn;
+      });
+      app_state.prismUser
+        ..loggedIn = false
+        ..id = '';
+      hasFirebaseUser = true;
+      response = <String, Object?>{'views': 12};
+
+      final result = await repository.recordWallpaperView('abc');
+
+      expect(result.data, '12');
+      expect(calls, hasLength(1));
+    });
+
     test('invalid ids never call the backend and a server rejection can be retried', () async {
       expect((await repository.recordWallpaperView(' ')).isFailure, isTrue);
       expect((await repository.fetchWallpaperCounts(' ')).isFailure, isTrue);
