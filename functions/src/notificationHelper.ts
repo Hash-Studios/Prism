@@ -241,6 +241,12 @@ async function sendPush(
   }
 }
 
+/** APNs caps apns-collapse-id at 64 UTF-8 bytes; hash longer keys with a dedicated prefix. */
+function apnsCollapseId(key: string): string {
+  if (Buffer.byteLength(key, "utf8") <= 64) return key;
+  return `ck_${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
+}
+
 /** Builds the FCM message for a payload that has a delivery target. */
 export function fcmMessage(
   payload: NotificationPayload & {
@@ -348,7 +354,7 @@ export function fcmMessage(
     },
     apns: {
       ...(outgoing.collapseKey ?
-        {headers: {"apns-collapse-id": outgoing.collapseKey}} :
+        {headers: {"apns-collapse-id": apnsCollapseId(outgoing.collapseKey)}} :
         {}),
       payload: {
         aps: {
