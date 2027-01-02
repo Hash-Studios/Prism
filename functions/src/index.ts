@@ -74,6 +74,7 @@ export {recordWallpaperAction, onFavouriteWritten} from "./wallStats";
 export {computeTrending} from "./trending";
 export {sweepOpenReports} from "./reportSweeper";
 export {claimUsername} from "./claimUsername";
+export {keepFunctionsAwake} from "./keepAwake";
 export {onUserCreated} from "./onUserCreated";
 export {processStudioCandidate} from "./studio/process";
 export {onStudioWallDesktop} from "./studio/desktop";
