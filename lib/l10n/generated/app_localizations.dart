@@ -11141,6 +11141,12 @@ abstract class AppLocalizations {
   /// **'Upgrade to Pro'**
   String get economyUpgradeToPro;
 
+  /// Button in the coin prompt. It opens the free trial page. Shown instead of economyUpgradeToPro when the user can get the free trial.
+  ///
+  /// In en, this message translates to:
+  /// **'Try Pro free for {days, plural, =1{1 day} other{{days} days}}'**
+  String economyTryProFree(int days);
+
   /// No description provided for @economyUseReward.
   ///
   /// In en, this message translates to:

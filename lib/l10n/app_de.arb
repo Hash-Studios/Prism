@@ -6122,6 +6122,16 @@
     }
   },
   "economyUpgradeToPro": "Auf Pro upgraden",
+  "economyTryProFree": "Pro {days, plural, =1{1 Tag} other{{days} Tage}} kostenlos testen",
+  "@economyTryProFree": {
+    "description": "Button in the coin prompt. It opens the free trial page. Shown instead of economyUpgradeToPro when the user can get the free trial.",
+    "placeholders": {
+      "days": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyUseReward": "{reward} verwenden",
   "@economyUseReward": {
     "placeholders": {

@@ -6301,6 +6301,16 @@
     }
   },
   "economyUpgradeToPro": "Upgrade to Pro",
+  "economyTryProFree": "Try Pro free for {days, plural, =1{1 day} other{{days} days}}",
+  "@economyTryProFree": {
+    "description": "Button in the coin prompt. It opens the free trial page. Shown instead of economyUpgradeToPro when the user can get the free trial.",
+    "placeholders": {
+      "days": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyUseReward": "Use {reward}",
   "@economyUseReward": {
     "placeholders": {

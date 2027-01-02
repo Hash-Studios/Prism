@@ -7200,6 +7200,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String get economyUpgradeToPro => 'Auf Pro upgraden';
 
   @override
+  String economyTryProFree(int days) {
+    final intl.NumberFormat daysNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String daysString = daysNumberFormat.format(days);
+
+    String _temp0 = intl.Intl.pluralLogic(days, locale: localeName, other: '$daysString Tage', one: '1 Tag');
+    return 'Pro $_temp0 kostenlos testen';
+  }
+
+  @override
   String economyUseReward(String reward) {
     return '$reward verwenden';
   }

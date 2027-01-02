@@ -5,6 +5,7 @@ import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/coins/coin_action.dart';
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/widgets/coins/prism_coin_icon.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/ads/biz/coin_gate.dart';
@@ -34,7 +35,8 @@ void openCoinGateGetCoins(BuildContext context) {
   }
 }
 
-/// Bottom sheet for a coin-gated action. Pops with the chosen option's value.
+/// Bottom sheet for a coin-gated action. Pops with the chosen option's value. The [CoinGateChoice.upgrade] option names
+/// the free trial when the user can get one.
 Future<T?> showCoinGateSheet<T>(
   BuildContext context, {
   required String title,
@@ -46,6 +48,9 @@ Future<T?> showCoinGateSheet<T>(
   CoinSpendAction? action,
   String? sourceTag,
 }) {
+  final Future<int?>? trialDays = options.any((CoinGateOption<T> option) => option.value == CoinGateChoice.upgrade)
+      ? PaywallOrchestrator.instance.trialDays()
+      : null;
   return showPrismSheet<T>(
     context,
     routeName: routeName,
@@ -59,11 +64,18 @@ Future<T?> showCoinGateSheet<T>(
         centered: true,
         actions: <Widget>[
           for (final (int index, CoinGateOption<T> option) in options.indexed)
-            PrismButton(
-              label: option.label,
-              expand: true,
-              variant: index == 0 && !option.outlined ? PrismButtonVariant.primary : PrismButtonVariant.tonal,
-              onPressed: () => Navigator.of(sheetContext).pop(option.value),
+            FutureBuilder<int?>(
+              future: option.value == CoinGateChoice.upgrade ? trialDays : null,
+              builder: (BuildContext context, AsyncSnapshot<int?> trial) => PrismButton(
+                label: switch (trial.data) {
+                  final int days when days > 0 => context.l10n.economyTryProFree(days),
+                  _ => option.label,
+                },
+                expand: true,
+                maxLines: 2,
+                variant: index == 0 && !option.outlined ? PrismButtonVariant.primary : PrismButtonVariant.tonal,
+                onPressed: () => Navigator.of(sheetContext).pop(option.value),
+              ),
             ),
           if (missing > 0)
             PrismButton(

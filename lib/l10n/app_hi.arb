@@ -6289,6 +6289,16 @@
     }
   },
   "economyUpgradeToPro": "Pro में अपग्रेड करें",
+  "economyTryProFree": "Pro {days, plural, =1{1 दिन} other{{days} दिन}} मुफ़्त आज़माएँ",
+  "@economyTryProFree": {
+    "description": "Button in the coin prompt. It opens the free trial page. Shown instead of economyUpgradeToPro when the user can get the free trial.",
+    "placeholders": {
+      "days": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyUseReward": "{reward} इस्तेमाल करें",
   "@economyUseReward": {
     "placeholders": {
