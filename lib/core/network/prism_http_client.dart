@@ -17,7 +17,9 @@ class PrismHttpClient extends http.BaseClient {
 
   static final PrismHttpClient instance = PrismHttpClient._();
   static const Duration connectTimeout = Duration(seconds: 15);
-  static const int maxConnectionsPerHost = 6;
+
+  /// Do not set `maxConnectionsPerHost`: callers give up with a plain `timeout`, which leaves the request on its socket,
+  /// so a few silent requests would block the whole host.
   static const Duration keepAliveIdleTimeout = Duration(seconds: 45);
 
   static http.Client? _sharedClient;
@@ -40,9 +42,7 @@ class PrismHttpClient extends http.BaseClient {
       _sharedIoOverrides = currentOverrides;
       final HttpClient io = HttpClient()..connectionTimeout = connectTimeout;
       try {
-        io
-          ..maxConnectionsPerHost = maxConnectionsPerHost
-          ..idleTimeout = keepAliveIdleTimeout;
+        io.idleTimeout = keepAliveIdleTimeout;
       } catch (_) {
         // Minimal HttpClient test fakes may only implement `connectionTimeout`.
       }

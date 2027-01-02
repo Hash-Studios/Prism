@@ -105,4 +105,29 @@ void main() {
     expect(identical(first, second), isTrue);
     expect(PrismHttpClient.ioClient.connectionTimeout, const Duration(seconds: 15));
   });
+
+  test('requests the caller gave up on do not block later requests to the same host', () async {
+    final HttpOverrides? previous = HttpOverrides.current;
+    addTearDown(() => HttpOverrides.global = previous);
+    HttpOverrides.global = null;
+    final HttpServer server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((HttpRequest request) async {
+      if (request.uri.path == '/silent') return;
+      request.response.write('ok');
+      await request.response.close();
+    });
+    Uri at(String path) => Uri.parse('http://127.0.0.1:${server.port}$path');
+
+    await Future.wait(<Future<void>>[
+      for (var i = 0; i < 12; i++)
+        expectLater(
+          PrismHttpClient.instance.get(at('/silent')).timeout(const Duration(milliseconds: 200)),
+          throwsA(isA<TimeoutException>()),
+        ),
+    ]);
+
+    final http.Response response = await PrismHttpClient.instance.get(at('/ok')).timeout(const Duration(seconds: 2));
+    expect(response.body, 'ok');
+  });
 }

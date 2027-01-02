@@ -36,9 +36,6 @@ class IndexedFullImageCacheManager implements BaseCacheManager {
   /// Whether the persisted full-image cache index has been loaded into memory.
   bool get isIndexLoaded => _indexLoaded;
 
-  /// Whether at least one full image is currently present in the synchronous in-memory index.
-  bool get hasAnyCachedEntries => _cachedFiles.isNotEmpty;
-
   /// Notifies listeners when the persisted full-image index finishes loading.
   ValueListenable<int> get indexVersion => _indexVersion;
 
@@ -312,12 +309,6 @@ class PrismFullImageCache {
   static bool get isIndexLoaded {
     final BaseCacheManager manager = instance;
     return manager is IndexedFullImageCacheManager && manager.isIndexLoaded;
-  }
-
-  /// Whether the synchronous full-image index currently tracks at least one cached file.
-  static bool get hasAnyCachedEntries {
-    final BaseCacheManager manager = instance;
-    return manager is IndexedFullImageCacheManager && manager.hasAnyCachedEntries;
   }
 
   /// Notifies listeners when the persisted full-image index finishes loading.

@@ -22,9 +22,8 @@ class PrismImageFileService extends HttpFileService {
   static const Duration connectTimeout = Duration(seconds: 10);
   static const Duration idleTimeout = Duration(seconds: 20);
 
-  /// Caps concurrent sockets per CDN host so bursts of grid thumbnails reuse warm keep-alive connections instead of
-  /// opening 20+ simultaneous TCP+TLS handshakes.
-  static const int maxConnectionsPerHost = 6;
+  /// Keeps idle sockets open longer than the 15 s default. Do not set `maxConnectionsPerHost`: the cache manager never
+  /// reads the body of a failed response, so each one holds its socket, and a few 404s would block the whole host.
   static const Duration keepAliveIdleTimeout = Duration(seconds: 45);
 
   static http.Client? _sharedHttpClient;
@@ -36,9 +35,7 @@ class PrismImageFileService extends HttpFileService {
   static HttpClient _newIoHttpClient(Duration connectTimeout) {
     final HttpClient io = HttpClient()..connectionTimeout = connectTimeout;
     try {
-      io
-        ..maxConnectionsPerHost = maxConnectionsPerHost
-        ..idleTimeout = keepAliveIdleTimeout;
+      io.idleTimeout = keepAliveIdleTimeout;
     } catch (_) {
       // Minimal HttpClient test fakes may only implement `connectionTimeout`.
     }

@@ -652,15 +652,12 @@ class DurableJsonStore {
     if (!directory.existsSync()) return <String, DurableJsonRecord>{};
     final List<File> files = <File>[];
     var scanned = 0;
-    try {
-      for (final FileSystemEntity entity in directory.listSync(followLinks: false)) {
-        if (scanned++ >= maxRecs * 2) break;
-        if (entity is File && path.extension(entity.path) == '.json' && files.length < maxRecs) {
-          files.add(entity);
-        }
+    // A failed listing must reach the caller. An empty result would look like an empty store.
+    for (final FileSystemEntity entity in directory.listSync(followLinks: false)) {
+      if (scanned++ >= maxRecs * 2) break;
+      if (entity is File && path.extension(entity.path) == '.json' && files.length < maxRecs) {
+        files.add(entity);
       }
-    } on FileSystemException {
-      return <String, DurableJsonRecord>{};
     }
     if (files.isEmpty) return <String, DurableJsonRecord>{};
     files.sort((left, right) => path.basename(left.path).compareTo(path.basename(right.path)));
@@ -705,15 +702,12 @@ class DurableJsonStore {
     if (!directory.existsSync()) return <String, (int, int)>{};
     final List<File> files = <File>[];
     var scanned = 0;
-    try {
-      for (final FileSystemEntity entity in directory.listSync(followLinks: false)) {
-        if (scanned++ >= maxRecs * 2) break;
-        if (entity is File && path.extension(entity.path) == '.json' && files.length < maxRecs) {
-          files.add(entity);
-        }
+    // A failed listing must reach the caller. An empty result would look like an empty store.
+    for (final FileSystemEntity entity in directory.listSync(followLinks: false)) {
+      if (scanned++ >= maxRecs * 2) break;
+      if (entity is File && path.extension(entity.path) == '.json' && files.length < maxRecs) {
+        files.add(entity);
       }
-    } on FileSystemException {
-      return <String, (int, int)>{};
     }
     if (files.isEmpty) return <String, (int, int)>{};
     files.sort((left, right) => path.basename(left.path).compareTo(path.basename(right.path)));

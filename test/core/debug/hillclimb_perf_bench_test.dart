@@ -188,6 +188,9 @@ Future<({T result, int wallUs, int maxStallUs})> _measureWithMainStall<T>(Future
   try {
     final T result = await action();
     sw.stop();
+    // The probe may not have run since the last blocking stretch.
+    final int lastGapUs = tickSw.elapsedMicroseconds - lastUs;
+    if (lastGapUs > maxStallUs) maxStallUs = lastGapUs;
     return (result: result, wallUs: sw.elapsedMicroseconds, maxStallUs: maxStallUs);
   } finally {
     probe.cancel();

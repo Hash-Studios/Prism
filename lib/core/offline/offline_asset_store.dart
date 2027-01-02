@@ -243,12 +243,10 @@ class OfflineAssetStore {
       final BaseCacheManager cacheManager = _cacheManager;
       final bool isDefaultFullCache =
           identical(cacheManager, PrismFullImageCache.instance) && PrismFullImageCache.hasSyncIndex;
-      final bool syncIndexAuthoritative = isDefaultFullCache && PrismFullImageCache.isIndexLoaded;
       for (final String key in <String>[?stableKey, source]) {
         if (isDefaultFullCache) {
           final File? syncFile = PrismFullImageCache.getCachedFileSync(key);
           if (syncFile != null && await _verifiedFile(syncFile)) return syncFile;
-          if (syncIndexAuthoritative) continue;
         }
         final cached = await cacheManager.getFileFromCache(key);
         if (cached != null && await _verifiedFile(cached.file)) return cached.file;
