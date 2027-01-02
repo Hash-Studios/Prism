@@ -57,4 +57,16 @@ void main() {
       image.dispose();
     });
   });
+
+  testWidgets('a viewport counts only the part that cover shows in it', (tester) async {
+    await tester.runAsync(() async {
+      // Bright top third, dark rest. A wide screen crops the bright part away.
+      final ui.Image image = await _split(const Color(0xFFF5F5F5), const Color(0xFF000000));
+      expect(await textColorForTopThird(image, viewport: const Size(320, 100)), const Color(0xFFFFFFFF));
+      expect(await textColorForTopThird(image, viewport: const Size(320, 300)), const Color(0xFF000000));
+      // A narrow screen crops the sides only, so the same rows count.
+      expect(await textColorForTopThird(image, viewport: const Size(100, 300)), const Color(0xFF000000));
+      image.dispose();
+    });
+  });
 }

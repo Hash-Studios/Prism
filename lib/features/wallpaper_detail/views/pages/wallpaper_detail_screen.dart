@@ -1762,8 +1762,11 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   }
 
   /// Shows "Tap to see it on your lock screen" on the first wall the user ever opens, for a few seconds.
-  void _maybeShowImmersiveHint() {
-    if (_hintChecked || !mounted) return;
+  ///
+  /// A wall with colour variants does not get it: a tap there shows the next colour (see [_onCardTap]), so the hint
+  /// waits for a wall without them.
+  void _maybeShowImmersiveHint(WallpaperDetailLoaded state) {
+    if (_hintChecked || !mounted || state.variants != null) return;
     _hintChecked = true;
     if (_Immersion.read(context) == null || !getIt.isRegistered<SettingsLocalDataSource>()) return;
     final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
@@ -2251,7 +2254,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
 
   Widget _buildLoadedState(BuildContext context, WallpaperDetailLoaded state, {bool canonicalLoading = false}) {
     if (!canonicalLoading && !_hintChecked) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowImmersiveHint());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowImmersiveHint(state));
     }
     final _FeedStep? feed = _FeedStep.maybeOf(context);
     final _Immersion? immersion = _Immersion.maybeOf(context);
@@ -4296,6 +4299,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   }) {
     final _FeedStep? feed = _FeedStep.maybeOf(context);
     final entity = state.entity;
+    // The variants can load while the hint shows.
+    final bool hint = _hintVisible && state.variants == null;
     final Widget image = _buildWallpaperImage(context, state, paletteLoading);
     final Widget card = Stack(
       fit: StackFit.expand,
@@ -4351,7 +4356,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
           Positioned.fill(
             child: _hiddenWhenImmersive(
               AnimatedOpacity(
-                opacity: _hintVisible ? 0 : 1,
+                opacity: hint ? 0 : 1,
                 duration: context.motion(PrismDurations.fast),
                 curve: PrismCurves.enter,
                 child: GestureHintOverlay(
@@ -4370,7 +4375,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
           child: IgnorePointer(
             child: Center(
               child: AnimatedOpacity(
-                opacity: _hintVisible ? 1 : 0,
+                opacity: hint ? 1 : 0,
                 duration: context.motion(PrismDurations.base),
                 curve: PrismCurves.enter,
                 child: DecoratedBox(

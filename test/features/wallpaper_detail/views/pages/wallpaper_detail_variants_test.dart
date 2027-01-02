@@ -222,6 +222,27 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('a wall with variants never gets the lock screen hint, and leaves it for the next plain wall', (
+    tester,
+  ) async {
+    const String hintKey = 'wallpaper_detail.immersive_hint_shown';
+    final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+    await settings.set(hintKey, false);
+    await pumpFeed(
+      tester,
+      feed: <FeedItemEntity>[_entity(_v0)],
+      open: _entity(_v0),
+      states: <WallpaperDetailState>[_state(entity: _entity(_v0), variants: _group)],
+    );
+    final Finder hint = find.ancestor(
+      of: find.text('Tap to see it on your lock screen'),
+      matching: find.byType(AnimatedOpacity),
+    );
+    expect(tester.widget<AnimatedOpacity>(hint.first).opacity, 0, reason: 'a tap here shows the next colour');
+    expect(settings.get<bool>(hintKey, defaultValue: false), isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('shows one dot per variant with its label', (tester) async {
     await pumpDetail(tester, _state(entity: _entity(_v0), variants: _group));
 
