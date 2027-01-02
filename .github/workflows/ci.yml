@@ -56,6 +56,7 @@ jobs:
       ios: ${{ steps.filter.outputs.ios }}
       workflow: ${{ steps.filter.outputs.workflow }}
       notification_contract: ${{ steps.filter.outputs.notification_contract }}
+      pubspec_native: ${{ steps.pubspec.outputs.native }}
     steps:
       # Reads the PR file list from the API, so no checkout is needed.
       - uses: dorny/paths-filter@v4
@@ -111,7 +112,6 @@ jobs:
               - 'packages/**/pubspec.yaml'
               - 'packages/**/pubspec.lock'
               - 'pigeons/**'
-              - 'pubspec.yaml'
               - 'pubspec.lock'
               - '.fvmrc'
               - 'Makefile'
@@ -125,7 +125,6 @@ jobs:
               - 'packages/**/pubspec.yaml'
               - 'packages/**/pubspec.lock'
               - 'pigeons/**'
-              - 'pubspec.yaml'
               - 'pubspec.lock'
               - '.fvmrc'
               - 'Makefile'
@@ -134,6 +133,14 @@ jobs:
               - '.github/workflows/ci.yml'
               - '.github/workflows/app_size.yml'
               - '.github/actions/**'
+      # A release PR changes only `version:`. Any other pubspec.yaml edit can change the native build.
+      - id: pubspec
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILES: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/files?per_page=100
+        run: |
+          out=$(gh api --paginate "$FILES" --jq '[.[]|select(.filename=="pubspec.yaml" or .previous_filename=="pubspec.yaml")|(if .filename=="pubspec.yaml" and .previous_filename==null and (.patch|type)=="string" and (.patch|length)>0 then .patch else "+?" end)|split("\n")[]|select(test("^[+-]"))|select(test("^[+-]version: ")|not)]|length>0') || out=true
+          if [ -n "$out" ] && ! grep -vxq false <<<"$out"; then echo native=false; else echo native=true; fi >> "$GITHUB_OUTPUT"
 
   flutter:
     name: Flutter static verify
@@ -203,7 +210,7 @@ jobs:
   android:
     name: Android native verify
     needs: changes
-    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.workflow == 'true'
+    if: needs.changes.outputs.android == 'true' || needs.changes.outputs.pubspec_native == 'true' || needs.changes.outputs.workflow == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -232,7 +239,7 @@ jobs:
   ios:
     name: iOS native verify
     needs: changes
-    if: needs.changes.outputs.ios == 'true' || needs.changes.outputs.workflow == 'true'
+    if: needs.changes.outputs.ios == 'true' || needs.changes.outputs.pubspec_native == 'true' || needs.changes.outputs.workflow == 'true'
     runs-on: macos-26
     # Warm (cache from ios_cache_base): about 8 minutes. A PR that changes ios/Podfile.lock,
     # pubspec.lock or .fvmrc builds cold: 15 to more than 20 minutes on busy macOS runners.
