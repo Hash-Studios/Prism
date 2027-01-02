@@ -884,7 +884,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   static const double _cardRadius = PrismRadius.lg;
 
   /// A tall card stops at this share of the screen, so the actions and the next wallpapers show on the first screen.
-  static const double _maxCardShare = 0.66;
+  static const double _maxCardShare = 0.62;
 
   /// The widest a card gets for its height. On a phone the card spans the screen. On a tablet or in landscape it
   /// narrows and centres instead of cropping a tall wallpaper to a strip.
