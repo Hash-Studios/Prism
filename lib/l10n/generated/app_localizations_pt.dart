@@ -7341,6 +7341,15 @@ class AppLocalizationsPt extends AppLocalizations {
   String get economyUpgradeToPro => 'Assinar Pro';
 
   @override
+  String economyTryProFree(int days) {
+    final intl.NumberFormat daysNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String daysString = daysNumberFormat.format(days);
+
+    String _temp0 = intl.Intl.pluralLogic(days, locale: localeName, other: '$daysString dias', one: '1 dia');
+    return 'Teste o Pro grátis por $_temp0';
+  }
+
+  @override
   String economyUseReward(String reward) {
     return 'Usar $reward';
   }
@@ -24577,6 +24586,15 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get economyUpgradeToPro => 'Assinar Pro';
+
+  @override
+  String economyTryProFree(int days) {
+    final intl.NumberFormat daysNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String daysString = daysNumberFormat.format(days);
+
+    String _temp0 = intl.Intl.pluralLogic(days, locale: localeName, other: '$daysString dias', one: '1 dia');
+    return 'Teste o Pro grátis por $_temp0';
+  }
 
   @override
   String economyUseReward(String reward) {

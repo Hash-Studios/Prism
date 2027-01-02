@@ -28,6 +28,13 @@ import '../../support/profile_user_fixture.dart';
 const StoreProduct _annualProduct = StoreProduct('prism_v3_pro_annual', '', '', 39.99, r'$39.99', 'USD');
 const StoreProduct _monthlyProduct = StoreProduct('prism_v3_pro_monthly', '', '', 4.99, r'$4.99', 'USD');
 
+class _StubBuildContext extends Fake implements BuildContext {
+  _StubBuildContext({required this.mounted});
+
+  @override
+  final bool mounted;
+}
+
 class _FailingStore extends InMemoryLocalStore {
   bool fail = false;
 
@@ -137,6 +144,7 @@ void main() {
     orchestrator.dwellClock = null;
     orchestrator.trialOfferLookupOverride = null;
     orchestrator.guestOfferingOverride = null;
+    orchestrator.trialDaysOverride = null;
     app_state.prismUser = profileUser(id: '', loggedIn: false);
   });
 
@@ -1435,6 +1443,123 @@ void main() {
         }
       }
 
+      test('a button may name the free trial only when the Pro page opens on it', () async {
+        orchestrator.navigatorContext = () => _StubBuildContext(mounted: true);
+
+        Future<int?> days({Map<String, Object?>? product, Object? Function()? placementReply}) async {
+          await installPaywall(
+            annualProduct: product,
+            placementReply: placementReply,
+            present: () async => 'CANCELLED',
+          );
+          return orchestrator.trialDays();
+        }
+
+        expect(await days(product: annualProductJson(trialDays: 7)), 7);
+        expect(await days(product: annualProductJson()), isNull, reason: 'the store gives this user no trial');
+        expect(
+          await days(
+            placementReply: () =>
+                v3OfferingJson('v3_weekly', annualProduct: annualProductJson(trialDays: 7), weekly: true),
+          ),
+          isNull,
+          reason: 'the weekly test opens on its plan list',
+        );
+
+        final Completer<TrialOfferLookup> lateErrorOffer = Completer<TrialOfferLookup>();
+        orchestrator.trialOfferLookupOverride = (_) => lateErrorOffer.future;
+        expect(await days(product: annualProductJson(trialDays: 7)), isNull, reason: 'the store is too slow');
+        lateErrorOffer.completeError(StateError('store failed after timeout'));
+        await Future<void>.delayed(Duration.zero);
+        orchestrator.trialOfferLookupOverride = null;
+
+        // The offer is there again, so only the account decides the next answers.
+        expect(await days(product: annualProductJson(trialDays: 7)), 7);
+        orchestrator.trialOfferLookupOverride = (Offering offering) async {
+          app_state.prismUser = profileUser()..id = 'different-user';
+          return trialOfferFor(offering, isIos: false);
+        };
+        expect(await orchestrator.trialDays(), isNull, reason: 'the answer is for the previous account');
+
+        app_state.prismUser = profileUser();
+        orchestrator.trialOfferLookupOverride = (Offering offering) async {
+          app_state.prismUser.loggedIn = false;
+          return trialOfferFor(offering, isIos: false);
+        };
+        expect(await orchestrator.trialDays(), isNull, reason: 'signed out during lookup');
+
+        app_state.prismUser = profileUser();
+        orchestrator.trialOfferLookupOverride = (Offering offering) async {
+          app_state.prismUser.premium = true;
+          return trialOfferFor(offering, isIos: false);
+        };
+        expect(await orchestrator.trialDays(), isNull, reason: 'became Pro during lookup');
+        orchestrator.trialOfferLookupOverride = null;
+
+        // Account switch while proOffering runs stops before trialOffer.
+        app_state.prismUser = profileUser();
+        var offerLookups = 0;
+        orchestrator.trialOfferLookupOverride = (Offering offering) async {
+          offerLookups++;
+          return trialOfferFor(offering, isIos: false);
+        };
+        await installPaywall(
+          annualProduct: annualProductJson(trialDays: 7),
+          beforePlacementReply: () async => app_state.prismUser = profileUser()..id = 'switched-user',
+          present: () async => 'CANCELLED',
+        );
+        expect(await orchestrator.trialDays(), isNull, reason: 'account switched during offering lookup');
+        expect(offerLookups, 0);
+        orchestrator.trialOfferLookupOverride = null;
+
+        // A placement lookup that ends after the button gave up must not go on to ask the store about the trial.
+        app_state.prismUser = profileUser();
+        final Completer<void> finishPlacement = Completer<void>();
+        offerLookups = 0;
+        orchestrator.trialOfferLookupOverride = (Offering offering) async {
+          offerLookups++;
+          return trialOfferFor(offering, isIos: false);
+        };
+        await installPaywall(
+          annualProduct: annualProductJson(trialDays: 7),
+          beforePlacementReply: () => finishPlacement.future,
+          present: () async => 'CANCELLED',
+        );
+        expect(await orchestrator.trialDays(), isNull, reason: 'placement timed out');
+        finishPlacement.complete();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(offerLookups, 0, reason: 'timed-out lookup must not start late trialOffer');
+        orchestrator.trialOfferLookupOverride = null;
+
+        // Pre-conditions that must return null without touching RevenueCat.
+        final List<String> storeCalls = <String>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(purchasesChannel, (
+          call,
+        ) async {
+          storeCalls.add(call.method);
+          return null;
+        });
+
+        app_state.prismUser = profileUser();
+        orchestrator.navigatorContext = null;
+        expect(await orchestrator.trialDays(), isNull, reason: 'no navigatorContext means no timeline');
+
+        orchestrator.navigatorContext = () => _StubBuildContext(mounted: false);
+        expect(await orchestrator.trialDays(), isNull, reason: 'unmounted navigatorContext means no timeline');
+
+        orchestrator.navigatorContext = () => _StubBuildContext(mounted: true);
+        app_state.prismUser = profileUser(id: '');
+        expect(await orchestrator.trialDays(), isNull, reason: 'empty userId cannot safely configure RC');
+
+        app_state.prismUser = profileUser(premium: true);
+        expect(await orchestrator.trialDays(), isNull, reason: 'a Pro member gets no trial prompt');
+
+        app_state.prismUser = profileUser(id: '', loggedIn: false);
+        expect(await orchestrator.trialDays(), isNull, reason: 'a guest signs in first');
+
+        expect(storeCalls, isEmpty, reason: 'ineligible pre-conditions must not call ensureConfigured');
+      });
+
       test('eligible with no navigator context: the RevenueCat paywall shows and no timeline', () async {
         var paywallCalls = 0;
         await installPaywall(
@@ -1459,6 +1584,15 @@ void main() {
         var paywallCalls = 0;
         await pumpApp(tester);
         orchestrator.navigatorContext = () => navigatorKey.currentContext;
+
+        // A timed-out trialDays() lookup must not leave _timelineOffer's 10-second timer pending.
+        await installPaywall(annualProduct: annualProductJson(trialDays: 7), present: () async => 'CANCELLED');
+        orchestrator.trialOfferLookupOverride = (_) => Completer<TrialOfferLookup>().future;
+        int? timedOutDays = -1;
+        unawaited(orchestrator.trialDays().then((value) => timedOutDays = value));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(timedOutDays, isNull);
+        orchestrator.trialOfferLookupOverride = null;
 
         await installPaywall(
           annualProduct: annualProductJson(),

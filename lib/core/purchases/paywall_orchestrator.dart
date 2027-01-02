@@ -72,6 +72,9 @@ class PaywallOrchestrator {
   /// Prices are a courtesy before sign-in, so a slow store sends a guest to sign-in sooner.
   static const Duration _guestPlansTimeout = Duration(seconds: 3);
   static const Duration _permissionRequestTimeout = Duration(seconds: 2);
+
+  /// A button that names the free trial is already on screen, so a later answer must not change its text.
+  static const Duration _trialLabelTimeout = Duration(milliseconds: 500);
   bool get _rcPaywallsEnabled => app_state.useRcPaywalls;
   SettingsLocalDataSource get _settings => getIt<SettingsLocalDataSource>();
   int _activePresentations = 0;
@@ -91,6 +94,9 @@ class PaywallOrchestrator {
 
   @visibleForTesting
   Future<Offering?> Function()? guestOfferingOverride;
+
+  @visibleForTesting
+  Future<int?> Function()? trialDaysOverride;
 
   /// True while a paywall is loading or on screen. Prompts that Prism opens on its own wait until it is false.
   final PaywallPresentationGate _presentationGate = PaywallPresentationGate();
@@ -183,6 +189,58 @@ class PaywallOrchestrator {
           .timeout(_guestPlansTimeout);
     } catch (error, stackTrace) {
       logger.w('Plans for a guest did not load.', error: error, stackTrace: stackTrace);
+      return null;
+    }
+  }
+
+  /// The trial that [present] opens the timeline with. The weekly plan test opens on its plan list, so the two test
+  /// groups differ on the first screen. The annual trial stays available there through the paywall's own intro-offer text.
+  Future<TrialOfferLookup> _timelineOffer(Offering offering, {Duration? timeout = _loadTimeout}) async {
+    if (offering.weekly != null) return (offer: null, reason: null);
+    final Future<TrialOfferLookup> lookup = (trialOfferLookupOverride ?? PurchasesService.instance.trialOffer)(
+      offering,
+    );
+    if (timeout == null) return lookup;
+    return lookup.timeout(timeout, onTimeout: () => (offer: null, reason: TrialUnavailableReason.eligibilityUnknown));
+  }
+
+  /// The free days a button to the Pro page can promise. Null when that page would not open on the free trial, when
+  /// nobody is signed in, or when the store does not answer in time.
+  Future<int?> trialDays() async {
+    final Future<int?> Function()? override = trialDaysOverride;
+    if (override != null) return override();
+    final String userId = app_state.prismUser.id.trim();
+    bool stillEligible() =>
+        _rcPaywallsEnabled &&
+        app_state.prismUser.loggedIn &&
+        !app_state.prismUser.premium &&
+        userId.isNotEmpty &&
+        userId == app_state.prismUser.id.trim() &&
+        navigatorContext?.call()?.mounted == true;
+    if (!stillEligible()) return null;
+
+    bool cancelled = false;
+    Future<int?> lookup() async {
+      await PurchasesService.instance.ensureConfigured(userId);
+      if (cancelled || !stillEligible()) return null;
+      final Offering? offering = await PurchasesService.instance.proOffering();
+      if (cancelled || offering == null || !stillEligible()) return null;
+      final int? days = (await _timelineOffer(offering, timeout: null)).offer?.days;
+      if (cancelled || !stillEligible() || days == null || days <= 0) return null;
+      return days;
+    }
+
+    try {
+      return await lookup().timeout(
+        _trialLabelTimeout,
+        onTimeout: () {
+          cancelled = true;
+          return null;
+        },
+      );
+    } catch (error) {
+      cancelled = true;
+      logger.d('No free trial for a button: $error');
       return null;
     }
   }
@@ -340,15 +398,7 @@ class PaywallOrchestrator {
 
       PaywallResultValue? timelineResult;
       Offering sheetOffering = offering;
-      // The weekly plan test opens on its plan list, so the two test groups differ on the first screen. The annual
-      // trial stays available there through the paywall's own intro-offer text.
-      final Future<TrialOfferLookup> Function(Offering) lookupTrialOffer =
-          trialOfferLookupOverride ?? PurchasesService.instance.trialOffer;
-      final TrialOfferLookup trial = offering.weekly != null
-          ? (offer: null, reason: null)
-          : await lookupTrialOffer(
-              offering,
-            ).timeout(_loadTimeout, onTimeout: () => (offer: null, reason: TrialUnavailableReason.eligibilityUnknown));
+      final TrialOfferLookup trial = await _timelineOffer(offering);
       if (!isCurrentAccount()) return PaywallResultValue.error;
       if (!stillEligible()) return PaywallResultValue.notPresented;
       StartupModalSlot.markPromptShown();

@@ -2048,6 +2048,7 @@
   "economyUntil": "Até {date}",
   "economyUpToCoins": "Até +{count}",
   "economyUpgradeToPro": "Assinar Pro",
+  "economyTryProFree": "Teste o Pro grátis por {days, plural, =1{1 dia} other{{days} dias}}",
   "economyUseReward": "Usar {reward}",
   "economyUseYourCoins": "Use suas moedas",
   "economyWatchVideo": "Assista a um vídeo",

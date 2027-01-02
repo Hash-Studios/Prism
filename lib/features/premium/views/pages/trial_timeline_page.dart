@@ -6,6 +6,7 @@ import 'package:Prism/core/purchases/annual_trial.dart';
 import 'package:Prism/core/purchases/manage_subscription.dart';
 import 'package:Prism/core/purchases/trial_reminder.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/creator_walls/domain/creator_walls_flag.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -105,6 +106,19 @@ class _TrialTimelinePageState extends State<TrialTimelinePage> {
         padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.xl),
         children: <Widget>[
           Text(l10n.trialTimelinePlanSummary(days, price), style: PrismTextStyles.body(context)),
+          const SizedBox(height: PrismSpace.lg),
+          PrismGroup(
+            children: <Widget>[
+              PrismRow(icon: PrismIcons.download, title: l10n.premiumBenefitFree),
+              PrismRow(
+                icon: PrismIcons.collections,
+                title: l10n.premiumBenefitWalls,
+                subtitle: CreatorWallsFlag.enabled ? l10n.premiumBenefitWallsNote : null,
+              ),
+              PrismRow(icon: PrismIcons.autorenew, title: l10n.premiumBenefitAutomation),
+              PrismRow(icon: PrismIcons.autoAwesome, title: l10n.premiumBenefitAiClean),
+            ],
+          ),
           const SizedBox(height: PrismSpace.xl),
           _TimelineStep(
             icon: PrismIcons.lockOpen,

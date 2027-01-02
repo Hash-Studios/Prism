@@ -6348,6 +6348,16 @@
     }
   },
   "economyUpgradeToPro": "Tingkatkan ke Pro",
+  "economyTryProFree": "Coba Pro gratis {days, plural, =1{1 hari} other{{days} hari}}",
+  "@economyTryProFree": {
+    "description": "Button in the coin prompt. It opens the free trial page. Shown instead of economyUpgradeToPro when the user can get the free trial.",
+    "placeholders": {
+      "days": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "economyUseReward": "Gunakan {reward}",
   "@economyUseReward": {
     "placeholders": {

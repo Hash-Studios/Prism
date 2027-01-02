@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:Prism/core/coins/coins_service.dart';
+import 'package:Prism/core/purchases/paywall_orchestrator.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/ads/biz/coin_gate.dart';
 import 'package:Prism/features/ads/views/widgets/coin_gate_sheet.dart';
 import 'package:Prism/l10n/generated/app_localizations_en.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -185,6 +189,157 @@ void main() {
     expect(variantOf(AppLocalizationsEn().economyGetCoins), PrismButtonVariant.ghost);
     expect(find.text('20'), findsOneWidget, reason: 'the cost is shown as a number');
     expect(find.byType(Glint), findsOneWidget);
+  });
+
+  for (final (int? days, String label) in <(int?, String)>[(7, 'Try Pro free for 7 days'), (null, 'Upgrade to Pro')]) {
+    testWidgets('the Pro option reads "$label" with ${days ?? 'no'} free days', (tester) async {
+      PaywallOrchestrator.instance.trialDaysOverride = () async => days;
+      addTearDown(() => PaywallOrchestrator.instance.trialDaysOverride = null);
+      CoinGateChoice? answer;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async => answer = await showCoinGateSheet<CoinGateChoice>(
+                  context,
+                  title: 'Download',
+                  cost: 20,
+                  message: (missing) => 'You need $missing more coins.',
+                  options: const [
+                    CoinGateOption(label: 'Watch an ad', value: CoinGateChoice.watchAd),
+                    CoinGateOption(label: 'Upgrade to Pro', value: CoinGateChoice.upgrade, outlined: true),
+                  ],
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      // The mascot moves without an end, so the sheet never settles.
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.text('Watch an ad'), findsOneWidget);
+      expect(find.text('Upgrade to Pro'), days == null ? findsOneWidget : findsNothing);
+      await tester.tap(find.text(label));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(answer, CoinGateChoice.upgrade);
+    });
+  }
+
+  testWidgets('the trial Pro label fits without truncation at 320px and large text in every locale', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    PaywallOrchestrator.instance.trialDaysOverride = () async => 7;
+    addTearDown(() => PaywallOrchestrator.instance.trialDaysOverride = null);
+
+    for (final Locale locale in AppLocalizations.supportedLocales) {
+      CoinGateChoice? answer;
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2.0)),
+            child: child!,
+          ),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async => answer = await showCoinGateSheet<CoinGateChoice>(
+                  context,
+                  title: context.l10n.economyNotEnoughCoins,
+                  cost: 20,
+                  message: (missing) => 'Need $missing coins.',
+                  options: [
+                    CoinGateOption(label: context.l10n.economyWatchVideo, value: CoinGateChoice.watchAd),
+                    CoinGateOption(
+                      label: context.l10n.economyUpgradeToPro,
+                      value: CoinGateChoice.upgrade,
+                      outlined: true,
+                    ),
+                  ],
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(tester.takeException(), isNull, reason: 'locale $locale should not overflow');
+      final AppLocalizations l10n = lookupAppLocalizations(locale);
+      final String label = l10n.economyTryProFree(7);
+      final Finder buttonText = find.text(label);
+      expect(buttonText, findsOneWidget, reason: 'locale $locale should show trial label');
+      final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(buttonText);
+      expect(paragraph.didExceedMaxLines, isFalse, reason: 'locale $locale truncated "$label"');
+      await tester.ensureVisible(buttonText);
+      await tester.pump();
+      await tester.tap(buttonText);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(answer, CoinGateChoice.upgrade);
+    }
+  });
+
+  testWidgets('a late trial lookup updates the button semantics and keeps returning upgrade', (tester) async {
+    final Completer<int?> lookup = Completer<int?>();
+    PaywallOrchestrator.instance.trialDaysOverride = () => lookup.future;
+    addTearDown(() => PaywallOrchestrator.instance.trialDaysOverride = null);
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    try {
+      CoinGateChoice? answer;
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () async => answer = await showCoinGateSheet<CoinGateChoice>(
+                  context,
+                  title: 'Download',
+                  cost: 20,
+                  message: (missing) => 'You need $missing more coins.',
+                  options: const [
+                    CoinGateOption(label: 'Watch an ad', value: CoinGateChoice.watchAd),
+                    CoinGateOption(label: 'Upgrade to Pro', value: CoinGateChoice.upgrade, outlined: true),
+                  ],
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.bySemanticsLabel('Upgrade to Pro'), findsOneWidget);
+      lookup.complete(7);
+      await tester.pump();
+      expect(find.bySemanticsLabel('Try Pro free for 7 days'), findsOneWidget);
+      await tester.tap(find.text('Try Pro free for 7 days'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(answer, CoinGateChoice.upgrade);
+    } finally {
+      semantics.dispose();
+    }
   });
 
   testWidgets('a balance below zero says that a refund caused it', (tester) async {

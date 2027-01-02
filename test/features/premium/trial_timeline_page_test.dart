@@ -38,6 +38,13 @@ Widget _app(Widget home, {Locale? locale}) => MaterialApp(
   home: home,
 );
 
+/// The list builds only what is near the screen, so a test that reads the whole page needs a tall one.
+void _tallScreen(WidgetTester tester) {
+  tester.view.physicalSize = const Size(800, 1600);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
 late Future<TrialTimelineChoice?> _pushed;
 
 Future<void> _reveal(WidgetTester tester, String text) => tester.scrollUntilVisible(
@@ -75,6 +82,7 @@ void main() {
   });
 
   testWidgets('English timeline shows dates, price, renewal terms and actions', (tester) async {
+    _tallScreen(tester);
     await tester.pumpWidget(_app(_page()));
     await tester.pump();
 
@@ -94,7 +102,24 @@ void main() {
     expect(find.byTooltip('Close'), findsOneWidget);
   });
 
+  testWidgets('the page says what Pro gives before it says how the trial works', (tester) async {
+    _tallScreen(tester);
+    await tester.pumpWidget(_app(_page()));
+    await tester.pump();
+
+    for (final String benefit in <String>[
+      'Free downloads and no ads',
+      'Every premium collection',
+      'Auto-rotate and day and night mode',
+      'AI wallpapers with no watermark, for fewer coins',
+    ]) {
+      expect(find.text(benefit), findsOneWidget);
+      expect(tester.getTopLeft(find.text(benefit)).dy, lessThan(tester.getTopLeft(find.text('Today')).dy));
+    }
+  });
+
   testWidgets('German locale formats the timeline date in German', (tester) async {
+    _tallScreen(tester);
     final String germanDate = DateFormat.MMMd('de').format(DateTime(2026, 11, 6));
     expect(germanDate, '6. Nov.');
 
@@ -106,6 +131,7 @@ void main() {
   });
 
   testWidgets('timeline dates advance by calendar day across the spring DST change', (tester) async {
+    _tallScreen(tester);
     await tester.pumpWidget(
       _app(
         TrialTimelinePage(
@@ -127,6 +153,7 @@ void main() {
   });
 
   testWidgets('turning the reminder off passes false and shows the no-reminder copy', (tester) async {
+    _tallScreen(tester);
     final List<bool> toggled = <bool>[];
     final List<bool> started = <bool>[];
     await tester.pumpWidget(
@@ -265,6 +292,7 @@ void main() {
   });
 
   testWidgets('a two-day trial has no reminder step or switch', (tester) async {
+    _tallScreen(tester);
     await tester.pumpWidget(_app(_page(days: 2)));
     await tester.pump();
 
