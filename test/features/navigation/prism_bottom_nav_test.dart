@@ -152,6 +152,39 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a deep list that springs back while it is laid out shows scroll to top and throws nothing', (
+    tester,
+  ) async {
+    // Home bounces. Past its end, as after a tablet turns, its list starts to scroll in layout, where nothing may
+    // rebuild.
+    final ScrollController controller = ScrollController(initialScrollOffset: 9000);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        _FakeTabsRouter(),
+        BottomBar(
+          child: ListView(
+            controller: controller,
+            physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+            children: List<Widget>.generate(60, (int i) => SizedBox(height: 80, child: Text('row $i'))),
+          ),
+        ),
+      ),
+    );
+    final List<Object> errors = <Object>[];
+    for (int frame = 0; frame < 90; frame++) {
+      if (tester.takeException() case final Object error) errors.add(error);
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(errors, isEmpty);
+    expect(controller.offset, closeTo(controller.position.maxScrollExtent, 1));
+    // The button waits for the bar to hide, which takes a scroll down.
+    await _dragList(tester, const Offset(0, 300));
+    await _dragList(tester, const Offset(0, -200));
+    expect(_scrollToTopExcluded(tester), isFalse, reason: 'the list is more than two screens down');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the tabs use the current app icons, filled only when active', (tester) async {
     final router = _FakeTabsRouter();
     await tester.pumpWidget(_host(router, const Center(child: PrismBottomNav())));

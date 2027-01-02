@@ -96,6 +96,9 @@ class _WinterSnowfallState extends State<WinterSnowfall> with SingleTickerProvid
 
   late final AnimationController _clock = AnimationController(vsync: this, duration: const Duration(seconds: 60));
   bool _scrolling = false;
+
+  /// Whether the last build shows snow with its tickers on.
+  bool _snowing = false;
   bool _lowPower = false;
   bool _newYear = false;
   Timer? _newYearTimer;
@@ -151,8 +154,21 @@ class _WinterSnowfallState extends State<WinterSnowfall> with SingleTickerProvid
       ScrollEndNotification() => false,
       _ => _scrolling,
     };
-    if (scrolling != _scrolling) setState(() => _scrolling = scrolling);
+    if (scrolling != _scrolling) {
+      _scrolling = scrolling;
+      _runClock();
+    }
     return false;
+  }
+
+  /// Starts or stops the flakes. It never rebuilds: a list that springs back after a tablet turns starts to scroll while
+  /// it is laid out, and a rebuild there throws and leaves the list's position half set up.
+  void _runClock() {
+    if (!_snowing || _scrolling) {
+      _clock.stop();
+    } else if (!_clock.isAnimating) {
+      unawaited(_clock.repeat());
+    }
   }
 
   void _trackReducedMotion() {
@@ -171,11 +187,8 @@ class _WinterSnowfallState extends State<WinterSnowfall> with SingleTickerProvid
     final bool reduceMotion = context.reduceMotion;
     if (active && reduceMotion) _trackReducedMotion();
     final bool snowing = active && !reduceMotion && !_lowPower;
-    if (!snowing || _scrolling || !TickerMode.valuesOf(context).enabled) {
-      _clock.stop();
-    } else if (!_clock.isAnimating) {
-      unawaited(_clock.repeat());
-    }
+    _snowing = snowing && TickerMode.valuesOf(context).enabled;
+    _runClock();
     final ColorScheme colors = Theme.of(context).colorScheme;
     final Color flake = colors.brightness == Brightness.dark ? _ice : colors.primary;
     return NotificationListener<ScrollNotification>(
