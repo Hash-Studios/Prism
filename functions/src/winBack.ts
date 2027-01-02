@@ -2,7 +2,7 @@ import * as admin from "firebase-admin";
 import {logger} from "firebase-functions/v2";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {
-  sendNotification,
+  sendNotificationWithOutcome,
   userPushTokens,
 } from "./notificationHelper";
 import {db, REGION, str} from "./common";
@@ -260,6 +260,7 @@ export const sendWinBackPushes = onSchedule(
       throw err;
     }));
     let sent = 0;
+    let uninstalled = 0;
     let failed = 0;
 
     for (const offset of offsets) {
@@ -350,8 +351,9 @@ export const sendWinBackPushes = onSchedule(
                 }
                 if (targets.length === 0) return false;
                 let accepted = 0;
+                let refused = 0;
                 for (const {fcmTarget, nativeLocalization} of targets) {
-                  const sent = await sendNotification({
+                  const outcome = await sendNotificationWithOutcome({
                     ...copy,
                     data: {
                       route: destination(n),
@@ -370,9 +372,15 @@ export const sendWinBackPushes = onSchedule(
                     fcmTarget,
                     nativeLocalization,
                   });
-                  if (sent) accepted += 1;
+                  if (outcome === "sent") accepted += 1;
+                  if (outcome === "failed") refused += 1;
                 }
-                if (accepted === 0) throw new Error("win-back push failed");
+                if (accepted === 0) {
+                  if (refused > 0) throw new Error("win-back push failed");
+                  // Every token is gone: the person removed the app, so nothing failed.
+                  uninstalled += 1;
+                  return false;
+                }
                 await doc.ref.update({
                   winBack: {
                     step: n,
@@ -388,7 +396,8 @@ export const sendWinBackPushes = onSchedule(
                 if (r.value) sent += 1;
               } else {
                 failed += 1;
-                logger.error("winBack: user failed.", {err: r.reason});
+                // As an argument, not a field: an Error in a field is logged as {}.
+                logger.error("winBack: user failed.", r.reason);
               }
             }
           }
@@ -398,6 +407,6 @@ export const sendWinBackPushes = onSchedule(
         }
       }
     }
-    logger.info("sendWinBackPushes: done", {sent, failed, offsets});
+    logger.info("sendWinBackPushes: done", {sent, uninstalled, failed, offsets});
   },
 );
