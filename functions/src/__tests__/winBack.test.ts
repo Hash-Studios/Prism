@@ -165,6 +165,7 @@ function expectedTokens(tokens: string[]): string[] {
 
 async function runJob(users: User[], options: {
   failSend?: boolean;
+  goneTokens?: string[];
   wall?: boolean;
   walls?: Wall[];
   blocked?: Record<string, string[]>;
@@ -190,6 +191,7 @@ async function runJob(users: User[], options: {
   const state = new Map(users.map((u) => [u.id, u]));
   const sent: admin.messaging.Message[] = [];
   const collections: string[] = [];
+  const logs: Array<{level: string; args: unknown[]}> = [];
   let wallReads = 0;
 
   const refFor = (id: string): MockDoc["ref"] => ({
@@ -319,17 +321,20 @@ async function runJob(users: User[], options: {
     value: async (message: admin.messaging.Message) => {
       sent.push(message);
       if (options.failSend) throw new Error("FCM unavailable");
+      if (options.goneTokens?.includes(messageToken(message) ?? "")) {
+        throw Object.assign(new Error("Requested entity was not found."), {code: "messaging/registration-token-not-registered"});
+      }
       return `message-${sent.length}`;
     },
   });
   for (const name of ["info", "warn", "error"] as const) {
-    Object.defineProperty(logger, name, {configurable: true, value: () => undefined});
+    Object.defineProperty(logger, name, {configurable: true, value: (...args: unknown[]) => void logs.push({level: name, args})});
   }
   Date.now = () => options.clock ?? NOW;
   try {
     const run = sendWinBackPushes.run;
     await run({jobName: "win-back-test", scheduleTime: new Date(NOW).toISOString()} satisfies ScheduledEvent);
-    return {sent, users: state, collections, wallReads};
+    return {sent, users: state, collections, wallReads, logs};
   } finally {
     Date.now = dateNow;
     Object.defineProperty(firestore, "collection", {configurable: true, value: firestoreCollection});
@@ -463,6 +468,26 @@ test("failed FCM does not leave a completed stamp", async () => {
   assert.equal(user.winBack?.step, undefined);
   const retry = await runJob([...failed.users.values()]);
   assert.equal(retry.sent.length, 1);
+});
+
+test("a removed app is counted as uninstalled, not as a failure, and leaves no stamp", async () => {
+  const run = await runJob([makeUser("gone", 7.5), makeUser("here", 7.5)], {goneTokens: ["session-gone"]});
+  assert.equal(run.sent.length, 2);
+  assert.equal(run.users.get("gone")?.winBack?.step, undefined);
+  assert.equal(run.users.get("here")?.winBack?.step, 7);
+  assert.deepEqual(run.logs.filter(({level}) => level === "error"), []);
+  const done = run.logs.find(({args}) => args[0] === "sendWinBackPushes: done")?.args[1] as Record<string, unknown>;
+  assert.deepEqual([done.sent, done.uninstalled, done.failed], [1, 1, 0]);
+});
+
+test("a failed push logs its reason as an Error argument, which the logger prints", async () => {
+  const run = await runJob([makeUser("broken", 7.5)], {failSend: true});
+  const errors = run.logs.filter(({level}) => level === "error").map(({args}) => args);
+  assert.deepEqual(errors.map(([message]) => message), ["Failed to send FCM push.", "winBack: user failed."]);
+  assert.equal((errors[0][1] as Error).message, "FCM unavailable");
+  assert.equal((errors[1][1] as Error).message, "win-back push failed");
+  const done = run.logs.find(({args}) => args[0] === "sendWinBackPushes: done")?.args[1] as Record<string, unknown>;
+  assert.deepEqual([done.sent, done.uninstalled, done.failed], [0, 0, 1]);
 });
 
 test("varied timestamp pages with ties do not skip users after the 300-document boundary", async () => {

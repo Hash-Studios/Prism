@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/features/ios_shortcuts/data/native_asset_paths_store.dart';
@@ -117,6 +118,25 @@ void main() {
     expect(await resolved.readAsBytes(), <int>[0xff, 0xd8, 0xff]);
     verifyNever(() => cache.getSingleFile(any()));
     expect(await store.localPaths(), isEmpty);
+  });
+
+  test('finds a cached full image that the loaded in-memory index does not know', () async {
+    const String url = 'https://example.test/not-indexed.jpg';
+    final File source = File('${root.path}/not-indexed.jpg')..writeAsBytesSync(<int>[0xff, 0xd8, 0xff]);
+    final cache_file.File cached = await cacheFile(source, 'not-indexed.jpg');
+    when(
+      () => cache.getFileFromCache(url),
+    ).thenAnswer((_) async => FileInfo(cached, FileSource.Cache, DateTime(2000), url));
+    final IndexedFullImageCacheManager indexed = IndexedFullImageCacheManager(() => cache);
+    PrismFullImageCache.testOverride = indexed;
+    addTearDown(() => PrismFullImageCache.testOverride = null);
+    expect(indexed.isIndexLoaded, isTrue);
+    expect(indexed.getCachedFileSync(url), isNull);
+
+    final File? found = await OfflineAssetStore(directory: assets).lookup(url);
+
+    expect(found?.path, cached.path);
+    expect(indexed.getCachedFileSync(url)?.path, cached.path);
   });
 
   test('retaining a source repairs a missing manifest file before using stale cache bytes', () async {

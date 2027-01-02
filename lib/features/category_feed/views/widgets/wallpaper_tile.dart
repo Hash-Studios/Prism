@@ -139,6 +139,7 @@ class WallpaperTile extends StatelessWidget {
     final int? decodeHeight =
         memCacheHeight ??
         (columns == null || columns <= 0 ? null : (MediaQuery.sizeOf(context).width / columns * 3).round());
+    final Color? placeholderColor = placeholderColorOf(item, Theme.of(context).colorScheme.surface);
     return WallpaperImpression(
       itemId: item.id,
       provider: item.source.name,
@@ -149,6 +150,8 @@ class WallpaperTile extends StatelessWidget {
       onVisible: onVisible,
       child: FavouriteWallpaperCard(
         item: item,
+        surface: _surface,
+        tone: placeholderColor,
         onShowLessLikeThis: onShowLessLikeThis,
         child: PrismWallTile(
           url: item.thumbnailUrl,
@@ -157,7 +160,7 @@ class WallpaperTile extends StatelessWidget {
           heroTag: heroTag,
           semanticLabel: item.semanticLabel(context.l10n),
           memCacheHeight: decodeHeight,
-          placeholderColor: placeholderColorOf(item, Theme.of(context).colorScheme.surface),
+          placeholderColor: placeholderColor,
           overlay: _overlay(context, holdHint: _showsHoldHint(context, scrollable)),
           onTap: () {
             PrismHaptics.tap();

@@ -58,42 +58,54 @@ bool isSafePrismThumbnailUrl(String value) {
 }
 
 const int _pexelsGridThumbnailWidth = 540;
+const int _normalizedThumbCacheLimit = 512;
+final Map<String, String> _normalizedThumbCache = <String, String>{};
 
 String normalizeWallpaperThumbnailUrl(String thumbnailUrl) {
-  final Uri? uri = Uri.tryParse(thumbnailUrl);
-  if (uri == null) return thumbnailUrl;
-
-  if (uri.host == 'th.wallhaven.cc') {
-    final String path = uri.path;
-    if (!_wallhavenCropPath.hasMatch(path)) return thumbnailUrl;
-    // lg and small are 432x243 and 300x200 landscape crops. orig is about 212x300 at the wall's own aspect.
-    return uri.replace(path: path.replaceFirst(_wallhavenCropPath, '/orig/')).toString();
+  if (!thumbnailUrl.contains('th.wallhaven.cc') && !thumbnailUrl.contains('images.pexels.com')) {
+    return thumbnailUrl;
   }
+  final String? cached = _normalizedThumbCache[thumbnailUrl];
+  if (cached != null) return cached;
 
-  if (uri.host == 'images.pexels.com') {
-    try {
-      final Map<String, String> query = uri.queryParameters;
-      if (query['fit'] != 'crop' || !query.containsKey('w') || !query.containsKey('h')) return thumbnailUrl;
-      final Map<String, String> updated = Map<String, String>.from(query)
-        ..['fit'] = 'max'
-        ..['fm'] = 'webp'
-        ..remove('h');
-      final int? existingWidth = int.tryParse(query['w'] ?? '');
-      final int parsedDpr = int.tryParse(query['dpr'] ?? '') ?? 1;
-      final int dpr = parsedDpr > 0 ? parsedDpr : 1;
-      if (existingWidth != null && existingWidth > 0) {
-        final int effectiveWidth = existingWidth * dpr;
-        final int width = effectiveWidth > _pexelsGridThumbnailWidth ? _pexelsGridThumbnailWidth : effectiveWidth;
-        updated['w'] = '$width';
-        updated.remove('dpr');
+  String result = thumbnailUrl;
+  final Uri? uri = Uri.tryParse(thumbnailUrl);
+  if (uri != null) {
+    if (uri.host == 'th.wallhaven.cc') {
+      final String path = uri.path;
+      if (_wallhavenCropPath.hasMatch(path)) {
+        // lg and small are 432x243 and 300x200 landscape crops. orig is about 212x300 at the wall's own aspect.
+        result = uri.replace(path: path.replaceFirst(_wallhavenCropPath, '/orig/')).toString();
       }
-      return uri.replace(queryParameters: updated).toString();
-    } on FormatException {
-      return thumbnailUrl;
+    } else if (uri.host == 'images.pexels.com') {
+      try {
+        final Map<String, String> query = uri.queryParameters;
+        if (query['fit'] == 'crop' && query.containsKey('w') && query.containsKey('h')) {
+          final Map<String, String> updated = Map<String, String>.from(query)
+            ..['fit'] = 'max'
+            ..['fm'] = 'webp'
+            ..remove('h');
+          final int? existingWidth = int.tryParse(query['w'] ?? '');
+          final int parsedDpr = int.tryParse(query['dpr'] ?? '') ?? 1;
+          final int dpr = parsedDpr > 0 ? parsedDpr : 1;
+          if (existingWidth != null && existingWidth > 0) {
+            final int effectiveWidth = existingWidth * dpr;
+            final int width = effectiveWidth > _pexelsGridThumbnailWidth ? _pexelsGridThumbnailWidth : effectiveWidth;
+            updated['w'] = '$width';
+            updated.remove('dpr');
+          }
+          result = uri.replace(queryParameters: updated).toString();
+        }
+      } on FormatException {
+        result = thumbnailUrl;
+      }
     }
   }
-
-  return thumbnailUrl;
+  if (_normalizedThumbCache.length >= _normalizedThumbCacheLimit) {
+    _normalizedThumbCache.remove(_normalizedThumbCache.keys.first);
+  }
+  _normalizedThumbCache[thumbnailUrl] = result;
+  return result;
 }
 
 class WallpaperCore {

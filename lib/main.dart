@@ -341,7 +341,8 @@ Future<void> main() async {
           stackTrace: s,
         );
       });
-      await initializeStartupDateFormatting();
+      // Overlap intl date-symbol loading with Firebase init, persistence bootstrap, and Sentry init.
+      final Future<void> dateFormattingReady = initializeStartupDateFormatting();
       if (kDebugMode) Bloc.observer = const BlocDebugObserver();
       localNotification = LocalNotification();
 
@@ -415,6 +416,7 @@ Future<void> main() async {
         'startup',
         'persistence_and_monitoring',
         () => Future.wait(<Future<Object?>>[
+          dateFormattingReady,
           if (Env.localQa) LocalQaRuntime.initializePersistence() else PersistenceBootstrap.initialize(),
           if (!Env.localQa) _initializeMonitoring(sentryConfig),
         ]),

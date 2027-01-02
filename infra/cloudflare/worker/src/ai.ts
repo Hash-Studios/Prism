@@ -1,6 +1,6 @@
 import { stylePromptSuffix } from './ai_style_prompt';
 import {composeDuoPrompt, parseDuoPrompt, imageDimensions, type DuoPromptFields} from './ai_duo_prompt';
-import {DUO_REVEAL_SPEC as duo, hasBannedDuoPhrase} from './duo_reveal_spec';
+import {DUO_REVEAL_SPEC as duo} from './duo_reveal_spec';
 import { verifyFirebaseIdTokenFromRequest } from './firebase_auth';
 import {
   applyByteRangeToBytes, applyByteRangeToResponse, computeWeakEtag, edgeCache, etagMatches, notModifiedResponse,
@@ -1463,9 +1463,6 @@ async function handleVariation(request: Request, env: AiEnvBindings, parentGener
   const mergedPrompt = variationPrompt.length === 0
     ? original.prompt
     : `${original.prompt}. Variation request (${strength.toFixed(2)}): ${variationPrompt}`;
-  if (original.format === 'duo-reveal' && hasBannedDuoPhrase(mergedPrompt)) {
-    return aiError('unsafe_prompt', 422, 'Duo variation rejected by originality guard');
-  }
   if (!isPromptSafe(`${mergedPrompt}, ${stylePromptSuffix(original.stylePreset)}`)) {
     return aiError('unsafe_prompt', 422, 'Variation prompt rejected by safety policy');
   }
@@ -2024,7 +2021,7 @@ function normalizeGenerateRequest(body: AiGenerateRequest): (AiGenerateRequest &
     return null;
   }
   const fields = body.format === 'duo-reveal' ? parseDuoPrompt(body) : null;
-  if (body.format === 'duo-reveal' && (!fields || hasBannedDuoPhrase(body.stylePreset ?? ''))) return null;
+  if (body.format === 'duo-reveal' && !fields) return null;
   return {
     ...(fields ?? {}),
     prompt: fields ? composeDuoPrompt(fields) : clipText(sanitizeText(body.prompt), 160),
@@ -2766,9 +2763,6 @@ async function handleStudioGenerate(request: Request, env: AiEnvBindings): Promi
   const parsed = normalizeStudioGenerateRequest(body);
   if (parsed == null) {
     return aiError('invalid_request', 400, 'Invalid studio generation payload');
-  }
-  if (hasBannedDuoPhrase(parsed.prompt)) {
-    return aiError('unsafe_prompt', 422, 'Studio prompt rejected by originality guard');
   }
   if (FAL_MODELS[parsed.model]?.studioAllowed !== true) {
     return aiError('invalid_request', 400, 'Unsupported studio model');

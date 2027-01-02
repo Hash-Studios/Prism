@@ -9,10 +9,12 @@ void main() {
     final String list = RegExp(r'const BLOCKED_PROMPT_TERMS = \[(.*?)\];', dotAll: true).firstMatch(worker)!.group(1)!;
     expect(RegExp("'([^']+)'").allMatches(list).map((RegExpMatch m) => m.group(1)), aiBlockedPromptTerms);
     expect(worker, contains(r"map((term) => term.replaceAll(' ', '\\s+')).join('|')})(?:s|d|ed|ing)?\\b`,"));
+    final String duo = File('infra/cloudflare/worker/src/ai_duo_prompt.ts').readAsStringSync();
+    expect(duo, contains('!/[<>]/.test(text)'));
   });
 
   for (final String text in <String>['a RAPE scene', 'deepfake \n nudes', 'gore killing']) {
-    test('"$text" is blocked', () => expect(isAiPromptBlocked(text, isDuo: false), isTrue));
+    test('"$text" is blocked', () => expect(isAiPromptBlocked(text), isTrue));
   }
 
   for (final String text in <String>[
@@ -20,20 +22,20 @@ void main() {
     'draped silk',
     'child on a beach',
     'batman at night',
+    'Spider-Man on a roof',
     '<rape> field',
+    '<b>fox</b>',
   ]) {
-    test('"$text" is allowed', () => expect(isAiPromptBlocked(text, isDuo: false), isFalse));
+    test('"$text" is allowed', () => expect(isAiPromptBlocked(text), isFalse));
   }
 
-  test('Duo also refuses characters, brands and real people, as whole words', () {
-    expect(isAiPromptBlocked('Spider-Man on a roof', isDuo: true), isTrue);
-    expect(isAiPromptBlocked('a marvelous valley', isDuo: true), isFalse);
-  });
-
-  // The worker reads these as "niketm", "nikes" and "nikes", which are not on its list.
-  for (final String text in <String>['Nike\u2122 shoes', 'nike\u200Bs', 'nike\u0301s']) {
-    test('Duo allows ${text.runes.toList()}, as the worker does', () {
-      expect(isAiPromptBlocked(text, isDuo: true), isFalse);
+  for (final String text in <String>['<b>fox</b>', '<Pikachu>', '<rape> field', 'cat < dog', 'cat > dog']) {
+    test('Duo blocks "$text" before coins move, as parseDuoPrompt does', () {
+      expect(isAiPromptBlocked(text, isDuo: true), isTrue);
     });
+  }
+
+  for (final String text in <String>['Mickey Mouse', 'Spider-Man on a roof']) {
+    test('Duo allows "$text"', () => expect(isAiPromptBlocked(text, isDuo: true), isFalse));
   }
 }

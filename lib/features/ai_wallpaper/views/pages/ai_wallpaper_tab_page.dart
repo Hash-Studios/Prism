@@ -1098,7 +1098,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
   }
 
   /// Says no before any coins move when the worker would refuse one of [texts].
-  bool _refuseBlockedPrompt(List<String> texts, {required bool isDuo}) {
+  bool _refuseBlockedPrompt(List<String> texts, {bool isDuo = false}) {
     if (!texts.any((String text) => isAiPromptBlocked(text, isDuo: isDuo))) return false;
     unawaited(analytics.track(const AiStudioActionEvent(action: 'validation_failed', reason: 'unsafe_prompt')));
     toasts.error(context.l10n.economyAiPromptBlockedNoCoins);
@@ -1192,7 +1192,7 @@ class _AiWallpaperTabPageState extends State<AiWallpaperTabPage> {
       toasts.error(context.l10n.economyAiVariationUnavailable);
       return;
     }
-    if (_refuseBlockedPrompt(<String>[prompt], isDuo: latest.isDuoReveal)) return;
+    if (_refuseBlockedPrompt(<String>[prompt])) return;
     final AiStylePreset style = _selectedStyle;
     final AiQualityTier qualityTier = latest.qualityTier;
     await _runGeneration(

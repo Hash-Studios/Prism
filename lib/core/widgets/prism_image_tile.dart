@@ -236,7 +236,24 @@ class _PrismImageTileState extends State<PrismImageTile> {
   }
 
   bool _isLocalSource(String source) {
-    if (source.isEmpty) return false;
+    final int len = source.length;
+    if (len == 0) return false;
+    if (len >= 7 &&
+        (source.codeUnitAt(0) | 0x20) == 0x68 && // h
+        (source.codeUnitAt(1) | 0x20) == 0x74 && // t
+        (source.codeUnitAt(2) | 0x20) == 0x74 && // t
+        (source.codeUnitAt(3) | 0x20) == 0x70) {
+      // p
+      final int c4 = source.codeUnitAt(4);
+      if (c4 == 0x3a && source.codeUnitAt(5) == 0x2f && source.codeUnitAt(6) == 0x2f) return false;
+      if ((c4 | 0x20) == 0x73 &&
+          len >= 8 &&
+          source.codeUnitAt(5) == 0x3a &&
+          source.codeUnitAt(6) == 0x2f &&
+          source.codeUnitAt(7) == 0x2f) {
+        return false;
+      }
+    }
     final String scheme = Uri.tryParse(source)?.scheme.toLowerCase() ?? '';
     return scheme != 'http' && scheme != 'https';
   }
@@ -424,6 +441,19 @@ class _PrismImageTileState extends State<PrismImageTile> {
     );
   }
 
+  static final Map<(int, BorderRadius?), BoxDecoration> _hairlineCache = <(int, BorderRadius?), BoxDecoration>{};
+
+  static BoxDecoration _hairlineDecoration(Color onSurface, BorderRadius? borderRadius) {
+    final (int, BorderRadius?) key = (onSurface.toARGB32(), borderRadius);
+    return _hairlineCache[key] ??= () {
+      if (_hairlineCache.length >= 16) _hairlineCache.clear();
+      return BoxDecoration(
+        borderRadius: borderRadius,
+        border: Border.all(color: onSurface.withValues(alpha: 0.06)),
+      );
+    }();
+  }
+
   @override
   Widget build(BuildContext context) {
     final String url = _effectiveUrl;
@@ -441,10 +471,7 @@ class _PrismImageTileState extends State<PrismImageTile> {
     // A faint hairline keeps a light image from melting into a white page, and a dark one into a black page.
     tile = DecoratedBox(
       position: DecorationPosition.foreground,
-      decoration: BoxDecoration(
-        borderRadius: widget.borderRadius,
-        border: Border.all(color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.06)),
-      ),
+      decoration: _hairlineDecoration(Theme.of(context).colorScheme.onSurface, widget.borderRadius),
       child: tile,
     );
     return widget.heroTag == null || context.reduceMotion

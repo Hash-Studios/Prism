@@ -44,7 +44,7 @@ const Map<String, Map<String, int>> baseline = <String, Map<String, int>>{
     'lib/features/drops/views/widgets/drop_chrome.dart': 1,
     'lib/features/drops/views/widgets/drop_wall_tiles.dart': 1,
     'lib/features/favourite_walls/views/widgets/fav_grid.dart': 3,
-    'lib/features/favourite_walls/views/widgets/wallpaper_stats_row.dart': 2,
+    'lib/features/favourite_walls/views/widgets/wallpaper_stats_row.dart': 1,
     'lib/features/folders/views/widgets/folder_sections_view.dart': 3,
     'lib/features/folders/views/widgets/folder_sheet.dart': 2,
     'lib/features/hints/views/feature_hint.dart': 1,

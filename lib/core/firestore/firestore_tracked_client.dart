@@ -688,9 +688,11 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
     required String sourceTag,
     required FirestoreOperation operation,
     required String collection,
-    required String filtersHash,
+    String? filtersHash,
+    String Function()? filtersHashBuilder,
     required Future<T> Function() body,
     List<String>? orderBy,
+    List<String> Function()? orderByBuilder,
     int? limit,
     String? docId,
     int? Function(T result)? resultCount,
@@ -705,6 +707,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         throw _reportedError(error, operation: operation, collection: collection, sourceTag: sourceTag);
       }
     }
+    final String resolvedHash = filtersHash ?? filtersHashBuilder!();
+    final List<String>? resolvedOrderBy = orderBy ?? orderByBuilder?.call();
     final Stopwatch sw = Stopwatch()..start();
     try {
       if (!ready) throw FirestoreNotReadyError();
@@ -716,8 +720,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
             sourceTag: sourceTag,
             operation: operation,
             collection: collection,
-            filtersHash: filtersHash,
-            orderBy: orderBy,
+            filtersHash: resolvedHash,
+            orderBy: resolvedOrderBy,
             limit: limit,
             durationMs: sw.elapsedMilliseconds,
             resultCount: resultCount?.call(result),
@@ -741,8 +745,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
             sourceTag: sourceTag,
             operation: operation,
             collection: collection,
-            filtersHash: filtersHash,
-            orderBy: orderBy,
+            filtersHash: resolvedHash,
+            orderBy: resolvedOrderBy,
             limit: limit,
             durationMs: sw.elapsedMilliseconds,
             docId: docId,
@@ -764,8 +768,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       sourceTag: spec.sourceTag,
       operation: FirestoreOperation.queryGet,
       collection: spec.collection,
-      filtersHash: spec.filtersHash,
-      orderBy: _orderByList(spec),
+      filtersHashBuilder: () => spec.filtersHash,
+      orderByBuilder: () => _orderByList(spec),
       limit: spec.limit,
       resultCount: (cached) => cached.docs.length,
       body: () async {
@@ -841,22 +845,24 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
           _cacheCursorDoc(doc, spec.collection);
         }
       }
-      unawaited(
-        _telemetry.emit(
-          FirestoreTelemetryEvent(
-            timestamp: _now(),
-            sourceTag: spec.sourceTag,
-            operation: FirestoreOperation.queryGet,
-            collection: spec.collection,
-            filtersHash: spec.filtersHash,
-            orderBy: _orderByList(spec),
-            limit: spec.limit,
-            durationMs: sw.elapsedMilliseconds,
-            resultCount: result.docs.length,
-            success: true,
+      if (!_telemetryIsNoop) {
+        unawaited(
+          _telemetry.emit(
+            FirestoreTelemetryEvent(
+              timestamp: _now(),
+              sourceTag: spec.sourceTag,
+              operation: FirestoreOperation.queryGet,
+              collection: spec.collection,
+              filtersHash: spec.filtersHash,
+              orderBy: _orderByList(spec),
+              limit: spec.limit,
+              durationMs: sw.elapsedMilliseconds,
+              resultCount: result.docs.length,
+              success: true,
+            ),
           ),
-        ),
-      );
+        );
+      }
       return _QueryCacheEntry(
         spec,
         result.docs.map((doc) => _RawQueryDoc(doc.id, Map<String, dynamic>.from(doc.data()))).toList(growable: false),
@@ -945,8 +951,8 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
       sourceTag: spec.sourceTag,
       operation: FirestoreOperation.queryGet,
       collection: spec.collection,
-      filtersHash: spec.filtersHash,
-      orderBy: _orderByList(spec),
+      filtersHashBuilder: () => spec.filtersHash,
+      orderByBuilder: () => _orderByList(spec),
       limit: spec.limit,
       resultCount: (entry) => entry.count,
       body: () async {
@@ -1037,21 +1043,23 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
         final Stopwatch swCache = Stopwatch()..start();
         final DocumentSnapshot<Map<String, dynamic>> cached = await ref.get(const GetOptions(source: Source.cache));
         if (cached.exists && cached.data() != null) {
-          unawaited(
-            _telemetry.emit(
-              FirestoreTelemetryEvent(
-                timestamp: _now(),
-                sourceTag: sourceTag,
-                operation: FirestoreOperation.docGet,
-                collection: collection,
-                filtersHash: '$collection:$id',
-                durationMs: swCache.elapsedMilliseconds,
-                resultCount: 1,
-                docId: id,
-                success: true,
+          if (!_telemetryIsNoop) {
+            unawaited(
+              _telemetry.emit(
+                FirestoreTelemetryEvent(
+                  timestamp: _now(),
+                  sourceTag: sourceTag,
+                  operation: FirestoreOperation.docGet,
+                  collection: collection,
+                  filtersHash: '$collection:$id',
+                  durationMs: swCache.elapsedMilliseconds,
+                  resultCount: 1,
+                  docId: id,
+                  success: true,
+                ),
               ),
-            ),
-          );
+            );
+          }
           // Disk hits are not stored in memory: they may be arbitrarily old and must not look freshly fetched.
           return _DocCacheEntry(
             collection: collection,
@@ -1372,41 +1380,45 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
                         collection: spec.collection,
                         sourceTag: spec.sourceTag,
                       );
-                      unawaited(
-                        _telemetry.emit(
-                          FirestoreTelemetryEvent(
-                            timestamp: DateTime.now(),
-                            sourceTag: spec.sourceTag,
-                            operation: FirestoreOperation.streamSubscribe,
-                            collection: spec.collection,
-                            filtersHash: spec.filtersHash,
-                            orderBy: _orderByList(spec),
-                            limit: spec.limit,
-                            durationMs: DateTime.now().difference(start).inMilliseconds,
-                            success: false,
-                            errorCode: mapped.code,
+                      if (!_telemetryIsNoop) {
+                        unawaited(
+                          _telemetry.emit(
+                            FirestoreTelemetryEvent(
+                              timestamp: DateTime.now(),
+                              sourceTag: spec.sourceTag,
+                              operation: FirestoreOperation.streamSubscribe,
+                              collection: spec.collection,
+                              filtersHash: spec.filtersHash,
+                              orderBy: _orderByList(spec),
+                              limit: spec.limit,
+                              durationMs: DateTime.now().difference(start).inMilliseconds,
+                              success: false,
+                              errorCode: mapped.code,
+                            ),
                           ),
-                        ),
-                      );
+                        );
+                      }
                       sink.addError(mapped, stackTrace);
                     },
               ),
             );
-        unawaited(
-          _telemetry.emit(
-            FirestoreTelemetryEvent(
-              timestamp: start,
-              sourceTag: spec.sourceTag,
-              operation: FirestoreOperation.streamSubscribe,
-              collection: spec.collection,
-              filtersHash: spec.filtersHash,
-              orderBy: _orderByList(spec),
-              limit: spec.limit,
-              durationMs: 0,
-              success: true,
+        if (!_telemetryIsNoop) {
+          unawaited(
+            _telemetry.emit(
+              FirestoreTelemetryEvent(
+                timestamp: start,
+                sourceTag: spec.sourceTag,
+                operation: FirestoreOperation.streamSubscribe,
+                collection: spec.collection,
+                filtersHash: spec.filtersHash,
+                orderBy: _orderByList(spec),
+                limit: spec.limit,
+                durationMs: 0,
+                success: true,
+              ),
             ),
-          ),
-        );
+          );
+        }
         subscription = snapshots.listen(controller.add, onError: controller.addError, onDone: controller.close);
         controller.onPause = subscription.pause;
         controller.onResume = subscription.resume;
@@ -1418,22 +1430,24 @@ class FirestoreTrackedClient implements FirestoreClient, FirestoreQueryCacheInva
           collection: spec.collection,
           sourceTag: spec.sourceTag,
         );
-        unawaited(
-          _telemetry.emit(
-            FirestoreTelemetryEvent(
-              timestamp: DateTime.now(),
-              sourceTag: spec.sourceTag,
-              operation: FirestoreOperation.streamSubscribe,
-              collection: spec.collection,
-              filtersHash: spec.filtersHash,
-              orderBy: _orderByList(spec),
-              limit: spec.limit,
-              durationMs: DateTime.now().difference(start).inMilliseconds,
-              success: false,
-              errorCode: mapped.code,
+        if (!_telemetryIsNoop) {
+          unawaited(
+            _telemetry.emit(
+              FirestoreTelemetryEvent(
+                timestamp: DateTime.now(),
+                sourceTag: spec.sourceTag,
+                operation: FirestoreOperation.streamSubscribe,
+                collection: spec.collection,
+                filtersHash: spec.filtersHash,
+                orderBy: _orderByList(spec),
+                limit: spec.limit,
+                durationMs: DateTime.now().difference(start).inMilliseconds,
+                success: false,
+                errorCode: mapped.code,
+              ),
             ),
-          ),
-        );
+          );
+        }
         controller.addError(mapped, stackTrace);
         controller.close();
       }
