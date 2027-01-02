@@ -195,7 +195,7 @@ run only these repair scripts: `backfillCreatorUids`, `backfillPublishedAt`, `ba
 `backfillWallAuthors`, `backfillWallCategories`, `backfillWallCollections` and `backfillWallSearchTerms`. Also run each
 migration that a PR in this release adds or changes, and one that `make deploy-drift` shows as changed after `done`. Run any other script from that plan only when the
 owner asks: some are operator commands, some run for over an hour, and `backfillWallDepth` pays fal even in a dry
-run. Never copy the list from an earlier release. Run one last dry run of `qualifyFavouriteKeys` after
+run. Ask the owner first for a paid or long script even when it changed. Never copy the list from an earlier release. Run one last dry run of `qualifyFavouriteKeys` after
 `obsoleteVersion` passes `3.25.0` and the rules without the raw-ID fallback in `validFavourite` are live, not only
 merged. The npm names are in `functions/package.json`; without one, use
 `npm run build && node lib/scripts/<name>.js`:
