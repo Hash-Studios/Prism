@@ -31,6 +31,16 @@ class _StuckRecordStore extends DurableJsonStore {
   }
 }
 
+/// Whether [directory] can be listed. Root can list it whatever its permissions are.
+bool _canList(Directory directory) {
+  try {
+    directory.listSync();
+    return true;
+  } on FileSystemException {
+    return false;
+  }
+}
+
 void main() {
   late Directory root;
   late Directory recordsDirectory;
@@ -221,6 +231,30 @@ void main() {
     expect(await partial.exists(), isFalse);
     expect(await orphan.exists(), isFalse);
   });
+
+  test('keeps every draft photo when the record folder cannot be listed', () async {
+    final File original = File('${root.path}/selected.png')..writeAsBytesSync(<int>[1, 2, 3, 4]);
+    UploadDraftStore open() => UploadDraftStore(
+      store: DurableJsonStore('upload_test_unlistable', directory: recordsDirectory),
+      directory: filesDirectory,
+    );
+    Future<void> save(String id) =>
+        open().save(owner: 'guest', draftId: id, selectedFile: original, metadata: const SubmissionMetadata());
+    await save('draft-1');
+    final List<FileSystemEntity> photos = Directory('${filesDirectory.path}/files').listSync();
+    expect(photos, hasLength(1));
+
+    // Write and enter, but no list.
+    Process.runSync('chmod', <String>['300', recordsDirectory.path]);
+    addTearDown(() => Process.runSync('chmod', <String>['700', recordsDirectory.path]));
+    if (_canList(recordsDirectory)) {
+      markTestSkipped('this user, such as root, can list every directory');
+      return;
+    }
+    await expectLater(save('draft-2'), throwsA(isA<FileSystemException>()));
+
+    expect(File(photos.single.path).existsSync(), isTrue);
+  }, skip: Platform.isWindows ? 'needs POSIX permissions' : null);
 
   test('clears only records and owned files for the requested user', () async {
     final File original = File('${root.path}/selected.png')..writeAsBytesSync(<int>[1, 2, 3, 4]);

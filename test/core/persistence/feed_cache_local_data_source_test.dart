@@ -20,6 +20,18 @@ class _FakePathProvider extends Fake with MockPlatformInterfaceMixin implements 
   Future<String?> getApplicationSupportPath() async => path;
 }
 
+class _CountingStore extends DurableJsonStore {
+  _CountingStore(super.name, {super.directory});
+
+  int fullScans = 0;
+
+  @override
+  Future<FeedEvictionScan> readFeedEvictionMetadata({required String keyPrefix, required int maxValueBytes}) {
+    fullScans++;
+    return super.readFeedEvictionMetadata(keyPrefix: keyPrefix, maxValueBytes: maxValueBytes);
+  }
+}
+
 Map<String, Object?> _entry(DateTime cachedAt, {int ttlHours = 6}) => <String, Object?>{
   'cachedAtUtc': cachedAt.toUtc().toIso8601String(),
   'ttlHours': ttlHours,
@@ -255,5 +267,138 @@ void main() {
     // Oldest snapshot(s) must be evicted from memory cache and disk.
     expect(await cache.read(source: 'prism', scope: 'big_0'), isNull);
     expect(await cache.read(source: 'prism', scope: 'big_9'), isNotNull);
+  });
+
+  Set<String> savedIndexKeys(Directory directory) {
+    final File index = File('${directory.path}/.feed_eviction.idx');
+    final Map<String, dynamic> decoded = jsonDecode(index.readAsStringSync()) as Map<String, dynamic>;
+    return (decoded['e'] as Map<String, dynamic>).keys.toSet();
+  }
+
+  test('a finished write leaves no index write running behind it', () async {
+    final Directory durableDir = Directory('${dir.path}/index_settled');
+    final FeedCacheLocalDataSource cache = FeedCacheLocalDataSource(
+      store: DurableJsonStore('feed_cache', directory: durableDir),
+    );
+
+    for (var i = 0; i < 5; i++) {
+      await cache.write(source: 'prism', scope: 's$i', payload: <String, Object?>{'i': i}, ttlHours: 6);
+      expect(savedIndexKeys(durableDir), <String>{
+        for (var saved = 0; saved <= i; saved++) PersistenceKeys.cacheFeed('prism', 's$saved'),
+      });
+    }
+    durableDir.deleteSync(recursive: true);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(durableDir.existsSync(), isFalse);
+  });
+
+  test('queued writes save one complete index, also when the last queued action is a read', () async {
+    final Directory durableDir = Directory('${dir.path}/index_burst');
+    final FeedCacheLocalDataSource cache = FeedCacheLocalDataSource(
+      store: DurableJsonStore('feed_cache', directory: durableDir),
+    );
+
+    await Future.wait(<Future<void>>[
+      for (var i = 0; i < 12; i++)
+        cache.write(source: 'prism', scope: 's$i', payload: <String, Object?>{'i': i}, ttlHours: 6),
+      cache.read(source: 'prism', scope: 'missing'),
+    ]);
+
+    expect(savedIndexKeys(durableDir), <String>{
+      for (var i = 0; i < 12; i++) PersistenceKeys.cacheFeed('prism', 's$i'),
+    });
+  });
+
+  test('a restart does not trust the saved index for a record replaced by one of the same size', () async {
+    final Directory durableDir = Directory('${dir.path}/index_same_size');
+    DurableJsonStore store() => DurableJsonStore('feed_cache', directory: durableDir);
+    final FeedCacheLocalDataSource first = FeedCacheLocalDataSource(store: store());
+    for (final String scope in <String>['a', 'b']) {
+      await first.write(source: 'prism', scope: scope, payload: <String, Object?>{'i': 1}, ttlHours: 6);
+    }
+    final String keyA = PersistenceKeys.cacheFeed('prism', 'a');
+    final File fileA = File('${durableDir.path}/${DurableJsonStore.recordIdOf(keyA)}.json');
+    final int sizeBefore = fileA.lengthSync();
+    final Map<String, dynamic> record = jsonDecode(fileA.readAsStringSync()) as Map<String, dynamic>;
+    final Map<String, dynamic> value = record['value'] as Map<String, dynamic>;
+    final String oldTime = value['cachedAtUtc'] as String;
+    final String newTime = oldTime.replaceRange(0, 4, '2099');
+    fileA.writeAsStringSync(fileA.readAsStringSync().replaceFirst(oldTime, newTime));
+    fileA.setLastModifiedSync(DateTime.now().add(const Duration(seconds: 5)));
+    expect(fileA.lengthSync(), sizeBefore);
+
+    final FeedCacheLocalDataSource restarted = FeedCacheLocalDataSource(store: store());
+    await restarted.write(source: 'prism', scope: 'c', payload: <String, Object?>{'i': 1}, ttlHours: 6);
+
+    final Map<String, dynamic> index =
+        jsonDecode(File('${durableDir.path}/.feed_eviction.idx').readAsStringSync()) as Map<String, dynamic>;
+    final List<Object?> entryA = (index['e'] as Map<String, dynamic>)[keyA] as List<Object?>;
+    expect(entryA.first, DateTime.parse(newTime).microsecondsSinceEpoch);
+  });
+
+  test('a restart uses a matching index without reading the records again', () async {
+    final Directory durableDir = Directory('${dir.path}/index_reused');
+    DurableJsonStore store() => DurableJsonStore('feed_cache', directory: durableDir);
+    await FeedCacheLocalDataSource(
+      store: store(),
+    ).write(source: 'prism', scope: 'a', payload: <String, Object?>{'i': 1}, ttlHours: 6);
+    final _CountingStore counting = _CountingStore('feed_cache', directory: durableDir);
+
+    await FeedCacheLocalDataSource(
+      store: counting,
+    ).write(source: 'prism', scope: 'b', payload: <String, Object?>{'i': 1}, ttlHours: 6);
+
+    expect(counting.fullScans, 0);
+    expect(savedIndexKeys(durableDir), hasLength(2));
+  });
+
+  test('an eviction that fails still saves the index, and the next start finishes it without a rescan', () async {
+    final Directory durableDir = Directory('${dir.path}/index_failed_eviction');
+    var failDeletes = false;
+    final FeedCacheLocalDataSource first = FeedCacheLocalDataSource(
+      store: DurableJsonStore(
+        'feed_cache',
+        directory: durableDir,
+        beforeDelete: (File file) async {
+          if (failDeletes) throw FileSystemException('locked', file.path);
+        },
+      ),
+    );
+    Future<void> write(FeedCacheLocalDataSource cache, String scope, Object? payload) =>
+        cache.write(source: 'prism', scope: scope, payload: payload, ttlHours: 6);
+    await Future.wait(<Future<void>>[
+      for (var i = 0; i < FeedCacheLocalDataSource.maxSnapshots; i++) write(first, 's$i', i),
+    ]);
+    failDeletes = true;
+    await expectLater(write(first, 'over', 1), throwsA(isA<DurableJsonBatchDeleteException>()));
+    expect(savedIndexKeys(durableDir), hasLength(FeedCacheLocalDataSource.maxSnapshots + 1));
+
+    final _CountingStore counting = _CountingStore('feed_cache', directory: durableDir);
+    final String tooLarge = 'x' * (FeedCacheLocalDataSource.maxSnapshotBytes + 1);
+    await expectLater(
+      write(FeedCacheLocalDataSource(store: counting), 'large', tooLarge),
+      throwsA(isA<DurableJsonStoreLimitException>()),
+    );
+
+    expect(counting.fullScans, 0);
+    expect(savedIndexKeys(durableDir), hasLength(FeedCacheLocalDataSource.maxSnapshots));
+  });
+
+  test('a file that holds no usable record costs one rescan, not one on every start', () async {
+    final Directory durableDir = Directory('${dir.path}/index_unusable_file')..createSync();
+    final String keyB = PersistenceKeys.cacheFeed('prism', 'b');
+    File('${durableDir.path}/${DurableJsonStore.recordIdOf(keyB)}.json').writeAsStringSync('{"key":"torn');
+    Future<int> scansOfStartThatWrites(String scope) async {
+      final _CountingStore counting = _CountingStore('feed_cache', directory: durableDir);
+      await FeedCacheLocalDataSource(store: counting).write(source: 'prism', scope: scope, payload: 1, ttlHours: 6);
+      return counting.fullScans;
+    }
+
+    expect(await scansOfStartThatWrites('a'), 1);
+    expect(await scansOfStartThatWrites('a'), 0);
+    // A good record replaces the unusable file.
+    expect(await scansOfStartThatWrites('b'), 0);
+    expect(await scansOfStartThatWrites('a'), 0);
+    expect(savedIndexKeys(durableDir), <String>{PersistenceKeys.cacheFeed('prism', 'a'), keyB});
   });
 }

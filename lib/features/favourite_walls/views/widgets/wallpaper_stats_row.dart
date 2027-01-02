@@ -28,6 +28,10 @@ class WallpaperStatsRow extends StatelessWidget {
   final bool favouriteSaved;
   final IconData? favouriteIcon;
 
+  static const BoxDecoration _heartBackdrop = BoxDecoration(
+    color: Color.from(alpha: 0.5, red: 0, green: 0, blue: 0),
+    shape: BoxShape.circle,
+  );
   static final Map<String, NumberFormat> _compactFormatters = <String, NumberFormat>{};
 
   static NumberFormat _compactFormatter(String localeName) => _compactFormatters.putIfAbsent(
@@ -45,6 +49,11 @@ class WallpaperStatsRow extends StatelessWidget {
       final String? favouriteLabel = safeFavourites == null
           ? null
           : context.l10n.wallpaperFavouriteCount(safeFavourites);
+      final String semanticsLabel = favouriteLabel == null
+          ? (favouriteActionLabel ?? '')
+          : favouriteActionLabel == null
+          ? favouriteLabel
+          : '$favouriteActionLabel, $favouriteLabel';
       return Tooltip(
         message: favouriteActionLabel ?? '',
         child: Semantics(
@@ -52,7 +61,7 @@ class WallpaperStatsRow extends StatelessWidget {
           button: true,
           enabled: favouriteEnabled,
           toggled: favouriteSaved,
-          label: <String?>[favouriteActionLabel, favouriteLabel].whereType<String>().join(', '),
+          label: semanticsLabel,
           onTap: favouriteEnabled ? onFavouriteTap : null,
           child: ExcludeSemantics(
             // Its own transparent Material, so the ink shows over the image, not on the page under it.
@@ -68,7 +77,7 @@ class WallpaperStatsRow extends StatelessWidget {
                       width: 32,
                       height: 32,
                       alignment: Alignment.center,
-                      decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.5), shape: BoxShape.circle),
+                      decoration: _heartBackdrop,
                       child: Icon(favouriteIcon ?? PrismIcons.favoriteFilled, size: 18, color: Colors.white),
                     ),
                   ),

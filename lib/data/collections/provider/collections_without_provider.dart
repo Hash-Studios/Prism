@@ -292,7 +292,7 @@ Future<void> _writeCollectionIndex(List<Map<String, dynamic>> items) async {
     source: 'collections',
     scope: 'index',
     ttlHours: _cacheTtlHours,
-    payload: toJsonMap(OfflineSnapshotCodec.encodeCollectionIndex(items)),
+    payload: toJsonSafe(OfflineSnapshotCodec.encodeCollectionIndex(items)),
   );
 }
 
@@ -344,7 +344,7 @@ Future<void> _writeCollectionWalls(
     source: 'collections',
     scope: 'walls.$name',
     ttlHours: ttlHours,
-    payload: toJsonMap(
+    payload: toJsonSafe(
       OfflineSnapshotCodec.encodeCollectionWalls(
         items: unique.values.toList(growable: false),
         lastDocId: lastDocId,

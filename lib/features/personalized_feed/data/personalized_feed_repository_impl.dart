@@ -518,6 +518,10 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         onFailure: sourceFailures.add,
       );
 
+      final bool lowData = LowDataMode.enabled.value;
+      Future<List<RankingCandidate>>? wallhavenPool;
+      Future<List<RankingCandidate>>? pexelsPool;
+
       if (request.refresh || _bootstrapScope != cacheScope) {
         Future<Map<String, dynamic>> loadUserDoc() async {
           if (isGuest) {
@@ -544,6 +548,32 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
           settingsLocal: _settingsLocal,
         );
         final Map<String, dynamic> userDoc = await userDocFuture;
+        if (!isCurrentSession() || contextChanged() || !isCurrentGeneration()) {
+          return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
+        }
+        final List<String> interests = _resolveInterests(userDoc, catalog);
+        // External pools only depend on catalog + interests; start them now so they overlap with seedFuture and followingFuture.
+        wallhavenPool = _fetchExternal(
+          WallpaperSource.wallhaven,
+          refresh: request.refresh,
+          maxQueries: lowData ? 1 : 2,
+          catalog: catalog,
+          interests: interests,
+          onSuccess: () => successfulSources++,
+          onFailure: sourceFailures.add,
+        );
+        pexelsPool = _fetchExternal(
+          WallpaperSource.pexels,
+          refresh: request.refresh,
+          maxQueries: lowData ? 1 : 2,
+          catalog: catalog,
+          interests: interests,
+          onSuccess: () => successfulSources++,
+          onFailure: sourceFailures.add,
+        );
+        wallhavenPool.ignore();
+        pexelsPool.ignore();
+
         await seedFuture;
         if (!isCurrentSession() || contextChanged() || !isCurrentGeneration()) {
           return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
@@ -555,7 +585,6 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
         if (!isCurrentPrime()) {
           return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
         }
-        final List<String> interests = _resolveInterests(userDoc, catalog);
         final List<String>? following = await followingFuture;
         if (!isCurrentSession() || !isCurrentPrime() || !isCurrentGeneration()) {
           return Result.error(const UnknownFailure('Feed request was invalidated by a session change'));
@@ -579,7 +608,6 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
       final FeedMix mix = FeedMix.parse(_settingsLocal.get<String>(personalizedFeedMixLocalKey, defaultValue: ''));
 
       final List<String> tasteCategories = _tasteCategories(profile);
-      final bool lowData = LowDataMode.enabled.value;
       final List<List<RankingCandidate>> pools = await Future.wait(<Future<List<RankingCandidate>>>[
         _pool(
           CandidatePool.following,
@@ -598,20 +626,22 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
           onSuccess: tasteCategories.isEmpty ? null : () => successfulSources++,
           onFailure: sourceFailures.add,
         ),
-        _fetchExternal(
-          WallpaperSource.wallhaven,
-          refresh: request.refresh,
-          maxQueries: lowData ? 1 : 3,
-          onSuccess: () => successfulSources++,
-          onFailure: sourceFailures.add,
-        ),
-        _fetchExternal(
-          WallpaperSource.pexels,
-          refresh: request.refresh,
-          maxQueries: lowData ? 1 : 2,
-          onSuccess: () => successfulSources++,
-          onFailure: sourceFailures.add,
-        ),
+        wallhavenPool ??
+            _fetchExternal(
+              WallpaperSource.wallhaven,
+              refresh: request.refresh,
+              maxQueries: lowData ? 1 : 2,
+              onSuccess: () => successfulSources++,
+              onFailure: sourceFailures.add,
+            ),
+        pexelsPool ??
+            _fetchExternal(
+              WallpaperSource.pexels,
+              refresh: request.refresh,
+              maxQueries: lowData ? 1 : 2,
+              onSuccess: () => successfulSources++,
+              onFailure: sourceFailures.add,
+            ),
       ]);
 
       if (!isCurrentSession() || !isCurrentPrime() || !isCurrentGeneration()) {
@@ -1511,13 +1541,17 @@ class PersonalizedFeedRepositoryImpl implements PersonalizedFeedRepository {
     required int maxQueries,
     required void Function() onSuccess,
     required void Function(Object error) onFailure,
+    List<PersonalizedInterest>? catalog,
+    List<String>? interests,
   }) async {
-    final Set<String> picked = _interests.map((e) => e.toLowerCase()).toSet();
-    List<PersonalizedInterest> entries = _catalog
+    final List<PersonalizedInterest> activeCatalog = catalog ?? _catalog;
+    final List<String> activeInterests = interests ?? _interests;
+    final Set<String> picked = activeInterests.map((e) => e.toLowerCase()).toSet();
+    List<PersonalizedInterest> entries = activeCatalog
         .where((e) => e.supports(source) && picked.contains(e.name.toLowerCase()))
         .toList();
     if (entries.isEmpty) {
-      entries = _catalog.where((e) => e.supports(source)).toList();
+      entries = activeCatalog.where((e) => e.supports(source)).toList();
     }
     entries.shuffle(_random);
 

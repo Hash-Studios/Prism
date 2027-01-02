@@ -22,7 +22,8 @@ class WallpaperHoldRegion extends StatefulWidget {
     super.key,
     required this.identity,
     required this.child,
-    required this.preview,
+    this.preview,
+    this.previewBuilder,
     required this.favouriteLabel,
     required this.shareLabel,
     required this.onAction,
@@ -38,11 +39,14 @@ class WallpaperHoldRegion extends StatefulWidget {
     this.tone,
     this.onOpened,
     this.onCancelled,
-  });
+  }) : assert(preview != null || previewBuilder != null, 'Provide preview or previewBuilder');
 
   final Object identity;
   final Widget child;
-  final Widget preview;
+  final Widget? preview;
+
+  /// Lazily builds the lifted preview widget only when the hold menu actually opens.
+  final WidgetBuilder? previewBuilder;
   final String favouriteLabel;
   final String shareLabel;
   final String? showLessLabel;
@@ -371,7 +375,10 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
     final CapturedThemes themes = InheritedTheme.capture(from: context, to: overlay.context);
     _view = View.of(context);
     _viewGeometry = _geometryOf(_view!);
-    _entry = OverlayEntry(builder: (overlayContext) => themes.wrap(_buildOverlay(lifted, safe, actions)));
+    final Widget liftedPreview = widget.preview ?? widget.previewBuilder!(context);
+    _entry = OverlayEntry(
+      builder: (overlayContext) => themes.wrap(_buildOverlay(lifted, safe, actions, liftedPreview)),
+    );
     _history = LocalHistoryEntry(
       onRemove: () {
         _history = null;
@@ -398,7 +405,7 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
     WallpaperQuickAction.dayNight => widget.dayNightLabel!,
   };
 
-  Widget _buildOverlay(Rect lifted, Rect safe, List<WallpaperQuickAction> actions) {
+  Widget _buildOverlay(Rect lifted, Rect safe, List<WallpaperQuickAction> actions, Widget liftedPreview) {
     final ThemeData theme = Theme.of(context);
     final ColorScheme cs = theme.colorScheme;
     final bool reduceMotion = _reduceMotion;
@@ -477,7 +484,7 @@ class _WallpaperHoldRegionState extends State<WallpaperHoldRegion>
                                       ),
                                     ],
                                   ),
-                                  child: widget.preview,
+                                  child: liftedPreview,
                                 ),
                               ),
                             ),
