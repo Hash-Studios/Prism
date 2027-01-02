@@ -404,6 +404,14 @@ async function publishWall(params: {
   throw new TransientError(`publish: no free wall id after ${PUBLISH_TRIES} tries.`);
 }
 
+// Publishes share signatureIndex and the day's reserve, so they run one at a time instead of aborting each other.
+let publishQueue: Promise<unknown> = Promise.resolve();
+function publishInTurn(params: Parameters<typeof publishWall>[0]): ReturnType<typeof publishWall> {
+  const turn = publishQueue.then(() => publishWall(params));
+  publishQueue = turn.catch(() => undefined);
+  return turn;
+}
+
 function wallRecord(params: {
   identity: StudioIdentity;
   candidate: admin.firestore.DocumentData;
@@ -508,7 +516,7 @@ export async function processCandidate(runId: string, candidateId: string, deps:
     if (!await updateOwnedCandidate(ref, attempts, {outputAssetKeys})) return;
     const wallUrl = await putAsset(deps, wallKey, rendered.wall);
     const thumbUrl = await putAsset(deps, thumbKey, rendered.thumb);
-    const wallId = await publishWall({
+    const wallId = await publishInTurn({
       ref,
       attempts,
       wall: wallRecord({
@@ -575,7 +583,7 @@ export const processStudioCandidate = onDocumentCreated(
     memory: "1GiB",
     secrets: [studioSecret, falKey],
     retry: true,
-    maxInstances: 2,
+    maxInstances: 1,
   },
   async (event) => {
     await processCandidate(event.params.runId, event.params.candidateId, {
