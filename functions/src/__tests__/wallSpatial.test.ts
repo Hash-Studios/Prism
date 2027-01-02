@@ -255,11 +255,51 @@ test("a store that throws gives undefined", async () => {
   assert.equal(result, undefined);
 });
 
-test("a wall id with a slash gives undefined without any fetch", async () => {
+test("a wall id with a slash or invalid dots gives undefined without any fetch", async () => {
   const calls: Array<{url: string; init: RequestInit}> = [];
-  const result = await wallSpatialFor("a/b", {url: WALL_URL}, deps({fetch: falFetch(calls, await twoLevelPng())}));
-  assert.equal(result, undefined);
+  const fetch = falFetch(calls, await twoLevelPng());
+  for (const badId of [".", "..", "a..b", ".hidden", "foo.", "a/b", "a\\b", "a b", "a".repeat(201)]) {
+    const result = await wallSpatialFor(badId, {url: WALL_URL}, deps({fetch}));
+    assert.equal(result, undefined, `expected ${JSON.stringify(badId)} to be refused`);
+  }
   assert.equal(calls.length, 0);
+});
+
+test("an upload-style wall id ending in .jpg is scored and stored as a .webp object", async (t) => {
+  const uploadId = `wall_${"Ab12_".repeat(6)}1735586529000_${"scaled_1000012345_".repeat(4)}final.jpg`;
+  assert.equal(uploadId.length, 130);
+  const calls: Array<{url: string; init: RequestInit}> = [];
+  const stored: Array<{object: string; bytes: Buffer}> = [];
+  const result = await wallSpatialFor(uploadId, {url: WALL_URL}, deps({
+    fetch: falFetch(calls, await twoLevelPng(), MAP_URL, await twoLevelPng()),
+    store: async (object, bytes) => {
+      stored.push({object, bytes});
+      return `https://img.example/${object}`;
+    },
+  }));
+  assert.equal(result?.tier, "great");
+  assert.equal(result?.v, 1);
+  assert.ok(result?.clockProfile);
+  assert.equal(stored.length, 1);
+  const escapedId = uploadId.replace(/\./g, "\\.");
+  assert.match(stored[0].object, new RegExp(`^spatial-test/v1/${escapedId}-[a-f0-9]{64}\\.webp$`));
+  assert.equal(result?.map, `https://img.example/${stored[0].object}`);
+
+  const env = {...process.env};
+  t.after(() => {
+    process.env = env;
+  });
+  Object.assign(process.env, {R2_ACCOUNT_ID: "a".repeat(32), R2_ACCESS_KEY_ID: "access",
+    R2_SECRET_ACCESS_KEY: "secret", R2_PRIVATE_BUCKET: "private", R2_PREVIEW_BUCKET: "preview",
+    R2_PREVIEW_BASE_URL: "https://images.example.com"});
+  const contentTypes: string[] = [];
+  t.mock.method(R2Storage.prototype, "put", async (...args: Parameters<R2Storage["put"]>) => {
+    contentTypes.push(args[4]);
+    return true;
+  });
+  const url = await storeSpatialMap(stored[0].object, stored[0].bytes);
+  assert.equal(url, `https://images.example.com/${stored[0].object}`);
+  assert.deepEqual(contentTypes, ["image/webp"]);
 });
 
 test("a JPEG input is sent to fal as a data URI", async () => {

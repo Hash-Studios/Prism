@@ -63,7 +63,7 @@ const FAL_TIMEOUT_MS = 60_000;
 const MAX_MAP_BYTES = 10 * 1024 * 1024;
 /** The map is only SPATIAL_MAP_SIZE, so fal never needs the full wall. */
 const FAL_INPUT_SIZE = 1536;
-const WALL_ID = /^[A-Za-z0-9_-]{1,200}$/;
+const WALL_ID = /^(?=.{1,200}$)[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
 
 export type SpatialFetch = (url: string, init: RequestInit) => Promise<Response>;
 /** Saves a depth map under `object` and returns its public URL. */
