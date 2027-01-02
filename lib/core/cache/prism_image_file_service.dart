@@ -22,18 +22,35 @@ class PrismImageFileService extends HttpFileService {
   static const Duration connectTimeout = Duration(seconds: 10);
   static const Duration idleTimeout = Duration(seconds: 20);
 
+  /// Caps concurrent sockets per CDN host so bursts of grid thumbnails reuse warm keep-alive connections instead of
+  /// opening 20+ simultaneous TCP+TLS handshakes.
+  static const int maxConnectionsPerHost = 6;
+  static const Duration keepAliveIdleTimeout = Duration(seconds: 45);
+
   static http.Client? _sharedHttpClient;
 
   /// Shared persistent keep-alive HTTP client reused across `PrismImageCache` and `PrismFullImageCache`.
   /// `PrismFullImageCache` uses it without this class, so full images never negotiate WebP.
   static http.Client get sharedHttpClient => _sharedHttpClient ??= createHttpClient();
 
+  static HttpClient _newIoHttpClient(Duration connectTimeout) {
+    final HttpClient io = HttpClient()..connectionTimeout = connectTimeout;
+    try {
+      io
+        ..maxConnectionsPerHost = maxConnectionsPerHost
+        ..idleTimeout = keepAliveIdleTimeout;
+    } catch (_) {
+      // Minimal HttpClient test fakes may only implement `connectionTimeout`.
+    }
+    return io;
+  }
+
   @visibleForTesting
   static http.Client createHttpClient({
     Duration connectTimeout = connectTimeout,
     Duration idleTimeout = idleTimeout,
     http.Client? inner,
-  }) => _SilenceLimitClient(inner ?? IOClient(HttpClient()..connectionTimeout = connectTimeout), idleTimeout);
+  }) => _SilenceLimitClient(inner ?? IOClient(_newIoHttpClient(connectTimeout)), idleTimeout);
 
   /// Returns [headers] with [defaultAcceptHeader] added unless an `Accept` header is already present.
   static Map<String, String> mergeAcceptWebpHeader(Map<String, String>? headers) {

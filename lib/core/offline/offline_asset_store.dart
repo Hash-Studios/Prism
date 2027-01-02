@@ -68,6 +68,10 @@ class OfflineAssetStore {
   /// Keys whose file could not be decoded. The file still takes space, so it stays in [_entries] until it is deleted.
   final Set<String> _undecodable = <String>{};
 
+  /// Manifest keys that existed on disk during [_sweep] but failed verification, so [lookup] still discards them.
+  final Set<String> _corruptManifestKeys = <String>{};
+  bool _manifestSwept = false;
+
   /// Files that a published day and night wall still uses after a newer copy replaced them, or after their record was
   /// lost, by name. No source finds them, but they take space, so they count until they are unpublished.
   final Map<String, int> _preserved = <String, int>{};
@@ -170,6 +174,7 @@ class OfflineAssetStore {
   void _resetIndex() {
     _entries.clear();
     _undecodable.clear();
+    _corruptManifestKeys.clear();
     _preserved.clear();
     _trackedBytes = 0;
   }
@@ -227,14 +232,25 @@ class OfflineAssetStore {
       if (await _verifiedFile(local)) return local;
     }
     await _ensureReady();
-    final manifest = await _manifest();
-    final File? retained = await _lookupRecord(source, manifest);
-    if (retained != null) return retained;
+    if (!_manifestSwept || _entries.containsKey(source) || _corruptManifestKeys.remove(source)) {
+      final manifest = await _manifest();
+      final File? retained = await _lookupRecord(source, manifest);
+      if (retained != null) return retained;
+    }
     try {
       // Files cached before stable keys existed sit under the raw URL, so try it after the stable key.
       final String? stableKey = stableCacheKey(source);
+      final BaseCacheManager cacheManager = _cacheManager;
+      final bool isDefaultFullCache =
+          identical(cacheManager, PrismFullImageCache.instance) && PrismFullImageCache.hasSyncIndex;
+      final bool syncIndexAuthoritative = isDefaultFullCache && PrismFullImageCache.isIndexLoaded;
       for (final String key in <String>[?stableKey, source]) {
-        final cached = await _cacheManager.getFileFromCache(key);
+        if (isDefaultFullCache) {
+          final File? syncFile = PrismFullImageCache.getCachedFileSync(key);
+          if (syncFile != null && await _verifiedFile(syncFile)) return syncFile;
+          if (syncIndexAuthoritative) continue;
+        }
+        final cached = await cacheManager.getFileFromCache(key);
         if (cached != null && await _verifiedFile(cached.file)) return cached.file;
       }
     } on Exception {
@@ -590,32 +606,93 @@ class OfflineAssetStore {
     }
   }
 
-  bool _isSupportedImage(Uint8List bytes) =>
-      (bytes.length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) ||
-      (bytes.length >= 8 &&
-          bytes[0] == 0x89 &&
-          bytes[1] == 0x50 &&
-          bytes[2] == 0x4e &&
-          bytes[3] == 0x47 &&
-          bytes[4] == 0x0d &&
-          bytes[5] == 0x0a &&
-          bytes[6] == 0x1a &&
-          bytes[7] == 0x0a) ||
-      (bytes.length >= 6 && ascii.decode(bytes.sublist(0, 6), allowInvalid: true).startsWith('GIF8')) ||
-      (bytes.length >= 12 &&
-          ascii.decode(bytes.sublist(0, 4), allowInvalid: true) == 'RIFF' &&
-          ascii.decode(bytes.sublist(8, 12), allowInvalid: true) == 'WEBP') ||
-      (bytes.length >= 2 && bytes[0] == 0x42 && bytes[1] == 0x4d) ||
-      (bytes.length >= 12 &&
-          ascii.decode(bytes.sublist(4, 8), allowInvalid: true) == 'ftyp' &&
-          const <String>{
-            'heic',
-            'heix',
-            'hevc',
-            'mif1',
-            'msf1',
-            'avif',
-          }.contains(ascii.decode(bytes.sublist(8, 12), allowInvalid: true)));
+  static bool _isSupportedImageBytes(Uint8List bytes) {
+    final int len = bytes.length;
+    // JPEG: FF D8 FF
+    if (len >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff) return true;
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (len >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4e &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0d &&
+        bytes[5] == 0x0a &&
+        bytes[6] == 0x1a &&
+        bytes[7] == 0x0a) {
+      return true;
+    }
+    // GIF8
+    if (len >= 6 && bytes[0] == 0x47 && bytes[1] == 0x49 && bytes[2] == 0x46 && bytes[3] == 0x38) return true;
+    // RIFF....WEBP
+    if (len >= 12 &&
+        bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x45 &&
+        bytes[10] == 0x42 &&
+        bytes[11] == 0x50) {
+      return true;
+    }
+    // BMP: BM
+    if (len >= 2 && bytes[0] == 0x42 && bytes[1] == 0x4d) return true;
+    // ISO BMFF: ....ftyp(heic|heix|hevc|mif1|msf1|avif)
+    if (len >= 12 && bytes[4] == 0x66 && bytes[5] == 0x74 && bytes[6] == 0x79 && bytes[7] == 0x70) {
+      final int b8 = bytes[8];
+      final int b9 = bytes[9];
+      final int b10 = bytes[10];
+      final int b11 = bytes[11];
+      // heic / heix / hevc
+      if (b8 == 0x68 && b9 == 0x65) {
+        if (b10 == 0x69 && (b11 == 0x63 || b11 == 0x78)) return true;
+        if (b10 == 0x76 && b11 == 0x63) return true;
+      }
+      // mif1 / msf1
+      if (b8 == 0x6d && (b9 == 0x69 || b9 == 0x73) && b10 == 0x66 && b11 == 0x31) return true;
+      // avif
+      if (b8 == 0x61 && b9 == 0x76 && b10 == 0x69 && b11 == 0x66) return true;
+    }
+    return false;
+  }
+
+  bool _isSupportedImage(Uint8List bytes) => _isSupportedImageBytes(bytes);
+
+  static List<(String key, String filePath, int bytes, int accessedAt)> _verifyRetainedFilesInIsolate(
+    (String canonicalAssets, List<(String key, String filePath, int bytes, int recordedAt)> candidates) request,
+  ) {
+    final (String canonicalAssets, List<(String, String, int, int)> candidates) = request;
+    final List<(String, String, int, int)> verified = <(String, String, int, int)>[];
+    for (final (String key, String filePath, int expectedBytes, int recordedAt) in candidates) {
+      try {
+        if (expectedBytes <= 0) continue;
+        if (FileSystemEntity.typeSync(filePath, followLinks: false) != FileSystemEntityType.file) continue;
+        final File file = File(filePath);
+        final String canonicalFile = file.resolveSymbolicLinksSync();
+        if (!path.equals(path.dirname(canonicalFile), canonicalAssets) ||
+            !path.equals(canonicalFile, path.join(canonicalAssets, path.basename(filePath)))) {
+          continue;
+        }
+        final FileStat stat = file.statSync();
+        if (stat.type != FileSystemEntityType.file || stat.size != expectedBytes) continue;
+        final RandomAccessFile handle = file.openSync();
+        late final Uint8List header;
+        try {
+          header = handle.readSync(16);
+        } finally {
+          handle.closeSync();
+        }
+        if (!_isSupportedImageBytes(header)) continue;
+        final int touchedAt = stat.modified.microsecondsSinceEpoch;
+        final int accessedAt = touchedAt > recordedAt ? touchedAt : recordedAt;
+        verified.add((key, filePath, expectedBytes, accessedAt));
+      } on FileSystemException {
+        continue;
+      }
+    }
+    return verified;
+  }
 
   Future<bool> _matchesRecord(File file, Map<String, Object?> record) async {
     try {
@@ -662,37 +739,72 @@ class OfflineAssetStore {
 
   Future<void> _sweep() async {
     final root = await _rootDirectory();
+    if (!await root.exists()) {
+      _resetIndex();
+      _manifestSwept = true;
+      return;
+    }
     final assets = Directory(path.join(root.path, 'assets'));
     if (await FileSystemEntity.type(assets.path, followLinks: false) == FileSystemEntityType.link ||
         !await assets.exists() ||
         !await _isConfinedAssetsDirectory(assets)) {
       _resetIndex();
+      _manifestSwept = false;
+      if (await root.exists()) {
+        var hasJson = false;
+        await for (final FileSystemEntity entity in root.list(followLinks: false)) {
+          if (entity is File && path.extension(entity.path) == '.json') {
+            hasJson = true;
+            break;
+          }
+        }
+        _manifestSwept = !hasJson;
+      } else {
+        _manifestSwept = true;
+      }
       return;
     }
+    final String canonicalAssets = await assets.resolveSymbolicLinks();
     final manifest = await _manifest();
     final records = await manifest.readAll();
-    final liveFiles = <String>{};
-    final List<MapEntry<String, _RetainedEntry>> loaded = <MapEntry<String, _RetainedEntry>>[];
+    final List<(String, String, int, int)> candidates = <(String, String, int, int)>[];
     for (final entry in records.entries) {
       final file = _fileForRecord(entry.value);
       final Object? recordBytes = entry.value['bytes'];
-      if (file != null && recordBytes is int && await _matchesRecord(file, entry.value)) {
+      if (file != null && recordBytes is int && recordBytes > 0) {
         final Object? rawAccessed = entry.value['accessedAt'];
-        final int recordedAt = rawAccessed is int ? rawAccessed : 0;
-        final int touchedAt = (await file.stat()).modified.microsecondsSinceEpoch;
-        final int accessedAt = touchedAt > recordedAt ? touchedAt : recordedAt;
-        if (accessedAt > _lastAccessMicros) _lastAccessMicros = accessedAt;
-        liveFiles.add(path.normalize(file.path));
-        loaded.add(
-          MapEntry<String, _RetainedEntry>(
-            entry.key,
-            _RetainedEntry(file: file, bytes: recordBytes, accessedAtMicros: accessedAt),
-          ),
-        );
+        candidates.add((entry.key, file.path, recordBytes, rawAccessed is int ? rawAccessed : 0));
       }
+    }
+    final List<(String, String, int, int)> verified = candidates.isEmpty
+        ? const <(String, String, int, int)>[]
+        : await compute(_verifyRetainedFilesInIsolate, (
+            canonicalAssets,
+            candidates,
+          ), debugLabel: 'offlineAssets.sweep');
+    final liveFiles = <String>{};
+    final List<MapEntry<String, _RetainedEntry>> loaded = <MapEntry<String, _RetainedEntry>>[];
+    final Set<String> verifiedKeys = <String>{};
+    for (final (String key, String filePath, int recordBytes, int accessedAt) in verified) {
+      if (accessedAt > _lastAccessMicros) _lastAccessMicros = accessedAt;
+      verifiedKeys.add(key);
+      final File file = File(filePath);
+      liveFiles.add(path.normalize(filePath));
+      loaded.add(
+        MapEntry<String, _RetainedEntry>(
+          key,
+          _RetainedEntry(file: file, bytes: recordBytes, accessedAtMicros: accessedAt),
+        ),
+      );
     }
     loaded.sort((a, b) => a.value.accessedAtMicros.compareTo(b.value.accessedAtMicros));
     _resetIndex();
+    _manifestSwept = true;
+    for (final String key in records.keys) {
+      if (!verifiedKeys.contains(key)) {
+        _corruptManifestKeys.add(key);
+      }
+    }
     for (final MapEntry<String, _RetainedEntry> entry in loaded) {
       _entries[entry.key] = entry.value;
       _trackedBytes += entry.value.bytes;

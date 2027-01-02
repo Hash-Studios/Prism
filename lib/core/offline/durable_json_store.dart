@@ -15,8 +15,17 @@ class DurableJsonRecord {
   final int valueBytes;
 }
 
-typedef _PendingRecord = (String key, String id, Map<String, Object?> value, int temporaryId);
+typedef _PendingRecord = (String key, String id, Map<String, Object?> value, int temporaryId, int? maxValueBytes);
 typedef _EncodedRecord = (String key, String id, Uint8List bytes, int valueBytes, int temporaryId);
+typedef _IsolateReadAllRequest = (String dirPath, int maxRecords, int maxStoreBytes);
+typedef _IsolateDecodeRecordRequest = (Uint8List rawBytes, String expectedKey);
+typedef _IsolateFeedMetaRequest = (
+  String dirPath,
+  int maxRecords,
+  int maxStoreBytes,
+  String keyPrefix,
+  int maxValueBytes,
+);
 
 class DurableJsonStore {
   /// Only enable [evictOnLimit] for refetchable data. Durable user records must fail on capacity instead.
@@ -40,6 +49,9 @@ class DurableJsonStore {
 
   /// Payloads larger than this UTF-8 byte threshold are gzip-compressed on disk when compression saves bytes.
   static const int gzipThresholdBytes = 512;
+
+  /// Raw files at or above this byte size (or gzip-compressed) decode off the main isolate.
+  static const int _isolateDecodeThresholdBytes = 8192;
   static const int _ioBatchSize = 16;
   static const int _writeBatchConcurrency = 8;
   static final RegExp _sha256HexPattern = RegExp(r'^[0-9a-f]{64}$');
@@ -60,6 +72,7 @@ class DurableJsonStore {
   Map<String, int>? _fileSizes;
   final Set<String> _pendingTouches = <String>{};
   int _totalBytes = 0;
+  int _filesChecksum = 0;
   DateTime? _dirModified;
 
   Future<Map<String, Object?>?> read(String key) async => (await readWithMeta(key))?.value;
@@ -103,50 +116,74 @@ class DurableJsonStore {
     await _writeTail;
     final directory = await _directory();
     if (!await directory.exists()) return <String, DurableJsonRecord>{};
-    final files = <File>[];
-    var scanned = 0;
-    await for (final entity in directory.list(followLinks: false)) {
-      if (scanned++ >= _maxRecords * 2) break;
-      if (entity is File && path.extension(entity.path) == '.json' && files.length < _maxRecords) {
-        files.add(entity);
-      }
-    }
-    if (files.isEmpty) return <String, DurableJsonRecord>{};
-    files.sort((left, right) => path.basename(left.path).compareTo(path.basename(right.path)));
-    final records = <String, DurableJsonRecord>{};
-    var totalReadBytes = 0;
-    for (var offset = 0; offset < files.length; offset += _ioBatchSize) {
-      if (totalReadBytes >= _maxStoreBytes) break;
-      final int end = offset + _ioBatchSize < files.length ? offset + _ioBatchSize : files.length;
-      final List<File> chunk = files.sublist(offset, end);
-      final List<_ParsedRecord?> parsed = await Future.wait<_ParsedRecord?>(chunk.map(_readFileForReadAll));
-      for (final _ParsedRecord? item in parsed) {
-        if (item == null) continue;
-        if (totalReadBytes + item.fileBytes > _maxStoreBytes) continue;
-        totalReadBytes += item.fileBytes;
-        if (records.containsKey(item.key)) continue;
-        records[item.key] = DurableJsonRecord(
-          value: item.value,
-          fileBytes: item.fileBytes,
-          valueBytes: _valueBytesFromFileSize(item.key, item.uncompressedBytes),
-        );
-      }
-    }
-    return records;
+    return compute(_readAllRecordsInIsolate, (
+      directory.path,
+      _maxRecords,
+      _maxStoreBytes,
+    ), debugLabel: 'durableJson.readAll');
   }
 
-  Future<void> write(String key, Map<String, Object?> value) {
+  /// Resolves the backing directory for this store (used by sidecar indexes in the same store directory).
+  Future<Directory> resolveDirectory() => _directory();
+
+  /// Returns an O(1) in-memory deterministic fingerprint of `.json` files in this store when stats are warm.
+  (int fileCount, int totalFileBytes, int checksum)? get cachedStatsFingerprint {
+    final Map<String, int>? sizes = _fileSizes;
+    if (sizes == null) return null;
+    return (sizes.length, _totalBytes, _filesChecksum);
+  }
+
+  /// Deterministic per-file fingerprint component matching [_filesChecksum] across restarts.
+  static int fileChecksumComponent(String recordId, int size) {
+    var h = 2166136261;
+    final int limit = recordId.length < 16 ? recordId.length : 16;
+    for (var i = 0; i < limit; i++) {
+      h = ((h ^ recordId.codeUnitAt(i)) * 16777619) & 0x7fffffff;
+    }
+    return h ^ ((size * 2654435761) & 0x7fffffff);
+  }
+
+  /// Scans all `.json` records in a worker isolate and extracts only `(cachedAtMicros, valueBytes)` for keys starting
+  /// with [keyPrefix], avoiding transferring megabytes of snapshot payloads across the isolate boundary.
+  Future<Map<String, (int cachedAtMicros, int valueBytes)>> readFeedEvictionMetadata({
+    required String keyPrefix,
+    required int maxValueBytes,
+  }) async {
+    await _writeTail;
+    final directory = await _directory();
+    if (!await directory.exists()) return <String, (int, int)>{};
+    return compute(_readFeedEvictionMetaInIsolate, (
+      directory.path,
+      _maxRecords,
+      _maxStoreBytes,
+      keyPrefix,
+      maxValueBytes,
+    ), debugLabel: 'durableJson.readFeedMeta');
+  }
+
+  Future<void> write(String key, Map<String, Object?> value) => writeWithBudget(key, value).then<void>((_) {});
+
+  /// Writes [value] under [key], optionally enforcing [maxValueBytes] inside the encoder isolate, and returns the
+  /// UTF-8 encoded value byte length. Set [cloneValue] to false only when the caller already owns an isolated copy.
+  Future<int> writeWithBudget(String key, Map<String, Object?> value, {int? maxValueBytes, bool cloneValue = true}) {
     _validateKey(key);
-    final _PendingRecord pending = (key, _recordId(key), _cloneJsonMap(value), _temporaryId++);
+    final _PendingRecord pending = (
+      key,
+      _recordId(key),
+      cloneValue ? _cloneJsonMap(value) : value,
+      _temporaryId++,
+      maxValueBytes,
+    );
     return _serialize(() async {
       final Directory directory = await _directory();
       final _EncodedRecord encoded = await compute(_encodeRecord, pending, debugLabel: 'durableJson.encode');
-      final (_, recordId, bytes, _, temporaryId) = encoded;
+      final (_, recordId, bytes, valueBytes, temporaryId) = encoded;
       await _prepareWrite(directory, <String>{recordId}, bytes.length, checkTargetSize: true);
       try {
         await directory.create(recursive: true);
         await _atomicWrite(directory.path, recordId, temporaryId, bytes);
         await _updateStats(directory, <String, int>{recordId: bytes.length});
+        return valueBytes;
       } catch (_) {
         _invalidateStats();
         rethrow;
@@ -162,7 +199,7 @@ class DurableJsonStore {
     final List<_PendingRecord> pending = <_PendingRecord>[];
     for (final MapEntry<String, Map<String, Object?>> entry in entries.entries) {
       _validateKey(entry.key);
-      pending.add((entry.key, _recordId(entry.key), _cloneJsonMap(entry.value), _temporaryId++));
+      pending.add((entry.key, _recordId(entry.key), _cloneJsonMap(entry.value), _temporaryId++, null));
     }
     return _serialize(() async {
       final Directory directory = await _directory();
@@ -220,9 +257,14 @@ class DurableJsonStore {
       return;
     }
     for (final MapEntry<String, int> entry in writtenSizes.entries) {
-      final int previous = sizes.remove(entry.key) ?? 0;
+      final int? previous = sizes.remove(entry.key);
+      if (previous != null) {
+        _filesChecksum ^= fileChecksumComponent(entry.key, previous);
+        _totalBytes -= previous;
+      }
       sizes[entry.key] = entry.value;
-      _totalBytes += entry.value - previous;
+      _totalBytes += entry.value;
+      _filesChecksum ^= fileChecksumComponent(entry.key, entry.value);
     }
   }
 
@@ -233,12 +275,16 @@ class DurableJsonStore {
   }
 
   static _EncodedRecord _encodeRecord(_PendingRecord request) {
-    final (key, recordId, value, temporaryId) = request;
+    final (key, recordId, value, temporaryId, maxValueBytes) = request;
     final Uint8List rawBytes = utf8.encode(jsonEncode(<String, Object?>{'key': key, 'value': value}));
     if (rawBytes.length > maxRecordBytes) {
       throw const DurableJsonRecordTooLargeException();
     }
-    return (key, recordId, _maybeCompress(rawBytes), _valueBytesFromFileSize(key, rawBytes.length), temporaryId);
+    final int valueBytes = _valueBytesFromFileSize(key, rawBytes.length);
+    if (maxValueBytes != null && valueBytes > maxValueBytes) {
+      throw const DurableJsonStoreLimitException('The JSON record exceeds the caller byte budget.');
+    }
+    return (key, recordId, _maybeCompress(rawBytes), valueBytes, temporaryId);
   }
 
   static (List<_EncodedRecord>, int) _encodeBatch((List<_PendingRecord>, int) request) {
@@ -284,7 +330,10 @@ class DurableJsonStore {
         final Map<String, int>? sizes = _fileSizes;
         if (sizes != null) {
           final int? removed = sizes.remove(recordId);
-          if (removed != null) _totalBytes -= removed;
+          if (removed != null) {
+            _totalBytes -= removed;
+            _filesChecksum ^= fileChecksumComponent(recordId, removed);
+          }
           _dirModified = (await directory.stat()).modified;
         }
       }
@@ -344,7 +393,10 @@ class DurableJsonStore {
           }
           if (sizes != null) {
             final int? removed = sizes.remove(recordId);
-            if (removed != null) _totalBytes -= removed;
+            if (removed != null) {
+              _totalBytes -= removed;
+              _filesChecksum ^= fileChecksumComponent(recordId, removed);
+            }
           }
         }
       }
@@ -369,6 +421,7 @@ class DurableJsonStore {
     if (!await directory.exists()) {
       _fileSizes = <String, int>{};
       _totalBytes = 0;
+      _filesChecksum = 0;
       _dirModified = null;
       return;
     }
@@ -376,8 +429,11 @@ class DurableJsonStore {
     var scanned = 0;
     await for (final entity in directory.list(followLinks: false)) {
       if (scanned++ >= _maxRecords * 2) break;
-      if (entity is File && (path.extension(entity.path) == '.json' || path.extension(entity.path) == '.part')) {
-        toDelete.add(entity);
+      if (entity is File) {
+        final String ext = path.extension(entity.path);
+        if (ext == '.json' || ext == '.part' || ext == '.idx') {
+          toDelete.add(entity);
+        }
       }
     }
     for (var offset = 0; offset < toDelete.length; offset += _ioBatchSize) {
@@ -386,6 +442,7 @@ class DurableJsonStore {
     }
     _fileSizes = <String, int>{};
     _totalBytes = 0;
+    _filesChecksum = 0;
     _dirModified = (await directory.stat()).modified;
   });
 
@@ -421,7 +478,10 @@ class DurableJsonStore {
             }
             if (sizes != null) {
               final int? removed = sizes.remove(recordId);
-              if (removed != null) _totalBytes -= removed;
+              if (removed != null) {
+                _totalBytes -= removed;
+                _filesChecksum ^= fileChecksumComponent(recordId, removed);
+              }
             }
           } on FileSystemException {
             // Keep tracking the file if deletion failed so limits remain accurate.
@@ -451,6 +511,7 @@ class DurableJsonStore {
     if (dirStat.type == FileSystemEntityType.notFound) {
       _fileSizes = <String, int>{};
       _totalBytes = 0;
+      _filesChecksum = 0;
       _dirModified = null;
       _pendingTouches.clear();
       return;
@@ -541,12 +602,15 @@ class DurableJsonStore {
     });
     final Map<String, int> sizes = <String, int>{};
     var total = 0;
+    var checksum = 0;
     for (final (String recordId, int size, DateTime _) in scannedEntries) {
       sizes[recordId] = size;
       total += size;
+      checksum ^= fileChecksumComponent(recordId, size);
     }
     _fileSizes = sizes;
     _totalBytes = total;
+    _filesChecksum = checksum;
     _dirModified = dirModified;
     for (final String id in _pendingTouches) {
       _touchRecord(id);
@@ -557,6 +621,7 @@ class DurableJsonStore {
   void _invalidateStats() {
     _fileSizes = null;
     _totalBytes = 0;
+    _filesChecksum = 0;
     _dirModified = null;
   }
 
@@ -581,29 +646,189 @@ class DurableJsonStore {
     return rawBytes;
   }
 
-  Future<_ParsedRecord?> _readFileForReadAll(File file) async {
+  static Map<String, DurableJsonRecord> _readAllRecordsInIsolate(_IsolateReadAllRequest request) {
+    final (String dirPath, int maxRecs, int maxBytes) = request;
+    final Directory directory = Directory(dirPath);
+    if (!directory.existsSync()) return <String, DurableJsonRecord>{};
+    final List<File> files = <File>[];
+    var scanned = 0;
     try {
-      final int fileBytes = await file.length();
-      if (fileBytes > maxRecordBytes) return null;
-      final Uint8List rawBytes = await file.readAsBytes();
+      for (final FileSystemEntity entity in directory.listSync(followLinks: false)) {
+        if (scanned++ >= maxRecs * 2) break;
+        if (entity is File && path.extension(entity.path) == '.json' && files.length < maxRecs) {
+          files.add(entity);
+        }
+      }
+    } on FileSystemException {
+      return <String, DurableJsonRecord>{};
+    }
+    if (files.isEmpty) return <String, DurableJsonRecord>{};
+    files.sort((left, right) => path.basename(left.path).compareTo(path.basename(right.path)));
+    final Map<String, DurableJsonRecord> records = <String, DurableJsonRecord>{};
+    var totalReadBytes = 0;
+    for (final File file in files) {
+      if (totalReadBytes >= maxBytes) break;
+      try {
+        final int fileBytes = file.lengthSync();
+        if (fileBytes > maxRecordBytes) continue;
+        final Uint8List rawBytes = file.readAsBytesSync();
+        final List<int>? jsonBytes = _decodePayloadBytes(rawBytes);
+        if (jsonBytes == null) continue;
+        final String contents = utf8.decode(jsonBytes);
+        final Object? decoded = jsonDecode(contents);
+        if (decoded is! Map<String, dynamic> || decoded['key'] is! String || decoded['value'] is! Map) {
+          continue;
+        }
+        final String key = decoded['key'] as String;
+        if (_recordId(key) != path.basenameWithoutExtension(file.path)) continue;
+        if (totalReadBytes + rawBytes.length > maxBytes) continue;
+        totalReadBytes += rawBytes.length;
+        if (records.containsKey(key)) continue;
+        final Object? rawVal = decoded['value'];
+        records[key] = DurableJsonRecord(
+          value: rawVal is Map<String, Object?> ? rawVal : Map<String, Object?>.from(rawVal! as Map),
+          fileBytes: rawBytes.length,
+          valueBytes: _valueBytesFromFileSize(key, jsonBytes.length),
+        );
+      } on FormatException {
+        continue;
+      } on FileSystemException {
+        continue;
+      }
+    }
+    return records;
+  }
+
+  static Map<String, (int, int)> _readFeedEvictionMetaInIsolate(_IsolateFeedMetaRequest request) {
+    final (String dirPath, int maxRecs, int maxBytes, String keyPrefix, int maxValueBytes) = request;
+    final Directory directory = Directory(dirPath);
+    if (!directory.existsSync()) return <String, (int, int)>{};
+    final List<File> files = <File>[];
+    var scanned = 0;
+    try {
+      for (final FileSystemEntity entity in directory.listSync(followLinks: false)) {
+        if (scanned++ >= maxRecs * 2) break;
+        if (entity is File && path.extension(entity.path) == '.json' && files.length < maxRecs) {
+          files.add(entity);
+        }
+      }
+    } on FileSystemException {
+      return <String, (int, int)>{};
+    }
+    if (files.isEmpty) return <String, (int, int)>{};
+    files.sort((left, right) => path.basename(left.path).compareTo(path.basename(right.path)));
+    final Map<String, (int, int)> meta = <String, (int, int)>{};
+    var totalReadBytes = 0;
+    for (final File file in files) {
+      if (totalReadBytes >= maxBytes) break;
+      try {
+        final int fileBytes = file.lengthSync();
+        if (fileBytes > maxRecordBytes) continue;
+        final Uint8List rawBytes = file.readAsBytesSync();
+        final List<int>? jsonBytes = _decodePayloadBytes(rawBytes);
+        if (jsonBytes == null) continue;
+        final String basename = path.basenameWithoutExtension(file.path);
+        final (String key, int cachedAtMicros, int valueBytes)? fast = _tryParseFeedMetaHeader(
+          jsonBytes,
+          expectedRecordId: basename,
+          keyPrefix: keyPrefix,
+          maxValueBytes: maxValueBytes,
+        );
+        if (fast != null) {
+          if (totalReadBytes + rawBytes.length > maxBytes) continue;
+          totalReadBytes += rawBytes.length;
+          if (!meta.containsKey(fast.$1)) {
+            meta[fast.$1] = (fast.$2, fast.$3);
+          }
+          continue;
+        }
+        final String contents = utf8.decode(jsonBytes);
+        final Object? decoded = jsonDecode(contents);
+        if (decoded is! Map<String, dynamic> || decoded['key'] is! String || decoded['value'] is! Map) {
+          continue;
+        }
+        final String key = decoded['key'] as String;
+        if (_recordId(key) != basename) continue;
+        if (totalReadBytes + rawBytes.length > maxBytes) continue;
+        totalReadBytes += rawBytes.length;
+        if (!key.startsWith(keyPrefix) || meta.containsKey(key)) continue;
+        final int valueBytes = _valueBytesFromFileSize(key, jsonBytes.length);
+        if (valueBytes > maxValueBytes) continue;
+        final Map<Object?, Object?> val = decoded['value'] as Map<Object?, Object?>;
+        final Object? ttlHours = val['ttlHours'];
+        if (ttlHours != null && ttlHours is! num) continue;
+        final DateTime? cachedAt = DateTime.tryParse(val['cachedAtUtc']?.toString() ?? '')?.toUtc();
+        if (cachedAt == null) continue;
+        meta[key] = (cachedAt.microsecondsSinceEpoch, valueBytes);
+      } on FormatException {
+        continue;
+      } on FileSystemException {
+        continue;
+      }
+    }
+    return meta;
+  }
+
+  /// Fast header-only extractor for standard `FeedCacheLocalDataSource` envelopes:
+  /// `{"key":"...","value":{"cachedAtUtc":"...","ttlHours":<num>,"payload":...}}`.
+  /// Avoids running full `jsonDecode` over megabytes of wallpaper payloads just to read eviction metadata.
+  static (String key, int cachedAtMicros, int valueBytes)? _tryParseFeedMetaHeader(
+    List<int> jsonBytes, {
+    required String expectedRecordId,
+    required String keyPrefix,
+    required int maxValueBytes,
+  }) {
+    if (jsonBytes.length < 40) return null;
+    final int headLen = jsonBytes.length < 512 ? jsonBytes.length : 512;
+    final String head;
+    try {
+      head = utf8.decode(jsonBytes.sublist(0, headLen), allowMalformed: true);
+    } catch (_) {
+      return null;
+    }
+    const String keyMarker = '{"key":"';
+    if (!head.startsWith(keyMarker)) return null;
+    const String midMarker = '","value":{"cachedAtUtc":"';
+    final int midIdx = head.indexOf(midMarker, keyMarker.length);
+    if (midIdx < 0) return null;
+    final String rawKey = head.substring(keyMarker.length, midIdx);
+    // Fall back to full jsonDecode if key contains JSON escapes.
+    if (rawKey.contains(r'\') || rawKey.contains('"')) return null;
+    if (!rawKey.startsWith(keyPrefix)) return null;
+    final int tsStart = midIdx + midMarker.length;
+    const String ttlMarker = '","ttlHours":';
+    final int ttlIdx = head.indexOf(ttlMarker, tsStart);
+    if (ttlIdx < 0) return null;
+    final String tsRaw = head.substring(tsStart, ttlIdx);
+    final DateTime? cachedAt = DateTime.tryParse(tsRaw)?.toUtc();
+    if (cachedAt == null) return null;
+    final int ttlStart = ttlIdx + ttlMarker.length;
+    final int afterTtl = head.indexOf(',', ttlStart);
+    if (afterTtl < 0) return null;
+    final String ttlStr = head.substring(ttlStart, afterTtl).trim();
+    if (ttlStr != 'null' && num.tryParse(ttlStr) == null) return null;
+    if (_recordId(rawKey) != expectedRecordId) return null;
+    final int valueBytes = _valueBytesFromFileSize(rawKey, jsonBytes.length);
+    if (valueBytes > maxValueBytes) return null;
+    return (rawKey, cachedAt.microsecondsSinceEpoch, valueBytes);
+  }
+
+  static _ParsedRecord? _decodeRecordInIsolate(_IsolateDecodeRecordRequest request) {
+    final (Uint8List rawBytes, String expectedKey) = request;
+    try {
       final List<int>? jsonBytes = _decodePayloadBytes(rawBytes);
       if (jsonBytes == null) return null;
       final String contents = utf8.decode(jsonBytes);
       final Object? decoded = jsonDecode(contents);
-      if (decoded is! Map<String, dynamic> || decoded['key'] is! String || decoded['value'] is! Map) {
-        return null;
-      }
-      final String key = decoded['key'] as String;
-      if (_recordId(key) != path.basenameWithoutExtension(file.path)) return null;
+      if (decoded is! Map<String, dynamic> || decoded['key'] != expectedKey || decoded['value'] is! Map) return null;
+      final Object? rawVal = decoded['value'];
       return _ParsedRecord(
-        key: key,
-        value: Map<String, Object?>.from(decoded['value'] as Map),
+        key: expectedKey,
+        value: rawVal is Map<String, Object?> ? rawVal : Map<String, Object?>.from(rawVal! as Map),
         fileBytes: rawBytes.length,
         uncompressedBytes: jsonBytes.length,
       );
     } on FormatException {
-      return null;
-    } on FileSystemException {
       return null;
     }
   }
@@ -611,17 +836,11 @@ class DurableJsonStore {
   Future<_ParsedRecord?> _readRecord(File file, String expectedKey, {required int fileBytes}) async {
     try {
       final Uint8List rawBytes = await file.readAsBytes();
-      final List<int>? jsonBytes = _decodePayloadBytes(rawBytes);
-      if (jsonBytes == null) return null;
-      final String contents = utf8.decode(jsonBytes);
-      final Object? decoded = jsonDecode(contents);
-      if (decoded is! Map<String, dynamic> || decoded['key'] != expectedKey || decoded['value'] is! Map) return null;
-      return _ParsedRecord(
-        key: expectedKey,
-        value: Map<String, Object?>.from(decoded['value'] as Map),
-        fileBytes: rawBytes.length,
-        uncompressedBytes: jsonBytes.length,
-      );
+      final bool isGzipped = rawBytes.length >= 2 && rawBytes[0] == 0x1f && rawBytes[1] == 0x8b;
+      if (isGzipped || rawBytes.length >= _isolateDecodeThresholdBytes) {
+        return await compute(_decodeRecordInIsolate, (rawBytes, expectedKey), debugLabel: 'durableJson.decode');
+      }
+      return _decodeRecordInIsolate((rawBytes, expectedKey));
     } on FormatException {
       return null;
     }

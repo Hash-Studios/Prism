@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/auth/require_signed_in_action.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
@@ -26,12 +27,16 @@ class FavouriteWallpaperCard extends StatelessWidget {
     required this.child,
     this.enabled = true,
     this.onShowLessLikeThis,
+    this.surface,
+    this.tone,
   });
 
   final FeedItemEntity item;
   final Widget child;
   final bool enabled;
   final VoidCallback? onShowLessLikeThis;
+  final AnalyticsSurfaceValue? surface;
+  final Color? tone;
 
   /// The heart sits on the image at the bottom-start corner, inside the long-press region: a tap on it toggles the
   /// favourite before the hold menu can start, and a hold anywhere on the tile still opens the menu.
@@ -40,6 +45,8 @@ class FavouriteWallpaperCard extends StatelessWidget {
     if (!enabled) return child;
     return WallpaperQuickActionRegion(
       item: item,
+      surface: surface,
+      tone: tone,
       onShowLessLikeThis: onShowLessLikeThis,
       child: Stack(
         fit: StackFit.expand,
