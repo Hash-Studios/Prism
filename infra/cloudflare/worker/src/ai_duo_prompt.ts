@@ -22,7 +22,7 @@ export function composeDuoPrompt(fields: DuoPromptFields): string {
   return `One continuous ${spec.canvasWidth}x${spec.canvasHeight} landscape wallpaper. ` +
     `Rightmost ${spec.canvasHeight * spec.outerWidth / spec.outerHeight} pixels show: ${fields.foldedPrompt}. ` +
     `Only the left area reveals: ${fields.revealedPrompt}. Connect both into one coherent scene, not separate panels. ` +
-    'Keep the top quarter quiet and low detail. Invent original creatures and objects. No text, logos or watermarks.';
+    'Keep the top quarter quiet and low detail. No text, logos or watermarks.';
 }
 
 export function imageDimensions(bytes: Uint8Array): {width: number; height: number} | null {
