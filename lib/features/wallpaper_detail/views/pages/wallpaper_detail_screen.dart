@@ -1764,9 +1764,10 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   /// Shows "Tap to see it on your lock screen" on the first wall the user ever opens, for a few seconds.
   ///
   /// A wall with colour variants does not get it: a tap there shows the next colour (see [_onCardTap]), so the hint
-  /// waits for a wall without them.
+  /// waits for a wall without them. The variants load after the wall, so its group id counts too.
   void _maybeShowImmersiveHint(WallpaperDetailLoaded state) {
-    if (_hintChecked || !mounted || state.variants != null) return;
+    final bool inGroup = state.entity.maybeWhen(prism: (_, wall) => wall.variantGroupId != null, orElse: () => false);
+    if (_hintChecked || !mounted || inGroup || state.variants != null) return;
     _hintChecked = true;
     if (_Immersion.read(context) == null || !getIt.isRegistered<SettingsLocalDataSource>()) return;
     final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
