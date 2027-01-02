@@ -111,7 +111,7 @@ Everything else (coin economy, better conversion, etc.) is optimization on top o
 | Browse all wallpapers | Yes | Yes |
 | Premium collections | Locked | Unlocked |
 | Download wallpapers | Costs Prism Coins | Free (unlimited) |
-| AI wallpaper generation | Costs Prism Coins | 30/day included |
+| AI wallpaper generation | Costs Prism Coins, with a watermark | Costs half the Prism Coins, no watermark |
 | Wallpaper filters | Basic only | All filters |
 | Auto wallpaper rotation | Not available | Included |
 | Upload wallpapers | 3/week limit | Unlimited |
@@ -119,7 +119,7 @@ Everything else (coin economy, better conversion, etc.) is optimization on top o
 | Ads | Watch ads to earn coins | No ads |
 | PRO badge | No | Yes |
 | Setups | Browse only | Create & share |
-| Daily Prism Coins bonus | — | 50 coins/day |
+| Daily Prism Coins bonus | — | One free spin a day, 20 to 100 coins |
 
 ---
 
@@ -147,8 +147,9 @@ Everything else (coin economy, better conversion, etc.) is optimization on top o
 | **Unlock premium preview (24hr)** | -10 | Temporary access |
 
 ### Pro Users & Coins
-- Pro users **bypass coins** for all standard actions
-- Pro users get **50 free coins/day** for extras (AI beyond 30/day, future tipping, gifting)
+- Pro users **bypass coins** for downloads, live styles, filters, premium previews and the auto-rotate pass
+- Pro users **pay half the coins** for AI wallpapers, photo tools, drop walls and drop packs. No AI wallpaper is included for free (`proBypassActions` and `proDiscountActions` in `functions/src/economy.ts`)
+- Pro users get **one free spin a day**, worth 20 to 100 coins
 
 ### The Free User Loop
 ```
