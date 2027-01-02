@@ -167,7 +167,7 @@ class _Journey {
         wallpaperId: wall.id,
         wallpaperSource: WallpaperSource.prism,
         thumbnailUrl: wall.thumbnailUrl,
-        saveAction: (String label, _) => FilledButton(onPressed: () {}, child: Text(label)),
+        saveAction: (String label, _, _) => FilledButton(onPressed: () {}, child: Text(label)),
       ),
     );
   }
