@@ -69,6 +69,7 @@ class DownloadButton extends StatefulWidget {
     this.labelled = false,
     this.duoReveal = false,
     this.owned = false,
+    this.confirm,
     super.key,
   }) : assert(set == null || (variant == null && desktop == null), 'A set saves the original wall.');
 
@@ -129,6 +130,9 @@ class DownloadButton extends StatefulWidget {
 
   /// The user bought this creator wall or made it, so the server charges nothing and uses no free download.
   final bool owned;
+
+  /// Runs first on a tap. False stops the save. The button can rebuild with another [variant] meanwhile.
+  final Future<bool> Function()? confirm;
 
   @override
   State<DownloadButton> createState() => _DownloadButtonState();
@@ -486,6 +490,16 @@ class _DownloadButtonState extends State<DownloadButton> {
     final String tappedLink = widget.link?.trim() ?? '';
     final WallDesktopVariant? tappedDesktop = widget.desktop;
     final String? tappedSetKey = widget.set?.key;
+    final Future<bool> Function()? confirm = widget.confirm;
+    if (confirm != null) {
+      _signInPending = true;
+      try {
+        if (!await confirm()) return;
+      } finally {
+        _signInPending = false;
+      }
+      if (!mounted) return;
+    }
     _signInPending = true;
     late final bool signedIn;
     try {

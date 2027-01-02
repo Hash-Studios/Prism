@@ -85,7 +85,7 @@ void main() {
           context,
           link: _wall.path,
           file: true,
-          saveAction: (String label, _) => PrismButton(label: label, onPressed: () {}),
+          saveAction: (String label, _, _) => PrismButton(label: label, onPressed: () {}),
           livePhotoAction: (_, _) {},
         ),
       );

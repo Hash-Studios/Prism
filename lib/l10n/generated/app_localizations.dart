@@ -2943,12 +2943,6 @@ abstract class AppLocalizations {
   /// **'Unblock {name}?'**
   String accountUnblockUserTitle(String name);
 
-  /// Unfollow action tooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Unfollow'**
-  String get accountUnfollow;
-
   /// Accessible unfollow action label for a profile.
   ///
   /// In en, this message translates to:
@@ -2966,12 +2960,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Unlimited uploads and filters'**
   String get accountUnlimitedUploadsFilters;
-
-  /// Empty state body on the owner's empty wallpaper gallery.
-  ///
-  /// In en, this message translates to:
-  /// **'Upload your first wallpaper to start your gallery.'**
-  String get accountUploadFirstWallpaper;
 
   /// Subtitle for the Shortcuts guide settings row.
   ///
@@ -5541,12 +5529,6 @@ abstract class AppLocalizations {
   /// **'Retry {screen}'**
   String coreRetryOnScreen(String screen);
 
-  /// No description provided for @coreSaveChanges.
-  ///
-  /// In en, this message translates to:
-  /// **'Save changes'**
-  String get coreSaveChanges;
-
   /// No description provided for @coreSeeFullChangelog.
   ///
   /// In en, this message translates to:
@@ -5691,12 +5673,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t open Instagram. Try again.'**
   String get coreShareInstagramFailed;
 
-  /// No description provided for @coreSharePreviewFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t make this image. More shares the link instead.'**
-  String get coreSharePreviewFailed;
-
   /// No description provided for @coreShareLinkCopied.
   ///
   /// In en, this message translates to:
@@ -5756,12 +5732,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sign in to report content'**
   String get coreSignInToReportContent;
-
-  /// No description provided for @coreSignInToSyncFavourites.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign in to keep your favourites on every device'**
-  String get coreSignInToSyncFavourites;
 
   /// No description provided for @coreSignInToSaveWallpaper.
   ///
@@ -6362,12 +6332,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Saved to Photos.'**
   String get coreWallpaperSavedPhotos;
-
-  /// No description provided for @coreWallpaperSavedToast.
-  ///
-  /// In en, this message translates to:
-  /// **'Your ad reward was added.'**
-  String get coreWallpaperSavedToast;
 
   /// Save confirmation combined with an optional Lock Screen Depth Effect tip.
   ///
@@ -7263,12 +7227,6 @@ abstract class AppLocalizations {
   /// **'Save'**
   String get debugSave;
 
-  /// No description provided for @debugSaveValueAsText.
-  ///
-  /// In en, this message translates to:
-  /// **'Saving writes the value as text.'**
-  String get debugSaveValueAsText;
-
   /// No description provided for @debugScreen.
   ///
   /// In en, this message translates to:
@@ -7628,18 +7586,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You are offline. Check your connection and try again.'**
   String get economyAdOffline;
-
-  /// No description provided for @economyAdRewardDetails.
-  ///
-  /// In en, this message translates to:
-  /// **'First one of the day +{first}, then +{reward}. Up to {maximum} a day.'**
-  String economyAdRewardDetails(int first, int reward, int maximum);
-
-  /// No description provided for @economyAdRewardPending.
-  ///
-  /// In en, this message translates to:
-  /// **'We could not confirm your reward yet. The coins arrive when you are back online.'**
-  String get economyAdRewardPending;
 
   /// No description provided for @economyAdUnavailable.
   ///
@@ -8091,12 +8037,6 @@ abstract class AppLocalizations {
   /// **'Use this scene in your description (editable)'**
   String get economyAiSceneIdeaMessage;
 
-  /// No description provided for @economyAiSetAsWallpaper.
-  ///
-  /// In en, this message translates to:
-  /// **'Set as wallpaper'**
-  String get economyAiSetAsWallpaper;
-
   /// No description provided for @economyAiShare.
   ///
   /// In en, this message translates to:
@@ -8421,12 +8361,6 @@ abstract class AppLocalizations {
   /// **'{count} of {total} earned'**
   String economyBadgeEarnedCount(int count, int total);
 
-  /// No description provided for @economyBadgeName.
-  ///
-  /// In en, this message translates to:
-  /// **'{name} badge'**
-  String economyBadgeName(String name);
-
   /// No description provided for @economyBadgePrismVeteran.
   ///
   /// In en, this message translates to:
@@ -8546,12 +8480,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Buy'**
   String get economyBuy;
-
-  /// No description provided for @economyBuyPremium.
-  ///
-  /// In en, this message translates to:
-  /// **'Buy premium'**
-  String get economyBuyPremium;
 
   /// No description provided for @economyCancel.
   ///
@@ -9317,12 +9245,6 @@ abstract class AppLocalizations {
   /// **'No download link available.'**
   String get economyDownloadLinkUnavailable;
 
-  /// No description provided for @economyDownloadProGuestMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign in to save this wallpaper with coins, or get Prism Pro.'**
-  String get economyDownloadProGuestMessage;
-
   /// No description provided for @economyDownloadSaveLocalCopy.
   ///
   /// In en, this message translates to:
@@ -9347,29 +9269,11 @@ abstract class AppLocalizations {
   /// **'Saved. Already in Downloads'**
   String get economyDownloadSavedInDownloads;
 
-  /// No description provided for @economyDownloadThisWallpaper.
-  ///
-  /// In en, this message translates to:
-  /// **'Download this wallpaper'**
-  String get economyDownloadThisWallpaper;
-
   /// No description provided for @economyDownloadWaitForCurrent.
   ///
   /// In en, this message translates to:
   /// **'Wait for download to complete!'**
   String get economyDownloadWaitForCurrent;
-
-  /// No description provided for @economyDownloadWatchAdMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'Watch a small video ad to download this wallpaper.'**
-  String get economyDownloadWatchAdMessage;
-
-  /// No description provided for @economyDownloadWatchAdPrivacyMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'Watch a small video ad to download this wallpaper. Ads are off. Change this in Settings > Privacy.'**
-  String get economyDownloadWatchAdPrivacyMessage;
 
   /// No description provided for @economyDownloads.
   ///
@@ -10055,12 +9959,6 @@ abstract class AppLocalizations {
   /// **'Following'**
   String get economyLeaderboardFollowing;
 
-  /// No description provided for @economyLeaderboardFriendsCaption.
-  ///
-  /// In en, this message translates to:
-  /// **'You and people you follow · pull to refresh'**
-  String get economyLeaderboardFriendsCaption;
-
   /// No description provided for @economyLeaderboardFriendsDetails.
   ///
   /// In en, this message translates to:
@@ -10072,12 +9970,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Global'**
   String get economyLeaderboardGlobal;
-
-  /// No description provided for @economyLeaderboardGlobalCaption.
-  ///
-  /// In en, this message translates to:
-  /// **'Top 50 · updated about every 3 hours'**
-  String get economyLeaderboardGlobalCaption;
 
   /// No description provided for @economyLeaderboardGlobalDetails.
   ///
@@ -10402,12 +10294,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pro price'**
   String get economyProPrice;
-
-  /// No description provided for @economyProWallpaper.
-  ///
-  /// In en, this message translates to:
-  /// **'Pro wallpaper'**
-  String get economyProWallpaper;
 
   /// No description provided for @economyQuestBrowse10.
   ///
@@ -10997,12 +10883,6 @@ abstract class AppLocalizations {
   /// **'Show more'**
   String get economyShowMore;
 
-  /// No description provided for @economySignIn.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign in'**
-  String get economySignIn;
-
   /// No description provided for @economySoldOut.
   ///
   /// In en, this message translates to:
@@ -11272,12 +11152,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Use your coins'**
   String get economyUseYourCoins;
-
-  /// No description provided for @economyWatchAd.
-  ///
-  /// In en, this message translates to:
-  /// **'Watch ad'**
-  String get economyWatchAd;
 
   /// No description provided for @economyWatchVideo.
   ///
@@ -11748,12 +11622,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, one{1 notification removed} other{{count} notifications removed}}'**
   String notifGroupNotificationsRemoved(int count);
-
-  /// No description provided for @notifGroupSameMessage.
-  ///
-  /// In en, this message translates to:
-  /// **'Same message sent {count} times. Compare timestamps to see when.'**
-  String notifGroupSameMessage(int count);
 
   /// No description provided for @notifGroupSemantics.
   ///
@@ -12721,12 +12589,6 @@ abstract class AppLocalizations {
   /// **'Your screen, reimagined.'**
   String get onboardingWelcomeHeadline;
 
-  /// Introductory message on the Prism Premium plans page.
-  ///
-  /// In en, this message translates to:
-  /// **'Explore Prism Premium plans.'**
-  String get premiumPageExplorePlans;
-
   /// Message shown on the Prism Premium page when plans cannot be loaded.
   ///
   /// In en, this message translates to:
@@ -13363,12 +13225,6 @@ abstract class AppLocalizations {
   /// **'Block creator'**
   String get wallpaperBlockCreator;
 
-  /// Error shown when a wallpaper creator profile cannot be found.
-  ///
-  /// In en, this message translates to:
-  /// **'Couldn\'t find this creator. Try again.'**
-  String get wallpaperBlockCreatorNotFound;
-
   /// Notice that a wallpaper boost is already active.
   ///
   /// In en, this message translates to:
@@ -13536,12 +13392,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Clear history'**
   String get wallpaperClearHistoryAction;
-
-  /// Confirmation dialog text before clearing wallpaper history.
-  ///
-  /// In en, this message translates to:
-  /// **'This removes the list of wallpapers you set. Your wallpapers stay as they are.'**
-  String get wallpaperClearHistoryBody;
 
   /// Confirmation dialog title before clearing wallpaper history.
   ///
@@ -14053,12 +13903,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t restore favourites.'**
   String get wallpaperFavouriteRestoreError;
 
-  /// Search field hint in the favourites list.
-  ///
-  /// In en, this message translates to:
-  /// **'Search by creator or category'**
-  String get wallpaperFavouriteSearchHint;
-
   /// Hint that setting multiple selected favourites uses the first selected wallpaper.
   ///
   /// In en, this message translates to:
@@ -14088,12 +13932,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Source'**
   String get wallpaperFavouriteSortSource;
-
-  /// Accessibility label and tooltip for the heart on a wallpaper already in the user's favourites.
-  ///
-  /// In en, this message translates to:
-  /// **'In your favourites'**
-  String get wallpaperFavouriteStatus;
 
   /// Help text when no favourites match current filters.
   ///
@@ -14352,12 +14190,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t load wallpapers'**
   String get wallpaperFeedWallsLoadError;
-
-  /// Confirmation after asking to see fewer similar wallpapers.
-  ///
-  /// In en, this message translates to:
-  /// **'You\'ll see fewer wallpapers like this.'**
-  String get wallpaperFewerLikeThisConfirmation;
 
   /// Wallpaper and feed interface text: wallpaperFewerLikeThisUndo.
   ///
@@ -14634,12 +14466,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Current. '**
   String get wallpaperHistoryCurrentPrefix;
-
-  /// Empty state description for wallpaper history.
-  ///
-  /// In en, this message translates to:
-  /// **'Wallpapers you set will show up here, so you can set them again.'**
-  String get wallpaperHistoryEmptyBody;
 
   /// Empty state title for wallpaper history.
   ///
@@ -15493,12 +15319,6 @@ abstract class AppLocalizations {
   /// **'A 24 hour preview costs {cost} coins. You need {missing} more.'**
   String wallpaperPreviewUnlockCostMissing(int cost, int missing);
 
-  /// Action to watch an ad and then unlock a premium collection preview.
-  ///
-  /// In en, this message translates to:
-  /// **'{adOption} and unlock'**
-  String wallpaperPreviewWatchAdUnlock(String adOption);
-
   /// Progress message shown while a wallpaper edit is exported.
   ///
   /// In en, this message translates to:
@@ -15871,12 +15691,6 @@ abstract class AppLocalizations {
   /// **'Sign in'**
   String get wallpaperSignIn;
 
-  /// Message shown when a signed-out user selects a premium filter.
-  ///
-  /// In en, this message translates to:
-  /// **'Sign in to use premium filters with coins.'**
-  String get wallpaperSignInForPremiumFilters;
-
   /// Wallpaper interface text: wallpaperSortDownloads.
   ///
   /// In en, this message translates to:
@@ -15942,18 +15756,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'System'**
   String get wallpaperThemeModeSystem;
-
-  /// Setting that selects the app theme mode.
-  ///
-  /// In en, this message translates to:
-  /// **'Theme Preference'**
-  String get wallpaperThemePreference;
-
-  /// Description of the app theme preference options.
-  ///
-  /// In en, this message translates to:
-  /// **'Select your preferred theme mode. System mode automatically switches between light and dark depending on your device mode.'**
-  String get wallpaperThemePreferenceDescription;
 
   /// Theme selection screen title.
   ///
@@ -16153,12 +15955,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t delete. Sign in with the account you used to upload, then try again.'**
   String get wallpaperUploadDeletePermissionError;
 
-  /// Wallpaper interface text: wallpaperUploadDeleteWallpaper.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete wallpaper'**
-  String get wallpaperUploadDeleteWallpaper;
-
   /// Confirmation shown after deleting a submitted wallpaper.
   ///
   /// In en, this message translates to:
@@ -16272,12 +16068,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Free users can upload {count} wallpapers per week.'**
   String wallpaperUploadFreeQuotaMessage(int count);
-
-  /// Subtitle for uploading an image from the device gallery.
-  ///
-  /// In en, this message translates to:
-  /// **'From your gallery'**
-  String get wallpaperUploadFromGallery;
 
   /// Wallpaper interface text: wallpaperUploadFullImageError.
   ///
@@ -16626,12 +16416,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, one{1 view} other{{count} views}}'**
   String wallpaperViewCount(int count);
-
-  /// Fallback shown when the service returns a view count that cannot be parsed.
-  ///
-  /// In en, this message translates to:
-  /// **'View count unavailable'**
-  String get wallpaperViewCountUnavailable;
 
   /// Accessibility label for the daily featured wallpaper with its creator.
   ///
@@ -18259,54 +18043,6 @@ abstract class AppLocalizations {
   /// **'New wallpapers join every day.'**
   String get moodEmptyBody;
 
-  /// Accessibility description for a wallpaper history tile.
-  ///
-  /// In en, this message translates to:
-  /// **'{current}Set again. {target}, {date}'**
-  String wallpaperHistoryTileSemantic(String current, String target, String date);
-
-  /// Title of the wallpaper history screen.
-  ///
-  /// In en, this message translates to:
-  /// **'Wallpaper history'**
-  String get wallpaperHistoryTitle;
-
-  /// Description for the history introduction in the library.
-  ///
-  /// In en, this message translates to:
-  /// **'The wallpapers you set, so you can set them again.'**
-  String get wallpaperLibraryHistoryBody;
-
-  /// Title for the history introduction in the library.
-  ///
-  /// In en, this message translates to:
-  /// **'Wallpaper history'**
-  String get wallpaperLibraryHistoryTitle;
-
-  /// Action to open wallpaper history.
-  ///
-  /// In en, this message translates to:
-  /// **'Open history'**
-  String get wallpaperLibraryOpenHistory;
-
-  /// Section heading for recently set wallpapers.
-  ///
-  /// In en, this message translates to:
-  /// **'Recently set'**
-  String get wallpaperRecentlySet;
-
-  /// Accessibility label to set a recently set wallpaper again.
-  ///
-  /// In en, this message translates to:
-  /// **'Set this wallpaper again'**
-  String get wallpaperSetAgain;
-
-  /// Accessibility label for the favourites sort menu.
-  ///
-  /// In en, this message translates to:
-  /// **'Sort'**
-  String get wallpaperSort;
-
   /// Headline on each round of the This or that quiz, above two wallpapers side by side.
   ///
   /// In en, this message translates to:
@@ -19315,12 +19051,6 @@ abstract class AppLocalizations {
   /// **'Auto-rotate uses this folder'**
   String get foldersRotatingDescription;
 
-  /// Toast hint explaining how to reset the selected wallpaper accent.
-  ///
-  /// In en, this message translates to:
-  /// **'Hold for actions, including Reset to original'**
-  String get wallpaperAccentResetHint;
-
   /// Title of the wall requests page.
   ///
   /// In en, this message translates to:
@@ -19416,12 +19146,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A Prism user'**
   String get wallRequestSomeone;
-
-  /// Label on a filled request; name is the creator.
-  ///
-  /// In en, this message translates to:
-  /// **'Filled by {name}'**
-  String wallRequestFilledByCreator(String name);
 
   /// Label on a request that Prism Studio filled.
   ///
@@ -22045,12 +21769,6 @@ abstract class AppLocalizations {
   /// **'Done'**
   String get promoDone;
 
-  /// Button after an error that clears the field.
-  ///
-  /// In en, this message translates to:
-  /// **'Try another code'**
-  String get promoTryAnother;
-
   /// Headline after a coin code works.
   ///
   /// In en, this message translates to:
@@ -23208,24 +22926,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Approved. Add it to Editors\' Choice from its page once its original is ready.'**
   String get adminApprovedPickLater;
-
-  /// Credit line naming the creator. {name} is the creator's display name.
-  ///
-  /// In en, this message translates to:
-  /// **'By {name}'**
-  String wallCreditBy(String name);
-
-  /// Credit line for a photo. {name} is the photographer's name.
-  ///
-  /// In en, this message translates to:
-  /// **'Photo by {name}'**
-  String wallCreditPhotoBy(String name);
-
-  /// Credit line for a wallpaper made by Hash Studios.
-  ///
-  /// In en, this message translates to:
-  /// **'By Hash Studios'**
-  String get wallCreditByHashStudios;
 
   /// Credit line for a wallpaper that is exclusive to Prism.
   ///
@@ -25867,12 +25567,6 @@ abstract class AppLocalizations {
   /// **'Couldn\'t set the live wallpaper. Try again.'**
   String get liveWallSetFailed;
 
-  /// Title of the iPhone sheet with the options for a live wallpaper.
-  ///
-  /// In en, this message translates to:
-  /// **'Use this live wallpaper'**
-  String get liveWallIosTitle;
-
   /// Body of the iPhone sheet.
   ///
   /// In en, this message translates to:
@@ -26778,6 +26472,186 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Accent matched to your palette.'**
   String get ritual48hAccentMatchedFeedback;
+
+  /// Quiet status pill when clock readability, Depth, and Spatial checks are all clear.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock Screen ready'**
+  String get lscChipReady;
+
+  /// Quiet action pill when the Lock Screen clock has low contrast.
+  ///
+  /// In en, this message translates to:
+  /// **'Clock is hard to read · Auto-Frame'**
+  String get lscChipClockHardToRead;
+
+  /// Quiet action pill when a near-plane subject crowds the Lock Screen clock.
+  ///
+  /// In en, this message translates to:
+  /// **'Subject crowds clock · Auto-Frame'**
+  String get lscChipSubjectCrowdsClock;
+
+  /// Quiet action pill on iOS when a small shift unlocks Lock Screen Depth Effect.
+  ///
+  /// In en, this message translates to:
+  /// **'Shift to unlock Depth · Auto-Frame'**
+  String get lscChipShiftForDepth;
+
+  /// Quiet action pill when Auto-Frame recommends a soft top shade without over-zooming.
+  ///
+  /// In en, this message translates to:
+  /// **'Add soft top shade'**
+  String get lscChipAddTopShade;
+
+  /// Screen reader hint for the Lock Screen composer status pill.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens Lock Screen composer controls'**
+  String get lscChipHint;
+
+  /// Status label for Lock Screen clock legibility.
+  ///
+  /// In en, this message translates to:
+  /// **'Clock'**
+  String get lscStatusClock;
+
+  /// Status value when the Lock Screen clock is easy to read.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get lscStatusClockClear;
+
+  /// Status value when the Lock Screen clock has low contrast.
+  ///
+  /// In en, this message translates to:
+  /// **'Low contrast'**
+  String get lscStatusClockLowContrast;
+
+  /// Status label for iOS Lock Screen Depth Effect readiness.
+  ///
+  /// In en, this message translates to:
+  /// **'Depth'**
+  String get lscStatusDepth;
+
+  /// Status value when iOS turns Depth Effect on automatically.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get lscStatusDepthAuto;
+
+  /// Status value when Depth Effect is available in the iOS Lock Screen menu.
+  ///
+  /// In en, this message translates to:
+  /// **'Menu'**
+  String get lscStatusDepthMenu;
+
+  /// Status value when Depth Effect is not available for the current framing.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get lscStatusDepthOff;
+
+  /// Status label for Spatial 3D clock clearance.
+  ///
+  /// In en, this message translates to:
+  /// **'Spatial'**
+  String get lscStatusSpatial;
+
+  /// Status value when near-plane depth stays clear of the clock.
+  ///
+  /// In en, this message translates to:
+  /// **'3D clear'**
+  String get lscStatusSpatialClear;
+
+  /// Status value when near-plane depth layers cleanly at the clock edge.
+  ///
+  /// In en, this message translates to:
+  /// **'3D layered'**
+  String get lscStatusSpatialLayered;
+
+  /// Status value when near-plane depth crowds the clock.
+  ///
+  /// In en, this message translates to:
+  /// **'Clock crowded'**
+  String get lscStatusSpatialCrowded;
+
+  /// Button label that applies the optimal Lock Screen framing and top shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-Frame'**
+  String get lscActionAutoFrame;
+
+  /// Button label that resets Lock Screen composer framing and top shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get lscActionReset;
+
+  /// Control label for the feathered top shade behind the Lock Screen clock.
+  ///
+  /// In en, this message translates to:
+  /// **'Top shade'**
+  String get lscControlTopShade;
+
+  /// Top shade option that turns the top shade off.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get lscShadeOff;
+
+  /// Top shade option that applies a gentle feathered top shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft'**
+  String get lscShadeSoft;
+
+  /// Top shade option that applies a deeper feathered top shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Deep'**
+  String get lscShadeDeep;
+
+  /// Toggle chip that keeps near foreground subjects bright while shading behind the clock.
+  ///
+  /// In en, this message translates to:
+  /// **'Behind subject'**
+  String get lscControlBehindSubject;
+
+  /// Toggle chip for live 3D depth tilt preview inside the Lock Screen composer.
+  ///
+  /// In en, this message translates to:
+  /// **'3D tilt'**
+  String get lscControlTilt3d;
+
+  /// Short helper text explaining press-and-hold before/after comparison.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold wallpaper to compare'**
+  String get lscCompareHint;
+
+  /// Sheet title when a free user saves with the Pro depth-aware top shade active.
+  ///
+  /// In en, this message translates to:
+  /// **'Depth-aware top shade'**
+  String get lscProScrimTitle;
+
+  /// Sheet body offering free standard shade or Prism Pro.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeping the subject bright behind the clock is part of Prism Pro. You can still save with standard top shade for free.'**
+  String get lscProScrimBody;
+
+  /// Action button to save using the free uniform top shade.
+  ///
+  /// In en, this message translates to:
+  /// **'Save with standard shade (Free)'**
+  String get lscProScrimUseStandard;
+
+  /// Action button to open Prism Pro from the depth-aware top shade choice.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlock with Pro'**
+  String get lscProScrimUnlockPro;
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

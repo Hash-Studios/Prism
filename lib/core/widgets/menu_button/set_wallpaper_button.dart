@@ -18,6 +18,8 @@ import 'package:Prism/core/rating/rate_prompt_service.dart';
 import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/original_access_service.dart';
+import 'package:Prism/core/wallpaper/wall_depth.dart';
+import 'package:Prism/core/wallpaper/wall_spatial.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/widgets/menu_button/circular_menu_button.dart';
 import 'package:Prism/core/widgets/menu_button/original_access_prompt.dart';
@@ -27,6 +29,7 @@ import 'package:Prism/core/widgets/menu_button/primary_action_pill.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_choice.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/first_48h_ritual/views/first_48h_ritual_coordinator.dart';
+import 'package:Prism/features/lock_screen_composer/data/lock_screen_composer_flag.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -148,6 +151,7 @@ class SetWallpaperFlow {
   /// Returns null when the user closed it.
   ///
   /// [target] sets that screen without the Set screen, like a saved default. [forceScreen] still opens it.
+  /// [placed] is the wall already rendered for [target]. The caller deletes it when this returns null.
   ///
   /// [notes] are short warnings for the Set screen, [entryPoint] names the screen for analytics, and [onMatchAccent]
   /// adds "Match accent" to the success snackbar. [previewTint] is the colour variation [prepareAuthorized] applies
@@ -163,10 +167,13 @@ class SetWallpaperFlow {
     String? thumbnailUrl,
     String? wallpaperId,
     WallpaperSource? wallpaperSource,
+    WallDepthTier? depthTier,
+    WallSpatial? spatial,
     bool forceScreen = false,
     bool duoReveal = false,
     bool allowDuo = false,
     WallpaperTarget? target,
+    PlacedWallpaper? placed,
     bool recordHistory = true,
     ValueChanged<bool>? onBusy,
     String? entryPoint,
@@ -239,9 +246,11 @@ class SetWallpaperFlow {
     final WallpaperTarget? saved = forceScreen ? null : target ?? defaultTarget();
     bool usedDefault = false;
     if (saved != null && await supportsTarget(saved)) {
-      choice = SetWallpaperChoice(saved);
+      choice = SetWallpaperChoice(saved, placed: placed);
       usedDefault = target == null;
     }
+    // The Set screen would start again from the plain wall, so a rendered wall with no target stops here.
+    if (placed != null && choice == null) return null;
     if (!context.mounted || !stillActive()) return null;
     // Consent and the colour variation run once, on Adjust or on Set, whichever comes first.
     Future<String?>? authorization;
@@ -296,8 +305,9 @@ class SetWallpaperFlow {
     Future<String?> authorize(BuildContext context) async {
       if (!stillActive()) return null;
       final String? source = await (authorization ??= authorizeOnce(context));
-      // An access failure is not kept, so the next Adjust or Set tries again.
-      if (authorizationFailure != null) authorization = null;
+      // An access failure is not kept, so the next Adjust or Set tries again. The composer keeps the Set screen open
+      // after a cancel too, so there the next Set asks again.
+      if (authorizationFailure != null || (source == null && LockScreenComposerFlag.enabled)) authorization = null;
       return source;
     }
 
@@ -312,6 +322,8 @@ class SetWallpaperFlow {
         thumbnailUrl: thumbnailUrl,
         wallpaperId: wallpaperId,
         wallpaperSource: wallpaperSource,
+        depthTier: depthTier,
+        spatial: spatial,
         tint: previewTint,
         duoReveal: duoReveal,
         allowDuo: allowDuo,
@@ -1019,6 +1031,8 @@ class SetWallpaperButton extends StatefulWidget {
   final String? url;
   final String? wallpaperId;
   final WallpaperSource? wallpaperSource;
+  final WallDepthTier? depthTier;
+  final WallSpatial? spatial;
   final String? thumbnailUrl;
 
   /// When true, may show the OS notification permission prompt once after a successful set (e.g. wallpaper detail).
@@ -1064,6 +1078,8 @@ class SetWallpaperButton extends StatefulWidget {
     required this.url,
     this.wallpaperId,
     this.wallpaperSource,
+    this.depthTier,
+    this.spatial,
     this.thumbnailUrl,
     this.promptNotificationPermissionOnSuccess = false,
     this.onSet,
@@ -1148,6 +1164,8 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
         thumbnailUrl: widget.thumbnailUrl,
         wallpaperId: tap.wallpaperId,
         wallpaperSource: tap.wallpaperSource,
+        depthTier: tap.depthTier,
+        spatial: tap.spatial,
         prepareAuthorized: tap.prepareAuthorized,
         previewTint: tap.previewTint,
         duoReveal: widget.duoReveal,
