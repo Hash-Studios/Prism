@@ -1,8 +1,6 @@
 {
   "economyAd": "Iklan",
-  "@economyAd": {
-    "description": "Label identifying a rewarded advertisement."
-  },
+  "@economyAd": {"description": "Label identifying a rewarded advertisement."},
   "economyBadgePixelArtist": "Seniman Piksel",
   "@economyBadgePixelArtist": {
     "description": "Name of the Pixel Artist badge."
@@ -12,51 +10,19 @@
     "description": "Description of the Pixel Artist badge."
   },
   "economyWatchAdForCoins": "Tonton iklan untuk {reward} koin",
-  "@economyWatchAdForCoins": {
-    "description": "Currently quoted rewarded ad amount.",
-    "placeholders": {
-      "reward": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
+  "@economyWatchAdForCoins": {"description": "Currently quoted rewarded ad amount.", "placeholders": {"reward": {"type": "int", "format": "decimalPattern"}}},
   "economyCoinsMissing": "Kamu membutuhkan {count} koin lagi.",
-  "@economyCoinsMissing": {
-    "description": "Coins missing for the selected purchase.",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
+  "@economyCoinsMissing": {"description": "Coins missing for the selected purchase.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
   "economyCoinsRemainAfterAd": "Kamu mungkin masih membutuhkan {count} koin setelah iklan",
-  "@economyCoinsRemainAfterAd": {
-    "description": "Estimated remaining shortfall after the quoted ad reward.",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
+  "@economyCoinsRemainAfterAd": {"description": "Estimated remaining shortfall after the quoted ad reward.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
   "economyAdAutomaticPurchase": "Jika saldo setelah hadiah mencukupi harga, item ini akan dibeli secara otomatis.",
-  "@economyAdAutomaticPurchase": {
-    "description": "Disclosure of automatic purchase after a credited ad."
-  },
+  "@economyAdAutomaticPurchase": {"description": "Disclosure of automatic purchase after a credited ad."},
   "economyAdVerificationPending": "Hadiah iklanmu sedang diverifikasi. Koin akan muncul setelah dikonfirmasi.",
-  "@economyAdVerificationPending": {
-    "description": "Ad reward awaiting server verification."
-  },
+  "@economyAdVerificationPending": {"description": "Ad reward awaiting server verification."},
   "economyAdConfirming": "Hadiah iklanmu sedang dikonfirmasi. Ini akan berlanjut sendiri saat koin masuk.",
-  "@economyAdConfirming": {
-    "description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."
-  },
+  "@economyAdConfirming": {"description": "Toast while a watched ad is confirmed. The action then continues with no new tap, and asks again if the coins do not cover the price."},
   "economyAdConfirmingSlow": "Hadiah iklanmu belum dikonfirmasi. Saat koin masuk, ketuk lagi untuk menyelesaikan.",
-  "@economyAdConfirmingSlow": {
-    "description": "Toast when the ad was not confirmed in time, so the save did not finish."
-  },
+  "@economyAdConfirmingSlow": {"description": "Toast when the ad was not confirmed in time, so the save did not finish."},
   "economyDailySaveLeft": "1 gratis hari ini",
   "economyGoalDailySave": "1 wallpaper standar gratis hari ini, dan satu lagi setiap hari. Setelah itu, masing-masing {price} koin.",
   "economyDailySaveTomorrow": "Anda bisa menyimpan 1 lagi gratis besok.",
@@ -1396,14 +1362,7 @@
     "description": "Message shown when an account is too new to send gifts."
   },
   "accountGiftsOpenOn": "Fitur hadiah tersedia setelah akun Anda berusia 7 hari, yaitu {date}.",
-  "@accountGiftsOpenOn": {
-    "description": "Line above the disabled Send gift button on a new account. The date has a time.",
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
-  },
+  "@accountGiftsOpenOn": {"description": "Line above the disabled Send gift button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "accountHapticFeedback": "Umpan balik haptik",
   "@accountHapticFeedback": {
     "description": "Settings row for haptic feedback."
@@ -3624,9 +3583,7 @@
   "coreWallpaperPreviewTitle": "Wallpaper di Prism",
   "coreWallpaperSaveFailed": "Wallpaper tidak dapat dipasang. Coba lagi.",
   "coreIosWallpaperNextStep": "Untuk memasangnya, buka di Foto, ketuk Bagikan, lalu Gunakan sebagai Wallpaper.",
-  "@coreIosWallpaperNextStep": {
-    "description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."
-  },
+  "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Disimpan ke Foto.",
   "coreWallpaperSavedToast": "Hadiah iklan Anda telah ditambahkan.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
@@ -4168,9 +4125,7 @@
   "economyAiPreparingShare": "Menyiapkan untuk dibagikan",
   "economyAiPromptBlocked": "Prompt itu tidak diizinkan.",
   "economyAiPromptBlockedNoCoins": "Prompt itu tidak diizinkan. Ubah lalu coba lagi. Tidak ada koin yang terpakai.",
-  "@economyAiPromptBlockedNoCoins": {
-    "description": "Toast when the app refuses an AI prompt before it takes any coins."
-  },
+  "@economyAiPromptBlockedNoCoins": {"description": "Toast when the app refuses an AI prompt before it takes any coins."},
   "economyAiPromptTooLong": "Deskripsi terlalu panjang (maks. {maximum} karakter).",
   "@economyAiPromptTooLong": {
     "placeholders": {
@@ -9509,9 +9464,7 @@
     "description": "Wallpaper and feed interface text: wallpaperSave."
   },
   "wallpaperStreakExclusive": "Khusus streak. Kamu tidak bisa menyimpan atau memasangnya.",
-  "@wallpaperStreakExclusive": {
-    "description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."
-  },
+  "@wallpaperStreakExclusive": {"description": "Shown in place of Set, Save, Download and Edit on a wallpaper that the server never gives out."},
   "wallpaperSaveToPhotos": "Simpan ke Foto",
   "@wallpaperSaveToPhotos": {
     "description": "Wallpaper interface text: wallpaperSaveToPhotos."
@@ -11564,18 +11517,9 @@
     }
   },
   "wallpaperAutoRotateStoppedTooFew": "Putar otomatis nonaktif: kurang dari 2 wallpaper di {source} yang bisa diputar.",
-  "@wallpaperAutoRotateStoppedTooFew": {
-    "description": "Toast when auto-rotate stopped because fewer than 2 wallpapers of its source can be used. The source can hold more, for example Prism wallpapers that are not downloaded. source is a category name or a source label such as Favourites.",
-    "placeholders": {
-      "source": {
-        "type": "String"
-      }
-    }
-  },
+  "@wallpaperAutoRotateStoppedTooFew": {"description": "Toast when auto-rotate stopped because fewer than 2 wallpapers of its source can be used. The source can hold more, for example Prism wallpapers that are not downloaded. source is a category name or a source label such as Favourites.", "placeholders": {"source": {"type": "String"}}},
   "wallpaperAutoRotateStoppedError": "Putar otomatis nonaktif karena tidak bisa mengganti wallpapermu. Aktifkan untuk mencoba lagi.",
-  "@wallpaperAutoRotateStoppedError": {
-    "description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."
-  },
+  "@wallpaperAutoRotateStoppedError": {"description": "Toast when auto-rotate stopped because changing the wallpaper failed in the background."},
   "wallpaperAutoRotateStoppedFolderEmpty": "Putar otomatis nonaktif karena folder {folder} memiliki kurang dari 2 wallpaper.",
   "@wallpaperAutoRotateStoppedFolderEmpty": {
     "description": "Toast when auto-rotate stopped because its folder has too few usable wallpapers. folder is the folder name the user typed.",
@@ -12156,13 +12100,7 @@
   "wallMetadataResubmitted": "Dikirim ulang · percobaan {attempt} dari 3",
   "wallMetadataPreviousReason": "Alasan penolakan sebelumnya",
   "wallMetadataContextUnavailable": "Detail pengiriman ulang tidak tersedia",
-  "@wallMetadataResubmitted": {
-    "placeholders": {
-      "attempt": {
-        "type": "int"
-      }
-    }
-  },
+  "@wallMetadataResubmitted": {"placeholders": {"attempt": {"type": "int"}}},
   "reportSheetMessage": "Ceritakan apa yang salah. Prism tidak pernah menambahkan alamat email atau token masuk Anda. Periksa tangkapan layar sebelum mengirim.",
   "@reportSheetMessage": {
     "description": "Intro text in the report a problem sheet."
@@ -13015,14 +12953,7 @@
     "description": "Toast for accounts younger than 7 days"
   },
   "tipOpensOn": "Anda bisa mengirim tip 7 hari setelah bergabung dengan Prism, yaitu {date}.",
-  "@tipOpensOn": {
-    "description": "Line above the disabled Tip button on a new account. The date has a time.",
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
-  },
+  "@tipOpensOn": {"description": "Line above the disabled Tip button on a new account. The date has a time.", "placeholders": {"date": {"type": "String"}}},
   "tipSenderIneligible": "Masuk dengan akun terverifikasi untuk mengirim tip.",
   "@tipSenderIneligible": {
     "description": "Toast for guest or unverified accounts"
@@ -13484,268 +13415,85 @@
     }
   },
   "wrappedTitle": "Prism Wrapped {year}",
-  "@wrappedTitle": {
-    "description": "Title of the Wrapped yearly recap screen and share card.",
-    "placeholders": {
-      "year": {
-        "type": "String"
-      }
-    }
-  },
+  "@wrappedTitle": {"description": "Title of the Wrapped yearly recap screen and share card.", "placeholders": {"year": {"type": "String"}}},
   "wrappedIntroHeadline": "Tahun Anda dalam wallpaper",
-  "@wrappedIntroHeadline": {
-    "description": "Headline of the first Wrapped card."
-  },
+  "@wrappedIntroHeadline": {"description": "Headline of the first Wrapped card."},
   "wrappedIntroBody": "Beberapa kartu tentang wallpaper yang Anda sukai tahun ini.",
-  "@wrappedIntroBody": {
-    "description": "Body of the first Wrapped card."
-  },
+  "@wrappedIntroBody": {"description": "Body of the first Wrapped card."},
   "wrappedSavesLabel": "Disimpan",
-  "@wrappedSavesLabel": {
-    "description": "Label of the Wrapped card that shows how many walls the user saved."
-  },
+  "@wrappedSavesLabel": {"description": "Label of the Wrapped card that shows how many walls the user saved."},
   "wrappedSavesBody": "{count, plural, =1{Anda menyimpan {count} wallpaper di {year}.} other{Anda menyimpan {count} wallpaper di {year}.}}",
-  "@wrappedSavesBody": {
-    "description": "Body of the saves card. count is the number of saved walls this year.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "year": {
-        "type": "String"
-      }
-    }
-  },
+  "@wrappedSavesBody": {"description": "Body of the saves card. count is the number of saved walls this year.", "placeholders": {"count": {"type": "int"}, "year": {"type": "String"}}},
   "wrappedColoursLabel": "Warna Anda",
-  "@wrappedColoursLabel": {
-    "description": "Label of the Wrapped card that shows the user top colours."
-  },
+  "@wrappedColoursLabel": {"description": "Label of the Wrapped card that shows the user top colours."},
   "wrappedColoursBody": "{first}, {second}, dan {third} paling sering muncul di wallpaper yang Anda simpan.",
-  "@wrappedColoursBody": {
-    "description": "Body of the colours card. first, second and third are the top three colour names.",
-    "placeholders": {
-      "first": {
-        "type": "String"
-      },
-      "second": {
-        "type": "String"
-      },
-      "third": {
-        "type": "String"
-      }
-    }
-  },
+  "@wrappedColoursBody": {"description": "Body of the colours card. first, second and third are the top three colour names.", "placeholders": {"first": {"type": "String"}, "second": {"type": "String"}, "third": {"type": "String"}}},
   "wrappedCreatorLabel": "Kreator teratas Anda",
-  "@wrappedCreatorLabel": {
-    "description": "Label of the Wrapped card that shows the creator the user saved most."
-  },
+  "@wrappedCreatorLabel": {"description": "Label of the Wrapped card that shows the creator the user saved most."},
   "wrappedCreatorBody": "{count, plural, =1{Anda menyimpan {count} wallpaper dari {name}.} other{Anda menyimpan {count} wallpaper dari {name}.}}",
-  "@wrappedCreatorBody": {
-    "description": "Body of the top creator card. count is the number of walls saved from that creator.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "name": {
-        "type": "String"
-      }
-    }
-  },
+  "@wrappedCreatorBody": {"description": "Body of the top creator card. count is the number of walls saved from that creator.", "placeholders": {"count": {"type": "int"}, "name": {"type": "String"}}},
   "wrappedStreakLabel": "Rentetan terpanjang Anda",
-  "@wrappedStreakLabel": {
-    "description": "Label of the Wrapped card that shows the longest daily check-in run."
-  },
+  "@wrappedStreakLabel": {"description": "Label of the Wrapped card that shows the longest daily check-in run."},
   "wrappedStreakBody": "{count, plural, =1{Anda masuk {count} hari berturut-turut.} other{Anda masuk {count} hari berturut-turut.}}",
-  "@wrappedStreakBody": {
-    "description": "Body of the longest run card. count is the number of days in the run.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@wrappedStreakBody": {"description": "Body of the longest run card. count is the number of days in the run.", "placeholders": {"count": {"type": "int"}}},
   "wrappedDays": "{count, plural, =1{{count} hari} other{{count} hari}}",
-  "@wrappedDays": {
-    "description": "Short day count used inside other Wrapped text, such as \"3 days\".",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@wrappedDays": {"description": "Short day count used inside other Wrapped text, such as \"3 days\".", "placeholders": {"count": {"type": "int"}}},
   "wrappedAiLabel": "Dibuat dengan AI",
-  "@wrappedAiLabel": {
-    "description": "Label of the Wrapped card that shows AI walls the user made."
-  },
+  "@wrappedAiLabel": {"description": "Label of the Wrapped card that shows AI walls the user made."},
   "wrappedAiBody": "{count, plural, =1{Anda membuat {count} wallpaper AI.} other{Anda membuat {count} wallpaper AI.}}",
-  "@wrappedAiBody": {
-    "description": "Body of the AI card. count is the number of AI walls the user made.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@wrappedAiBody": {"description": "Body of the AI card. count is the number of AI walls the user made.", "placeholders": {"count": {"type": "int"}}},
   "wrappedCategoryLabel": "Kategori teratas Anda",
-  "@wrappedCategoryLabel": {
-    "description": "Label of the Wrapped card that shows the category the user saved from most."
-  },
+  "@wrappedCategoryLabel": {"description": "Label of the Wrapped card that shows the category the user saved from most."},
   "wrappedCategoryBody": "{count, plural, =1{Anda menyimpan {count} wallpaper dari {category}.} other{Anda menyimpan {count} wallpaper dari {category}.}}",
-  "@wrappedCategoryBody": {
-    "description": "Body of the top category card. count is the number of walls saved from that category.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "category": {
-        "type": "String"
-      }
-    }
-  },
+  "@wrappedCategoryBody": {"description": "Body of the top category card. count is the number of walls saved from that category.", "placeholders": {"count": {"type": "int"}, "category": {"type": "String"}}},
   "wrappedFoldersLabel": "Folder",
-  "@wrappedFoldersLabel": {
-    "description": "Label of the Wrapped card that shows how many folders the user made."
-  },
+  "@wrappedFoldersLabel": {"description": "Label of the Wrapped card that shows how many folders the user made."},
   "wrappedFoldersBody": "{count, plural, =1{Anda membuat {count} folder.} other{Anda membuat {count} folder.}}",
-  "@wrappedFoldersBody": {
-    "description": "Body of the folders card. count is the number of folders the user made.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@wrappedFoldersBody": {"description": "Body of the folders card. count is the number of folders the user made.", "placeholders": {"count": {"type": "int"}}},
   "wrappedOnScreenLabel": "Di layar Anda",
-  "@wrappedOnScreenLabel": {
-    "description": "Label of the Wrapped card that shows how often the user set or downloaded a wall."
-  },
+  "@wrappedOnScreenLabel": {"description": "Label of the Wrapped card that shows how often the user set or downloaded a wall."},
   "wrappedOnScreenBody": "{count, plural, =1{Anda memasang atau mengunduh wallpaper ini {count} kali.} other{Anda memasang atau mengunduh wallpaper ini {count} kali.}}",
-  "@wrappedOnScreenBody": {
-    "description": "Body of the on screen card. count is the number of times the wall was set or downloaded.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@wrappedOnScreenBody": {"description": "Body of the on screen card. count is the number of times the wall was set or downloaded.", "placeholders": {"count": {"type": "int"}}},
   "wrappedChallengesLabel": "Tantangan mingguan",
-  "@wrappedChallengesLabel": {
-    "description": "Label of the Wrapped card that shows weekly challenge entries."
-  },
+  "@wrappedChallengesLabel": {"description": "Label of the Wrapped card that shows weekly challenge entries."},
   "wrappedChallengesBody": "{count, plural, =1{Anda mengikuti {count} tantangan mingguan.} other{Anda mengikuti {count} tantangan mingguan.}}",
-  "@wrappedChallengesBody": {
-    "description": "Body of the challenges card. count is the number of weekly challenges entered.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@wrappedChallengesBody": {"description": "Body of the challenges card. count is the number of weekly challenges entered.", "placeholders": {"count": {"type": "int"}}},
   "wrappedTipsLabel": "Tip",
-  "@wrappedTipsLabel": {
-    "description": "Label of the Wrapped card that shows tips the user sent."
-  },
+  "@wrappedTipsLabel": {"description": "Label of the Wrapped card that shows tips the user sent."},
   "wrappedTipsBody": "{count, plural, =1{Anda mengirim {count} tip ke kreator.} other{Anda mengirim {count} tip ke kreator.}}",
-  "@wrappedTipsBody": {
-    "description": "Body of the tips card. count is the number of tips sent.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@wrappedTipsBody": {"description": "Body of the tips card. count is the number of tips sent.", "placeholders": {"count": {"type": "int"}}},
   "wrappedSince": "Sejak {date}",
-  "@wrappedSince": {
-    "description": "Date line that shows when the Wrapped period starts.",
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
-  },
+  "@wrappedSince": {"description": "Date line that shows when the Wrapped period starts.", "placeholders": {"date": {"type": "String"}}},
   "wrappedSummaryHeadline": "{year} Anda di Prism",
-  "@wrappedSummaryHeadline": {
-    "description": "Headline of the Wrapped summary card.",
-    "placeholders": {
-      "year": {
-        "type": "String"
-      }
-    }
-  },
+  "@wrappedSummaryHeadline": {"description": "Headline of the Wrapped summary card.", "placeholders": {"year": {"type": "String"}}},
   "wrappedShare": "Bagikan",
-  "@wrappedShare": {
-    "description": "Button that shares the Wrapped card."
-  },
+  "@wrappedShare": {"description": "Button that shares the Wrapped card."},
   "wrappedShareCard": "Bagikan kartu ini",
-  "@wrappedShareCard": {
-    "description": "Accessible label for the share icon on a Wrapped card."
-  },
+  "@wrappedShareCard": {"description": "Accessible label for the share icon on a Wrapped card."},
   "wrappedPause": "Jeda",
-  "@wrappedPause": {
-    "description": "Button that pauses the Wrapped card auto-advance."
-  },
+  "@wrappedPause": {"description": "Button that pauses the Wrapped card auto-advance."},
   "wrappedPlay": "Putar",
-  "@wrappedPlay": {
-    "description": "Button that resumes the Wrapped card auto-advance."
-  },
+  "@wrappedPlay": {"description": "Button that resumes the Wrapped card auto-advance."},
   "wrappedClose": "Tutup",
-  "@wrappedClose": {
-    "description": "Button that closes the Wrapped viewer."
-  },
+  "@wrappedClose": {"description": "Button that closes the Wrapped viewer."},
   "wrappedNextCard": "Kartu berikutnya",
-  "@wrappedNextCard": {
-    "description": "Accessible label for the button that moves to the next Wrapped card."
-  },
+  "@wrappedNextCard": {"description": "Accessible label for the button that moves to the next Wrapped card."},
   "wrappedPreviousCard": "Kartu sebelumnya",
-  "@wrappedPreviousCard": {
-    "description": "Accessible label for the button that moves to the previous Wrapped card."
-  },
+  "@wrappedPreviousCard": {"description": "Accessible label for the button that moves to the previous Wrapped card."},
   "wrappedCardPosition": "Kartu {index} dari {count}",
-  "@wrappedCardPosition": {
-    "description": "Accessible label that tells the position of the current Wrapped card. index is the current card, count is the total.",
-    "placeholders": {
-      "index": {
-        "type": "int"
-      },
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@wrappedCardPosition": {"description": "Accessible label that tells the position of the current Wrapped card. index is the current card, count is the total.", "placeholders": {"index": {"type": "int"}, "count": {"type": "int"}}},
   "wrappedHomeTitle": "{year} Anda di Prism",
-  "@wrappedHomeTitle": {
-    "description": "Title of the Wrapped entry card on the home screen.",
-    "placeholders": {
-      "year": {
-        "type": "String"
-      }
-    }
-  },
+  "@wrappedHomeTitle": {"description": "Title of the Wrapped entry card on the home screen.", "placeholders": {"year": {"type": "String"}}},
   "wrappedHomeSubtitle": "Tahun Anda dalam wallpaper sudah siap.",
-  "@wrappedHomeSubtitle": {
-    "description": "Subtitle of the Wrapped entry card on the home screen."
-  },
+  "@wrappedHomeSubtitle": {"description": "Subtitle of the Wrapped entry card on the home screen."},
   "wrappedNotEligible": "Tidak ada Wrapped untuk akun ini tahun ini.",
-  "@wrappedNotEligible": {
-    "description": "Message shown when the account has no Wrapped for the year."
-  },
+  "@wrappedNotEligible": {"description": "Message shown when the account has no Wrapped for the year."},
   "wrappedLoadFailed": "Wrapped Anda tidak dapat dimuat. Periksa koneksi dan coba lagi.",
-  "@wrappedLoadFailed": {
-    "description": "Error message shown when Wrapped cannot load."
-  },
+  "@wrappedLoadFailed": {"description": "Error message shown when Wrapped cannot load."},
   "notifPushWrappedReadyTitle": "{year} Anda di Prism sudah tiba",
-  "@notifPushWrappedReadyTitle": {
-    "description": "Title of the push notification that tells the user Wrapped is ready.",
-    "placeholders": {
-      "year": {
-        "type": "String"
-      }
-    }
-  },
+  "@notifPushWrappedReadyTitle": {"description": "Title of the push notification that tells the user Wrapped is ready.", "placeholders": {"year": {"type": "String"}}},
   "notifPushWrappedReadyBody": "Lihat wallpaper yang Anda simpan, warna Anda, dan kreator Anda.",
-  "@notifPushWrappedReadyBody": {
-    "description": "Body of the push notification that tells the user Wrapped is ready."
-  },
+  "@notifPushWrappedReadyBody": {"description": "Body of the push notification that tells the user Wrapped is ready."},
   "desktopVersionChip": "Versi desktop",
   "@desktopVersionChip": {
     "description": "Chip on the wallpaper detail screen. Opens the desktop version of the wallpaper."
@@ -14891,36 +14639,15 @@
     "description": "Toast when the picked photo cannot be decoded."
   },
   "searchMoreWallpapers": "Wallpaper lainnya",
-  "@searchMoreWallpapers": {
-    "description": "Section header for extra wallpaper results in search."
-  },
+  "@searchMoreWallpapers": {"description": "Section header for extra wallpaper results in search."},
   "wallpaperPreviewNoEvents": "Tidak ada acara hari ini",
-  "@wallpaperPreviewNoEvents": {
-    "description": "Calendar widget text in the wallpaper phone preview when there are no events."
-  },
+  "@wallpaperPreviewNoEvents": {"description": "Calendar widget text in the wallpaper phone preview when there are no events."},
   "accountFollowersLabel": "{count, plural, one{Pengikut} other{Pengikut}}",
-  "@accountFollowersLabel": {
-    "description": "Label under a profile's follower count. The number is shown separately.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@accountFollowersLabel": {"description": "Label under a profile's follower count. The number is shown separately.", "placeholders": {"count": {"type": "int"}}},
   "profileBadgeCount": "{count, plural, one{1 lencana} other{{count} lencana}}",
-  "@profileBadgeCount": {
-    "description": "Chip on a profile that opens the list of earned badges.",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
+  "@profileBadgeCount": {"description": "Chip on a profile that opens the list of earned badges.", "placeholders": {"count": {"type": "int", "format": "decimalPattern"}}},
   "economyLeaderboardTopThisWeek": "Teratas minggu ini",
-  "@economyLeaderboardTopThisWeek": {
-    "description": "Section heading above the global top 5 on the Following leaderboard."
-  },
+  "@economyLeaderboardTopThisWeek": {"description": "Section heading above the global top 5 on the Following leaderboard."},
   "foldersSaveAll": "Simpan semua",
   "@foldersSaveAll": {
     "description": "Button label that starts saving all wallpapers in a folder."
@@ -15690,256 +15417,113 @@
     "description": "Error state in the suggested sections sheet."
   },
   "photoWallEntryTitle": "Dari fotomu",
-  "@photoWallEntryTitle": {
-    "description": "Entry card on the AI tab that opens photo to wallpaper."
-  },
+  "@photoWallEntryTitle": {"description": "Entry card on the AI tab that opens photo to wallpaper."},
   "photoWallEntrySubtitle": "Sesuaikan foto dengan layarmu, atau ubah gayanya",
-  "@photoWallEntrySubtitle": {
-    "description": "Subtitle of the From your photo entry card."
-  },
+  "@photoWallEntrySubtitle": {"description": "Subtitle of the From your photo entry card."},
   "photoWallPickPhoto": "Pilih foto",
-  "@photoWallPickPhoto": {
-    "description": "Button that opens the photo gallery."
-  },
+  "@photoWallPickPhoto": {"description": "Button that opens the photo gallery."},
   "photoWallPickAnother": "Pilih foto lain",
-  "@photoWallPickAnother": {
-    "description": "Button that replaces the picked photo."
-  },
+  "@photoWallPickAnother": {"description": "Button that replaces the picked photo."},
   "photoWallPrivacyNote": "Fotomu dikirim ke penyedia AI kami, fal.ai, dan ke Google Cloud Vision hanya untuk tugas ini. Prism menyimpan wallpaper yang sudah jadi, bukan fotomu, dan meminta fal.ai menghapus foto itu setelah tugas selesai.",
-  "@photoWallPrivacyNote": {
-    "description": "Privacy note under the photo picker."
-  },
+  "@photoWallPrivacyNote": {"description": "Privacy note under the photo picker."},
   "photoWallTargetLabel": "Buat untuk",
-  "@photoWallTargetLabel": {
-    "description": "Label of the phone or desktop choice."
-  },
+  "@photoWallTargetLabel": {"description": "Label of the phone or desktop choice."},
   "photoWallTargetPhone": "Ponsel",
-  "@photoWallTargetPhone": {
-    "description": "Choice: make a phone wallpaper."
-  },
+  "@photoWallTargetPhone": {"description": "Choice: make a phone wallpaper."},
   "photoWallTargetDesktop": "Versi desktop",
-  "@photoWallTargetDesktop": {
-    "description": "Choice: make a 16:10 desktop wallpaper."
-  },
+  "@photoWallTargetDesktop": {"description": "Choice: make a 16:10 desktop wallpaper."},
   "photoWallPlanExtend": "Perluas agar pas dengan layarmu",
-  "@photoWallPlanExtend": {
-    "description": "Plan shown when the photo has the wrong shape for a phone."
-  },
+  "@photoWallPlanExtend": {"description": "Plan shown when the photo has the wrong shape for a phone."},
   "photoWallPlanExtendDesktop": "Perluas agar pas dengan layar desktop",
-  "@photoWallPlanExtendDesktop": {
-    "description": "Plan shown when the photo has the wrong shape for a desktop."
-  },
+  "@photoWallPlanExtendDesktop": {"description": "Plan shown when the photo has the wrong shape for a desktop."},
   "photoWallPlanExtendDetail": "AI mengisi tepi yang kurang di sekitar fotomu.",
-  "@photoWallPlanExtendDetail": {
-    "description": "Detail under the Extend plan."
-  },
+  "@photoWallPlanExtendDetail": {"description": "Detail under the Extend plan."},
   "photoWallPlanUpscale": "Tingkatkan resolusi",
-  "@photoWallPlanUpscale": {
-    "description": "Plan shown when the photo is too small."
-  },
+  "@photoWallPlanUpscale": {"description": "Plan shown when the photo is too small."},
   "photoWallPlanUpscaleDetail": "AI menambahkan detail agar fotomu tetap tajam di layarmu.",
-  "@photoWallPlanUpscaleDetail": {
-    "description": "Detail under the Upscale plan."
-  },
+  "@photoWallPlanUpscaleDetail": {"description": "Detail under the Upscale plan."},
   "photoWallPlanFits": "Foto ini sudah pas dengan layarmu",
-  "@photoWallPlanFits": {
-    "description": "Shown when no AI job is needed for a phone."
-  },
+  "@photoWallPlanFits": {"description": "Shown when no AI job is needed for a phone."},
   "photoWallPlanFitsDesktop": "Foto ini sudah pas dengan layar desktop",
-  "@photoWallPlanFitsDesktop": {
-    "description": "Shown when no AI job is needed for a desktop."
-  },
+  "@photoWallPlanFitsDesktop": {"description": "Shown when no AI job is needed for a desktop."},
   "photoWallPlanFitsDetail": "Bentuk dan ukurannya sudah sesuai. Pilih foto lain atau ubah tujuannya.",
-  "@photoWallPlanFitsDetail": {
-    "description": "Detail when no AI job is needed."
-  },
+  "@photoWallPlanFitsDetail": {"description": "Detail when no AI job is needed."},
   "photoWallRunExtend": "{coins, plural, =1{Perluas · 1 koin} other{Perluas · {coins} koin}}",
-  "@photoWallRunExtend": {
-    "description": "Main button. Starts an Extend job and shows its coin cost.",
-    "placeholders": {
-      "coins": {
-        "type": "int"
-      }
-    }
-  },
+  "@photoWallRunExtend": {"description": "Main button. Starts an Extend job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
   "photoWallRunUpscale": "{coins, plural, =1{Tingkatkan · 1 koin} other{Tingkatkan · {coins} koin}}",
-  "@photoWallRunUpscale": {
-    "description": "Main button. Starts an Upscale job and shows its coin cost.",
-    "placeholders": {
-      "coins": {
-        "type": "int"
-      }
-    }
-  },
+  "@photoWallRunUpscale": {"description": "Main button. Starts an Upscale job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
   "photoWallToolFit": "Sesuaikan dengan layar",
-  "@photoWallToolFit": {
-    "description": "Segment on Photo to wallpaper. Extends or upscales the photo to fit the screen."
-  },
+  "@photoWallToolFit": {"description": "Segment on Photo to wallpaper. Extends or upscales the photo to fit the screen."},
   "photoWallToolRestyle": "Ubah gaya",
-  "@photoWallToolRestyle": {
-    "description": "Segment on Photo to wallpaper. Redraws the photo in an AI style."
-  },
+  "@photoWallToolRestyle": {"description": "Segment on Photo to wallpaper. Redraws the photo in an AI style."},
   "photoWallStyleTitle": "Gaya",
-  "@photoWallStyleTitle": {
-    "description": "Header above the Restyle style tiles."
-  },
+  "@photoWallStyleTitle": {"description": "Header above the Restyle style tiles."},
   "photoWallPlanRestyle": "Ubah gaya menjadi {style}",
-  "@photoWallPlanRestyle": {
-    "description": "Plan card title for Restyle. style is the style name, for example Anime.",
-    "placeholders": {
-      "style": {
-        "type": "String"
-      }
-    }
-  },
+  "@photoWallPlanRestyle": {"description": "Plan card title for Restyle. style is the style name, for example Anime.", "placeholders": {"style": {"type": "String"}}},
   "photoWallPlanRestyleDetail": "AI menggambar ulang fotomu dengan gaya ini dan berusaha menjaga tata letak dan wajah tetap sama.",
-  "@photoWallPlanRestyleDetail": {
-    "description": "Plan card detail for Restyle."
-  },
+  "@photoWallPlanRestyleDetail": {"description": "Plan card detail for Restyle."},
   "photoWallRunRestyle": "{coins, plural, =1{Ubah gaya · 1 koin} other{Ubah gaya · {coins} koin}}",
-  "@photoWallRunRestyle": {
-    "description": "Main button. Starts a Restyle job and shows its coin cost.",
-    "placeholders": {
-      "coins": {
-        "type": "int"
-      }
-    }
-  },
+  "@photoWallRunRestyle": {"description": "Main button. Starts a Restyle job and shows its coin cost.", "placeholders": {"coins": {"type": "int"}}},
   "photoWallWorkingRestyle": "Mengubah gaya fotomu",
-  "@photoWallWorkingRestyle": {
-    "description": "Shown while a Restyle job runs."
-  },
+  "@photoWallWorkingRestyle": {"description": "Shown while a Restyle job runs."},
   "photoWallGetCoins": "Dapatkan koin · perlu {coins}",
-  "@photoWallGetCoins": {
-    "description": "Main button when the balance is too low. Opens Rewards.",
-    "placeholders": {
-      "coins": {
-        "type": "int"
-      }
-    }
-  },
+  "@photoWallGetCoins": {"description": "Main button when the balance is too low. Opens Rewards.", "placeholders": {"coins": {"type": "int"}}},
   "photoWallPlaceTitle": "Atur posisi fotomu",
-  "@photoWallPlaceTitle": {
-    "description": "Header over the placement frame."
-  },
+  "@photoWallPlaceTitle": {"description": "Header over the placement frame."},
   "photoWallPlaceHint": "Seret untuk memindahkan. Cubit untuk memperkecil.",
-  "@photoWallPlaceHint": {
-    "description": "Hint under the placement frame."
-  },
+  "@photoWallPlaceHint": {"description": "Hint under the placement frame."},
   "photoWallPlaceReset": "Atur ulang posisi",
-  "@photoWallPlaceReset": {
-    "description": "Button that puts the photo back in the centre at full size."
-  },
+  "@photoWallPlaceReset": {"description": "Button that puts the photo back in the centre at full size."},
   "photoWallPlaceSemantics": "Posisi foto dalam bingkai",
-  "@photoWallPlaceSemantics": {
-    "description": "Screen reader label of the placement frame."
-  },
+  "@photoWallPlaceSemantics": {"description": "Screen reader label of the placement frame."},
   "photoWallPlaceMoveStart": "Pindah ke awal",
-  "@photoWallPlaceMoveStart": {
-    "description": "Screen reader action: move the photo to the top or left edge."
-  },
+  "@photoWallPlaceMoveStart": {"description": "Screen reader action: move the photo to the top or left edge."},
   "photoWallPlaceMoveCentre": "Pindah ke tengah",
-  "@photoWallPlaceMoveCentre": {
-    "description": "Screen reader action: move the photo to the centre."
-  },
+  "@photoWallPlaceMoveCentre": {"description": "Screen reader action: move the photo to the centre."},
   "photoWallPlaceMoveEnd": "Pindah ke akhir",
-  "@photoWallPlaceMoveEnd": {
-    "description": "Screen reader action: move the photo to the bottom or right edge."
-  },
+  "@photoWallPlaceMoveEnd": {"description": "Screen reader action: move the photo to the bottom or right edge."},
   "photoWallWorkingExtend": "Memperluas fotomu",
-  "@photoWallWorkingExtend": {
-    "description": "Progress title during an Extend job."
-  },
+  "@photoWallWorkingExtend": {"description": "Progress title during an Extend job."},
   "photoWallWorkingUpscale": "Meningkatkan resolusi fotomu",
-  "@photoWallWorkingUpscale": {
-    "description": "Progress title during an Upscale job."
-  },
+  "@photoWallWorkingUpscale": {"description": "Progress title during an Upscale job."},
   "photoWallWorkingDetail": "Biasanya kurang dari satu menit.",
-  "@photoWallWorkingDetail": {
-    "description": "Progress detail."
-  },
+  "@photoWallWorkingDetail": {"description": "Progress detail."},
   "photoWallBefore": "Sebelum",
-  "@photoWallBefore": {
-    "description": "Label on the original side of the compare slider."
-  },
+  "@photoWallBefore": {"description": "Label on the original side of the compare slider."},
   "photoWallAfter": "Sesudah",
-  "@photoWallAfter": {
-    "description": "Label on the result side of the compare slider."
-  },
+  "@photoWallAfter": {"description": "Label on the result side of the compare slider."},
   "photoWallCompareSemantics": "Sebelum dan sesudah. Geser ke atas atau ke bawah untuk membandingkan.",
-  "@photoWallCompareSemantics": {
-    "description": "Screen reader label of the compare slider."
-  },
+  "@photoWallCompareSemantics": {"description": "Screen reader label of the compare slider."},
   "photoWallSet": "Atur sebagai wallpaper",
-  "@photoWallSet": {
-    "description": "Result button that sets the wallpaper."
-  },
+  "@photoWallSet": {"description": "Result button that sets the wallpaper."},
   "photoWallDownload": "Unduh",
-  "@photoWallDownload": {
-    "description": "Result button that saves the wallpaper to the device."
-  },
+  "@photoWallDownload": {"description": "Result button that saves the wallpaper to the device."},
   "photoWallSaved": "Disimpan ke perangkatmu",
-  "@photoWallSaved": {
-    "description": "Toast after Download."
-  },
+  "@photoWallSaved": {"description": "Toast after Download."},
   "photoWallWillWatermark": "Tanpa Pro, wallpaper ini akan memiliki tanda air Prism.",
-  "@photoWallWillWatermark": {
-    "description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."
-  },
+  "@photoWallWillWatermark": {"description": "Note under the photo wallpaper plan, before a user without Pro pays. Pro does not remove the watermark later."},
   "photoWallWatermarked": "Wallpaper ini memiliki tanda air Prism. Wallpaper foto yang kamu buat dengan Pro tidak memilikinya.",
-  "@photoWallWatermarked": {
-    "description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."
-  },
+  "@photoWallWatermarked": {"description": "Note above a finished photo wallpaper that has the watermark. Pro does not remove it from this one."},
   "photoWallStartOver": "Pakai foto lain",
-  "@photoWallStartOver": {
-    "description": "Result button that returns to the picker."
-  },
+  "@photoWallStartOver": {"description": "Result button that returns to the picker."},
   "photoWallErrorUnsafeInput": "Foto ini tidak dapat digunakan. Pilih foto lain.",
-  "@photoWallErrorUnsafeInput": {
-    "description": "Error when the content filter blocks the input photo."
-  },
+  "@photoWallErrorUnsafeInput": {"description": "Error when the content filter blocks the input photo."},
   "photoWallErrorUnsafeOutput": "Hasilnya diblokir. Coba lagi atau pilih foto lain.",
-  "@photoWallErrorUnsafeOutput": {
-    "description": "Error when the content filter blocks the result."
-  },
+  "@photoWallErrorUnsafeOutput": {"description": "Error when the content filter blocks the result."},
   "photoWallErrorLimit": "Kamu sudah mencapai batas hari ini, yaitu {count} wallpaper foto.",
-  "@photoWallErrorLimit": {
-    "description": "Error when the daily cap is reached.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@photoWallErrorLimit": {"description": "Error when the daily cap is reached.", "placeholders": {"count": {"type": "int"}}},
   "photoWallErrorBusy": "Wallpaper foto sedang sangat sibuk. Coba lagi nanti.",
-  "@photoWallErrorBusy": {
-    "description": "Error when the global daily cap is reached."
-  },
+  "@photoWallErrorBusy": {"description": "Error when the global daily cap is reached."},
   "photoWallErrorUnreadable": "Foto ini tidak dapat dibuka. Pilih foto lain.",
-  "@photoWallErrorUnreadable": {
-    "description": "Error when the photo does not decode."
-  },
+  "@photoWallErrorUnreadable": {"description": "Error when the photo does not decode."},
   "photoWallErrorInProgress": "Fotomu yang terakhir masih diproses.",
-  "@photoWallErrorInProgress": {
-    "description": "Error when the same job is still running."
-  },
+  "@photoWallErrorInProgress": {"description": "Error when the same job is still running."},
   "photoWallErrorGeneric": "Tidak dapat membuat wallpaper. Coba lagi.",
-  "@photoWallErrorGeneric": {
-    "description": "Error for any other failure."
-  },
+  "@photoWallErrorGeneric": {"description": "Error for any other failure."},
   "photoWallRefunded": "{coins, plural, =1{Koin kamu sudah dikembalikan.} other{{coins} koin kamu sudah dikembalikan.}}",
-  "@photoWallRefunded": {
-    "description": "Added after an error when the server refunded the coins.",
-    "placeholders": {
-      "coins": {
-        "type": "int"
-      }
-    }
-  },
+  "@photoWallRefunded": {"description": "Added after an error when the server refunded the coins.", "placeholders": {"coins": {"type": "int"}}},
   "photoWallRefundPending": "Koin kamu akan dikembalikan.",
-  "@photoWallRefundPending": {
-    "description": "Added after an error when the refund is not confirmed yet."
-  },
+  "@photoWallRefundPending": {"description": "Added after an error when the refund is not confirmed yet."},
   "photoWallTryAgain": "Coba lagi",
   "@photoWallTryAgain": {
     "description": "Button on the error card that runs the same job again."
@@ -16193,9 +15777,7 @@
   "@homeFitBadge": {
     "description": "Small badge on the wallpaper detail page: how well the wall suits the user's Home Screen.",
     "placeholders": {
-      "score": {
-        "type": "int"
-      }
+      "score": {"type": "int"}
     }
   },
   "homeFitBadgeTooltip": "Seberapa cocok wallpaper ini dengan ikon Layar Utama kamu",
@@ -16222,15 +15804,9 @@
   "@homeFitCellLabel": {
     "description": "Screen reader label of one square in the Home Screen grid. Tapping changes it.",
     "placeholders": {
-      "row": {
-        "type": "int"
-      },
-      "column": {
-        "type": "int"
-      },
-      "kind": {
-        "type": "String"
-      }
+      "row": {"type": "int"},
+      "column": {"type": "int"},
+      "kind": {"type": "String"}
     }
   },
   "settingsReadabilityTipsTitle": "Tips keterbacaan",
@@ -16242,203 +15818,91 @@
     "description": "Subtitle of the Readability tips switch."
   },
   "uploadKindPhoto": "Foto",
-  "@uploadKindPhoto": {
-    "description": "Option: upload a still image wallpaper."
-  },
+  "@uploadKindPhoto": {"description": "Option: upload a still image wallpaper."},
   "uploadKindPhotoBody": "Gambar diam",
-  "@uploadKindPhotoBody": {
-    "description": "Subtitle of the Photo option."
-  },
+  "@uploadKindPhotoBody": {"description": "Subtitle of the Photo option."},
   "uploadKindLive": "Live",
-  "@uploadKindLive": {
-    "description": "Option: upload a short looping video wallpaper."
-  },
+  "@uploadKindLive": {"description": "Option: upload a short looping video wallpaper."},
   "uploadKindLiveBody": "Video berulang, hingga 15 detik",
-  "@uploadKindLiveBody": {
-    "description": "Subtitle of the Live option."
-  },
+  "@uploadKindLiveBody": {"description": "Subtitle of the Live option."},
   "liveUploadChecking": "Memeriksa video kamu",
-  "@liveUploadChecking": {
-    "description": "Shown while the app reads the picked video and makes the poster frame."
-  },
+  "@liveUploadChecking": {"description": "Shown while the app reads the picked video and makes the poster frame."},
   "liveUploadFacts": "{seconds} s · {width} × {height}",
-  "@liveUploadFacts": {
-    "description": "Facts of the picked video: length in seconds, then the size in pixels.",
-    "placeholders": {
-      "seconds": {
-        "type": "String"
-      },
-      "width": {
-        "type": "int"
-      },
-      "height": {
-        "type": "int"
-      }
-    }
-  },
+  "@liveUploadFacts": {"description": "Facts of the picked video: length in seconds, then the size in pixels.", "placeholders": {"seconds": {"type": "String"}, "width": {"type": "int"}, "height": {"type": "int"}}},
   "liveUploadErrorFormat": "Gunakan video MP4. Prism tidak bisa membaca file ini.",
-  "@liveUploadErrorFormat": {
-    "description": "Error: the picked file is not an MP4 video."
-  },
+  "@liveUploadErrorFormat": {"description": "Error: the picked file is not an MP4 video."},
   "liveUploadErrorCodec": "Video ini tidak memakai H.264. Ekspor sebagai MP4 H.264, lalu coba lagi.",
-  "@liveUploadErrorCodec": {
-    "description": "Error: the video uses another codec, such as HEVC."
-  },
+  "@liveUploadErrorCodec": {"description": "Error: the video uses another codec, such as HEVC."},
   "liveUploadErrorTooLong": "Klip ini lebih dari 15 detik. Potong, lalu coba lagi.",
-  "@liveUploadErrorTooLong": {
-    "description": "Error: the video is too long."
-  },
+  "@liveUploadErrorTooLong": {"description": "Error: the video is too long."},
   "liveUploadErrorTooLarge": "Klip ini lebih dari 20 MB. Gunakan klip yang lebih pendek atau lebih kecil.",
-  "@liveUploadErrorTooLarge": {
-    "description": "Error: the video file is too big."
-  },
+  "@liveUploadErrorTooLarge": {"description": "Error: the video file is too big."},
   "liveUploadErrorLandscape": "Gunakan klip potret yang lebih tinggi daripada lebarnya.",
-  "@liveUploadErrorLandscape": {
-    "description": "Error: the video is landscape or square."
-  },
+  "@liveUploadErrorLandscape": {"description": "Error: the video is landscape or square."},
   "liveUploadErrorFrameSize": "Klip ini lebih besar dari 1440 × 3200 piksel. Gunakan klip yang lebih kecil.",
-  "@liveUploadErrorFrameSize": {
-    "description": "Error: the video frame is too big."
-  },
+  "@liveUploadErrorFrameSize": {"description": "Error: the video frame is too big."},
   "liveUploadErrorUnreadable": "Prism tidak bisa membaca video ini. Coba klip lain.",
-  "@liveUploadErrorUnreadable": {
-    "description": "Error: the video is damaged or could not be read."
-  },
+  "@liveUploadErrorUnreadable": {"description": "Error: the video is damaged or could not be read."},
   "liveUploadPickAnother": "Pilih video lain",
-  "@liveUploadPickAnother": {
-    "description": "Button: pick a different video after an error."
-  },
+  "@liveUploadPickAnother": {"description": "Button: pick a different video after an error."},
   "coreLiveBadge": "Live",
-  "@coreLiveBadge": {
-    "description": "Badge on a wallpaper tile that is a looping video."
-  },
+  "@coreLiveBadge": {"description": "Badge on a wallpaper tile that is a looping video."},
   "coreLiveBadgeSemantic": "Wallpaper bergerak",
-  "@coreLiveBadgeSemantic": {
-    "description": "Screen reader label of the Live badge."
-  },
+  "@coreLiveBadgeSemantic": {"description": "Screen reader label of the Live badge."},
   "liveWallPlay": "Putar video",
-  "@liveWallPlay": {
-    "description": "Button and screen reader label: start the silent video of a live wallpaper."
-  },
+  "@liveWallPlay": {"description": "Button and screen reader label: start the silent video of a live wallpaper."},
   "liveWallPause": "Jeda video",
-  "@liveWallPause": {
-    "description": "Button and screen reader label: pause the silent video of a live wallpaper."
-  },
+  "@liveWallPause": {"description": "Button and screen reader label: pause the silent video of a live wallpaper."},
   "liveWallSetLive": "Atur wallpaper bergerak",
-  "@liveWallSetLive": {
-    "description": "Android button: set the video as a live wallpaper."
-  },
+  "@liveWallSetLive": {"description": "Android button: set the video as a live wallpaper."},
   "liveWallPreparing": "Mengambil video",
-  "@liveWallPreparing": {
-    "description": "Shown while the app downloads the video before it opens the system preview."
-  },
+  "@liveWallPreparing": {"description": "Shown while the app downloads the video before it opens the system preview."},
   "liveWallSetFailed": "Wallpaper bergerak tidak bisa diatur. Coba lagi.",
-  "@liveWallSetFailed": {
-    "description": "Error after a failed live wallpaper set."
-  },
+  "@liveWallSetFailed": {"description": "Error after a failed live wallpaper set."},
   "liveWallIosTitle": "Gunakan wallpaper bergerak ini",
-  "@liveWallIosTitle": {
-    "description": "Title of the iPhone sheet with the options for a live wallpaper."
-  },
+  "@liveWallIosTitle": {"description": "Title of the iPhone sheet with the options for a live wallpaper."},
   "liveWallIosBody": "iPhone tidak bisa memakai video sebagai wallpaper. Simpan videonya, atau atur poster sebagai wallpaper diam.",
-  "@liveWallIosBody": {
-    "description": "Body of the iPhone sheet."
-  },
+  "@liveWallIosBody": {"description": "Body of the iPhone sheet."},
   "liveWallSaveVideo": "Simpan video ke Foto",
-  "@liveWallSaveVideo": {
-    "description": "Button: save the video to Photos."
-  },
+  "@liveWallSaveVideo": {"description": "Button: save the video to Photos."},
   "liveWallSaveVideoDone": "Video disimpan ke Foto.",
-  "@liveWallSaveVideoDone": {
-    "description": "Message after the video is saved."
-  },
+  "@liveWallSaveVideoDone": {"description": "Message after the video is saved."},
   "liveWallSaveVideoFailed": "Video tidak bisa disimpan. Izinkan akses Foto di Pengaturan, lalu coba lagi.",
-  "@liveWallSaveVideoFailed": {
-    "description": "Error after a failed video save."
-  },
+  "@liveWallSaveVideoFailed": {"description": "Error after a failed video save."},
   "liveWallSetStill": "Pasang gambar diam",
-  "@liveWallSetStill": {
-    "description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."
-  },
+  "@liveWallSetStill": {"description": "Android button on a live wallpaper when the phone cannot play it: sets a still image. Keep it short."},
   "liveWallSetPoster": "Atur poster sebagai wallpaper",
-  "@liveWallSetPoster": {
-    "description": "Button: set the still poster frame as the wallpaper."
-  },
+  "@liveWallSetPoster": {"description": "Button: set the still poster frame as the wallpaper."},
   "adminLiveChecking": "Memeriksa video",
-  "@adminLiveChecking": {
-    "description": "Review queue: the server has not checked the video yet."
-  },
+  "@adminLiveChecking": {"description": "Review queue: the server has not checked the video yet."},
   "adminLiveFailed": "Video gagal dicek server",
-  "@adminLiveFailed": {
-    "description": "Review queue: the server refused the video. The admin can only reject it."
-  },
+  "@adminLiveFailed": {"description": "Review queue: the server refused the video. The admin can only reject it."},
   "adminLiveFacts": "Live · {seconds} s",
-  "@adminLiveFacts": {
-    "description": "Review queue: length of the live video in seconds.",
-    "placeholders": {
-      "seconds": {
-        "type": "String"
-      }
-    }
-  },
+  "@adminLiveFacts": {"description": "Review queue: length of the live video in seconds.", "placeholders": {"seconds": {"type": "String"}}},
   "searchFilterPrismSection": "Wallpaper Prism",
-  "@searchFilterPrismSection": {
-    "description": "Search filter sheet: heading over the filters that only Prism walls have."
-  },
+  "@searchFilterPrismSection": {"description": "Search filter sheet: heading over the filters that only Prism walls have."},
   "searchFilterPrismOnly": "Hanya wallpaper Prism",
-  "@searchFilterPrismOnly": {
-    "description": "Search filter: switch, and active filter chip, that hides Wallhaven and Pexels results."
-  },
+  "@searchFilterPrismOnly": {"description": "Search filter: switch, and active filter chip, that hides Wallhaven and Pexels results."},
   "searchFilterPrismOnlySubtitle": "Sembunyikan hasil Wallhaven dan Pexels",
-  "@searchFilterPrismOnlySubtitle": {
-    "description": "Search filter sheet: subtitle of the Prism walls only switch."
-  },
+  "@searchFilterPrismOnlySubtitle": {"description": "Search filter sheet: subtitle of the Prism walls only switch."},
   "searchKindLive": "Live",
-  "@searchKindLive": {
-    "description": "Search filter chip: live walls, which are short looping videos."
-  },
+  "@searchKindLive": {"description": "Search filter chip: live walls, which are short looping videos."},
   "searchKindDesktop": "Versi desktop",
-  "@searchKindDesktop": {
-    "description": "Search filter chip: walls that also have a wide desktop version."
-  },
+  "@searchKindDesktop": {"description": "Search filter chip: walls that also have a wide desktop version."},
   "searchKindLightDark": "Terang dan gelap",
-  "@searchKindLightDark": {
-    "description": "Search filter chip: walls that come in colour variants, so one can be used by day and one by night."
-  },
+  "@searchKindLightDark": {"description": "Search filter chip: walls that come in colour variants, so one can be used by day and one by night."},
   "searchFilterClearAll": "Hapus semua",
-  "@searchFilterClearAll": {
-    "description": "Search: action that turns off every search filter."
-  },
+  "@searchFilterClearAll": {"description": "Search: action that turns off every search filter."},
   "searchFiltersCount": "{count, plural, =0{Filter} =1{Filter, 1 aktif} other{Filter, {count} aktif}}",
-  "@searchFiltersCount": {
-    "description": "Search: tooltip and screen reader label of the filter button with the number of filters that are on.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
+  "@searchFiltersCount": {"description": "Search: tooltip and screen reader label of the filter button with the number of filters that are on.", "placeholders": {"count": {"type": "int"}}},
   "searchKindsPrismOnlyNote": "Hanya wallpaper Prism yang punya jenis ini, jadi hasil Wallhaven dan Pexels disembunyikan.",
-  "@searchKindsPrismOnlyNote": {
-    "description": "Search results: one line under the active filters when a Prism wall kind filter (Live, Desktop version, Light and dark) is on."
-  },
+  "@searchKindsPrismOnlyNote": {"description": "Search results: one line under the active filters when a Prism wall kind filter (Live, Desktop version, Light and dark) is on."},
   "searchRemoveFilter": "Hapus {filter}",
-  "@searchRemoveFilter": {
-    "description": "Search results: tooltip of an active filter chip. A tap removes that filter.",
-    "placeholders": {
-      "filter": {
-        "type": "String"
-      }
-    }
-  },
+  "@searchRemoveFilter": {"description": "Search results: tooltip of an active filter chip. A tap removes that filter.", "placeholders": {"filter": {"type": "String"}}},
   "discoverLiveWallsTitle": "Wallpaper bergerak",
-  "@discoverLiveWallsTitle": {
-    "description": "Search discover: row that opens the live walls."
-  },
+  "@discoverLiveWallsTitle": {"description": "Search discover: row that opens the live walls."},
   "discoverLiveWallsSubtitle": "Video berulang dari kreator Prism",
-  "@discoverLiveWallsSubtitle": {
-    "description": "Search discover: subtitle of the Live walls row."
-  },
+  "@discoverLiveWallsSubtitle": {"description": "Search discover: subtitle of the Live walls row."},
   "coinEventTitleWeekend": "Akhir pekan {multiplier}x",
   "coinEventTitle": "{multiplier}x koin",
   "coinEventLiveBody": "Iklan memberi {multiplier}x koin sampai {time}.",
@@ -16578,57 +16042,18 @@
   "coinPacksTitle": "Dapatkan koin",
   "coinPacksSubtitle": "Gunakan koin untuk unduhan, wallpaper AI, Drops, dan tip.",
   "coinPacksCoins": "{coins} koin",
-  "@coinPacksCoins": {
-    "description": "Coins in one pack.",
-    "placeholders": {
-      "coins": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
+  "@coinPacksCoins": {"description": "Coins in one pack.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}}},
   "coinPacksBonus": "Bonus +{percent}%",
-  "@coinPacksBonus": {
-    "description": "Bonus coins a pack adds, as a percent.",
-    "placeholders": {
-      "percent": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
+  "@coinPacksBonus": {"description": "Bonus coins a pack adds, as a percent.", "placeholders": {"percent": {"type": "int", "format": "decimalPattern"}}},
   "coinPacksBuyLabel": "Beli {coins} koin seharga {price}",
-  "@coinPacksBuyLabel": {
-    "description": "Accessibility label of one pack row.",
-    "placeholders": {
-      "coins": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "price": {
-        "type": "String"
-      }
-    }
-  },
+  "@coinPacksBuyLabel": {"description": "Accessibility label of one pack row.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "price": {"type": "String"}}},
   "coinPacksLoadFailed": "Paket koin gagal dimuat. Periksa koneksi Anda lalu coba lagi.",
   "coinPacksRetry": "Coba lagi",
   "coinPacksEmpty": "Belum ada paket koin yang dijual.",
   "coinPacksPurchasing": "Menunggu toko…",
   "coinPacksVerifying": "Menambahkan koin Anda…",
   "coinPacksSuccess": "{coins} koin ditambahkan. Saldo Anda {balance}.",
-  "@coinPacksSuccess": {
-    "description": "Coins were added after a purchase.",
-    "placeholders": {
-      "coins": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "balance": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
+  "@coinPacksSuccess": {"description": "Coins were added after a purchase.", "placeholders": {"coins": {"type": "int", "format": "decimalPattern"}, "balance": {"type": "int", "format": "decimalPattern"}}},
   "coinPacksPending": "Pembelian Anda tertunda. Koin masuk setelah toko mengonfirmasinya.",
   "coinPacksFailed": "Kami tidak dapat menambahkan koin untuk pembelian ini. Jika toko menagih Anda, hubungi dukungan di Setelan.",
   "coinPacksTestPurchase": "Ini pembelian uji coba. Anda tidak ditagih dan tidak ada koin yang ditambahkan.",
@@ -16637,6 +16062,54 @@
   "coinPacksEarnInRewards": "Dapatkan koin gratis di Hadiah",
   "coreCoinCoinPack": "Paket koin",
   "coreCoinCoinPackRefund": "Pengembalian paket koin",
+  "ritual48hSetupSheetLabel": "Selesaikan penyiapan Anda",
+  "ritual48hSetupAndroidWidgetTitle": "Wallpaper baru di layar utama Anda",
+  "ritual48hSetupAndroidWidgetBody": "Tambahkan widget Wallpaper Hari Ini dengan sekali ketuk. Widget diperbarui sendiri setiap pagi.",
+  "ritual48hSetupAndroidWidgetCta": "Tambah widget",
+  "ritual48hSetupAndroidWidgetAlt": "Atau aktifkan putar otomatis",
+  "ritual48hSetupAndroidAccentTitle": "Sesuaikan dengan warna aksen ponsel Anda",
+  "ritual48hSetupAndroidAccentBody": "Selaraskan Prism dengan palet Anda saat ini agar pilihan setiap pagi cocok dengan ikon Anda.",
+  "ritual48hSetupAndroidAccentCta": "Sesuaikan dengan warna aksen",
+  "ritual48hSetupAndroidAutoRotateTitle": "Ganti wallpaper otomatis",
+  "ritual48hSetupAndroidAutoRotateBody": "Aktifkan putar otomatis harian agar layar Anda tampil baru setiap pagi.",
+  "ritual48hSetupAndroidAutoRotateCta": "Atur putar otomatis",
+  "ritual48hSetupAndroidAutoRotateAlt": "Atau sesuaikan dengan warna aksen Anda",
+  "ritual48hSetupIosWidgetTitle": "Lihat pilihan besok di Layar Kunci Anda",
+  "ritual48hSetupIosWidgetBody": "Tambahkan widget Wallpaper Hari Ini untuk melihat Drop setiap pagi tanpa membuka aplikasi.",
+  "ritual48hSetupIosWidgetCta": "Tunjukkan caranya",
+  "ritual48hSetupIosWidgetAlt": "Atur pasangan siang dan malam",
+  "ritual48hSetupIosShortcutTitle": "Berganti otomatis, pagi dan malam",
+  "ritual48hSetupIosShortcutBody": "Pasang Pintasan Apple kami dengan sekali ketuk untuk mengganti wallpaper sesuai jadwal Anda.",
+  "ritual48hSetupIosShortcutCta": "Tambahkan pintasan",
+  "ritual48hSetupIosShortcutAlt": "Atau tambahkan widget",
+  "ritual48hNotNow": "Jangan sekarang",
+  "ritual48hTeaserTitle": "Drop besok pukul 09.00",
+  "ritual48hTeaserStyleTag": "{style} · 4K",
+  "ritual48hTeaserSubline": "Gratis dengan simpanan harian besok.",
+  "ritual48hTeaserUnlocksAt": "Terbuka besok pukul {time}",
+  "ritual48hTeaserUnlocksIn": "Terbuka dalam {countdown}",
+  "ritual48hTeaserRemindCta": "Ingatkan saya pukul 09.00",
+  "ritual48hTeaserDismissCta": "Saya akan cek lagi",
+  "ritual48hTeaserReminderScheduled": "Kami akan mengingatkan Anda pukul 09.00.",
+  "ritual48hTeaserPaletteSemantic": "Pratinjau warna buram dari Drop besok",
+  "ritual48hHomeStripReadyTitle": "Wallpaper pukul 09.00 Anda sudah siap",
+  "ritual48hHomeStripReadySubtitle": "Siap dibuka",
+  "ritual48hHomeStripRevealCta": "Buka",
+  "ritual48hRevealSubline": "Drop hari ini · Gratis dengan simpanan harian hari ini",
+  "ritual48hRevealSetCta": "Pasang dengan simpanan gratis hari ini",
+  "ritual48hRevealSaveCta": "Simpan dengan simpanan gratis hari ini",
+  "ritual48hRevealMoreLikeThis": "Lihat lainnya seperti ini",
+  "ritual48hRevealStreakActive": "Rangkaian aktif, hari {day}",
+  "ritual48hRevealNextDrop": "Drop berikutnya: besok pukul 09.00",
+  "ritual48hDay2BackupTitle": "Pertahankan rangkaian 3 hari Anda",
+  "ritual48hDay2BackupBody": "Masuk untuk mencadangkan rangkaian, pilihan selera, dan favorit Anda di semua perangkat.",
+  "ritual48hDay2BackupCta": "Lanjutkan dengan Apple / Google",
+  "ritual48hDay2BackupDismiss": "Tetap anonim",
+  "ritual48hSave4NudgeBody": "Anda sudah memakai ketiga simpanan sambutan. Simpanan harian gratis berikutnya terbuka besok pukul 09.00 bersama Drop Anda.",
+  "ritual48hSave4NotifyCta": "Beri tahu saya pukul 09.00",
+  "ritual48hDefaultStyleLabel": "Pilihan",
+  "ritual48hWidgetPinnedFeedback": "Widget Wallpaper Hari Ini ditambahkan.",
+  "ritual48hAccentMatchedFeedback": "Warna aksen disesuaikan dengan palet Anda.",
   "lscChipReady": "Layar Kunci siap",
   "@lscChipReady": {
     "description": "Quiet status pill when clock readability, Depth, and Spatial checks are all clear."

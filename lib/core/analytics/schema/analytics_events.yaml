@@ -8344,6 +8344,110 @@ events:
         key: duration_ms
         type: int
         required: false
+  - id: ritual_quiz_started
+    fields:
+      - name: source
+        key: source
+        type: string
+  - id: ritual_quiz_completed
+    fields:
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: taste_tags
+        key: taste_tags
+        type: string
+      - name: has_day_night_contrast
+        key: has_day_night_contrast
+        type: bool
+  - id: ritual_quiz_skipped
+    fields:
+      - name: at_round
+        key: at_round
+        type: int
+  - id: ritual_first_preview_viewed
+    fields:
+      - name: time_from_launch_ms
+        key: time_from_launch_ms
+        type: int
+      - name: preview_mode
+        key: preview_mode
+        type: string
+  - id: ritual_first_save_completed
+    fields:
+      - name: time_from_launch_ms
+        key: time_from_launch_ms
+        type: int
+      - name: match_index
+        key: match_index
+        type: int
+      - name: apply_target
+        key: apply_target
+        type: string
+      - name: save_bucket
+        key: save_bucket
+        type: string
+  - id: ritual_setup_card_shown
+    fields:
+      - name: hook_type
+        key: hook_type
+        type: string
+      - name: ritual_day
+        key: ritual_day
+        type: int
+  - id: ritual_setup_card_action
+    fields:
+      - name: hook_type
+        key: hook_type
+        type: string
+      - name: outcome
+        key: outcome
+        type: string
+      - name: ritual_day
+        key: ritual_day
+        type: int
+  - id: ritual_teaser_shown
+    fields:
+      - name: lead_time_hours
+        key: lead_time_hours
+        type: int
+      - name: style_label
+        key: style_label
+        type: string
+  - id: ritual_push_optin_tapped
+    fields:
+      - name: os_permission_result
+        key: os_permission_result
+        type: string
+  - id: ritual_reveal_opened
+    fields:
+      - name: ritual_day
+        key: ritual_day
+        type: int
+      - name: entry_source
+        key: entry_source
+        type: string
+  - id: ritual_reveal_claimed
+    fields:
+      - name: ritual_day
+        key: ritual_day
+        type: int
+      - name: save_bucket
+        key: save_bucket
+        type: string
+      - name: streak_length
+        key: streak_length
+        type: int
+  - id: ritual_save4_nudge_shown
+    fields:
+      - name: push_already_enabled
+        key: push_already_enabled
+        type: bool
+  - id: ritual_day2_backup_action
+    fields:
+      - name: outcome
+        key: outcome
+        type: string
   - id: lsc_assessment_computed
     fields:
       - name: wall_id

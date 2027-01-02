@@ -131,6 +131,11 @@ class StartupRepositoryImpl implements StartupRepository {
   /// Remote Config waits here.
   static Future<void>? bootstrapping;
 
+  static final Completer<void> _firstBootstrap = Completer<void>();
+
+  /// Completes when the first [bootstrap] ended, so Remote Config has its values, or its defaults after a failure.
+  static Future<void> get firstBootstrapEnded => _firstBootstrap.future;
+
   StartupConfigEntity? _currentConfig;
 
   @override
@@ -150,6 +155,7 @@ class StartupRepositoryImpl implements StartupRepository {
     late final Future<void> pending;
     pending = result.then<void>((_) {}, onError: (Object _) {}).whenComplete(() {
       if (identical(bootstrapping, pending)) bootstrapping = null;
+      if (!_firstBootstrap.isCompleted) _firstBootstrap.complete();
     });
     bootstrapping = pending;
     return result;

@@ -26491,6 +26491,294 @@ abstract class AppLocalizations {
   /// **'Coin pack refund'**
   String get coreCoinCoinPackRefund;
 
+  /// Header label for the post-first-save setup hook card.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete your setup'**
+  String get ritual48hSetupSheetLabel;
+
+  /// Headline on the Android 1-tap Wall of the Day widget setup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Fresh wallpaper on your Home Screen'**
+  String get ritual48hSetupAndroidWidgetTitle;
+
+  /// Body copy on the Android widget setup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Add the Wall of the Day widget in one tap. It updates quietly each morning.'**
+  String get ritual48hSetupAndroidWidgetBody;
+
+  /// Primary button to pin the Wall of the Day widget on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'Add widget'**
+  String get ritual48hSetupAndroidWidgetCta;
+
+  /// Secondary text link to switch from widget pin to Auto-rotate on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'Or turn on Auto-rotate'**
+  String get ritual48hSetupAndroidWidgetAlt;
+
+  /// Headline on the Android Match Accent fallback setup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Match your phone\'s accent colors'**
+  String get ritual48hSetupAndroidAccentTitle;
+
+  /// Body copy on the Android Match Accent fallback setup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Tune Prism to your current palette so every morning pick fits your icons.'**
+  String get ritual48hSetupAndroidAccentBody;
+
+  /// Primary button to apply Match Accent on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'Match accent'**
+  String get ritual48hSetupAndroidAccentCta;
+
+  /// Headline on the Android Auto-rotate setup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap wallpapers automatically'**
+  String get ritual48hSetupAndroidAutoRotateTitle;
+
+  /// Body copy on the Android Auto-rotate setup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on daily Auto-rotate so your screen refreshes each morning.'**
+  String get ritual48hSetupAndroidAutoRotateBody;
+
+  /// Primary button to open Auto-rotate setup on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up Auto-rotate'**
+  String get ritual48hSetupAndroidAutoRotateCta;
+
+  /// Secondary link to switch from Auto-rotate back to Match Accent.
+  ///
+  /// In en, this message translates to:
+  /// **'Or match your accent'**
+  String get ritual48hSetupAndroidAutoRotateAlt;
+
+  /// Headline on the iOS Wall of the Day widget setup card.
+  ///
+  /// In en, this message translates to:
+  /// **'See tomorrow\'s pick on your Lock Screen'**
+  String get ritual48hSetupIosWidgetTitle;
+
+  /// Body copy on the iOS Wall of the Day widget setup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Add the Wall of the Day widget to preview each morning\'s drop without opening the app.'**
+  String get ritual48hSetupIosWidgetBody;
+
+  /// Primary button to open the iOS widget setup guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Show me how'**
+  String get ritual48hSetupIosWidgetCta;
+
+  /// Secondary link to switch to the iOS Shortcuts pair card.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up Day & Night pair'**
+  String get ritual48hSetupIosWidgetAlt;
+
+  /// Headline on the iOS Shortcuts setup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap automatically, morning and night'**
+  String get ritual48hSetupIosShortcutTitle;
+
+  /// Body copy on the iOS Shortcuts setup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Install our 1-tap Apple Shortcut to switch wallpapers on your schedule.'**
+  String get ritual48hSetupIosShortcutBody;
+
+  /// Primary button to open the Apple Shortcuts setup guide.
+  ///
+  /// In en, this message translates to:
+  /// **'Add Shortcut'**
+  String get ritual48hSetupIosShortcutCta;
+
+  /// Secondary link to switch from iOS Shortcuts back to the widget card.
+  ///
+  /// In en, this message translates to:
+  /// **'Or add the widget'**
+  String get ritual48hSetupIosShortcutAlt;
+
+  /// Neutral dismiss label on the setup hook card.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get ritual48hNotNow;
+
+  /// Headline on the blurred-palette teaser card.
+  ///
+  /// In en, this message translates to:
+  /// **'Tomorrow\'s 9 AM Drop'**
+  String get ritual48hTeaserTitle;
+
+  /// Style and resolution caption on the teaser card.
+  ///
+  /// In en, this message translates to:
+  /// **'{style} · 4K'**
+  String ritual48hTeaserStyleTag(String style);
+
+  /// Subline promising tomorrow's drop uses the daily free save.
+  ///
+  /// In en, this message translates to:
+  /// **'Free with tomorrow\'s daily save.'**
+  String get ritual48hTeaserSubline;
+
+  /// Unlock time pill on the teaser card.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlocks tomorrow at {time}'**
+  String ritual48hTeaserUnlocksAt(String time);
+
+  /// Countdown pill on the Home feed teaser strip.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlocks in {countdown}'**
+  String ritual48hTeaserUnlocksIn(String countdown);
+
+  /// Primary button that requests notification permission on tap.
+  ///
+  /// In en, this message translates to:
+  /// **'Remind me at 9:00 AM'**
+  String get ritual48hTeaserRemindCta;
+
+  /// Neutral dismiss button on the teaser card.
+  ///
+  /// In en, this message translates to:
+  /// **'I\'ll check back'**
+  String get ritual48hTeaserDismissCta;
+
+  /// Feedback shown after notification permission is granted.
+  ///
+  /// In en, this message translates to:
+  /// **'We will remind you at 9:00 AM.'**
+  String get ritual48hTeaserReminderScheduled;
+
+  /// Accessibility label for the blurred teaser preview.
+  ///
+  /// In en, this message translates to:
+  /// **'Blurred color preview of tomorrow\'s drop'**
+  String get ritual48hTeaserPaletteSemantic;
+
+  /// Headline on the unlocked Day-1 or Day-2 Home strip.
+  ///
+  /// In en, this message translates to:
+  /// **'Your 9 AM wallpaper is ready'**
+  String get ritual48hHomeStripReadyTitle;
+
+  /// Subtitle on the unlocked Day-1 or Day-2 Home strip.
+  ///
+  /// In en, this message translates to:
+  /// **'Ready to reveal'**
+  String get ritual48hHomeStripReadySubtitle;
+
+  /// Action button on the unlocked Home strip.
+  ///
+  /// In en, this message translates to:
+  /// **'Reveal'**
+  String get ritual48hHomeStripRevealCta;
+
+  /// Subline on the Day-1 and Day-2 reveal card.
+  ///
+  /// In en, this message translates to:
+  /// **'Today\'s drop · Free with today\'s daily save'**
+  String get ritual48hRevealSubline;
+
+  /// Android primary button on the Day-1/Day-2 reveal card.
+  ///
+  /// In en, this message translates to:
+  /// **'Set with today\'s free save'**
+  String get ritual48hRevealSetCta;
+
+  /// iOS primary button on the Day-1/Day-2 reveal card.
+  ///
+  /// In en, this message translates to:
+  /// **'Save with today\'s free save'**
+  String get ritual48hRevealSaveCta;
+
+  /// Secondary button on the reveal card.
+  ///
+  /// In en, this message translates to:
+  /// **'See more like this'**
+  String get ritual48hRevealMoreLikeThis;
+
+  /// Post-claim footer line showing streak progress.
+  ///
+  /// In en, this message translates to:
+  /// **'Day {day} streak active'**
+  String ritual48hRevealStreakActive(int day);
+
+  /// Post-claim footer line teeing up the Day-2 drop.
+  ///
+  /// In en, this message translates to:
+  /// **'Next drop: Tomorrow at 9:00 AM'**
+  String get ritual48hRevealNextDrop;
+
+  /// Headline on the Day-2 anonymous account backup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep your 3-day streak'**
+  String get ritual48hDay2BackupTitle;
+
+  /// Body copy on the Day-2 anonymous account backup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to back up your streak, taste picks, and favorites across devices.'**
+  String get ritual48hDay2BackupBody;
+
+  /// Primary button on the Day-2 backup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue with Apple / Google'**
+  String get ritual48hDay2BackupCta;
+
+  /// Neutral dismiss button on the Day-2 backup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Stay anonymous'**
+  String get ritual48hDay2BackupDismiss;
+
+  /// Calm footer note shown when Day-0 welcome saves run out.
+  ///
+  /// In en, this message translates to:
+  /// **'You used all 3 welcome saves. Your next free daily save unlocks tomorrow at 9:00 AM with your drop.'**
+  String get ritual48hSave4NudgeBody;
+
+  /// Inline link on the Save-4 calm banner to opt into 9 AM notifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Notify me at 9:00 AM'**
+  String get ritual48hSave4NotifyCta;
+
+  /// Fallback style label when no taste tags are saved yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Curated'**
+  String get ritual48hDefaultStyleLabel;
+
+  /// Feedback after pinning the Android Wall of the Day widget.
+  ///
+  /// In en, this message translates to:
+  /// **'Wall of the Day widget added.'**
+  String get ritual48hWidgetPinnedFeedback;
+
+  /// Feedback after applying Match Accent from the setup card.
+  ///
+  /// In en, this message translates to:
+  /// **'Accent matched to your palette.'**
+  String get ritual48hAccentMatchedFeedback;
+
   /// Quiet status pill when clock readability, Depth, and Spatial checks are all clear.
   ///
   /// In en, this message translates to:

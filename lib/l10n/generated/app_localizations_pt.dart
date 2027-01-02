@@ -17180,6 +17180,165 @@ class AppLocalizationsPt extends AppLocalizations {
   String get coreCoinCoinPackRefund => 'Reembolso de pacote de moedas';
 
   @override
+  String get ritual48hSetupSheetLabel => 'Conclua sua configuração';
+
+  @override
+  String get ritual48hSetupAndroidWidgetTitle => 'Um papel de parede novo na sua tela inicial';
+
+  @override
+  String get ritual48hSetupAndroidWidgetBody =>
+      'Adicione o widget Papel de parede do dia com um toque. Ele se atualiza sozinho toda manhã.';
+
+  @override
+  String get ritual48hSetupAndroidWidgetCta => 'Adicionar widget';
+
+  @override
+  String get ritual48hSetupAndroidWidgetAlt => 'Ou ative a rotação automática';
+
+  @override
+  String get ritual48hSetupAndroidAccentTitle => 'Combine com as cores de destaque do seu celular';
+
+  @override
+  String get ritual48hSetupAndroidAccentBody =>
+      'Ajuste o Prism à sua paleta atual para que a escolha de cada manhã combine com seus ícones.';
+
+  @override
+  String get ritual48hSetupAndroidAccentCta => 'Combinar com a cor de destaque';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateTitle => 'Troque de papel de parede automaticamente';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateBody =>
+      'Ative a rotação automática diária para renovar sua tela toda manhã.';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateCta => 'Configurar rotação automática';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateAlt => 'Ou combine com sua cor de destaque';
+
+  @override
+  String get ritual48hSetupIosWidgetTitle => 'Veja a escolha de amanhã na sua tela de bloqueio';
+
+  @override
+  String get ritual48hSetupIosWidgetBody =>
+      'Adicione o widget Papel de parede do dia para ver o Drop de cada manhã sem abrir o app.';
+
+  @override
+  String get ritual48hSetupIosWidgetCta => 'Mostrar como';
+
+  @override
+  String get ritual48hSetupIosWidgetAlt => 'Configurar um par de dia e noite';
+
+  @override
+  String get ritual48hSetupIosShortcutTitle => 'Troque automaticamente, de manhã e à noite';
+
+  @override
+  String get ritual48hSetupIosShortcutBody =>
+      'Instale nosso atalho da Apple com um toque para trocar de papel de parede no seu horário.';
+
+  @override
+  String get ritual48hSetupIosShortcutCta => 'Adicionar atalho';
+
+  @override
+  String get ritual48hSetupIosShortcutAlt => 'Ou adicione o widget';
+
+  @override
+  String get ritual48hNotNow => 'Agora não';
+
+  @override
+  String get ritual48hTeaserTitle => 'O Drop de amanhã às 9h';
+
+  @override
+  String ritual48hTeaserStyleTag(String style) {
+    return '$style · 4K';
+  }
+
+  @override
+  String get ritual48hTeaserSubline => 'Grátis com o salvamento diário de amanhã.';
+
+  @override
+  String ritual48hTeaserUnlocksAt(String time) {
+    return 'Desbloqueia amanhã às $time';
+  }
+
+  @override
+  String ritual48hTeaserUnlocksIn(String countdown) {
+    return 'Desbloqueia em $countdown';
+  }
+
+  @override
+  String get ritual48hTeaserRemindCta => 'Me lembrar às 9h';
+
+  @override
+  String get ritual48hTeaserDismissCta => 'Eu volto para ver';
+
+  @override
+  String get ritual48hTeaserReminderScheduled => 'Vamos lembrar você às 9h.';
+
+  @override
+  String get ritual48hTeaserPaletteSemantic => 'Prévia desfocada das cores do Drop de amanhã';
+
+  @override
+  String get ritual48hHomeStripReadyTitle => 'Seu papel de parede das 9h está pronto';
+
+  @override
+  String get ritual48hHomeStripReadySubtitle => 'Pronto para revelar';
+
+  @override
+  String get ritual48hHomeStripRevealCta => 'Revelar';
+
+  @override
+  String get ritual48hRevealSubline => 'Drop de hoje · Grátis com o salvamento diário de hoje';
+
+  @override
+  String get ritual48hRevealSetCta => 'Definir com o salvamento grátis de hoje';
+
+  @override
+  String get ritual48hRevealSaveCta => 'Salvar com o salvamento grátis de hoje';
+
+  @override
+  String get ritual48hRevealMoreLikeThis => 'Ver mais como este';
+
+  @override
+  String ritual48hRevealStreakActive(int day) {
+    return 'Sequência ativa, dia $day';
+  }
+
+  @override
+  String get ritual48hRevealNextDrop => 'Próximo Drop: amanhã às 9h';
+
+  @override
+  String get ritual48hDay2BackupTitle => 'Mantenha sua sequência de 3 dias';
+
+  @override
+  String get ritual48hDay2BackupBody =>
+      'Entre para guardar sua sequência, seus gostos e seus favoritos em todos os dispositivos.';
+
+  @override
+  String get ritual48hDay2BackupCta => 'Continuar com Apple / Google';
+
+  @override
+  String get ritual48hDay2BackupDismiss => 'Continuar sem conta';
+
+  @override
+  String get ritual48hSave4NudgeBody =>
+      'Você usou os 3 salvamentos de boas-vindas. Seu próximo salvamento diário grátis será desbloqueado amanhã às 9h com seu Drop.';
+
+  @override
+  String get ritual48hSave4NotifyCta => 'Me avisar às 9h';
+
+  @override
+  String get ritual48hDefaultStyleLabel => 'Seleção';
+
+  @override
+  String get ritual48hWidgetPinnedFeedback => 'Widget Papel de parede do dia adicionado.';
+
+  @override
+  String get ritual48hAccentMatchedFeedback => 'Cor de destaque ajustada à sua paleta.';
+
+  @override
   String get lscChipReady => 'Tela de bloqueio pronta';
 
   @override
@@ -34447,6 +34606,165 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get coreCoinCoinPackRefund => 'Reembolso de pacote de moedas';
+
+  @override
+  String get ritual48hSetupSheetLabel => 'Conclua sua configuração';
+
+  @override
+  String get ritual48hSetupAndroidWidgetTitle => 'Um papel de parede novo na sua tela inicial';
+
+  @override
+  String get ritual48hSetupAndroidWidgetBody =>
+      'Adicione o widget Papel de parede do dia com um toque. Ele se atualiza sozinho toda manhã.';
+
+  @override
+  String get ritual48hSetupAndroidWidgetCta => 'Adicionar widget';
+
+  @override
+  String get ritual48hSetupAndroidWidgetAlt => 'Ou ative a rotação automática';
+
+  @override
+  String get ritual48hSetupAndroidAccentTitle => 'Combine com as cores de destaque do seu celular';
+
+  @override
+  String get ritual48hSetupAndroidAccentBody =>
+      'Ajuste o Prism à sua paleta atual para que a escolha de cada manhã combine com seus ícones.';
+
+  @override
+  String get ritual48hSetupAndroidAccentCta => 'Combinar com a cor de destaque';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateTitle => 'Troque de papel de parede automaticamente';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateBody =>
+      'Ative a rotação automática diária para renovar sua tela toda manhã.';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateCta => 'Configurar rotação automática';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateAlt => 'Ou combine com sua cor de destaque';
+
+  @override
+  String get ritual48hSetupIosWidgetTitle => 'Veja a escolha de amanhã na sua tela de bloqueio';
+
+  @override
+  String get ritual48hSetupIosWidgetBody =>
+      'Adicione o widget Papel de parede do dia para ver o Drop de cada manhã sem abrir o app.';
+
+  @override
+  String get ritual48hSetupIosWidgetCta => 'Mostrar como';
+
+  @override
+  String get ritual48hSetupIosWidgetAlt => 'Configurar um par de dia e noite';
+
+  @override
+  String get ritual48hSetupIosShortcutTitle => 'Troque automaticamente, de manhã e à noite';
+
+  @override
+  String get ritual48hSetupIosShortcutBody =>
+      'Instale nosso atalho da Apple com um toque para trocar de papel de parede no seu horário.';
+
+  @override
+  String get ritual48hSetupIosShortcutCta => 'Adicionar atalho';
+
+  @override
+  String get ritual48hSetupIosShortcutAlt => 'Ou adicione o widget';
+
+  @override
+  String get ritual48hNotNow => 'Agora não';
+
+  @override
+  String get ritual48hTeaserTitle => 'O Drop de amanhã às 9h';
+
+  @override
+  String ritual48hTeaserStyleTag(String style) {
+    return '$style · 4K';
+  }
+
+  @override
+  String get ritual48hTeaserSubline => 'Grátis com o salvamento diário de amanhã.';
+
+  @override
+  String ritual48hTeaserUnlocksAt(String time) {
+    return 'Desbloqueia amanhã às $time';
+  }
+
+  @override
+  String ritual48hTeaserUnlocksIn(String countdown) {
+    return 'Desbloqueia em $countdown';
+  }
+
+  @override
+  String get ritual48hTeaserRemindCta => 'Me lembrar às 9h';
+
+  @override
+  String get ritual48hTeaserDismissCta => 'Eu volto para ver';
+
+  @override
+  String get ritual48hTeaserReminderScheduled => 'Vamos lembrar você às 9h.';
+
+  @override
+  String get ritual48hTeaserPaletteSemantic => 'Prévia desfocada das cores do Drop de amanhã';
+
+  @override
+  String get ritual48hHomeStripReadyTitle => 'Seu papel de parede das 9h está pronto';
+
+  @override
+  String get ritual48hHomeStripReadySubtitle => 'Pronto para revelar';
+
+  @override
+  String get ritual48hHomeStripRevealCta => 'Revelar';
+
+  @override
+  String get ritual48hRevealSubline => 'Drop de hoje · Grátis com o salvamento diário de hoje';
+
+  @override
+  String get ritual48hRevealSetCta => 'Definir com o salvamento grátis de hoje';
+
+  @override
+  String get ritual48hRevealSaveCta => 'Salvar com o salvamento grátis de hoje';
+
+  @override
+  String get ritual48hRevealMoreLikeThis => 'Ver mais como este';
+
+  @override
+  String ritual48hRevealStreakActive(int day) {
+    return 'Sequência ativa, dia $day';
+  }
+
+  @override
+  String get ritual48hRevealNextDrop => 'Próximo Drop: amanhã às 9h';
+
+  @override
+  String get ritual48hDay2BackupTitle => 'Mantenha sua sequência de 3 dias';
+
+  @override
+  String get ritual48hDay2BackupBody =>
+      'Entre para guardar sua sequência, seus gostos e seus favoritos em todos os dispositivos.';
+
+  @override
+  String get ritual48hDay2BackupCta => 'Continuar com Apple / Google';
+
+  @override
+  String get ritual48hDay2BackupDismiss => 'Continuar sem conta';
+
+  @override
+  String get ritual48hSave4NudgeBody =>
+      'Você usou os 3 salvamentos de boas-vindas. Seu próximo salvamento diário grátis será desbloqueado amanhã às 9h com seu Drop.';
+
+  @override
+  String get ritual48hSave4NotifyCta => 'Me avisar às 9h';
+
+  @override
+  String get ritual48hDefaultStyleLabel => 'Seleção';
+
+  @override
+  String get ritual48hWidgetPinnedFeedback => 'Widget Papel de parede do dia adicionado.';
+
+  @override
+  String get ritual48hAccentMatchedFeedback => 'Cor de destaque ajustada à sua paleta.';
 
   @override
   String get lscChipReady => 'Tela de bloqueio pronta';

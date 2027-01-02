@@ -16813,6 +16813,165 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreCoinCoinPackRefund => 'Pengembalian paket koin';
 
   @override
+  String get ritual48hSetupSheetLabel => 'Selesaikan penyiapan Anda';
+
+  @override
+  String get ritual48hSetupAndroidWidgetTitle => 'Wallpaper baru di layar utama Anda';
+
+  @override
+  String get ritual48hSetupAndroidWidgetBody =>
+      'Tambahkan widget Wallpaper Hari Ini dengan sekali ketuk. Widget diperbarui sendiri setiap pagi.';
+
+  @override
+  String get ritual48hSetupAndroidWidgetCta => 'Tambah widget';
+
+  @override
+  String get ritual48hSetupAndroidWidgetAlt => 'Atau aktifkan putar otomatis';
+
+  @override
+  String get ritual48hSetupAndroidAccentTitle => 'Sesuaikan dengan warna aksen ponsel Anda';
+
+  @override
+  String get ritual48hSetupAndroidAccentBody =>
+      'Selaraskan Prism dengan palet Anda saat ini agar pilihan setiap pagi cocok dengan ikon Anda.';
+
+  @override
+  String get ritual48hSetupAndroidAccentCta => 'Sesuaikan dengan warna aksen';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateTitle => 'Ganti wallpaper otomatis';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateBody =>
+      'Aktifkan putar otomatis harian agar layar Anda tampil baru setiap pagi.';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateCta => 'Atur putar otomatis';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateAlt => 'Atau sesuaikan dengan warna aksen Anda';
+
+  @override
+  String get ritual48hSetupIosWidgetTitle => 'Lihat pilihan besok di Layar Kunci Anda';
+
+  @override
+  String get ritual48hSetupIosWidgetBody =>
+      'Tambahkan widget Wallpaper Hari Ini untuk melihat Drop setiap pagi tanpa membuka aplikasi.';
+
+  @override
+  String get ritual48hSetupIosWidgetCta => 'Tunjukkan caranya';
+
+  @override
+  String get ritual48hSetupIosWidgetAlt => 'Atur pasangan siang dan malam';
+
+  @override
+  String get ritual48hSetupIosShortcutTitle => 'Berganti otomatis, pagi dan malam';
+
+  @override
+  String get ritual48hSetupIosShortcutBody =>
+      'Pasang Pintasan Apple kami dengan sekali ketuk untuk mengganti wallpaper sesuai jadwal Anda.';
+
+  @override
+  String get ritual48hSetupIosShortcutCta => 'Tambahkan pintasan';
+
+  @override
+  String get ritual48hSetupIosShortcutAlt => 'Atau tambahkan widget';
+
+  @override
+  String get ritual48hNotNow => 'Jangan sekarang';
+
+  @override
+  String get ritual48hTeaserTitle => 'Drop besok pukul 09.00';
+
+  @override
+  String ritual48hTeaserStyleTag(String style) {
+    return '$style · 4K';
+  }
+
+  @override
+  String get ritual48hTeaserSubline => 'Gratis dengan simpanan harian besok.';
+
+  @override
+  String ritual48hTeaserUnlocksAt(String time) {
+    return 'Terbuka besok pukul $time';
+  }
+
+  @override
+  String ritual48hTeaserUnlocksIn(String countdown) {
+    return 'Terbuka dalam $countdown';
+  }
+
+  @override
+  String get ritual48hTeaserRemindCta => 'Ingatkan saya pukul 09.00';
+
+  @override
+  String get ritual48hTeaserDismissCta => 'Saya akan cek lagi';
+
+  @override
+  String get ritual48hTeaserReminderScheduled => 'Kami akan mengingatkan Anda pukul 09.00.';
+
+  @override
+  String get ritual48hTeaserPaletteSemantic => 'Pratinjau warna buram dari Drop besok';
+
+  @override
+  String get ritual48hHomeStripReadyTitle => 'Wallpaper pukul 09.00 Anda sudah siap';
+
+  @override
+  String get ritual48hHomeStripReadySubtitle => 'Siap dibuka';
+
+  @override
+  String get ritual48hHomeStripRevealCta => 'Buka';
+
+  @override
+  String get ritual48hRevealSubline => 'Drop hari ini · Gratis dengan simpanan harian hari ini';
+
+  @override
+  String get ritual48hRevealSetCta => 'Pasang dengan simpanan gratis hari ini';
+
+  @override
+  String get ritual48hRevealSaveCta => 'Simpan dengan simpanan gratis hari ini';
+
+  @override
+  String get ritual48hRevealMoreLikeThis => 'Lihat lainnya seperti ini';
+
+  @override
+  String ritual48hRevealStreakActive(int day) {
+    return 'Rangkaian aktif, hari $day';
+  }
+
+  @override
+  String get ritual48hRevealNextDrop => 'Drop berikutnya: besok pukul 09.00';
+
+  @override
+  String get ritual48hDay2BackupTitle => 'Pertahankan rangkaian 3 hari Anda';
+
+  @override
+  String get ritual48hDay2BackupBody =>
+      'Masuk untuk mencadangkan rangkaian, pilihan selera, dan favorit Anda di semua perangkat.';
+
+  @override
+  String get ritual48hDay2BackupCta => 'Lanjutkan dengan Apple / Google';
+
+  @override
+  String get ritual48hDay2BackupDismiss => 'Tetap anonim';
+
+  @override
+  String get ritual48hSave4NudgeBody =>
+      'Anda sudah memakai ketiga simpanan sambutan. Simpanan harian gratis berikutnya terbuka besok pukul 09.00 bersama Drop Anda.';
+
+  @override
+  String get ritual48hSave4NotifyCta => 'Beri tahu saya pukul 09.00';
+
+  @override
+  String get ritual48hDefaultStyleLabel => 'Pilihan';
+
+  @override
+  String get ritual48hWidgetPinnedFeedback => 'Widget Wallpaper Hari Ini ditambahkan.';
+
+  @override
+  String get ritual48hAccentMatchedFeedback => 'Warna aksen disesuaikan dengan palet Anda.';
+
+  @override
   String get lscChipReady => 'Layar Kunci siap';
 
   @override

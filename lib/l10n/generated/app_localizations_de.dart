@@ -17045,6 +17045,165 @@ class AppLocalizationsDe extends AppLocalizations {
   String get coreCoinCoinPackRefund => 'Münzpaket erstattet';
 
   @override
+  String get ritual48hSetupSheetLabel => 'Schließe deine Einrichtung ab';
+
+  @override
+  String get ritual48hSetupAndroidWidgetTitle => 'Ein neues Hintergrundbild auf deinem Startbildschirm';
+
+  @override
+  String get ritual48hSetupAndroidWidgetBody =>
+      'Füge das Widget „Hintergrundbild des Tages“ mit einem Tippen hinzu. Es aktualisiert sich jeden Morgen von selbst.';
+
+  @override
+  String get ritual48hSetupAndroidWidgetCta => 'Widget hinzufügen';
+
+  @override
+  String get ritual48hSetupAndroidWidgetAlt => 'Oder automatischen Wechsel einschalten';
+
+  @override
+  String get ritual48hSetupAndroidAccentTitle => 'Passend zur Akzentfarbe deines Handys';
+
+  @override
+  String get ritual48hSetupAndroidAccentBody =>
+      'Stimme Prism auf deine aktuelle Farbpalette ab, damit jede Morgenauswahl zu deinen Symbolen passt.';
+
+  @override
+  String get ritual48hSetupAndroidAccentCta => 'Akzentfarbe übernehmen';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateTitle => 'Hintergrundbilder automatisch wechseln';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateBody =>
+      'Schalte den täglichen automatischen Wechsel ein, damit dein Bildschirm jeden Morgen neu aussieht.';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateCta => 'Automatischen Wechsel einrichten';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateAlt => 'Oder deine Akzentfarbe übernehmen';
+
+  @override
+  String get ritual48hSetupIosWidgetTitle => 'Sieh die Auswahl von morgen auf deinem Sperrbildschirm';
+
+  @override
+  String get ritual48hSetupIosWidgetBody =>
+      'Füge das Widget „Hintergrundbild des Tages“ hinzu und sieh den Drop jeden Morgen, ohne die App zu öffnen.';
+
+  @override
+  String get ritual48hSetupIosWidgetCta => 'Zeig mir, wie';
+
+  @override
+  String get ritual48hSetupIosWidgetAlt => 'Tag-und-Nacht-Paar einrichten';
+
+  @override
+  String get ritual48hSetupIosShortcutTitle => 'Morgens und abends automatisch wechseln';
+
+  @override
+  String get ritual48hSetupIosShortcutBody =>
+      'Installiere unseren Apple-Kurzbefehl mit einem Tippen und wechsle Hintergrundbilder nach deinem Zeitplan.';
+
+  @override
+  String get ritual48hSetupIosShortcutCta => 'Kurzbefehl hinzufügen';
+
+  @override
+  String get ritual48hSetupIosShortcutAlt => 'Oder das Widget hinzufügen';
+
+  @override
+  String get ritual48hNotNow => 'Jetzt nicht';
+
+  @override
+  String get ritual48hTeaserTitle => 'Der 9-Uhr-Drop von morgen';
+
+  @override
+  String ritual48hTeaserStyleTag(String style) {
+    return '$style · 4K';
+  }
+
+  @override
+  String get ritual48hTeaserSubline => 'Morgen gratis mit deinem täglichen Speichern.';
+
+  @override
+  String ritual48hTeaserUnlocksAt(String time) {
+    return 'Verfügbar morgen um $time';
+  }
+
+  @override
+  String ritual48hTeaserUnlocksIn(String countdown) {
+    return 'Verfügbar in $countdown';
+  }
+
+  @override
+  String get ritual48hTeaserRemindCta => 'Um 9:00 Uhr erinnern';
+
+  @override
+  String get ritual48hTeaserDismissCta => 'Ich schaue wieder vorbei';
+
+  @override
+  String get ritual48hTeaserReminderScheduled => 'Wir erinnern dich um 9:00 Uhr.';
+
+  @override
+  String get ritual48hTeaserPaletteSemantic => 'Verschwommene Farbvorschau des Drops von morgen';
+
+  @override
+  String get ritual48hHomeStripReadyTitle => 'Dein 9-Uhr-Hintergrundbild ist da';
+
+  @override
+  String get ritual48hHomeStripReadySubtitle => 'Bereit zum Aufdecken';
+
+  @override
+  String get ritual48hHomeStripRevealCta => 'Aufdecken';
+
+  @override
+  String get ritual48hRevealSubline => 'Drop von heute · Gratis mit deinem täglichen Speichern';
+
+  @override
+  String get ritual48hRevealSetCta => 'Heute gratis festlegen';
+
+  @override
+  String get ritual48hRevealSaveCta => 'Heute gratis speichern';
+
+  @override
+  String get ritual48hRevealMoreLikeThis => 'Mehr davon ansehen';
+
+  @override
+  String ritual48hRevealStreakActive(int day) {
+    return 'Serie aktiv, Tag $day';
+  }
+
+  @override
+  String get ritual48hRevealNextDrop => 'Nächster Drop: morgen um 9:00 Uhr';
+
+  @override
+  String get ritual48hDay2BackupTitle => 'Behalte deine 3-Tage-Serie';
+
+  @override
+  String get ritual48hDay2BackupBody =>
+      'Melde dich an, um deine Serie, deine Vorlieben und deine Favoriten geräteübergreifend zu sichern.';
+
+  @override
+  String get ritual48hDay2BackupCta => 'Mit Apple / Google fortfahren';
+
+  @override
+  String get ritual48hDay2BackupDismiss => 'Anonym bleiben';
+
+  @override
+  String get ritual48hSave4NudgeBody =>
+      'Du hast alle 3 Gratis-Speicherungen zum Start genutzt. Morgen um 9:00 Uhr kannst du mit deinem Drop wieder gratis speichern.';
+
+  @override
+  String get ritual48hSave4NotifyCta => 'Um 9:00 Uhr benachrichtigen';
+
+  @override
+  String get ritual48hDefaultStyleLabel => 'Handverlesen';
+
+  @override
+  String get ritual48hWidgetPinnedFeedback => 'Widget „Hintergrundbild des Tages“ hinzugefügt.';
+
+  @override
+  String get ritual48hAccentMatchedFeedback => 'Akzentfarbe an deine Palette angepasst.';
+
+  @override
   String get lscChipReady => 'Sperrbildschirm bereit';
 
   @override

@@ -19,6 +19,11 @@ import 'package:Prism/core/platform/widget_channel.dart';
 import 'package:Prism/core/purchases/first_wallpaper_paywall.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
+import 'package:Prism/features/first_48h_ritual/biz/first_48h_ritual_cubit.dart';
+import 'package:Prism/features/first_48h_ritual/data/first_48h_ritual_store.dart';
+import 'package:Prism/features/first_48h_ritual/data/ritual_drop_candidate_provider.dart';
+import 'package:Prism/features/first_48h_ritual/domain/ritual_models.dart';
+import 'package:Prism/features/first_48h_ritual/first_48h_ritual_config.dart';
 import 'package:Prism/features/personalized_feed/data/feed_impression_store.dart';
 import 'package:Prism/features/wallpaper_history/wallpaper_history.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -767,7 +772,30 @@ void main() {
     await expectLater(auth.signInWithGoogle(), throwsA(isA<StateError>()));
     expect(settings.get<bool>(FirstWallpaperPaywall.dueKey, defaultValue: false), isTrue);
   });
+
+  test('sign-out resets the first 48 hours ritual, while a failed guest sign-in rollback keeps it', () async {
+    First48hRitualConfig.enabledOverride = true;
+    addTearDown(First48hRitualConfig.resetOverrides);
+    final First48hRitualStore store = First48hRitualStore(settings);
+    final First48hRitualCubit ritual = First48hRitualCubit(store, _FakeDropProvider());
+    addTearDown(ritual.close);
+    getIt.registerSingleton<First48hRitualCubit>(ritual);
+    app_state.prismUser = profileUser();
+    await ritual.startRitual();
+    expect(store.read().stage, RitualStage.quizInProgress);
+    expect(await auth.signOutGoogle(), isTrue);
+    expect(ritual.state, First48hRitualState.initial());
+    expect(store.read(), First48hRitualState.initial());
+
+    app_state.prismUser = profileUser(id: '', loggedIn: false);
+    await ritual.startRitual();
+    firestore.failReads = true;
+    await expectLater(auth.signInWithGoogle(), throwsA(isA<StateError>()));
+    expect(ritual.state.stage, RitualStage.quizInProgress);
+  });
 }
+
+class _FakeDropProvider extends Fake implements RitualDropCandidateProvider {}
 
 class _ThrowingFirestore extends Fake implements FirestoreClient {
   @override
