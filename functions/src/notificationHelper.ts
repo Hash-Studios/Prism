@@ -213,7 +213,8 @@ async function sendPush(
       });
       return "unregistered";
     }
-    logger.error("Failed to send FCM push.", {err, route: payload.data.route, kind});
+    // As an argument, not a field: an Error in a field is logged as {}.
+    logger.error("Failed to send FCM push.", err, {route: payload.data.route, kind});
     return "failed";
   }
 }

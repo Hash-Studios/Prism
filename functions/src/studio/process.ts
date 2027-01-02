@@ -11,7 +11,7 @@ import {annotateWithVision, duplicateCheck, type KnownSignature, runGates, type 
 import {randomWallId, type Rng} from "./ids";
 import {STUDIO_SERIES} from "./series";
 import {STUDIO_ASSET_BASE} from "./assetSource";
-import {DUO_REVEAL_SPEC as duo, hasBannedDuoPhrase} from "../duo_reveal_spec";
+import {DUO_REVEAL_SPEC as duo} from "../duo_reveal_spec";
 export {isStudioWall} from "./isStudioWall";
 
 export const studioSecret = defineSecret("STUDIO_SECRET");
@@ -123,8 +123,8 @@ async function workerError(response: Response, what: string): Promise<Error> {
 
 export async function generate(deps: Pick<StudioProcessDeps, "worker">, candidateId: string,
   c: admin.firestore.DocumentData) {
-  if (c.duoPresetId && (c.duoPresetId !== duo.presetId || hasBannedDuoPhrase(str(c.prompt)))) {
-    throw new PermanentError("duo_prompt", "Duo prompt failed the originality guard.");
+  if (c.duoPresetId && c.duoPresetId !== duo.presetId) {
+    throw new PermanentError("duo_prompt", "Unknown Duo preset.");
   }
   const response = await workerFetch(deps, "generate", "/api/ai/studio/generations", {
     method: "POST",

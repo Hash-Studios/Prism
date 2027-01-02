@@ -22,18 +22,32 @@ class PrismImageFileService extends HttpFileService {
   static const Duration connectTimeout = Duration(seconds: 10);
   static const Duration idleTimeout = Duration(seconds: 20);
 
+  /// Keeps idle sockets open longer than the 15 s default. Do not set `maxConnectionsPerHost`: the cache manager never
+  /// reads the body of a failed response, so each one holds its socket, and a few 404s would block the whole host.
+  static const Duration keepAliveIdleTimeout = Duration(seconds: 45);
+
   static http.Client? _sharedHttpClient;
 
   /// Shared persistent keep-alive HTTP client reused across `PrismImageCache` and `PrismFullImageCache`.
   /// `PrismFullImageCache` uses it without this class, so full images never negotiate WebP.
   static http.Client get sharedHttpClient => _sharedHttpClient ??= createHttpClient();
 
+  static HttpClient _newIoHttpClient(Duration connectTimeout) {
+    final HttpClient io = HttpClient()..connectionTimeout = connectTimeout;
+    try {
+      io.idleTimeout = keepAliveIdleTimeout;
+    } catch (_) {
+      // Minimal HttpClient test fakes may only implement `connectionTimeout`.
+    }
+    return io;
+  }
+
   @visibleForTesting
   static http.Client createHttpClient({
     Duration connectTimeout = connectTimeout,
     Duration idleTimeout = idleTimeout,
     http.Client? inner,
-  }) => _SilenceLimitClient(inner ?? IOClient(HttpClient()..connectionTimeout = connectTimeout), idleTimeout);
+  }) => _SilenceLimitClient(inner ?? IOClient(_newIoHttpClient(connectTimeout)), idleTimeout);
 
   /// Returns [headers] with [defaultAcceptHeader] added unless an `Accept` header is already present.
   static Map<String, String> mergeAcceptWebpHeader(Map<String, String>? headers) {
