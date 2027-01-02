@@ -8693,7 +8693,7 @@
   "@wallpaperImageSemanticLabel": {
     "description": "Accessibility label for the wallpaper image."
   },
-  "wallpaperImmersiveHint": "Ketuk untuk menyembunyikan kontrol",
+  "wallpaperImmersiveHint": "Ketuk untuk melihatnya di layar kunci Anda",
   "@wallpaperImmersiveHint": {
     "description": "Small hint shown once on the wallpaper detail screen. A tap on the wallpaper hides every button and the system bars."
   },

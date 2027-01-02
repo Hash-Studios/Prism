@@ -14686,7 +14686,7 @@ abstract class AppLocalizations {
   /// Small hint shown once on the wallpaper detail screen. A tap on the wallpaper hides every button and the system bars.
   ///
   /// In en, this message translates to:
-  /// **'Tap to hide controls'**
+  /// **'Tap to see it on your lock screen'**
   String get wallpaperImmersiveHint;
 
   /// Message shown when the user lacks coins for an auto-rotate pass.

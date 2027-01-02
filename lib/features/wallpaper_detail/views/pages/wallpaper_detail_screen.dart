@@ -119,6 +119,7 @@ import 'package:Prism/features/wallpaper_detail/views/widgets/depth_effect_row.d
 import 'package:Prism/features/wallpaper_detail/views/widgets/desktop_version_sheet.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/editors_choice_label.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/live_wall_actions.dart';
+import 'package:Prism/features/wallpaper_detail/views/widgets/lock_screen_try_on.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/make_it_live_button.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/spatial_scene_row.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/variant_dots.dart';
@@ -419,11 +420,14 @@ class _Immersion extends InheritedWidget {
 /// A surface that leaves the tree mid-drag gets no drag end, as the loading overlay does when its wall finishes loading,
 /// so it settles the feed itself after the frame.
 class _FeedDragSurface extends StatefulWidget {
-  const _FeedDragSurface({required this.feed, this.onTap, this.zoomable = false, required this.child});
+  const _FeedDragSurface({required this.feed, this.onTap, this.zoomable = false, this.overlay, required this.child});
 
   final _FeedStep? feed;
   final VoidCallback? onTap;
   final bool zoomable;
+
+  /// Drawn over [child]. It does not zoom, and it hides during a pinch, so the picture can be inspected bare.
+  final Widget? overlay;
   final Widget child;
 
   @override
@@ -584,12 +588,24 @@ class _FeedDragSurfaceState extends State<_FeedDragSurface> with SingleTickerPro
               },
         onHorizontalDragCancel: feed == null ? null : _endDrag,
         // The same widgets with or without a zoom, so the picture never rebuilds from scratch.
-        child: ClipRect(
-          clipBehavior: zoomed ? Clip.hardEdge : Clip.none,
-          child: Transform(
-            transform: Matrix4.translationValues(_shift.dx, _shift.dy, 0)..scaleByDouble(_scale, _scale, 1, 1),
-            child: widget.child,
-          ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ClipRect(
+              clipBehavior: zoomed ? Clip.hardEdge : Clip.none,
+              child: Transform(
+                transform: Matrix4.translationValues(_shift.dx, _shift.dy, 0)..scaleByDouble(_scale, _scale, 1, 1),
+                child: widget.child,
+              ),
+            ),
+            if (widget.overlay case final Widget overlay)
+              AnimatedOpacity(
+                opacity: zoomed ? 0 : 1,
+                duration: context.motion(PrismDurations.fast),
+                curve: PrismCurves.enter,
+                child: overlay,
+              ),
+          ],
         ),
       ),
     );
@@ -911,7 +927,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   static const int _minSetCountShown = 5;
   static const int _minTippersShown = 3;
 
-  /// Set once the first detail screen showed the "Tap to hide controls" hint.
+  /// Set once the first detail screen showed the "Tap to see it on your lock screen" hint.
   static const String _immersiveHintKey = 'wallpaper_detail.immersive_hint_shown';
   static const Duration _immersiveHintTime = Duration(seconds: 3);
 
@@ -1742,7 +1758,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     );
   }
 
-  /// Shows "Tap to hide controls" on the first wall the user ever opens, for a few seconds.
+  /// Shows "Tap to see it on your lock screen" on the first wall the user ever opens, for a few seconds.
   void _maybeShowImmersiveHint() {
     if (_hintChecked || !mounted) return;
     _hintChecked = true;
@@ -4259,6 +4275,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
               child: _FeedDragSurface(
                 feed: feed,
                 zoomable: _Immersion.maybeOf(context)?.on ?? false,
+                overlay: _tryOn(context, state),
                 onTap: () => _onCardTap(state),
                 child: _withHero(image),
               ),
@@ -4322,6 +4339,19 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       ],
     );
     return ExcludeSemantics(excluding: canonicalLoading && feed != null, child: card);
+  }
+
+  /// Full screen, the wall wears the user's lock screen, so a swipe tries the next wall on.
+  Widget? _tryOn(BuildContext context, WallpaperDetailLoaded state) {
+    final _Immersion? immersion = _Immersion.maybeOf(context);
+    if (immersion == null) return null;
+    return AnimatedBuilder(
+      animation: immersion.progress,
+      builder: (context, child) => immersion.progress.value == 0
+          ? const SizedBox.shrink()
+          : Opacity(opacity: immersion.progress.value, child: child),
+      child: LockScreenTryOn(thumbnailUrl: state.entity.thumbnailUrl, tint: state.tint),
+    );
   }
 
   /// Whether the favourite [entity] is pinned, or null when it is not a favourite, so the hold menu shows no Pin.

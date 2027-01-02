@@ -246,7 +246,8 @@ void main() {
         analytics.events.whereType<WallpaperImageLoadResultEvent>().where((event) => event.itemId == id);
 
     final TestGesture drag = await tester.startGesture(tester.getCenter(find.byType(WallpaperQuickActionRegion).first));
-    for (int i = 0; i < 5; i++) {
+    // The first step only starts the drag. Five more clear the halfway point, where rounding would pick the wall.
+    for (int i = 0; i < 6; i++) {
       await drag.moveBy(const Offset(-100, 0));
       await tester.pump();
     }

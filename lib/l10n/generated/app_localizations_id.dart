@@ -9415,7 +9415,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallpaperImageSemanticLabel => 'Wallpaper';
 
   @override
-  String get wallpaperImmersiveHint => 'Ketuk untuk menyembunyikan kontrol';
+  String get wallpaperImmersiveHint => 'Ketuk untuk melihatnya di layar kunci Anda';
 
   @override
   String get wallpaperInsufficientCoins => 'Koin tidak cukup. Dapatkan koin di Hadiah.';

@@ -188,6 +188,22 @@ abstract final class IosLockLayout {
       statusBar + top + dateHeight + clockSize * clockLineHeight + gap + widgetSize(width);
 }
 
+/// The soft shade iOS draws behind the date and the clock.
+class LockShade extends StatelessWidget {
+  const LockShade({super.key});
+
+  @override
+  Widget build(BuildContext context) => const DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: <Color>[Color(0x40000000), Color(0x00000000)],
+      ),
+    ),
+  );
+}
+
 class LockPreviewLayer extends StatelessWidget {
   const LockPreviewLayer({super.key, required this.textColor, this.now});
 

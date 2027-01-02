@@ -107,8 +107,8 @@ void main() {
     await pump(tester);
     final image = tester.getRect(find.byType(ShakeOnce));
     final actions = tester.getRect(find.byType(WallpaperActionBar));
-    // A 9:16 wall fills a rounded card under the status bar, 4 points in from each side, up to 66% of the screen.
-    expect(image, const Rect.fromLTRB(4, 47, 386, 47 + 844 * 0.66));
+    // A 9:16 wall spans the screen and runs up behind the 47 point status bar. Under the bar it takes 62% of the screen.
+    expect(image, const Rect.fromLTRB(0, 0, 390, 47 + 844 * 0.62));
     expect(actions.top, image.bottom);
     expect(tester.getRect(find.byType(PrismWallTile).first).top, lessThan(844));
     expect(find.byType(CustomScrollView), findsOneWidget);
@@ -133,7 +133,7 @@ void main() {
     expect(find.byType(PrismWallTile).evaluate().length, lessThan(30));
   });
 
-  testWidgets('the card is rounded, and Back and the clock stay in its top corners while the feed scrolls', (
+  testWidgets('the card is round at the bottom only, and Back and the clock stay under the status bar while the feed scrolls', (
     tester,
   ) async {
     await pump(tester);
@@ -141,13 +141,13 @@ void main() {
     final clip = tester.widget<ClipRRect>(
       find.descendant(of: find.byType(ShakeOnce), matching: find.byType(ClipRRect)).first,
     );
-    expect(clip.borderRadius, const BorderRadius.all(Radius.circular(PrismRadius.card)));
+    expect(clip.borderRadius, const BorderRadius.vertical(bottom: Radius.circular(PrismRadius.card)));
     final back = tester.getRect(find.byTooltip('Back'));
     final clock = tester.getRect(find.byTooltip('Preview on your screen'));
-    expect(back, Rect.fromLTWH(card.left + 12, card.top + 12, 44, 44));
+    expect(back, Rect.fromLTWH(card.left + 12, 47 + 12, 44, 44));
     // The clock is a labelled Preview pill: as tall as Back, its end on the same inset.
     expect(clock.right, card.right - 12);
-    expect(clock.top, card.top + 12);
+    expect(clock.top, 47 + 12);
     expect(clock.height, 44);
     expect(clock.width, greaterThan(44));
     expect(
@@ -173,14 +173,14 @@ void main() {
     expect(header(), 0);
     expect(clock(), 1);
 
-    // The card's bottom edge is still below back and the clock (12 + 44 under the card top).
-    scroll.jumpTo(cardHeight - 56 - 1);
+    // The card's bottom edge is still below back and the clock (12 + 44 under the status bar).
+    scroll.jumpTo(cardHeight - 47 - 56 - 1);
     await tester.pumpAndSettle();
     expect(header(), 0);
     expect(clockButton.hitTestable(), findsOneWidget);
 
     // One point further, the clock would start to cover the actions.
-    scroll.jumpTo(cardHeight - 56 + 1);
+    scroll.jumpTo(cardHeight - 47 - 56 + 1);
     await tester.pumpAndSettle();
     expect(header(), 1);
     expect(clock(), 0);
@@ -301,7 +301,7 @@ void main() {
   });
 
   for (final brightness in Brightness.values) {
-    testWidgets('$brightness status icons follow the page, then the card under them, then the feed', (tester) async {
+    testWidgets('$brightness status icons follow the card behind them, then the page and the feed', (tester) async {
       final lightFeed = brightness == Brightness.light;
       await pump(
         tester,
@@ -316,42 +316,39 @@ void main() {
           .first;
       AnnotatedRegion<SystemUiOverlayStyle> overlay() => tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(region);
       final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
-      // At rest the card starts under the status bar, so the icons sit on the page.
+      // At rest the card runs up behind the status bar, so the icons sit on the wall.
       // Once the card scrolls past back, the icons sit on the solid header in the page colour.
       double fade() => tester.widget<AnimatedOpacity>(find.byKey(const ValueKey<String>('detail-header'))).opacity;
-      final pageStyle = overlay();
-      expect(pageStyle.value.statusBarIconBrightness, lightFeed ? Brightness.dark : Brightness.light);
-      expect(fade(), 0);
-      const iconLine = 47 / 2;
+      final Brightness onWall = lightFeed ? Brightness.light : Brightness.dark;
+      final Brightness onPage = lightFeed ? Brightness.dark : Brightness.light;
+      const headerAt = 47 + 56;
       final cardHeight = tester.getRect(find.byType(ShakeOnce)).height;
-
-      scroll.jumpTo(iconLine - 1);
-      await tester.pump();
-      expect(overlay(), same(pageStyle), reason: 'the card has not reached the status bar icons');
-      scroll.jumpTo(iconLine + 1);
+      // The offset is known after the first frame, so the first real scroll settles the style.
+      scroll.jumpTo(1);
       await tester.pump();
       final imageStyle = overlay();
-      expect(imageStyle.value.statusBarIconBrightness, lightFeed ? Brightness.light : Brightness.dark);
+      expect(imageStyle.value.statusBarIconBrightness, onWall);
       expect(fade(), 0);
-      scroll.jumpTo(cardHeight - 56 - 1);
+
+      scroll.jumpTo(cardHeight - headerAt - 1);
       await tester.pump();
       expect(overlay(), same(imageStyle), reason: 'scrolling within the card must not rebuild the detail shell');
-      scroll.jumpTo(cardHeight - 56 + 1);
+      scroll.jumpTo(cardHeight - headerAt + 1);
       await tester.pump();
       // The rest of the card is under the solid header now, so the icons follow the page.
-      expect(overlay().value.statusBarIconBrightness, pageStyle.value.statusBarIconBrightness);
+      expect(overlay().value.statusBarIconBrightness, onPage);
       expect(fade(), 1);
-      scroll.jumpTo(cardHeight + iconLine + 1);
+      scroll.jumpTo(cardHeight + 1);
       await tester.pump();
       final feedStyle = overlay();
-      expect(feedStyle.value.statusBarIconBrightness, pageStyle.value.statusBarIconBrightness);
+      expect(feedStyle.value.statusBarIconBrightness, onPage);
       expect(fade(), 1);
       scroll.jumpTo(cardHeight + 300);
       await tester.pump();
       expect(overlay(), same(feedStyle), reason: 'scrolling within the feed must not rebuild the detail shell');
       scroll.jumpTo(0);
       await tester.pump();
-      expect(overlay().value.statusBarIconBrightness, pageStyle.value.statusBarIconBrightness);
+      expect(overlay().value.statusBarIconBrightness, onWall);
       expect(fade(), 0);
     });
   }

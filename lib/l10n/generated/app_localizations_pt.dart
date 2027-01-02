@@ -9716,7 +9716,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallpaperImageSemanticLabel => 'Papel de parede';
 
   @override
-  String get wallpaperImmersiveHint => 'Toque para ocultar os controles';
+  String get wallpaperImmersiveHint => 'Toque para ver na sua tela de bloqueio';
 
   @override
   String get wallpaperInsufficientCoins => 'Não há moedas suficientes. Ganhe moedas em recompensas.';
@@ -26893,7 +26893,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wallpaperImageSemanticLabel => 'Papel de parede';
 
   @override
-  String get wallpaperImmersiveHint => 'Toque para ocultar os controles';
+  String get wallpaperImmersiveHint => 'Toque para ver na sua tela de bloqueio';
 
   @override
   String get wallpaperInsufficientCoins => 'Não há moedas suficientes. Ganhe moedas em recompensas.';

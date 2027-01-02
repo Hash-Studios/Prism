@@ -1027,15 +1027,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
               child: FractionallySizedBox(
                 heightFactor: 0.4,
                 widthFactor: 1,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: <Color>[Color(0x40000000), Color(0x00000000)],
-                    ),
-                  ),
-                ),
+                child: LockShade(),
               ),
             ),
           ),

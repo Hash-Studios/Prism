@@ -337,7 +337,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    expect(_card(tester).height, inExclusiveRange(_card(tester).width * 9 / 16, 528));
+    expect(_card(tester).height, inExclusiveRange(_card(tester).width * 9 / 16, 496));
     final gesture = await tester.startGesture(const Offset(1, 300));
     await gesture.moveBy(const Offset(70, 0));
     await tester.pump();
@@ -396,10 +396,10 @@ void main() {
         expect(tester.getRect(overlay), shown, reason: 'semantic bounds must match the displayed card at frame $frame');
         final drag = find.descendant(of: overlay, matching: find.byType(GestureDetector));
         expect(tester.getRect(drag), shown, reason: 'swipe hit bounds must match the displayed card at frame $frame');
-        if (frame == 1) expect(_card(tester).height, inExclusiveRange(shrinking ? 528 : 396, opened.height));
+        if (frame == 1) expect(_card(tester).height, inExclusiveRange(shrinking ? 496 : 372, opened.height));
       }
       await tester.pump(const Duration(milliseconds: 400));
-      expect(_card(tester).height, shrinking ? 528 : 396);
+      expect(_card(tester).height, shrinking ? 496 : 372);
       expect(tester.takeException(), isNull);
     });
   }

@@ -152,11 +152,9 @@ class _Journey {
         ),
       ),
     );
+    getIt.registerFactory<WallpaperDetailBloc>(() => bloc);
     return mount(
-      BlocProvider<WallpaperDetailBloc>.value(
-        value: bloc,
-        child: WallpaperDetailScreen(entity: entity),
-      ),
+      Builder(builder: (BuildContext context) => WallpaperDetailScreen(entity: entity).wrappedRoute(context)),
     );
   }
 
@@ -235,6 +233,13 @@ void main() {
   // Walls 1, 7 and 13: a rule, not a pick. One flattering picture can decide how a screen is judged.
   for (final int n in <int>[0, 6, 12]) {
     scene('10-detail-${n + 1}', (_Journey j) => j.detail(n));
+  }
+  for (final int n in <int>[0, 6, 12]) {
+    scene('13-full-screen-${n + 1}', (_Journey j) async {
+      await j.detail(n);
+      await j.tester.tapAt(const Offset(195, 300));
+      await j.shot.settle(frames: 12, frameMs: 50);
+    });
   }
   scene('11-detail-similar', (_Journey j) async {
     await j.detail(0);

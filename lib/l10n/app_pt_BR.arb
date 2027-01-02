@@ -2640,7 +2640,7 @@
   "wallpaperPreviousInFeed": "Papel de parede anterior",
   "wallpaperNextInFeed": "Próximo papel de parede",
   "wallpaperImageSemanticLabel": "Papel de parede",
-  "wallpaperImmersiveHint": "Toque para ocultar os controles",
+  "wallpaperImmersiveHint": "Toque para ver na sua tela de bloqueio",
   "wallpaperInsufficientCoins": "Não há moedas suficientes. Ganhe moedas em recompensas.",
   "wallpaperInterestLearnedLabel": "Aprendido: {label}, {percent} por cento",
   "wallpaperInterestSelectedLabel": "Interesse: {name}, {selection}",

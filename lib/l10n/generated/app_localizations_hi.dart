@@ -9535,7 +9535,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallpaperImageSemanticLabel => 'वॉलपेपर';
 
   @override
-  String get wallpaperImmersiveHint => 'नियंत्रण छिपाने के लिए टैप करें';
+  String get wallpaperImmersiveHint => 'अपनी लॉक स्क्रीन पर देखने के लिए टैप करें';
 
   @override
   String get wallpaperInsufficientCoins => 'कॉइन कम हैं। इनाम में कॉइन कमाएँ।';

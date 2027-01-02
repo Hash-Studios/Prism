@@ -2830,7 +2830,7 @@
   "wallpaperPreviousInFeed": "Fondo de pantalla anterior",
   "wallpaperNextInFeed": "Siguiente fondo de pantalla",
   "wallpaperImageSemanticLabel": "Fondo de pantalla",
-  "wallpaperImmersiveHint": "Toca para ocultar los controles",
+  "wallpaperImmersiveHint": "Toca para verlo en tu pantalla de bloqueo",
   "wallpaperInsufficientCoins": "No tienes suficientes monedas. Gana monedas en Recompensas.",
   "wallpaperInterestLearnedLabel": "Aprendido: {label}, {percent} por ciento",
   "wallpaperInterestSelectedLabel": "Interés: {name}, {selection}",

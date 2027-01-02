@@ -8707,7 +8707,7 @@
   "@wallpaperImageSemanticLabel": {
     "description": "Accessibility label for the wallpaper image."
   },
-  "wallpaperImmersiveHint": "Tap to hide controls",
+  "wallpaperImmersiveHint": "Tap to see it on your lock screen",
   "@wallpaperImmersiveHint": {
     "description": "Small hint shown once on the wallpaper detail screen. A tap on the wallpaper hides every button and the system bars."
   },
