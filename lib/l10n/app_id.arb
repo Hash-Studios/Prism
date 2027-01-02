@@ -2292,10 +2292,6 @@
       }
     }
   },
-  "accountUnfollow": "Berhenti mengikuti",
-  "@accountUnfollow": {
-    "description": "Unfollow action tooltip."
-  },
   "accountUnfollowPerson": "Berhenti mengikuti {name}",
   "@accountUnfollowPerson": {
     "description": "Accessible unfollow action label for a profile.",
@@ -2317,10 +2313,6 @@
   "accountUnlimitedUploadsFilters": "Unggahan dan filter tanpa batas",
   "@accountUnlimitedUploadsFilters": {
     "description": "Premium purchase subtitle."
-  },
-  "accountUploadFirstWallpaper": "Unggah wallpaper pertama Anda untuk memulai galeri.",
-  "@accountUploadFirstWallpaper": {
-    "description": "Empty state body on the owner's empty wallpaper gallery."
   },
   "accountUseShortcutsAutomation": "Gunakan otomatisasi Pintasan",
   "@accountUseShortcutsAutomation": {
@@ -3276,7 +3268,6 @@
     },
     "description": "Retry action for one screen after a partial wallpaper set."
   },
-  "coreSaveChanges": "Simpan perubahan",
   "coreSeeFullChangelog": "Lihat catatan perubahan lengkap",
   "coreSeeMore": "Lihat selengkapnya",
   "coreSelectCount": "{count} dipilih",
@@ -3342,7 +3333,6 @@
   "coreShareImageSaved": "Gambar disimpan",
   "coreShareImageFailed": "Gambar tidak dapat disimpan. Coba lagi.",
   "coreShareInstagramFailed": "Instagram tidak dapat dibuka. Coba lagi.",
-  "coreSharePreviewFailed": "Gambar ini tidak dapat dibuat. Gunakan Lainnya untuk membagikan tautan.",
   "coreShareLinkCopied": "Tautan berbagi disalin!",
   "coreShareProfileClipboard": "Hai, lihat profil saya di Prism ➜ {link}",
   "@coreShareProfileClipboard": {
@@ -3377,7 +3367,6 @@
   "coreSignInPopupTitle": "Masuk ke Prism",
   "coreSignInPromptAction": "Masuk",
   "coreSignInToReportContent": "Masuk untuk melaporkan konten",
-  "coreSignInToSyncFavourites": "Masuk agar favorit Anda tersedia di setiap perangkat",
   "coreSignInToSaveWallpaper": "Masuk untuk menyimpan wallpaper ini",
   "coreSignInToSetWallpaper": "Masuk untuk memasang wallpaper ini",
   "coreSignInToFavouriteWallpaper": "Masuk untuk menambahkan wallpaper ini ke favorit",
@@ -3585,7 +3574,6 @@
   "coreIosWallpaperNextStep": "Untuk memasangnya, buka di Foto, ketuk Bagikan, lalu Gunakan sebagai Wallpaper.",
   "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Disimpan ke Foto.",
-  "coreWallpaperSavedToast": "Hadiah iklan Anda telah ditambahkan.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
   "@coreWallpaperSavedWithTip": {
     "placeholders": {
@@ -3792,7 +3780,6 @@
   "debugResetFlags": "Reset semua flag debug",
   "debugResetFlagsDescription": "Kembalikan semua toggle ke nilai default",
   "debugSave": "Simpan",
-  "debugSaveValueAsText": "Menyimpan akan menulis nilai sebagai teks.",
   "debugScreen": "Layar",
   "debugSdkInt": "SDK Int",
   "debugSearchLogs": "Cari log",
@@ -3913,24 +3900,6 @@
   "economyAdDailyLimit": "Batas harian tercapai. Kembali lagi besok.",
   "economyAdNotCompleted": "Iklan belum selesai ditonton.",
   "economyAdOffline": "Anda sedang offline. Periksa koneksi, lalu coba lagi.",
-  "economyAdRewardDetails": "Pertama hari ini +{first}, lalu +{reward}. Hingga {maximum} per hari.",
-  "@economyAdRewardDetails": {
-    "placeholders": {
-      "first": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "reward": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "maximum": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
-  "economyAdRewardPending": "Hadiah Anda belum dapat dikonfirmasi. Koin akan masuk saat Anda kembali online.",
   "economyAdUnavailable": "Iklan belum tersedia. Coba lagi nanti.",
   "economyAddPhotoBio": "Tambahkan foto dan bio",
   "economyAddedToBalance": "Ditambahkan ke saldo Anda",
@@ -4168,7 +4137,6 @@
   "economyAiSaveFailed": "File itu tidak dapat disimpan. Coba lagi.",
   "economyAiSceneIdea": "Ide adegan",
   "economyAiSceneIdeaMessage": "Gunakan adegan ini dalam deskripsi Anda (dapat diedit)",
-  "economyAiSetAsWallpaper": "Pasang sebagai wallpaper",
   "economyAiShare": "Bagikan",
   "economyAiShareFailed": "Tidak dapat membagikan. Silakan coba lagi.",
   "economyAiShareReviewNotice": "Moderator meninjau kiriman sebelum ditampilkan di Prism. Bagikan hanya karya yang haknya Anda miliki.",
@@ -4250,14 +4218,6 @@
       }
     }
   },
-  "economyBadgeName": "Lencana {name}",
-  "@economyBadgeName": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "economyBadgePrismVeteran": "Veteran Prism",
   "economyBadgePrismVeteranDescription": "Gunakan Prism selama 30 hari dan capai rangkaian harian 7 hari",
   "economyBadgeProfileComplete": "Profil Lengkap",
@@ -4315,7 +4275,6 @@
   },
   "economyBuildStreakDaily": "Buka Prism setiap hari untuk membangun rangkaian harian.",
   "economyBuy": "Beli",
-  "economyBuyPremium": "Beli Premium",
   "economyCancel": "Batal",
   "economyChestBonusDone": "Misi bonus selesai: koin Anda menjadi dua kali lipat.",
   "economyChestBonusToDouble": "Selesaikan misi bonus hari ini lebih dulu untuk menggandakan koin Anda.",
@@ -5035,15 +4994,11 @@
     }
   },
   "economyDownloadLinkUnavailable": "Tautan unduhan tidak tersedia.",
-  "economyDownloadProGuestMessage": "Masuk untuk menyimpan wallpaper ini dengan koin, atau dapatkan Prism Pro.",
   "economyDownloadSaveLocalCopy": "Simpan salinan lokal",
   "economyDownloadSaved": "Tersimpan",
   "economyDownloadSavedBefore": "Anda sudah pernah menyimpan wallpaper ini.",
   "economyDownloadSavedInDownloads": "Tersimpan. Sudah ada di Unduhan",
-  "economyDownloadThisWallpaper": "Unduh wallpaper ini",
   "economyDownloadWaitForCurrent": "Tunggu hingga unduhan selesai!",
-  "economyDownloadWatchAdMessage": "Tonton iklan video singkat untuk mengunduh wallpaper ini.",
-  "economyDownloadWatchAdPrivacyMessage": "Tonton iklan video singkat untuk mengunduh wallpaper ini. Iklan dinonaktifkan. Ubah ini di Pengaturan > Privasi.",
   "economyDownloads": "Unduhan",
   "economyDownloadsInfo": "Setiap unduhan wallpaper berharga {amount} koin.{hasFree, select, true{ {freeCount} unduhan pertama Anda gratis.} other{}} Unduhan gratis dengan Pro.",
   "@economyDownloadsInfo": {
@@ -5642,10 +5597,8 @@
   "economyLeaderboardFollowTip": "Skor Anda disertakan. Ikuti kreator untuk membandingkan XP mingguan.",
   "economyLeaderboardFollowToSee": "Ikuti kreator untuk melihat mereka di sini.",
   "economyLeaderboardFollowing": "Mengikuti",
-  "economyLeaderboardFriendsCaption": "Anda dan orang yang Anda ikuti · tarik untuk memuat ulang",
   "economyLeaderboardFriendsDetails": "Termasuk skor Anda dan hingga 90 akun pertama yang Anda ikuti. Akun yang dihapus tidak disertakan; tidak ada batas minimum usia akun. Skor dimuat saat Anda pertama kali membuka tab ini. Tarik untuk memuat ulang. Skor Anda mencerminkan XP terbaru yang disinkronkan.",
   "economyLeaderboardGlobal": "Global",
-  "economyLeaderboardGlobalCaption": "50 teratas · diperbarui sekitar setiap 3 jam",
   "economyLeaderboardGlobalDetails": "Menampilkan hingga 50 akun berdasarkan XP mingguan. Akun harus berusia setidaknya 7 hari; akun yang dihapus tidak disertakan. Data diperbarui sekitar setiap 3 jam, jadi XP baru mungkin perlu waktu untuk muncul. Tarik untuk memuat data terbaru.",
   "economyLeaderboardHowScoringWorks": "Cara kerja penilaian papan peringkat",
   "economyLeaderboardLoadFailed": "Papan peringkat tidak dapat dimuat",
@@ -5839,7 +5792,6 @@
   "economyProDailyFreeSpin": "Anggota Pro mendapat satu putaran gratis setiap hari",
   "economyProDownloadsFilters": "Dengan Pro, unduhan dan filter gratis.",
   "economyProPrice": "Harga Pro",
-  "economyProWallpaper": "Wallpaper Pro",
   "economyQuestBrowse10": "Lihat 10 wallpaper",
   "economyQuestColourSearch": "Cari berdasarkan warna",
   "economyQuestDoneMessage": "{coins, plural, =0{{xp, plural, =0{Misi selesai} other{Misi selesai: +{xp} XP}}} one{Misi selesai: +1 koin{xp, plural, =0{} other{ · +{xp} XP}}} other{Misi selesai: +{coins} koin{xp, plural, =0{} other{ · +{xp} XP}}}}",
@@ -6156,7 +6108,6 @@
   "economyShopUseTheme": "Gunakan tema",
   "economyShopWearingNeedsPro": "Item ini hanya dapat dipakai dengan Pro.",
   "economyShowMore": "Tampilkan lebih banyak",
-  "economySignIn": "Masuk",
   "economySoldOut": "Habis",
   "economySoon": "segera",
   "economySpendItemSemantics": "{label}, {price}",
@@ -6406,7 +6357,6 @@
     }
   },
   "economyUseYourCoins": "Gunakan koin Anda",
-  "economyWatchAd": "Tonton iklan",
   "economyWatchVideo": "Tonton video",
   "economyWatchVideoRewardAdsLeft": "Tonton video · sisa {count, plural, one{1 iklan} other{{count} iklan}} hari ini",
   "@economyWatchVideoRewardAdsLeft": {
@@ -6727,15 +6677,6 @@
   },
   "notifGroupNotificationsRemoved": "{count, plural, one{1 notifikasi dihapus} other{{count} notifikasi dihapus}}",
   "@notifGroupNotificationsRemoved": {
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
-  "notifGroupSameMessage": "Pesan yang sama dikirim {count} kali. Bandingkan stempel waktu untuk melihat kapan.",
-  "@notifGroupSameMessage": {
     "placeholders": {
       "count": {
         "type": "int",
@@ -7236,10 +7177,6 @@
   "onboardingWallpaperJustForYou": "Wallpaper ini dipilih khusus untuk Anda",
   "onboardingWelcomeDescription": "Jutaan wallpaper premium dari para seniman terbaik.",
   "onboardingWelcomeHeadline": "Tampilan layar Anda, dengan nuansa baru.",
-  "premiumPageExplorePlans": "Lihat paket Prism Premium.",
-  "@premiumPageExplorePlans": {
-    "description": "Introductory message on the Prism Premium plans page."
-  },
   "premiumPagePlansUnavailable": "Paket belum tersedia. Periksa koneksi Anda, lalu coba lagi.",
   "@premiumPagePlansUnavailable": {
     "description": "Message shown on the Prism Premium page when plans cannot be loaded."
@@ -7681,10 +7618,6 @@
   "@wallpaperBlockCreator": {
     "description": "Wallpaper interface text: wallpaperBlockCreator."
   },
-  "wallpaperBlockCreatorNotFound": "Kreator ini tidak ditemukan. Coba lagi.",
-  "@wallpaperBlockCreatorNotFound": {
-    "description": "Error shown when a wallpaper creator profile cannot be found."
-  },
   "wallpaperBoostAlready": "Sudah dipromosikan.",
   "@wallpaperBoostAlready": {
     "description": "Notice that a wallpaper boost is already active."
@@ -7839,10 +7772,6 @@
   "wallpaperClearHistoryAction": "Hapus riwayat",
   "@wallpaperClearHistoryAction": {
     "description": "Action to clear wallpaper history."
-  },
-  "wallpaperClearHistoryBody": "Daftar wallpaper yang Anda pasang akan dihapus. Wallpaper Anda tetap terpasang.",
-  "@wallpaperClearHistoryBody": {
-    "description": "Confirmation dialog text before clearing wallpaper history."
   },
   "wallpaperClearHistoryTitle": "Hapus riwayat?",
   "@wallpaperClearHistoryTitle": {
@@ -8243,10 +8172,6 @@
   "@wallpaperFavouriteRestoreError": {
     "description": "Error shown when an undo action cannot restore favourites."
   },
-  "wallpaperFavouriteSearchHint": "Cari berdasarkan kreator atau kategori",
-  "@wallpaperFavouriteSearchHint": {
-    "description": "Search field hint in the favourites list."
-  },
   "wallpaperFavouriteSetUsesFirst": "Wallpaper yang dipasang adalah pilihan pertama Anda",
   "@wallpaperFavouriteSetUsesFirst": {
     "description": "Hint that setting multiple selected favourites uses the first selected wallpaper."
@@ -8266,10 +8191,6 @@
   "wallpaperFavouriteSortSource": "Sumber",
   "@wallpaperFavouriteSortSource": {
     "description": "Sort favourites by source."
-  },
-  "wallpaperFavouriteStatus": "Di daftar favorit Anda",
-  "@wallpaperFavouriteStatus": {
-    "description": "Accessibility label and tooltip for the heart on a wallpaper already in the user's favourites."
   },
   "wallpaperFavouriteTryDifferent": "Coba kata pencarian atau sumber lain.",
   "@wallpaperFavouriteTryDifferent": {
@@ -8454,10 +8375,6 @@
   "wallpaperFeedWallsLoadError": "Wallpaper tidak dapat dimuat",
   "@wallpaperFeedWallsLoadError": {
     "description": "Title shown when a wallpaper feed cannot be loaded."
-  },
-  "wallpaperFewerLikeThisConfirmation": "Anda akan melihat lebih sedikit wallpaper seperti ini.",
-  "@wallpaperFewerLikeThisConfirmation": {
-    "description": "Confirmation after asking to see fewer similar wallpapers."
   },
   "wallpaperFewerLikeThisUndo": "Urungkan",
   "@wallpaperFewerLikeThisUndo": {
@@ -8666,10 +8583,6 @@
   "wallpaperHistoryCurrentPrefix": "Saat ini. ",
   "@wallpaperHistoryCurrentPrefix": {
     "description": "Prefix used in an accessibility description for a currently set wallpaper."
-  },
-  "wallpaperHistoryEmptyBody": "Wallpaper yang Anda pasang akan muncul di sini agar dapat dipasang lagi.",
-  "@wallpaperHistoryEmptyBody": {
-    "description": "Empty state description for wallpaper history."
   },
   "wallpaperHistoryEmptyTitle": "Belum ada wallpaper",
   "@wallpaperHistoryEmptyTitle": {
@@ -9342,15 +9255,6 @@
       }
     }
   },
-  "wallpaperPreviewWatchAdUnlock": "{adOption} dan buka",
-  "@wallpaperPreviewWatchAdUnlock": {
-    "description": "Action to watch an ad and then unlock a premium collection preview.",
-    "placeholders": {
-      "adOption": {
-        "type": "String"
-      }
-    }
-  },
   "wallpaperProcessing": "Memproses wallpaper",
   "@wallpaperProcessing": {
     "description": "Progress message shown while a wallpaper edit is exported."
@@ -9608,10 +9512,6 @@
   "@wallpaperSignIn": {
     "description": "Action to sign in to Prism."
   },
-  "wallpaperSignInForPremiumFilters": "Masuk untuk menggunakan filter premium dengan koin.",
-  "@wallpaperSignInForPremiumFilters": {
-    "description": "Message shown when a signed-out user selects a premium filter."
-  },
   "wallpaperSortDownloads": "Urutkan unduhan",
   "@wallpaperSortDownloads": {
     "description": "Wallpaper interface text: wallpaperSortDownloads."
@@ -9655,14 +9555,6 @@
   "wallpaperThemeModeSystem": "Sistem",
   "@wallpaperThemeModeSystem": {
     "description": "App theme mode option that follows the system light or dark appearance."
-  },
-  "wallpaperThemePreference": "Preferensi tema",
-  "@wallpaperThemePreference": {
-    "description": "Setting that selects the app theme mode."
-  },
-  "wallpaperThemePreferenceDescription": "Pilih tema yang Anda sukai. Mode sistem beralih otomatis antara tema terang dan gelap mengikuti setelan perangkat.",
-  "@wallpaperThemePreferenceDescription": {
-    "description": "Description of the app theme preference options."
   },
   "wallpaperThemeTitle": "Tema",
   "@wallpaperThemeTitle": {
@@ -9852,10 +9744,6 @@
   "@wallpaperUploadDeletePermissionError": {
     "description": "Error shown when the user cannot delete an upload because they are signed into another account."
   },
-  "wallpaperUploadDeleteWallpaper": "Hapus wallpaper",
-  "@wallpaperUploadDeleteWallpaper": {
-    "description": "Wallpaper interface text: wallpaperUploadDeleteWallpaper."
-  },
   "wallpaperUploadDeleted": "Wallpaper dihapus.",
   "@wallpaperUploadDeleted": {
     "description": "Confirmation shown after deleting a submitted wallpaper."
@@ -9947,10 +9835,6 @@
         "format": "decimalPattern"
       }
     }
-  },
-  "wallpaperUploadFromGallery": "Dari galeri Anda",
-  "@wallpaperUploadFromGallery": {
-    "description": "Subtitle for uploading an image from the device gallery."
   },
   "wallpaperUploadFullImageError": "Gambar penuh tidak dapat dimuat.",
   "@wallpaperUploadFullImageError": {
@@ -10231,10 +10115,6 @@
         "format": "decimalPattern"
       }
     }
-  },
-  "wallpaperViewCountUnavailable": "Jumlah tayangan tidak tersedia",
-  "@wallpaperViewCountUnavailable": {
-    "description": "Fallback shown when the service returns a view count that cannot be parsed."
   },
   "wallpaperWotdByPhotographer": "Wallpaper Hari Ini oleh {name}",
   "@wallpaperWotdByPhotographer": {
@@ -10545,49 +10425,6 @@
   "moodEmptyBody": "Wallpaper baru ditambahkan setiap hari.",
   "@moodEmptyBody": {
     "description": "Empty state body on a mood page."
-  },
-  "wallpaperHistoryTileSemantic": "{current}Pasang lagi. {target}, {date}",
-  "@wallpaperHistoryTileSemantic": {
-    "description": "Accessibility description for a wallpaper history tile.",
-    "placeholders": {
-      "current": {
-        "type": "String"
-      },
-      "target": {
-        "type": "String"
-      },
-      "date": {
-        "type": "String"
-      }
-    }
-  },
-  "wallpaperHistoryTitle": "Riwayat wallpaper",
-  "@wallpaperHistoryTitle": {
-    "description": "Title of the wallpaper history screen."
-  },
-  "wallpaperLibraryHistoryBody": "Wallpaper yang pernah Anda pasang, agar dapat dipasang lagi.",
-  "@wallpaperLibraryHistoryBody": {
-    "description": "Description for the history introduction in the library."
-  },
-  "wallpaperLibraryHistoryTitle": "Riwayat wallpaper",
-  "@wallpaperLibraryHistoryTitle": {
-    "description": "Title for the history introduction in the library."
-  },
-  "wallpaperLibraryOpenHistory": "Buka riwayat",
-  "@wallpaperLibraryOpenHistory": {
-    "description": "Action to open wallpaper history."
-  },
-  "wallpaperRecentlySet": "Baru dipasang",
-  "@wallpaperRecentlySet": {
-    "description": "Section heading for recently set wallpapers."
-  },
-  "wallpaperSetAgain": "Pasang wallpaper ini lagi",
-  "@wallpaperSetAgain": {
-    "description": "Accessibility label to set a recently set wallpaper again."
-  },
-  "wallpaperSort": "Urutkan",
-  "@wallpaperSort": {
-    "description": "Accessibility label for the favourites sort menu."
   },
   "tasteQuizTitle": "Pilih yang lebih kamu suka",
   "@tasteQuizTitle": {
@@ -11541,10 +11378,6 @@
   "@foldersRotatingDescription": {
     "description": "Tooltip and screen reader label of the Rotating label on a folder page."
   },
-  "wallpaperAccentResetHint": "Tahan untuk tindakan, termasuk Kembali ke asli",
-  "@wallpaperAccentResetHint": {
-    "description": "Toast hint explaining how to reset the selected wallpaper accent."
-  },
   "wallRequestsTitle": "Permintaan wallpaper",
   "@wallRequestsTitle": {
     "description": "Title of the wall requests page."
@@ -11613,15 +11446,6 @@
   "wallRequestSomeone": "Seorang pengguna Prism",
   "@wallRequestSomeone": {
     "description": "Requester name when the profile has no name."
-  },
-  "wallRequestFilledByCreator": "Dipenuhi oleh {name}",
-  "@wallRequestFilledByCreator": {
-    "description": "Label on a filled request; name is the creator.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
   },
   "wallRequestFilledByStudio": "Dibuat oleh Prism Studio",
   "@wallRequestFilledByStudio": {
@@ -13218,10 +13042,6 @@
   "@promoDone": {
     "description": "Button that closes the sheet after a code works."
   },
-  "promoTryAnother": "Coba kode lain",
-  "@promoTryAnother": {
-    "description": "Button after an error that clears the field."
-  },
   "promoSuccessCoins": "Kamu mendapat {count, plural, one{1 koin} other{{count} koin}}",
   "@promoSuccessCoins": {
     "description": "Headline after a coin code works.",
@@ -13977,28 +13797,6 @@
   "adminApprovedPickLater": "Disetujui. Tambahkan ke Pilihan Editor dari halamannya setelah file aslinya siap.",
   "@adminApprovedPickLater": {
     "description": "Admin message after approval when the original is not ready to pick yet."
-  },
-  "wallCreditBy": "Oleh {name}",
-  "@wallCreditBy": {
-    "description": "Credit line naming the creator. {name} is the creator's display name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "wallCreditPhotoBy": "Foto oleh {name}",
-  "@wallCreditPhotoBy": {
-    "description": "Credit line for a photo. {name} is the photographer's name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "wallCreditByHashStudios": "Oleh Hash Studios",
-  "@wallCreditByHashStudios": {
-    "description": "Credit line for a wallpaper made by Hash Studios."
   },
   "wallCreditPrismExclusive": "Eksklusif Prism",
   "@wallCreditPrismExclusive": {
@@ -15859,8 +15657,6 @@
   "@liveWallPreparing": {"description": "Shown while the app downloads the video before it opens the system preview."},
   "liveWallSetFailed": "Wallpaper bergerak tidak bisa diatur. Coba lagi.",
   "@liveWallSetFailed": {"description": "Error after a failed live wallpaper set."},
-  "liveWallIosTitle": "Gunakan wallpaper bergerak ini",
-  "@liveWallIosTitle": {"description": "Title of the iPhone sheet with the options for a live wallpaper."},
   "liveWallIosBody": "iPhone tidak bisa memakai video sebagai wallpaper. Simpan videonya, atau atur poster sebagai wallpaper diam.",
   "@liveWallIosBody": {"description": "Body of the iPhone sheet."},
   "liveWallSaveVideo": "Simpan video ke Foto",
@@ -16229,9 +16025,5 @@
   "lscProScrimUnlockPro": "Buka dengan Pro",
   "@lscProScrimUnlockPro": {
     "description": "Action button to open Prism Pro from the depth-aware top shade choice."
-  },
-  "lscIosDepthSavedTip": "Disimpan untuk Layar Kunci. Pertahankan bingkai bawaan di Foto iOS untuk Kedalaman.",
-  "@lscIosDepthSavedTip": {
-    "description": "Short post-save tip on iOS when Lock Screen Depth Effect was targeted."
   }
 }

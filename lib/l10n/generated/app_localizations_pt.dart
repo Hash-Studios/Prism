@@ -1760,9 +1760,6 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get accountUnfollow => 'Deixar de seguir';
-
-  @override
   String accountUnfollowPerson(String name) {
     return 'Deixar de seguir $name';
   }
@@ -1774,9 +1771,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get accountUnlimitedUploadsFilters => 'Uploads e filtros ilimitados';
-
-  @override
-  String get accountUploadFirstWallpaper => 'Envie seu primeiro papel de parede para começar sua galeria.';
 
   @override
   String get accountUseShortcutsAutomation => 'Usar uma automação do Atalhos';
@@ -3297,9 +3291,6 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String get coreSaveChanges => 'Salvar alterações';
-
-  @override
   String get coreSeeFullChangelog => 'Ver registro completo de alterações';
 
   @override
@@ -3385,9 +3376,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get coreShareInstagramFailed => 'Não foi possível abrir o Instagram. Tente novamente.';
 
   @override
-  String get coreSharePreviewFailed => 'Não foi possível criar esta imagem. Use Mais para compartilhar o link.';
-
-  @override
   String get coreShareLinkCopied => 'Link de compartilhamento copiado!';
 
   @override
@@ -3422,9 +3410,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get coreSignInToReportContent => 'Entre na sua conta para denunciar conteúdo';
-
-  @override
-  String get coreSignInToSyncFavourites => 'Entre na sua conta para acessar seus favoritos em todos os dispositivos';
 
   @override
   String get coreSignInToSaveWallpaper => 'Entre para salvar este papel de parede';
@@ -3767,9 +3752,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get coreWallpaperSavedPhotos => 'Salvo em Fotos.';
-
-  @override
-  String get coreWallpaperSavedToast => 'Sua recompensa do anúncio foi adicionada.';
 
   @override
   String coreWallpaperSavedWithTip(String saved, String tip) {
@@ -4246,9 +4228,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get debugSave => 'Salvar';
 
   @override
-  String get debugSaveValueAsText => 'Ao salvar, o valor é gravado como texto.';
-
-  @override
   String get debugScreen => 'Tela';
 
   @override
@@ -4444,22 +4423,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get economyAdOffline => 'Você está offline. Verifique sua conexão e tente novamente.';
-
-  @override
-  String economyAdRewardDetails(int first, int reward, int maximum) {
-    final intl.NumberFormat firstNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String firstString = firstNumberFormat.format(first);
-    final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String rewardString = rewardNumberFormat.format(reward);
-    final intl.NumberFormat maximumNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String maximumString = maximumNumberFormat.format(maximum);
-
-    return 'O primeiro do dia +$firstString, depois +$rewardString. Até $maximumString por dia.';
-  }
-
-  @override
-  String get economyAdRewardPending =>
-      'Ainda não foi possível confirmar sua recompensa. As moedas chegam quando você voltar a ficar online.';
 
   @override
   String get economyAdUnavailable => 'Nenhum anúncio disponível agora. Tente novamente mais tarde.';
@@ -4759,9 +4722,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get economyAiSceneIdeaMessage => 'Use esta cena na sua descrição (editável)';
 
   @override
-  String get economyAiSetAsWallpaper => 'Definir como papel de parede';
-
-  @override
   String get economyAiShare => 'Compartilhar';
 
   @override
@@ -4941,11 +4901,6 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String economyBadgeName(String name) {
-    return 'Selo $name';
-  }
-
-  @override
   String get economyBadgePrismVeteran => 'Veterano do Prism';
 
   @override
@@ -5028,9 +4983,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get economyBuy => 'Comprar';
-
-  @override
-  String get economyBuyPremium => 'Comprar Premium';
 
   @override
   String get economyCancel => 'Cancelar';
@@ -5769,10 +5721,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get economyDownloadLinkUnavailable => 'Nenhum link de download disponível.';
 
   @override
-  String get economyDownloadProGuestMessage =>
-      'Entre para salvar este papel de parede com moedas ou assine o Prism Pro.';
-
-  @override
   String get economyDownloadSaveLocalCopy => 'Salvar cópia local';
 
   @override
@@ -5785,17 +5733,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get economyDownloadSavedInDownloads => 'Salvo. Já está em Downloads';
 
   @override
-  String get economyDownloadThisWallpaper => 'Baixar este papel de parede';
-
-  @override
   String get economyDownloadWaitForCurrent => 'Aguarde o download terminar!';
-
-  @override
-  String get economyDownloadWatchAdMessage => 'Assista a um pequeno anúncio em vídeo para baixar este papel de parede.';
-
-  @override
-  String get economyDownloadWatchAdPrivacyMessage =>
-      'Assista a um pequeno anúncio em vídeo para baixar este papel de parede. Os anúncios estão desativados. Mude isso em Configurações > Privacidade.';
 
   @override
   String get economyDownloads => 'Downloads';
@@ -6482,17 +6420,11 @@ class AppLocalizationsPt extends AppLocalizations {
   String get economyLeaderboardFollowing => 'Seguindo';
 
   @override
-  String get economyLeaderboardFriendsCaption => 'Você e as pessoas que você segue · puxe para atualizar';
-
-  @override
   String get economyLeaderboardFriendsDetails =>
       'Inclui sua pontuação e até as primeiras 90 contas que você segue. Contas excluídas ficam de fora; não há idade mínima de conta. As pontuações carregam quando você abre esta aba pela primeira vez. Puxe para atualizar. Sua pontuação reflete seu XP sincronizado mais recente.';
 
   @override
   String get economyLeaderboardGlobal => 'Global';
-
-  @override
-  String get economyLeaderboardGlobalCaption => 'Top 50 · atualizado a cada cerca de 3 horas';
 
   @override
   String get economyLeaderboardGlobalDetails =>
@@ -6739,9 +6671,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get economyProPrice => 'Preço do Pro';
-
-  @override
-  String get economyProWallpaper => 'Papel de parede Pro';
 
   @override
   String get economyQuestBrowse10 => 'Veja 10 papéis de parede';
@@ -7153,9 +7082,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get economyShowMore => 'Mostrar mais';
 
   @override
-  String get economySignIn => 'Entrar';
-
-  @override
   String get economySoldOut => 'Esgotado';
 
   @override
@@ -7421,9 +7347,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get economyUseYourCoins => 'Use suas moedas';
-
-  @override
-  String get economyWatchAd => 'Assistir ao anúncio';
 
   @override
   String get economyWatchVideo => 'Assista a um vídeo';
@@ -7865,14 +7788,6 @@ class AppLocalizationsPt extends AppLocalizations {
       zero: '$countString notificações removidas',
     );
     return '$_temp0';
-  }
-
-  @override
-  String notifGroupSameMessage(int count) {
-    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String countString = countNumberFormat.format(count);
-
-    return 'A mesma mensagem foi enviada $countString vezes. Compare as datas e os horários para saber quando.';
   }
 
   @override
@@ -8494,9 +8409,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get onboardingWelcomeHeadline => 'Sua tela, reimaginada.';
 
   @override
-  String get premiumPageExplorePlans => 'Explore os planos Prism Premium.';
-
-  @override
   String get premiumPagePlansUnavailable =>
       'Os planos não estão disponíveis no momento. Verifique sua conexão e tente novamente.';
 
@@ -8907,9 +8819,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallpaperBlockCreator => 'Bloquear criador';
 
   @override
-  String get wallpaperBlockCreatorNotFound => 'Não foi possível encontrar este criador. Tente novamente.';
-
-  @override
   String get wallpaperBoostAlready => 'Já impulsionado.';
 
   @override
@@ -9019,10 +8928,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get wallpaperClearHistoryAction => 'Limpar histórico';
-
-  @override
-  String get wallpaperClearHistoryBody =>
-      'Isso remove a lista de papéis de parede que você definiu. Seus papéis de parede permanecem como estão.';
 
   @override
   String get wallpaperClearHistoryTitle => 'Limpar histórico?';
@@ -9374,9 +9279,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallpaperFavouriteRestoreError => 'Não foi possível restaurar os favoritos.';
 
   @override
-  String get wallpaperFavouriteSearchHint => 'Pesquise por criador ou categoria';
-
-  @override
   String get wallpaperFavouriteSetUsesFirst => 'A opção Definir usa o primeiro favorito selecionado';
 
   @override
@@ -9390,9 +9292,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get wallpaperFavouriteSortSource => 'Fonte';
-
-  @override
-  String get wallpaperFavouriteStatus => 'Nos seus favoritos';
 
   @override
   String get wallpaperFavouriteTryDifferent => 'Tente uma pesquisa ou fonte diferente.';
@@ -9534,9 +9433,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get wallpaperFeedWallsLoadError => 'Não foi possível carregar os papéis de parede';
-
-  @override
-  String get wallpaperFewerLikeThisConfirmation => 'Você verá menos papéis de parede como este.';
 
   @override
   String get wallpaperFewerLikeThisUndo => 'Desfazer';
@@ -9689,10 +9585,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get wallpaperHistoryCurrentPrefix => 'Atual. ';
-
-  @override
-  String get wallpaperHistoryEmptyBody =>
-      'Os papéis de parede que você definir aparecerão aqui, para que você possa configurá-los novamente.';
 
   @override
   String get wallpaperHistoryEmptyTitle => 'Ainda não há papéis de parede';
@@ -10184,11 +10076,6 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
-  String wallpaperPreviewWatchAdUnlock(String adOption) {
-    return '$adOption e desbloquear';
-  }
-
-  @override
   String get wallpaperProcessing => 'Processando papel de parede';
 
   @override
@@ -10395,9 +10282,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallpaperSignIn => 'Entrar';
 
   @override
-  String get wallpaperSignInForPremiumFilters => 'Faça login para usar filtros premium com moedas.';
-
-  @override
   String get wallpaperSortDownloads => 'Classificar downloads';
 
   @override
@@ -10429,13 +10313,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get wallpaperThemeModeSystem => 'Sistema';
-
-  @override
-  String get wallpaperThemePreference => 'Preferência de tema';
-
-  @override
-  String get wallpaperThemePreferenceDescription =>
-      'Selecione seu modo de tema preferido. O modo do sistema alterna automaticamente entre claro e escuro dependendo do modo do seu dispositivo.';
 
   @override
   String get wallpaperThemeTitle => 'Temas';
@@ -10596,9 +10473,6 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não foi possível excluir. Entre na conta usada para enviar o papel de parede e tente novamente.';
 
   @override
-  String get wallpaperUploadDeleteWallpaper => 'Excluir papel de parede';
-
-  @override
   String get wallpaperUploadDeleted => 'Papel de parede excluído.';
 
   @override
@@ -10667,9 +10541,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
     return 'Usuários do plano gratuito podem enviar $countString papéis de parede por semana.';
   }
-
-  @override
-  String get wallpaperUploadFromGallery => 'Da sua galeria';
 
   @override
   String get wallpaperUploadFullImageError => 'Não foi possível carregar a imagem completa.';
@@ -10894,9 +10765,6 @@ class AppLocalizationsPt extends AppLocalizations {
     );
     return '$_temp0';
   }
-
-  @override
-  String get wallpaperViewCountUnavailable => 'Contagem de visualizações indisponível';
 
   @override
   String wallpaperWotdByPhotographer(String name) {
@@ -11762,33 +11630,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get moodEmptyBody => 'Novos papéis de parede chegam todos os dias.';
 
   @override
-  String wallpaperHistoryTileSemantic(String current, String target, String date) {
-    return '${current}Defina novamente. $target, $date';
-  }
-
-  @override
-  String get wallpaperHistoryTitle => 'Histórico do papel de parede';
-
-  @override
-  String get wallpaperLibraryHistoryBody =>
-      'Os papéis de parede que você definir aparecerão aqui para que possa defini-los novamente.';
-
-  @override
-  String get wallpaperLibraryHistoryTitle => 'Histórico do papel de parede';
-
-  @override
-  String get wallpaperLibraryOpenHistory => 'Abrir histórico';
-
-  @override
-  String get wallpaperRecentlySet => 'Definido recentemente';
-
-  @override
-  String get wallpaperSetAgain => 'Defina este papel de parede novamente';
-
-  @override
-  String get wallpaperSort => 'Organizar';
-
-  @override
   String get tasteQuizTitle => 'Escolha a que você mais gosta';
 
   @override
@@ -12537,9 +12378,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get foldersRotatingDescription => 'A rotação automática usa esta pasta';
 
   @override
-  String get wallpaperAccentResetHint => 'Toque e segure para ações, incluindo Restaurar original';
-
-  @override
   String get wallRequestsTitle => 'Pedidos de papel de parede';
 
   @override
@@ -12596,11 +12434,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get wallRequestSomeone => 'Um usuário do Prism';
-
-  @override
-  String wallRequestFilledByCreator(String name) {
-    return 'Atendido por $name';
-  }
 
   @override
   String get wallRequestFilledByStudio => 'Feito pelo Prism Studio';
@@ -14159,9 +13992,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get promoDone => 'Concluído';
 
   @override
-  String get promoTryAnother => 'Tentar outro código';
-
-  @override
   String promoSuccessCoins(int count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String countString = countNumberFormat.format(count);
@@ -14909,19 +14739,6 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get adminApprovedPickLater =>
       'Aprovado. Adicione à Escolha dos editores pela página dele quando o original estiver pronto.';
-
-  @override
-  String wallCreditBy(String name) {
-    return 'Por $name';
-  }
-
-  @override
-  String wallCreditPhotoBy(String name) {
-    return 'Foto de $name';
-  }
-
-  @override
-  String get wallCreditByHashStudios => 'Por Hash Studios';
 
   @override
   String get wallCreditPrismExclusive => 'Exclusivo do Prism';
@@ -16729,9 +16546,6 @@ class AppLocalizationsPt extends AppLocalizations {
   String get liveWallSetFailed => 'Não foi possível definir o papel de parede animado. Tente novamente.';
 
   @override
-  String get liveWallIosTitle => 'Usar este papel de parede animado';
-
-  @override
   String get liveWallIosBody =>
       'O iPhone não pode usar um vídeo como papel de parede. Salve o vídeo ou defina o pôster como papel de parede fixo.';
 
@@ -17428,10 +17242,6 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get lscProScrimUnlockPro => 'Desbloquear com Pro';
-
-  @override
-  String get lscIosDepthSavedTip =>
-      'Salvo para a tela de bloqueio. Mantenha o enquadramento padrão no Fotos do iOS para Profundidade.';
 }
 
 /// The translations for Portuguese, as used in Brazil (`pt_BR`).
@@ -19188,9 +18998,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String get accountUnfollow => 'Deixar de seguir';
-
-  @override
   String accountUnfollowPerson(String name) {
     return 'Deixar de seguir $name';
   }
@@ -19202,9 +19009,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get accountUnlimitedUploadsFilters => 'Uploads e filtros ilimitados';
-
-  @override
-  String get accountUploadFirstWallpaper => 'Envie seu primeiro papel de parede para começar sua galeria.';
 
   @override
   String get accountUseShortcutsAutomation => 'Usar uma automação do Atalhos';
@@ -20725,9 +20529,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String get coreSaveChanges => 'Salvar alterações';
-
-  @override
   String get coreSeeFullChangelog => 'Ver registro completo de alterações';
 
   @override
@@ -20813,9 +20614,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get coreShareInstagramFailed => 'Não foi possível abrir o Instagram. Tente novamente.';
 
   @override
-  String get coreSharePreviewFailed => 'Não foi possível criar esta imagem. Use Mais para compartilhar o link.';
-
-  @override
   String get coreShareLinkCopied => 'Link de compartilhamento copiado!';
 
   @override
@@ -20850,9 +20648,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get coreSignInToReportContent => 'Entre na sua conta para denunciar conteúdo';
-
-  @override
-  String get coreSignInToSyncFavourites => 'Entre na sua conta para acessar seus favoritos em todos os dispositivos';
 
   @override
   String get coreSignInToSaveWallpaper => 'Entre para salvar este papel de parede';
@@ -21195,9 +20990,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get coreWallpaperSavedPhotos => 'Salvo em Fotos.';
-
-  @override
-  String get coreWallpaperSavedToast => 'Sua recompensa do anúncio foi adicionada.';
 
   @override
   String coreWallpaperSavedWithTip(String saved, String tip) {
@@ -21674,9 +21466,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get debugSave => 'Salvar';
 
   @override
-  String get debugSaveValueAsText => 'Ao salvar, o valor é gravado como texto.';
-
-  @override
   String get debugScreen => 'Tela';
 
   @override
@@ -21872,22 +21661,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get economyAdOffline => 'Você está offline. Verifique sua conexão e tente novamente.';
-
-  @override
-  String economyAdRewardDetails(int first, int reward, int maximum) {
-    final intl.NumberFormat firstNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String firstString = firstNumberFormat.format(first);
-    final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String rewardString = rewardNumberFormat.format(reward);
-    final intl.NumberFormat maximumNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String maximumString = maximumNumberFormat.format(maximum);
-
-    return 'O primeiro do dia +$firstString, depois +$rewardString. Até $maximumString por dia.';
-  }
-
-  @override
-  String get economyAdRewardPending =>
-      'Ainda não foi possível confirmar sua recompensa. As moedas chegam quando você voltar a ficar online.';
 
   @override
   String get economyAdUnavailable => 'Nenhum anúncio disponível agora. Tente novamente mais tarde.';
@@ -22187,9 +21960,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get economyAiSceneIdeaMessage => 'Use esta cena na sua descrição (editável)';
 
   @override
-  String get economyAiSetAsWallpaper => 'Definir como papel de parede';
-
-  @override
   String get economyAiShare => 'Compartilhar';
 
   @override
@@ -22369,11 +22139,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String economyBadgeName(String name) {
-    return 'Selo $name';
-  }
-
-  @override
   String get economyBadgePrismVeteran => 'Veterano do Prism';
 
   @override
@@ -22456,9 +22221,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get economyBuy => 'Comprar';
-
-  @override
-  String get economyBuyPremium => 'Comprar Premium';
 
   @override
   String get economyCancel => 'Cancelar';
@@ -23197,10 +22959,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get economyDownloadLinkUnavailable => 'Nenhum link de download disponível.';
 
   @override
-  String get economyDownloadProGuestMessage =>
-      'Entre para salvar este papel de parede com moedas ou assine o Prism Pro.';
-
-  @override
   String get economyDownloadSaveLocalCopy => 'Salvar cópia local';
 
   @override
@@ -23213,17 +22971,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get economyDownloadSavedInDownloads => 'Salvo. Já está em Downloads';
 
   @override
-  String get economyDownloadThisWallpaper => 'Baixar este papel de parede';
-
-  @override
   String get economyDownloadWaitForCurrent => 'Aguarde o download terminar!';
-
-  @override
-  String get economyDownloadWatchAdMessage => 'Assista a um pequeno anúncio em vídeo para baixar este papel de parede.';
-
-  @override
-  String get economyDownloadWatchAdPrivacyMessage =>
-      'Assista a um pequeno anúncio em vídeo para baixar este papel de parede. Os anúncios estão desativados. Mude isso em Configurações > Privacidade.';
 
   @override
   String get economyDownloads => 'Downloads';
@@ -23910,17 +23658,11 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get economyLeaderboardFollowing => 'Seguindo';
 
   @override
-  String get economyLeaderboardFriendsCaption => 'Você e as pessoas que você segue · puxe para atualizar';
-
-  @override
   String get economyLeaderboardFriendsDetails =>
       'Inclui sua pontuação e até as primeiras 90 contas que você segue. Contas excluídas ficam de fora; não há idade mínima de conta. As pontuações carregam quando você abre esta aba pela primeira vez. Puxe para atualizar. Sua pontuação reflete seu XP sincronizado mais recente.';
 
   @override
   String get economyLeaderboardGlobal => 'Global';
-
-  @override
-  String get economyLeaderboardGlobalCaption => 'Top 50 · atualizado a cada cerca de 3 horas';
 
   @override
   String get economyLeaderboardGlobalDetails =>
@@ -24167,9 +23909,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get economyProPrice => 'Preço do Pro';
-
-  @override
-  String get economyProWallpaper => 'Papel de parede Pro';
 
   @override
   String get economyQuestBrowse10 => 'Veja 10 papéis de parede';
@@ -24581,9 +24320,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get economyShowMore => 'Mostrar mais';
 
   @override
-  String get economySignIn => 'Entrar';
-
-  @override
   String get economySoldOut => 'Esgotado';
 
   @override
@@ -24849,9 +24585,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get economyUseYourCoins => 'Use suas moedas';
-
-  @override
-  String get economyWatchAd => 'Assistir ao anúncio';
 
   @override
   String get economyWatchVideo => 'Assista a um vídeo';
@@ -25293,14 +25026,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       zero: '$countString notificações removidas',
     );
     return '$_temp0';
-  }
-
-  @override
-  String notifGroupSameMessage(int count) {
-    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String countString = countNumberFormat.format(count);
-
-    return 'A mesma mensagem foi enviada $countString vezes. Compare as datas e os horários para saber quando.';
   }
 
   @override
@@ -25922,9 +25647,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get onboardingWelcomeHeadline => 'Sua tela, reimaginada.';
 
   @override
-  String get premiumPageExplorePlans => 'Explore os planos Prism Premium.';
-
-  @override
   String get premiumPagePlansUnavailable =>
       'Os planos não estão disponíveis no momento. Verifique sua conexão e tente novamente.';
 
@@ -26335,9 +26057,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wallpaperBlockCreator => 'Bloquear criador';
 
   @override
-  String get wallpaperBlockCreatorNotFound => 'Não foi possível encontrar este criador. Tente novamente.';
-
-  @override
   String get wallpaperBoostAlready => 'Já impulsionado.';
 
   @override
@@ -26447,10 +26166,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wallpaperClearHistoryAction => 'Limpar histórico';
-
-  @override
-  String get wallpaperClearHistoryBody =>
-      'Isso remove a lista de papéis de parede que você definiu. Seus papéis de parede permanecem como estão.';
 
   @override
   String get wallpaperClearHistoryTitle => 'Limpar histórico?';
@@ -26802,9 +26517,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wallpaperFavouriteRestoreError => 'Não foi possível restaurar os favoritos.';
 
   @override
-  String get wallpaperFavouriteSearchHint => 'Pesquise por criador ou categoria';
-
-  @override
   String get wallpaperFavouriteSetUsesFirst => 'A opção Definir usa o primeiro favorito selecionado';
 
   @override
@@ -26818,9 +26530,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wallpaperFavouriteSortSource => 'Fonte';
-
-  @override
-  String get wallpaperFavouriteStatus => 'Nos seus favoritos';
 
   @override
   String get wallpaperFavouriteTryDifferent => 'Tente uma pesquisa ou fonte diferente.';
@@ -26962,9 +26671,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wallpaperFeedWallsLoadError => 'Não foi possível carregar os papéis de parede';
-
-  @override
-  String get wallpaperFewerLikeThisConfirmation => 'Você verá menos papéis de parede como este.';
 
   @override
   String get wallpaperFewerLikeThisUndo => 'Desfazer';
@@ -27117,10 +26823,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wallpaperHistoryCurrentPrefix => 'Atual. ';
-
-  @override
-  String get wallpaperHistoryEmptyBody =>
-      'Os papéis de parede que você definir aparecerão aqui, para que você possa configurá-los novamente.';
 
   @override
   String get wallpaperHistoryEmptyTitle => 'Ainda não há papéis de parede';
@@ -27612,11 +27314,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   }
 
   @override
-  String wallpaperPreviewWatchAdUnlock(String adOption) {
-    return '$adOption e desbloquear';
-  }
-
-  @override
   String get wallpaperProcessing => 'Processando papel de parede';
 
   @override
@@ -27823,9 +27520,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wallpaperSignIn => 'Entrar';
 
   @override
-  String get wallpaperSignInForPremiumFilters => 'Faça login para usar filtros premium com moedas.';
-
-  @override
   String get wallpaperSortDownloads => 'Classificar downloads';
 
   @override
@@ -27857,13 +27551,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wallpaperThemeModeSystem => 'Sistema';
-
-  @override
-  String get wallpaperThemePreference => 'Preferência de tema';
-
-  @override
-  String get wallpaperThemePreferenceDescription =>
-      'Selecione seu modo de tema preferido. O modo do sistema alterna automaticamente entre claro e escuro dependendo do modo do seu dispositivo.';
 
   @override
   String get wallpaperThemeTitle => 'Temas';
@@ -28024,9 +27711,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
       'Não foi possível excluir. Entre na conta usada para enviar o papel de parede e tente novamente.';
 
   @override
-  String get wallpaperUploadDeleteWallpaper => 'Excluir papel de parede';
-
-  @override
   String get wallpaperUploadDeleted => 'Papel de parede excluído.';
 
   @override
@@ -28095,9 +27779,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
     return 'Usuários do plano gratuito podem enviar $countString papéis de parede por semana.';
   }
-
-  @override
-  String get wallpaperUploadFromGallery => 'Da sua galeria';
 
   @override
   String get wallpaperUploadFullImageError => 'Não foi possível carregar a imagem completa.';
@@ -28322,9 +28003,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
     );
     return '$_temp0';
   }
-
-  @override
-  String get wallpaperViewCountUnavailable => 'Contagem de visualizações indisponível';
 
   @override
   String wallpaperWotdByPhotographer(String name) {
@@ -29190,33 +28868,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get moodEmptyBody => 'Novos papéis de parede chegam todos os dias.';
 
   @override
-  String wallpaperHistoryTileSemantic(String current, String target, String date) {
-    return '${current}Defina novamente. $target, $date';
-  }
-
-  @override
-  String get wallpaperHistoryTitle => 'Histórico do papel de parede';
-
-  @override
-  String get wallpaperLibraryHistoryBody =>
-      'Os papéis de parede que você definir aparecerão aqui para que possa defini-los novamente.';
-
-  @override
-  String get wallpaperLibraryHistoryTitle => 'Histórico do papel de parede';
-
-  @override
-  String get wallpaperLibraryOpenHistory => 'Abrir histórico';
-
-  @override
-  String get wallpaperRecentlySet => 'Definido recentemente';
-
-  @override
-  String get wallpaperSetAgain => 'Defina este papel de parede novamente';
-
-  @override
-  String get wallpaperSort => 'Organizar';
-
-  @override
   String get tasteQuizTitle => 'Escolha a que você mais gosta';
 
   @override
@@ -29965,9 +29616,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get foldersRotatingDescription => 'A rotação automática usa esta pasta';
 
   @override
-  String get wallpaperAccentResetHint => 'Toque e segure para ações, incluindo Restaurar original';
-
-  @override
   String get wallRequestsTitle => 'Pedidos de papel de parede';
 
   @override
@@ -30024,11 +29672,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wallRequestSomeone => 'Um usuário do Prism';
-
-  @override
-  String wallRequestFilledByCreator(String name) {
-    return 'Atendido por $name';
-  }
 
   @override
   String get wallRequestFilledByStudio => 'Feito pelo Prism Studio';
@@ -31587,9 +31230,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get promoDone => 'Concluído';
 
   @override
-  String get promoTryAnother => 'Tentar outro código';
-
-  @override
   String promoSuccessCoins(int count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String countString = countNumberFormat.format(count);
@@ -32337,19 +31977,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   @override
   String get adminApprovedPickLater =>
       'Aprovado. Adicione à Escolha dos editores pela página dele quando o original estiver pronto.';
-
-  @override
-  String wallCreditBy(String name) {
-    return 'Por $name';
-  }
-
-  @override
-  String wallCreditPhotoBy(String name) {
-    return 'Foto de $name';
-  }
-
-  @override
-  String get wallCreditByHashStudios => 'Por Hash Studios';
 
   @override
   String get wallCreditPrismExclusive => 'Exclusivo do Prism';
@@ -34157,9 +33784,6 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get liveWallSetFailed => 'Não foi possível definir o papel de parede animado. Tente novamente.';
 
   @override
-  String get liveWallIosTitle => 'Usar este papel de parede animado';
-
-  @override
   String get liveWallIosBody =>
       'O iPhone não pode usar um vídeo como papel de parede. Salve o vídeo ou defina o pôster como papel de parede fixo.';
 
@@ -34856,8 +34480,4 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get lscProScrimUnlockPro => 'Desbloquear com Pro';
-
-  @override
-  String get lscIosDepthSavedTip =>
-      'Salvo para a tela de bloqueio. Mantenha o enquadramento padrão no Fotos do iOS para Profundidade.';
 }

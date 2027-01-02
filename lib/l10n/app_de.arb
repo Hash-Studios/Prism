@@ -2066,10 +2066,6 @@
       }
     }
   },
-  "accountUnfollow": "Entfolgen",
-  "@accountUnfollow": {
-    "description": "Unfollow action tooltip."
-  },
   "accountUnfollowPerson": "{name} entfolgen",
   "@accountUnfollowPerson": {
     "description": "Accessible unfollow action label for a profile.",
@@ -2091,10 +2087,6 @@
   "accountUnlimitedUploadsFilters": "Unbegrenzte Uploads und Filter",
   "@accountUnlimitedUploadsFilters": {
     "description": "Premium purchase subtitle."
-  },
-  "accountUploadFirstWallpaper": "Lade dein erstes Hintergrundbild hoch, um deine Galerie zu starten.",
-  "@accountUploadFirstWallpaper": {
-    "description": "Empty state body on the owner's empty wallpaper gallery."
   },
   "accountUseShortcutsAutomation": "Eine Kurzbefehle-Automation verwenden",
   "@accountUseShortcutsAutomation": {
@@ -3050,7 +3042,6 @@
     },
     "description": "Retry action for one screen after a partial wallpaper set."
   },
-  "coreSaveChanges": "Änderungen speichern",
   "coreSeeFullChangelog": "Vollständiges Änderungsprotokoll ansehen",
   "coreSeeMore": "Mehr ansehen",
   "coreSelectCount": "{count} ausgewählt",
@@ -3116,7 +3107,6 @@
   "coreShareImageSaved": "Bild gespeichert",
   "coreShareImageFailed": "Das Bild konnte nicht gespeichert werden. Versuch es erneut.",
   "coreShareInstagramFailed": "Instagram konnte nicht geöffnet werden. Versuch es erneut.",
-  "coreSharePreviewFailed": "Dieses Bild konnte nicht erstellt werden. Über „Mehr“ wird der Link geteilt.",
   "coreShareLinkCopied": "Freigabelink kopiert!",
   "coreShareProfileClipboard": "Sieh dir mein Profil auf Prism an ➜ {link}",
   "@coreShareProfileClipboard": {
@@ -3151,7 +3141,6 @@
   "coreSignInPopupTitle": "Bei Prism anmelden",
   "coreSignInPromptAction": "Anmelden",
   "coreSignInToReportContent": "Melde dich an, um Inhalte zu melden",
-  "coreSignInToSyncFavourites": "Melde dich an, damit deine Favoriten auf allen Geräten verfügbar sind",
   "coreSignInToSaveWallpaper": "Melde dich an, um dieses Hintergrundbild zu speichern",
   "coreSignInToSetWallpaper": "Melde dich an, um dieses Hintergrundbild festzulegen",
   "coreSignInToFavouriteWallpaper": "Melde dich an, um dieses Hintergrundbild zu den Favoriten hinzuzufügen",
@@ -3359,7 +3348,6 @@
   "coreIosWallpaperNextStep": "In Fotos öffnen, dann „Teilen“ und „Als Hintergrundbild verwenden“ antippen.",
   "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "In Fotos gespeichert.",
-  "coreWallpaperSavedToast": "Deine Werbe-Belohnung wurde gutgeschrieben.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
   "@coreWallpaperSavedWithTip": {
     "placeholders": {
@@ -3566,7 +3554,6 @@
   "debugResetFlags": "Alle Debug-Schalter zurücksetzen",
   "debugResetFlagsDescription": "Alle Schalter auf ihre Standardwerte zurücksetzen",
   "debugSave": "Speichern",
-  "debugSaveValueAsText": "Beim Speichern wird der Wert als Text abgelegt.",
   "debugScreen": "Bildschirm",
   "debugSdkInt": "SDK-Integer",
   "debugSearchLogs": "Logs durchsuchen",
@@ -3687,24 +3674,6 @@
   "economyAdDailyLimit": "Tageslimit erreicht. Morgen geht's weiter.",
   "economyAdNotCompleted": "Die Werbung wurde nicht vollständig angesehen.",
   "economyAdOffline": "Du bist offline. Prüfe deine Verbindung und versuche es erneut.",
-  "economyAdRewardDetails": "Beim ersten Mal heute +{first}, danach +{reward}. Bis zu {maximum} pro Tag.",
-  "@economyAdRewardDetails": {
-    "placeholders": {
-      "first": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "reward": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "maximum": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
-  "economyAdRewardPending": "Wir konnten deine Belohnung noch nicht bestätigen. Die Coins kommen an, sobald du wieder online bist.",
   "economyAdUnavailable": "Gerade ist keine Werbung verfügbar. Versuch es später noch einmal.",
   "economyAddPhotoBio": "Foto und Bio hinzufügen",
   "economyAddedToBalance": "Deinem Guthaben hinzugefügt",
@@ -3942,7 +3911,6 @@
   "economyAiSaveFailed": "Datei konnte nicht gespeichert werden. Versuch es erneut.",
   "economyAiSceneIdea": "Szenenidee",
   "economyAiSceneIdeaMessage": "Diese Szene in deiner Beschreibung verwenden (bearbeitbar)",
-  "economyAiSetAsWallpaper": "Als Hintergrundbild festlegen",
   "economyAiShare": "Teilen",
   "economyAiShareFailed": "Teilen fehlgeschlagen. Bitte versuche es erneut.",
   "economyAiShareReviewNotice": "Moderator:innen prüfen Einsendungen, bevor sie auf Prism erscheinen. Teile nur Werke, an denen du die Rechte hast.",
@@ -4024,14 +3992,6 @@
       }
     }
   },
-  "economyBadgeName": "Abzeichen „{name}“",
-  "@economyBadgeName": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "economyBadgePrismVeteran": "Prism-Veteran:in",
   "economyBadgePrismVeteranDescription": "Prism 30 Tage lang nutzen und eine 7-Tage-Serie erreichen",
   "economyBadgeProfileComplete": "Profil vollständig",
@@ -4089,7 +4049,6 @@
   },
   "economyBuildStreakDaily": "Öffne Prism jeden Tag, um deine Serie aufzubauen.",
   "economyBuy": "Kaufen",
-  "economyBuyPremium": "Premium kaufen",
   "economyCancel": "Abbrechen",
   "economyChestBonusDone": "Bonus-Aufgabe erledigt: Deine Coins wurden verdoppelt.",
   "economyChestBonusToDouble": "Erledige zuerst die heutige Bonus-Aufgabe, um deine Coins zu verdoppeln.",
@@ -4809,15 +4768,11 @@
     }
   },
   "economyDownloadLinkUnavailable": "Kein Download-Link verfügbar.",
-  "economyDownloadProGuestMessage": "Melde dich an, um dieses Hintergrundbild mit Coins zu speichern, oder hol dir Prism Pro.",
   "economyDownloadSaveLocalCopy": "Lokale Kopie speichern",
   "economyDownloadSaved": "Gespeichert",
   "economyDownloadSavedBefore": "Du hast dieses Hintergrundbild bereits gespeichert.",
   "economyDownloadSavedInDownloads": "Gespeichert. Bereits in den Downloads",
-  "economyDownloadThisWallpaper": "Dieses Hintergrundbild herunterladen",
   "economyDownloadWaitForCurrent": "Warte, bis der Download abgeschlossen ist!",
-  "economyDownloadWatchAdMessage": "Sieh dir eine kurze Werbeanzeige an, um dieses Hintergrundbild herunterzuladen.",
-  "economyDownloadWatchAdPrivacyMessage": "Sieh dir eine kurze Werbeanzeige an, um dieses Hintergrundbild herunterzuladen. Werbung ist deaktiviert. Ändere das unter Einstellungen > Datenschutz.",
   "economyDownloads": "Downloads",
   "economyDownloadsInfo": "Jeder Download eines Hintergrundbilds kostet {amount} Coins.{hasFree, select, true{ Deine ersten {freeCount} Downloads sind kostenlos.} other{}} Mit Pro sind Downloads kostenlos.",
   "@economyDownloadsInfo": {
@@ -5416,10 +5371,8 @@
   "economyLeaderboardFollowTip": "Dein Ergebnis ist dabei. Folge Creator:innen, um wöchentliche XP zu vergleichen.",
   "economyLeaderboardFollowToSee": "Folge Creator:innen, um sie hier zu sehen.",
   "economyLeaderboardFollowing": "Ich folge",
-  "economyLeaderboardFriendsCaption": "Du und die Personen, denen du folgst · zum Aktualisieren nach unten ziehen",
   "economyLeaderboardFriendsDetails": "Enthält dein Ergebnis und bis zu die ersten 90 Konten, denen du folgst. Gelöschte Konten werden ausgelassen, ein Mindestalter für Konten gibt es nicht. Ergebnisse werden geladen, wenn du diesen Tab zum ersten Mal öffnest. Zum Aktualisieren nach unten ziehen. Dein Ergebnis basiert auf deinen zuletzt synchronisierten XP.",
   "economyLeaderboardGlobal": "Global",
-  "economyLeaderboardGlobalCaption": "Top 50 · etwa alle 3 Stunden aktualisiert",
   "economyLeaderboardGlobalDetails": "Zeigt bis zu 50 Konten nach wöchentlichen XP. Konten müssen mindestens 7 Tage alt sein. Gelöschte Konten werden ausgelassen. Der Stand wird etwa alle 3 Stunden aktualisiert, deshalb können neue XP verspätet erscheinen. Wenn du zum Aktualisieren nach unten ziehst, wird der neueste Stand geladen.",
   "economyLeaderboardHowScoringWorks": "So funktioniert die Ranglistenwertung",
   "economyLeaderboardLoadFailed": "Rangliste konnte nicht geladen werden.",
@@ -5613,7 +5566,6 @@
   "economyProDailyFreeSpin": "Pro-Mitglieder erhalten jeden Tag eine kostenlose Drehung.",
   "economyProDownloadsFilters": "Mit Pro sind Downloads und Filter kostenlos.",
   "economyProPrice": "Pro-Preis",
-  "economyProWallpaper": "Pro-Hintergrundbild",
   "economyQuestBrowse10": "10 Hintergrundbilder ansehen",
   "economyQuestColourSearch": "Nach Farbe suchen",
   "economyQuestDoneMessage": "{coins, plural, =0{{xp, plural, =0{Aufgabe erledigt} other{Aufgabe erledigt: +{xp} XP}}} one{Aufgabe erledigt: +1 Coin{xp, plural, =0{} other{ · +{xp} XP}}} other{Aufgabe erledigt: +{coins} Coins{xp, plural, =0{} other{ · +{xp} XP}}}}",
@@ -5930,7 +5882,6 @@
   "economyShopUseTheme": "Design verwenden",
   "economyShopWearingNeedsPro": "Zum Tragen brauchst du Pro.",
   "economyShowMore": "Mehr anzeigen",
-  "economySignIn": "Anmelden",
   "economySoldOut": "Ausverkauft",
   "economySoon": "bald",
   "economySpendItemSemantics": "{label}, {price}",
@@ -6180,7 +6131,6 @@
     }
   },
   "economyUseYourCoins": "Deine Coins verwenden",
-  "economyWatchAd": "Werbung ansehen",
   "economyWatchVideo": "Video ansehen",
   "economyWatchVideoRewardAdsLeft": "Video ansehen · heute noch {count, plural, one{1 Anzeige} other{{count} Anzeigen}}",
   "@economyWatchVideoRewardAdsLeft": {
@@ -6463,15 +6413,6 @@
   },
   "notifGroupNotificationsRemoved": "{count, plural, one{1 Benachrichtigung entfernt} other{{count} Benachrichtigungen entfernt}}",
   "@notifGroupNotificationsRemoved": {
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
-  "notifGroupSameMessage": "Dieselbe Nachricht wurde {count}-mal gesendet. An den Zeitstempeln siehst du wann.",
-  "@notifGroupSameMessage": {
     "placeholders": {
       "count": {
         "type": "int",
@@ -6972,10 +6913,6 @@
   "onboardingWallpaperJustForYou": "Wir haben dieses Hintergrundbild nur für dich ausgewählt.",
   "onboardingWelcomeDescription": "Millionen Premium-Hintergrundbilder von großartigen Künstlern.",
   "onboardingWelcomeHeadline": "Dein Bildschirm, neu gedacht.",
-  "premiumPageExplorePlans": "Entdecke die Prism-Premium-Abos.",
-  "@premiumPageExplorePlans": {
-    "description": "Introductory message on the Prism Premium plans page."
-  },
   "premiumPagePlansUnavailable": "Die Abos sind gerade nicht verfügbar. Prüfe deine Verbindung und versuch es erneut.",
   "@premiumPagePlansUnavailable": {
     "description": "Message shown on the Prism Premium page when plans cannot be loaded."
@@ -7420,10 +7357,6 @@
   "@wallpaperBlockCreator": {
     "description": "Wallpaper interface text: wallpaperBlockCreator."
   },
-  "wallpaperBlockCreatorNotFound": "Künstler nicht gefunden. Versuche es erneut.",
-  "@wallpaperBlockCreatorNotFound": {
-    "description": "Error shown when a wallpaper creator profile cannot be found."
-  },
   "wallpaperBoostAlready": "Bereits hervorgehoben.",
   "@wallpaperBoostAlready": {
     "description": "Notice that a wallpaper boost is already active."
@@ -7578,10 +7511,6 @@
   "wallpaperClearHistoryAction": "Verlauf leeren",
   "@wallpaperClearHistoryAction": {
     "description": "Action to clear wallpaper history."
-  },
-  "wallpaperClearHistoryBody": "Dadurch wird die Liste der von dir festgelegten Hintergrundbilder entfernt. Deine Hintergrundbilder bleiben unverändert.",
-  "@wallpaperClearHistoryBody": {
-    "description": "Confirmation dialog text before clearing wallpaper history."
   },
   "wallpaperClearHistoryTitle": "Verlauf leeren?",
   "@wallpaperClearHistoryTitle": {
@@ -7982,10 +7911,6 @@
   "@wallpaperFavouriteRestoreError": {
     "description": "Error shown when an undo action cannot restore favourites."
   },
-  "wallpaperFavouriteSearchHint": "Nach Künstler oder Kategorie suchen",
-  "@wallpaperFavouriteSearchHint": {
-    "description": "Search field hint in the favourites list."
-  },
   "wallpaperFavouriteSetUsesFirst": "Festgelegt wird das zuerst ausgewählte Hintergrundbild",
   "@wallpaperFavouriteSetUsesFirst": {
     "description": "Hint that setting multiple selected favourites uses the first selected wallpaper."
@@ -8005,10 +7930,6 @@
   "wallpaperFavouriteSortSource": "Quelle",
   "@wallpaperFavouriteSortSource": {
     "description": "Sort favourites by source."
-  },
-  "wallpaperFavouriteStatus": "In deinen Favoriten",
-  "@wallpaperFavouriteStatus": {
-    "description": "Accessibility label and tooltip for the heart on a wallpaper already in the user's favourites."
   },
   "wallpaperFavouriteTryDifferent": "Versuche eine andere Suche oder Quelle.",
   "@wallpaperFavouriteTryDifferent": {
@@ -8193,10 +8114,6 @@
   "wallpaperFeedWallsLoadError": "Hintergrundbilder konnten nicht geladen werden",
   "@wallpaperFeedWallsLoadError": {
     "description": "Title shown when a wallpaper feed cannot be loaded."
-  },
-  "wallpaperFewerLikeThisConfirmation": "Du wirst weniger Hintergrundbilder dieser Art sehen.",
-  "@wallpaperFewerLikeThisConfirmation": {
-    "description": "Confirmation after asking to see fewer similar wallpapers."
   },
   "wallpaperFewerLikeThisUndo": "Rückgängig",
   "@wallpaperFewerLikeThisUndo": {
@@ -8405,10 +8322,6 @@
   "wallpaperHistoryCurrentPrefix": "Aktuell. ",
   "@wallpaperHistoryCurrentPrefix": {
     "description": "Prefix used in an accessibility description for a currently set wallpaper."
-  },
-  "wallpaperHistoryEmptyBody": "Hier erscheinen Hintergrundbilder, die du festlegst. So kannst du sie erneut verwenden.",
-  "@wallpaperHistoryEmptyBody": {
-    "description": "Empty state description for wallpaper history."
   },
   "wallpaperHistoryEmptyTitle": "Noch keine Hintergrundbilder",
   "@wallpaperHistoryEmptyTitle": {
@@ -9081,15 +8994,6 @@
       }
     }
   },
-  "wallpaperPreviewWatchAdUnlock": "{adOption} und freischalten",
-  "@wallpaperPreviewWatchAdUnlock": {
-    "description": "Action to watch an ad and then unlock a premium collection preview.",
-    "placeholders": {
-      "adOption": {
-        "type": "String"
-      }
-    }
-  },
   "wallpaperProcessing": "Hintergrundbild wird verarbeitet",
   "@wallpaperProcessing": {
     "description": "Progress message shown while a wallpaper edit is exported."
@@ -9347,10 +9251,6 @@
   "@wallpaperSignIn": {
     "description": "Action to sign in to Prism."
   },
-  "wallpaperSignInForPremiumFilters": "Melde dich an, um Premium-Filter mit Coins zu verwenden.",
-  "@wallpaperSignInForPremiumFilters": {
-    "description": "Message shown when a signed-out user selects a premium filter."
-  },
   "wallpaperSortDownloads": "Downloads sortieren",
   "@wallpaperSortDownloads": {
     "description": "Wallpaper interface text: wallpaperSortDownloads."
@@ -9394,14 +9294,6 @@
   "wallpaperThemeModeSystem": "System",
   "@wallpaperThemeModeSystem": {
     "description": "App theme mode option that follows the system light or dark appearance."
-  },
-  "wallpaperThemePreference": "Design-Einstellung",
-  "@wallpaperThemePreference": {
-    "description": "Setting that selects the app theme mode."
-  },
-  "wallpaperThemePreferenceDescription": "Wähle dein bevorzugtes Design. Im Systemmodus wechselt es automatisch passend zum Design deines Geräts.",
-  "@wallpaperThemePreferenceDescription": {
-    "description": "Description of the app theme preference options."
   },
   "wallpaperThemeTitle": "Designs",
   "@wallpaperThemeTitle": {
@@ -9591,10 +9483,6 @@
   "@wallpaperUploadDeletePermissionError": {
     "description": "Error shown when the user cannot delete an upload because they are signed into another account."
   },
-  "wallpaperUploadDeleteWallpaper": "Hintergrundbild löschen",
-  "@wallpaperUploadDeleteWallpaper": {
-    "description": "Wallpaper interface text: wallpaperUploadDeleteWallpaper."
-  },
   "wallpaperUploadDeleted": "Hintergrundbild gelöscht.",
   "@wallpaperUploadDeleted": {
     "description": "Confirmation shown after deleting a submitted wallpaper."
@@ -9686,10 +9574,6 @@
         "format": "decimalPattern"
       }
     }
-  },
-  "wallpaperUploadFromGallery": "Aus deiner Galerie",
-  "@wallpaperUploadFromGallery": {
-    "description": "Subtitle for uploading an image from the device gallery."
   },
   "wallpaperUploadFullImageError": "Das vollständige Bild konnte nicht geladen werden.",
   "@wallpaperUploadFullImageError": {
@@ -9970,10 +9854,6 @@
         "format": "decimalPattern"
       }
     }
-  },
-  "wallpaperViewCountUnavailable": "Aufrufzahl nicht verfügbar",
-  "@wallpaperViewCountUnavailable": {
-    "description": "Fallback shown when the service returns a view count that cannot be parsed."
   },
   "wallpaperWotdByPhotographer": "Hintergrundbild des Tages von {name}",
   "@wallpaperWotdByPhotographer": {
@@ -10510,49 +10390,6 @@
   "moodEmptyBody": "Jeden Tag kommen neue Hintergründe dazu.",
   "@moodEmptyBody": {
     "description": "Empty state body on a mood page."
-  },
-  "wallpaperHistoryTileSemantic": "{current}Erneut festlegen. {target}, {date}",
-  "@wallpaperHistoryTileSemantic": {
-    "description": "Accessibility description for a wallpaper history tile.",
-    "placeholders": {
-      "current": {
-        "type": "String"
-      },
-      "target": {
-        "type": "String"
-      },
-      "date": {
-        "type": "String"
-      }
-    }
-  },
-  "wallpaperHistoryTitle": "Verlauf der Hintergrundbilder",
-  "@wallpaperHistoryTitle": {
-    "description": "Title of the wallpaper history screen."
-  },
-  "wallpaperLibraryHistoryBody": "Hier findest du Hintergrundbilder, die du festgelegt hast, und kannst sie erneut verwenden.",
-  "@wallpaperLibraryHistoryBody": {
-    "description": "Description for the history introduction in the library."
-  },
-  "wallpaperLibraryHistoryTitle": "Verlauf der Hintergrundbilder",
-  "@wallpaperLibraryHistoryTitle": {
-    "description": "Title for the history introduction in the library."
-  },
-  "wallpaperLibraryOpenHistory": "Verlauf öffnen",
-  "@wallpaperLibraryOpenHistory": {
-    "description": "Action to open wallpaper history."
-  },
-  "wallpaperRecentlySet": "Kürzlich festgelegt",
-  "@wallpaperRecentlySet": {
-    "description": "Section heading for recently set wallpapers."
-  },
-  "wallpaperSetAgain": "Dieses Hintergrundbild erneut festlegen",
-  "@wallpaperSetAgain": {
-    "description": "Accessibility label to set a recently set wallpaper again."
-  },
-  "wallpaperSort": "Sortieren",
-  "@wallpaperSort": {
-    "description": "Accessibility label for the favourites sort menu."
   },
   "tasteQuizTitle": "Welches gefällt dir besser?",
   "@tasteQuizTitle": {
@@ -11506,10 +11343,6 @@
   "@foldersRotatingDescription": {
     "description": "Tooltip and screen reader label of the Rotating label on a folder page."
   },
-  "wallpaperAccentResetHint": "Gedrückt halten für Aktionen, auch Zurück zum Original",
-  "@wallpaperAccentResetHint": {
-    "description": "Toast hint explaining how to reset the selected wallpaper accent."
-  },
   "wallRequestsTitle": "Wallpaper-Wünsche",
   "@wallRequestsTitle": {
     "description": "Title of the wall requests page."
@@ -11578,15 +11411,6 @@
   "wallRequestSomeone": "Ein Prism-Nutzer",
   "@wallRequestSomeone": {
     "description": "Requester name when the profile has no name."
-  },
-  "wallRequestFilledByCreator": "Erfüllt von {name}",
-  "@wallRequestFilledByCreator": {
-    "description": "Label on a filled request; name is the creator.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
   },
   "wallRequestFilledByStudio": "Von Prism Studio gemacht",
   "@wallRequestFilledByStudio": {
@@ -13124,10 +12948,6 @@
   "@promoDone": {
     "description": "Button that closes the sheet after a code works."
   },
-  "promoTryAnother": "Anderen Code versuchen",
-  "@promoTryAnother": {
-    "description": "Button after an error that clears the field."
-  },
   "promoSuccessCoins": "Du hast {count, plural, one{1 Münze} other{{count} Münzen}} erhalten",
   "@promoSuccessCoins": {
     "description": "Headline after a coin code works.",
@@ -13787,28 +13607,6 @@
   "adminApprovedPickLater": "Genehmigt. Füge ihn zu den Empfehlungen der Redaktion auf seiner Seite hinzu, sobald das Original fertig ist.",
   "@adminApprovedPickLater": {
     "description": "Admin message after approval when the original is not ready to pick yet."
-  },
-  "wallCreditBy": "Von {name}",
-  "@wallCreditBy": {
-    "description": "Credit line naming the creator. {name} is the creator's display name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "wallCreditPhotoBy": "Foto von {name}",
-  "@wallCreditPhotoBy": {
-    "description": "Credit line for a photo. {name} is the photographer's name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "wallCreditByHashStudios": "Von Hash Studios",
-  "@wallCreditByHashStudios": {
-    "description": "Credit line for a wallpaper made by Hash Studios."
   },
   "wallCreditPrismExclusive": "Exklusiv bei Prism",
   "@wallCreditPrismExclusive": {
@@ -15669,8 +15467,6 @@
   "@liveWallPreparing": {"description": "Shown while the app downloads the video before it opens the system preview."},
   "liveWallSetFailed": "Das Live-Hintergrundbild konnte nicht festgelegt werden. Versuch es erneut.",
   "@liveWallSetFailed": {"description": "Error after a failed live wallpaper set."},
-  "liveWallIosTitle": "Dieses Live-Hintergrundbild verwenden",
-  "@liveWallIosTitle": {"description": "Title of the iPhone sheet with the options for a live wallpaper."},
   "liveWallIosBody": "Das iPhone kann kein Video als Hintergrundbild nutzen. Speichere das Video oder setze das Standbild als Hintergrundbild.",
   "@liveWallIosBody": {"description": "Body of the iPhone sheet."},
   "liveWallSaveVideo": "Video in Fotos sichern",
@@ -16039,9 +15835,5 @@
   "lscProScrimUnlockPro": "Mit Pro freischalten",
   "@lscProScrimUnlockPro": {
     "description": "Action button to open Prism Pro from the depth-aware top shade choice."
-  },
-  "lscIosDepthSavedTip": "Für den Sperrbildschirm gespeichert. Behalte den Standardausschnitt in iOS Fotos für Tiefe bei.",
-  "@lscIosDepthSavedTip": {
-    "description": "Short post-save tip on iOS when Lock Screen Depth Effect was targeted."
   }
 }

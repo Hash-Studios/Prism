@@ -1728,9 +1728,6 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get accountUnfollow => 'Berhenti mengikuti';
-
-  @override
   String accountUnfollowPerson(String name) {
     return 'Berhenti mengikuti $name';
   }
@@ -1742,9 +1739,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get accountUnlimitedUploadsFilters => 'Unggahan dan filter tanpa batas';
-
-  @override
-  String get accountUploadFirstWallpaper => 'Unggah wallpaper pertama Anda untuk memulai galeri.';
 
   @override
   String get accountUseShortcutsAutomation => 'Gunakan otomatisasi Pintasan';
@@ -3236,9 +3230,6 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String get coreSaveChanges => 'Simpan perubahan';
-
-  @override
   String get coreSeeFullChangelog => 'Lihat catatan perubahan lengkap';
 
   @override
@@ -3324,9 +3315,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get coreShareInstagramFailed => 'Instagram tidak dapat dibuka. Coba lagi.';
 
   @override
-  String get coreSharePreviewFailed => 'Gambar ini tidak dapat dibuat. Gunakan Lainnya untuk membagikan tautan.';
-
-  @override
   String get coreShareLinkCopied => 'Tautan berbagi disalin!';
 
   @override
@@ -3361,9 +3349,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get coreSignInToReportContent => 'Masuk untuk melaporkan konten';
-
-  @override
-  String get coreSignInToSyncFavourites => 'Masuk agar favorit Anda tersedia di setiap perangkat';
 
   @override
   String get coreSignInToSaveWallpaper => 'Masuk untuk menyimpan wallpaper ini';
@@ -3701,9 +3686,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get coreWallpaperSavedPhotos => 'Disimpan ke Foto.';
-
-  @override
-  String get coreWallpaperSavedToast => 'Hadiah iklan Anda telah ditambahkan.';
 
   @override
   String coreWallpaperSavedWithTip(String saved, String tip) {
@@ -4178,9 +4160,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get debugSave => 'Simpan';
 
   @override
-  String get debugSaveValueAsText => 'Menyimpan akan menulis nilai sebagai teks.';
-
-  @override
   String get debugScreen => 'Layar';
 
   @override
@@ -4374,22 +4353,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get economyAdOffline => 'Anda sedang offline. Periksa koneksi, lalu coba lagi.';
-
-  @override
-  String economyAdRewardDetails(int first, int reward, int maximum) {
-    final intl.NumberFormat firstNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String firstString = firstNumberFormat.format(first);
-    final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String rewardString = rewardNumberFormat.format(reward);
-    final intl.NumberFormat maximumNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String maximumString = maximumNumberFormat.format(maximum);
-
-    return 'Pertama hari ini +$firstString, lalu +$rewardString. Hingga $maximumString per hari.';
-  }
-
-  @override
-  String get economyAdRewardPending =>
-      'Hadiah Anda belum dapat dikonfirmasi. Koin akan masuk saat Anda kembali online.';
 
   @override
   String get economyAdUnavailable => 'Iklan belum tersedia. Coba lagi nanti.';
@@ -4686,9 +4649,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get economyAiSceneIdeaMessage => 'Gunakan adegan ini dalam deskripsi Anda (dapat diedit)';
 
   @override
-  String get economyAiSetAsWallpaper => 'Pasang sebagai wallpaper';
-
-  @override
   String get economyAiShare => 'Bagikan';
 
   @override
@@ -4868,11 +4828,6 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String economyBadgeName(String name) {
-    return 'Lencana $name';
-  }
-
-  @override
   String get economyBadgePrismVeteran => 'Veteran Prism';
 
   @override
@@ -4949,9 +4904,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get economyBuy => 'Beli';
-
-  @override
-  String get economyBuyPremium => 'Beli Premium';
 
   @override
   String get economyCancel => 'Batal';
@@ -5666,10 +5618,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get economyDownloadLinkUnavailable => 'Tautan unduhan tidak tersedia.';
 
   @override
-  String get economyDownloadProGuestMessage =>
-      'Masuk untuk menyimpan wallpaper ini dengan koin, atau dapatkan Prism Pro.';
-
-  @override
   String get economyDownloadSaveLocalCopy => 'Simpan salinan lokal';
 
   @override
@@ -5682,17 +5630,7 @@ class AppLocalizationsId extends AppLocalizations {
   String get economyDownloadSavedInDownloads => 'Tersimpan. Sudah ada di Unduhan';
 
   @override
-  String get economyDownloadThisWallpaper => 'Unduh wallpaper ini';
-
-  @override
   String get economyDownloadWaitForCurrent => 'Tunggu hingga unduhan selesai!';
-
-  @override
-  String get economyDownloadWatchAdMessage => 'Tonton iklan video singkat untuk mengunduh wallpaper ini.';
-
-  @override
-  String get economyDownloadWatchAdPrivacyMessage =>
-      'Tonton iklan video singkat untuk mengunduh wallpaper ini. Iklan dinonaktifkan. Ubah ini di Pengaturan > Privasi.';
 
   @override
   String get economyDownloads => 'Unduhan';
@@ -6330,17 +6268,11 @@ class AppLocalizationsId extends AppLocalizations {
   String get economyLeaderboardFollowing => 'Mengikuti';
 
   @override
-  String get economyLeaderboardFriendsCaption => 'Anda dan orang yang Anda ikuti · tarik untuk memuat ulang';
-
-  @override
   String get economyLeaderboardFriendsDetails =>
       'Termasuk skor Anda dan hingga 90 akun pertama yang Anda ikuti. Akun yang dihapus tidak disertakan; tidak ada batas minimum usia akun. Skor dimuat saat Anda pertama kali membuka tab ini. Tarik untuk memuat ulang. Skor Anda mencerminkan XP terbaru yang disinkronkan.';
 
   @override
   String get economyLeaderboardGlobal => 'Global';
-
-  @override
-  String get economyLeaderboardGlobalCaption => '50 teratas · diperbarui sekitar setiap 3 jam';
 
   @override
   String get economyLeaderboardGlobalDetails =>
@@ -6575,9 +6507,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get economyProPrice => 'Harga Pro';
-
-  @override
-  String get economyProWallpaper => 'Wallpaper Pro';
 
   @override
   String get economyQuestBrowse10 => 'Lihat 10 wallpaper';
@@ -6977,9 +6906,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get economyShowMore => 'Tampilkan lebih banyak';
 
   @override
-  String get economySignIn => 'Masuk';
-
-  @override
   String get economySoldOut => 'Habis';
 
   @override
@@ -7232,9 +7158,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get economyUseYourCoins => 'Gunakan koin Anda';
-
-  @override
-  String get economyWatchAd => 'Tonton iklan';
 
   @override
   String get economyWatchVideo => 'Tonton video';
@@ -7615,14 +7538,6 @@ class AppLocalizationsId extends AppLocalizations {
       one: '1 notifikasi dihapus',
     );
     return '$_temp0';
-  }
-
-  @override
-  String notifGroupSameMessage(int count) {
-    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String countString = countNumberFormat.format(count);
-
-    return 'Pesan yang sama dikirim $countString kali. Bandingkan stempel waktu untuk melihat kapan.';
   }
 
   @override
@@ -8224,9 +8139,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get onboardingWelcomeHeadline => 'Tampilan layar Anda, dengan nuansa baru.';
 
   @override
-  String get premiumPageExplorePlans => 'Lihat paket Prism Premium.';
-
-  @override
   String get premiumPagePlansUnavailable => 'Paket belum tersedia. Periksa koneksi Anda, lalu coba lagi.';
 
   @override
@@ -8618,9 +8530,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallpaperBlockCreator => 'Blokir kreator';
 
   @override
-  String get wallpaperBlockCreatorNotFound => 'Kreator ini tidak ditemukan. Coba lagi.';
-
-  @override
   String get wallpaperBoostAlready => 'Sudah dipromosikan.';
 
   @override
@@ -8729,10 +8638,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get wallpaperClearHistoryAction => 'Hapus riwayat';
-
-  @override
-  String get wallpaperClearHistoryBody =>
-      'Daftar wallpaper yang Anda pasang akan dihapus. Wallpaper Anda tetap terpasang.';
 
   @override
   String get wallpaperClearHistoryTitle => 'Hapus riwayat?';
@@ -9073,9 +8978,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallpaperFavouriteRestoreError => 'Favorit tidak dapat dipulihkan.';
 
   @override
-  String get wallpaperFavouriteSearchHint => 'Cari berdasarkan kreator atau kategori';
-
-  @override
   String get wallpaperFavouriteSetUsesFirst => 'Wallpaper yang dipasang adalah pilihan pertama Anda';
 
   @override
@@ -9089,9 +8991,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get wallpaperFavouriteSortSource => 'Sumber';
-
-  @override
-  String get wallpaperFavouriteStatus => 'Di daftar favorit Anda';
 
   @override
   String get wallpaperFavouriteTryDifferent => 'Coba kata pencarian atau sumber lain.';
@@ -9233,9 +9132,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get wallpaperFeedWallsLoadError => 'Wallpaper tidak dapat dimuat';
-
-  @override
-  String get wallpaperFewerLikeThisConfirmation => 'Anda akan melihat lebih sedikit wallpaper seperti ini.';
 
   @override
   String get wallpaperFewerLikeThisUndo => 'Urungkan';
@@ -9389,9 +9285,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get wallpaperHistoryCurrentPrefix => 'Saat ini. ';
-
-  @override
-  String get wallpaperHistoryEmptyBody => 'Wallpaper yang Anda pasang akan muncul di sini agar dapat dipasang lagi.';
 
   @override
   String get wallpaperHistoryEmptyTitle => 'Belum ada wallpaper';
@@ -9878,11 +9771,6 @@ class AppLocalizationsId extends AppLocalizations {
   }
 
   @override
-  String wallpaperPreviewWatchAdUnlock(String adOption) {
-    return '$adOption dan buka';
-  }
-
-  @override
   String get wallpaperProcessing => 'Memproses wallpaper';
 
   @override
@@ -10087,9 +9975,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallpaperSignIn => 'Masuk';
 
   @override
-  String get wallpaperSignInForPremiumFilters => 'Masuk untuk menggunakan filter premium dengan koin.';
-
-  @override
   String get wallpaperSortDownloads => 'Urutkan unduhan';
 
   @override
@@ -10121,13 +10006,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get wallpaperThemeModeSystem => 'Sistem';
-
-  @override
-  String get wallpaperThemePreference => 'Preferensi tema';
-
-  @override
-  String get wallpaperThemePreferenceDescription =>
-      'Pilih tema yang Anda sukai. Mode sistem beralih otomatis antara tema terang dan gelap mengikuti setelan perangkat.';
 
   @override
   String get wallpaperThemeTitle => 'Tema';
@@ -10281,9 +10159,6 @@ class AppLocalizationsId extends AppLocalizations {
       'Tidak dapat menghapus. Masuk dengan akun yang digunakan untuk mengunggah, lalu coba lagi.';
 
   @override
-  String get wallpaperUploadDeleteWallpaper => 'Hapus wallpaper';
-
-  @override
   String get wallpaperUploadDeleted => 'Wallpaper dihapus.';
 
   @override
@@ -10352,9 +10227,6 @@ class AppLocalizationsId extends AppLocalizations {
 
     return 'Pengguna gratis dapat mengunggah $countString wallpaper per minggu.';
   }
-
-  @override
-  String get wallpaperUploadFromGallery => 'Dari galeri Anda';
 
   @override
   String get wallpaperUploadFullImageError => 'Gambar penuh tidak dapat dimuat.';
@@ -10576,9 +10448,6 @@ class AppLocalizationsId extends AppLocalizations {
     );
     return '$_temp0';
   }
-
-  @override
-  String get wallpaperViewCountUnavailable => 'Jumlah tayangan tidak tersedia';
 
   @override
   String wallpaperWotdByPhotographer(String name) {
@@ -11443,32 +11312,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get moodEmptyBody => 'Wallpaper baru ditambahkan setiap hari.';
 
   @override
-  String wallpaperHistoryTileSemantic(String current, String target, String date) {
-    return '${current}Pasang lagi. $target, $date';
-  }
-
-  @override
-  String get wallpaperHistoryTitle => 'Riwayat wallpaper';
-
-  @override
-  String get wallpaperLibraryHistoryBody => 'Wallpaper yang pernah Anda pasang, agar dapat dipasang lagi.';
-
-  @override
-  String get wallpaperLibraryHistoryTitle => 'Riwayat wallpaper';
-
-  @override
-  String get wallpaperLibraryOpenHistory => 'Buka riwayat';
-
-  @override
-  String get wallpaperRecentlySet => 'Baru dipasang';
-
-  @override
-  String get wallpaperSetAgain => 'Pasang wallpaper ini lagi';
-
-  @override
-  String get wallpaperSort => 'Urutkan';
-
-  @override
   String get tasteQuizTitle => 'Pilih yang lebih kamu suka';
 
   @override
@@ -12213,9 +12056,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get foldersRotatingDescription => 'Putar otomatis menggunakan folder ini';
 
   @override
-  String get wallpaperAccentResetHint => 'Tahan untuk tindakan, termasuk Kembali ke asli';
-
-  @override
   String get wallRequestsTitle => 'Permintaan wallpaper';
 
   @override
@@ -12272,11 +12112,6 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get wallRequestSomeone => 'Seorang pengguna Prism';
-
-  @override
-  String wallRequestFilledByCreator(String name) {
-    return 'Dipenuhi oleh $name';
-  }
 
   @override
   String get wallRequestFilledByStudio => 'Dibuat oleh Prism Studio';
@@ -13814,9 +13649,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get promoDone => 'Selesai';
 
   @override
-  String get promoTryAnother => 'Coba kode lain';
-
-  @override
   String promoSuccessCoins(int count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String countString = countNumberFormat.format(count);
@@ -14559,19 +14391,6 @@ class AppLocalizationsId extends AppLocalizations {
   @override
   String get adminApprovedPickLater =>
       'Disetujui. Tambahkan ke Pilihan Editor dari halamannya setelah file aslinya siap.';
-
-  @override
-  String wallCreditBy(String name) {
-    return 'Oleh $name';
-  }
-
-  @override
-  String wallCreditPhotoBy(String name) {
-    return 'Foto oleh $name';
-  }
-
-  @override
-  String get wallCreditByHashStudios => 'Oleh Hash Studios';
 
   @override
   String get wallCreditPrismExclusive => 'Eksklusif Prism';
@@ -16370,9 +16189,6 @@ class AppLocalizationsId extends AppLocalizations {
   String get liveWallSetFailed => 'Wallpaper bergerak tidak bisa diatur. Coba lagi.';
 
   @override
-  String get liveWallIosTitle => 'Gunakan wallpaper bergerak ini';
-
-  @override
   String get liveWallIosBody =>
       'iPhone tidak bisa memakai video sebagai wallpaper. Simpan videonya, atau atur poster sebagai wallpaper diam.';
 
@@ -17061,8 +16877,4 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get lscProScrimUnlockPro => 'Buka dengan Pro';
-
-  @override
-  String get lscIosDepthSavedTip =>
-      'Disimpan untuk Layar Kunci. Pertahankan bingkai bawaan di Foto iOS untuk Kedalaman.';
 }
