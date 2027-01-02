@@ -1752,3 +1752,105 @@ test("a topic send that FCM answers with not registered stays a logged failure",
   assert.equal(await sendNotification(topicPayload), true);
   assert.equal(await sendNotification({...topicPayload, fcmTarget: {topic: "u_abc"}}), false);
 });
+
+test("rate-limit retry records one send and one final scoreboard outcome", async (t) => {
+  const {documents} = scoreboardSetup(t);
+  t.mock.method(logger, "warn", () => undefined);
+  t.mock.method(logger, "info", () => undefined);
+  t.mock.method(logger, "error", () => undefined);
+  const waits: number[] = [];
+  t.mock.method(globalThis, "setTimeout", (fn: (...args: unknown[]) => void, ms?: number) => {
+    waits.push(Number(ms));
+    fn();
+    return 0 as unknown as ReturnType<typeof setTimeout>;
+  });
+  let calls = 0;
+  t.mock.method(admin.messaging(), "send", async () => {
+    calls++;
+    if (calls === 1) throw Object.assign(new Error("limit"), {code: "messaging/message-rate-exceeded"});
+    if (calls >= 2 && calls <= 3) return "msg-1";
+    throw Object.assign(new Error("limit"), {code: "messaging/message-rate-exceeded"});
+  });
+  const payload = {
+    ...personal,
+    data: {route: "wall_of_the_day"},
+    scoreKind: "wotd",
+    modifier: "all",
+    fcmTarget: {topic: "wall_of_the_day_utc_p0530_loc_v1"},
+    pushOnly: true,
+    retryRateLimitMs: 60_000,
+  };
+
+  assert.equal(await sendNotificationWithOutcome(payload), "sent");
+  assert.equal(calls, 2);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] >= 60_000 && waits[0] < 75_000);
+
+  // Without retryRateLimitMs, a rate limit fails immediately with no wait.
+  calls = 3;
+  assert.equal(await sendNotificationWithOutcome({...payload, retryRateLimitMs: undefined}), "failed");
+  assert.equal(calls, 4);
+  assert.equal(waits.length, 1);
+
+  const totals = {sends: 0, accepts: 0, fails: 0};
+  for (const data of documents.values()) {
+    totals.sends += Number((data.sends as Record<string, number> | undefined)?.wotd ?? 0);
+    totals.accepts += Number((data.accepts as Record<string, number> | undefined)?.wotd ?? 0);
+    totals.fails += Number((data.fails as Record<string, number> | undefined)?.wotd ?? 0);
+  }
+  assert.deepEqual(totals, {sends: 2, accepts: 1, fails: 1});
+});
+
+test("apns-collapse-id hashes only keys over 64 UTF-8 bytes and keeps Android tag", () => {
+  const build = (collapseKey: string) => fcmMessage({
+    title: "t",
+    body: "b",
+    data: {route: "wall"},
+    modifier: "all",
+    channelId: "posts",
+    collapseKey,
+    fcmTarget: {token: "session-token"},
+  });
+  const collapseId = (msg: admin.messaging.Message) =>
+    msg.apns?.headers?.["apns-collapse-id"];
+
+  // Real-length upload key: deterministic, <= 64 bytes, prefixed with ck_, Android tag intact.
+  const uploadKey = `wall_wall_${"a".repeat(28)}_1766000000000_${"photo_name_".repeat(7)}1234567890.jpg`;
+  assert.ok(Buffer.byteLength(uploadKey, "utf8") > 64);
+  const first = build(uploadKey);
+  const second = build(uploadKey);
+  const firstId = collapseId(first);
+  assert.ok(firstId);
+  assert.match(firstId, /^ck_[0-9a-f]{32}$/);
+  assert.ok(Buffer.byteLength(firstId, "utf8") <= 64);
+  assert.equal(firstId, collapseId(second));
+  assert.equal(first.android?.notification?.tag, uploadKey);
+
+  // Boundary: 64 bytes unchanged, 65 bytes hashed.
+  const exact64 = "a".repeat(64);
+  const over65 = "a".repeat(65);
+  assert.equal(collapseId(build(exact64)), exact64);
+  assert.equal(build(exact64).android?.notification?.tag, exact64);
+  const over65Id = collapseId(build(over65));
+  assert.ok(over65Id);
+  assert.match(over65Id, /^ck_[0-9a-f]{32}$/);
+  assert.ok(Buffer.byteLength(over65Id, "utf8") <= 64);
+  assert.equal(build(over65).android?.notification?.tag, over65);
+
+  // Multi-byte UTF-8: fewer than 64 JS chars, more than 64 UTF-8 bytes.
+  const utf8Key = "壁".repeat(25);
+  assert.equal(utf8Key.length, 25);
+  assert.equal(Buffer.byteLength(utf8Key, "utf8"), 75);
+  const utf8Id = collapseId(build(utf8Key));
+  assert.ok(utf8Id);
+  assert.match(utf8Id, /^ck_[0-9a-f]{32}$/);
+  assert.ok(Buffer.byteLength(utf8Id, "utf8") <= 64);
+  assert.equal(build(utf8Key).android?.notification?.tag, utf8Key);
+
+  // Two long keys sharing the same first 64 bytes produce different headers.
+  const sharedPrefix = `wall_wall_${"b".repeat(54)}`;
+  assert.equal(Buffer.byteLength(sharedPrefix, "utf8"), 64);
+  const variantA = `${sharedPrefix}_one`;
+  const variantB = `${sharedPrefix}_two`;
+  assert.notEqual(collapseId(build(variantA)), collapseId(build(variantB)));
+});

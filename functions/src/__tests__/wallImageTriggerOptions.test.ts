@@ -9,8 +9,9 @@ test("moderation deploys with one image-processing event per instance", () => {
   assert.equal(onWallModerate.__endpoint.concurrency, 1);
 });
 
-test("categorization deploys with one image-processing event per instance", () => {
+test("categorization deploys with one image-processing event per instance and 512 MiB", () => {
   assert.equal(onWallCategorize.__endpoint.concurrency, 1);
+  assert.equal(onWallCategorize.__endpoint.availableMemoryMb, 512);
 });
 
 test("search indexing retains the wall-write endpoint with platform-default concurrency", () => {

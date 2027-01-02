@@ -8344,3 +8344,240 @@ events:
         key: duration_ms
         type: int
         required: false
+  - id: ritual_quiz_started
+    fields:
+      - name: source
+        key: source
+        type: string
+  - id: ritual_quiz_completed
+    fields:
+      - name: duration_ms
+        key: duration_ms
+        type: int
+      - name: taste_tags
+        key: taste_tags
+        type: string
+      - name: has_day_night_contrast
+        key: has_day_night_contrast
+        type: bool
+  - id: ritual_quiz_skipped
+    fields:
+      - name: at_round
+        key: at_round
+        type: int
+  - id: ritual_first_preview_viewed
+    fields:
+      - name: time_from_launch_ms
+        key: time_from_launch_ms
+        type: int
+      - name: preview_mode
+        key: preview_mode
+        type: string
+  - id: ritual_first_save_completed
+    fields:
+      - name: time_from_launch_ms
+        key: time_from_launch_ms
+        type: int
+      - name: match_index
+        key: match_index
+        type: int
+      - name: apply_target
+        key: apply_target
+        type: string
+      - name: save_bucket
+        key: save_bucket
+        type: string
+  - id: ritual_setup_card_shown
+    fields:
+      - name: hook_type
+        key: hook_type
+        type: string
+      - name: ritual_day
+        key: ritual_day
+        type: int
+  - id: ritual_setup_card_action
+    fields:
+      - name: hook_type
+        key: hook_type
+        type: string
+      - name: outcome
+        key: outcome
+        type: string
+      - name: ritual_day
+        key: ritual_day
+        type: int
+  - id: ritual_teaser_shown
+    fields:
+      - name: lead_time_hours
+        key: lead_time_hours
+        type: int
+      - name: style_label
+        key: style_label
+        type: string
+  - id: ritual_push_optin_tapped
+    fields:
+      - name: os_permission_result
+        key: os_permission_result
+        type: string
+  - id: ritual_reveal_opened
+    fields:
+      - name: ritual_day
+        key: ritual_day
+        type: int
+      - name: entry_source
+        key: entry_source
+        type: string
+  - id: ritual_reveal_claimed
+    fields:
+      - name: ritual_day
+        key: ritual_day
+        type: int
+      - name: save_bucket
+        key: save_bucket
+        type: string
+      - name: streak_length
+        key: streak_length
+        type: int
+  - id: ritual_save4_nudge_shown
+    fields:
+      - name: push_already_enabled
+        key: push_already_enabled
+        type: bool
+  - id: ritual_day2_backup_action
+    fields:
+      - name: outcome
+        key: outcome
+        type: string
+  - id: lsc_assessment_computed
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: platform
+        key: platform
+        type: string
+      - name: has_depth_meta
+        key: has_depth_meta
+        type: bool
+      - name: has_spatial_map
+        key: has_spatial_map
+        type: bool
+      - name: readability_state
+        key: readability_state
+        type: string
+      - name: depth_state
+        key: depth_state
+        type: string
+        required: false
+      - name: spatial_clock_tier
+        key: spatial_clock_tier
+        type: string
+        required: false
+      - name: chip_state
+        key: chip_state
+        type: string
+      - name: eval_ms
+        key: eval_ms
+        type: int
+  - id: lsc_chip_tapped
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: chip_state
+        key: chip_state
+        type: string
+      - name: entry_surface
+        key: entry_surface
+        type: string
+  - id: lsc_auto_frame_applied
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: delta_y_bucket
+        key: delta_y_bucket
+        type: int
+      - name: scale_percent
+        key: scale_percent
+        type: int
+      - name: scrim_strength
+        key: scrim_strength
+        type: string
+      - name: depth_aware
+        key: depth_aware
+        type: bool
+      - name: before_state
+        key: before_state
+        type: string
+      - name: after_state
+        key: after_state
+        type: string
+      - name: solve_ms
+        key: solve_ms
+        type: int
+  - id: lsc_manual_adjusted
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: control
+        key: control
+        type: string
+      - name: value
+        key: value
+        type: string
+  - id: lsc_pro_scrim_choice
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: action
+        key: action
+        type: string
+  - id: lsc_commit_completed
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: commit_type
+        key: commit_type
+        type: string
+      - name: used_auto_frame
+        key: used_auto_frame
+        type: bool
+      - name: used_depth_scrim
+        key: used_depth_scrim
+        type: bool
+      - name: final_readability
+        key: final_readability
+        type: string
+      - name: final_depth
+        key: final_depth
+        type: string
+        required: false
+      - name: final_spatial_tier
+        key: final_spatial_tier
+        type: string
+        required: false
+      - name: composer_duration_ms
+        key: composer_duration_ms
+        type: int
+  - id: lsc_post_set_undo
+    fields:
+      - name: wall_id
+        key: wall_id
+        type: string
+        required: false
+      - name: seconds_since_set
+        key: seconds_since_set
+        type: int
+      - name: used_auto_frame
+        key: used_auto_frame
+        type: bool

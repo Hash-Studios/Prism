@@ -12,6 +12,7 @@ import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/features/ads/views/widgets/download_button.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
+import 'package:Prism/features/lock_screen_composer/domain/composed_save.dart';
 import 'package:Prism/features/readability/domain/readability.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_bloc.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_event.dart';
@@ -45,6 +46,7 @@ class _FixedCopyRepository implements WallpaperPositionRepository {
   final Directory directory;
   int renders = 0;
   final List<String> inputs = <String>[];
+  final List<Size> sizes = <Size>[];
 
   @override
   Future<PlacementSource> load(String url) async {
@@ -64,6 +66,7 @@ class _FixedCopyRepository implements WallpaperPositionRepository {
     Size outputSize, {
     bool lossless = false,
   }) async {
+    sizes.add(outputSize);
     final folder = Directory('${directory.path}/fixed-${renders++}')..createSync();
     return File('assets/images/prism.webp').copySync('${folder.path}/fixed.webp');
   }
@@ -175,12 +178,12 @@ void main() {
       final firstSave =
           overlay.saveAction!('Save', const <ReadabilityFix>[
                 ReadabilityFix(ReadabilityZone.clock, ReadabilityFixKind.dim),
-              ])
+              ], null)
               as DownloadButton;
       final secondSave =
           overlay.saveAction!('Save', const <ReadabilityFix>[
                 ReadabilityFix(ReadabilityZone.icons, ReadabilityFixKind.dim),
-              ])
+              ], null)
               as DownloadButton;
       await tester.runAsync(() async {
         final first = await firstSave.variant!.prepareAuthorized!('unused');
@@ -191,13 +194,33 @@ void main() {
       });
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+    testWidgets('a composed Save has the shape of the preview, also on a tablet on its side', (tester) async {
+      final repository = _FixedCopyRepository(offlineAssets.directory);
+      getIt.registerSingleton<WallpaperPositionRepository>(repository);
+      final overlay = await openPreview(tester, _wallhaven());
+      final save =
+          overlay.saveAction!(
+                'Save',
+                const <ReadabilityFix>[],
+                ComposedSave(
+                  placement: const WallpaperPlacement(topScrimStrength: 0.28),
+                  frame: const Size(1024, 768),
+                  confirm: () async => null,
+                ),
+              )
+              as DownloadButton;
+      await tester.runAsync(() => save.variant!.prepareAuthorized!('unused'));
+      expect(repository.sizes.single, const Size(1024, 768));
+      expect(save.variant!.key, 'lsc_0_0_100_28_wide');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     testWidgets('a fixed Save discards only the folder it rendered, never its source', (tester) async {
       getIt.registerSingleton<WallpaperPositionRepository>(_FixedCopyRepository(offlineAssets.directory));
       final overlay = await openPreview(tester, _wallhaven());
       final save =
           overlay.saveAction!('Save', const <ReadabilityFix>[
                 ReadabilityFix(ReadabilityZone.clock, ReadabilityFixKind.dim),
-              ])
+              ], null)
               as DownloadButton;
       await tester.runAsync(() async {
         final File source = File('${offlineAssets.directory.path}/source/wall.png')..createSync(recursive: true);
@@ -221,7 +244,7 @@ void main() {
       final save =
           overlay.saveAction!('Save', const <ReadabilityFix>[
                 ReadabilityFix(ReadabilityZone.clock, ReadabilityFixKind.dim),
-              ])
+              ], null)
               as DownloadButton;
       await tester.runAsync(() async {
         final String rendered = await save.variant!.prepareAuthorized!(source.path);
@@ -246,7 +269,7 @@ void main() {
       final save =
           overlay.saveAction!('Save', const <ReadabilityFix>[
                 ReadabilityFix(ReadabilityZone.clock, ReadabilityFixKind.dim),
-              ])
+              ], null)
               as DownloadButton;
       await tester.runAsync(() async {
         final String rendered = await save.variant!.prepare();
@@ -258,6 +281,31 @@ void main() {
         expect(await File(rendered).parent.exists(), isFalse);
         expect(await source.exists(), isTrue);
       });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('each composition of a reopened wall is saved under its own name', (tester) async {
+      final File source = offlineAssets.createImageSync('wallhaven-ab.jpg');
+      await getIt<DownloadedWallIndex>().remember(
+        link: 'https://w.wallhaven.cc/full/ab/wallhaven-ab.jpg',
+        id: 'wallhaven-ab',
+        source: WallpaperSource.wallhaven,
+      );
+      final overlay = await openPreview(tester, _wallhaven(), localFile: source);
+      DownloadButton save(WallpaperPlacement? placement) =>
+          overlay.saveAction!(
+                'Save',
+                const <ReadabilityFix>[],
+                placement == null
+                    ? null
+                    : ComposedSave(placement: placement, frame: const Size(393, 852), confirm: () async => placement),
+              )
+              as DownloadButton;
+
+      expect(save(null).savedIdentity, 'https://w.wallhaven.cc/full/ab/wallhaven-ab.jpg');
+      final DownloadButton first = save(const WallpaperPlacement(zoom: 1.09));
+      final DownloadButton second = save(const WallpaperPlacement(zoom: 1.18));
+      expect(<String?>[first.savedIdentity, second.savedIdentity], <String?>[null, null]);
+      expect(first.variant!.key, isNot(second.variant!.key));
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('the iOS phone preview of a Prism wall shows its display derivative, not the thumbnail', (

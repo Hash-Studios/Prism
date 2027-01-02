@@ -24,6 +24,16 @@ class _CountingPathProvider extends Fake with MockPlatformInterfaceMixin impleme
   }
 }
 
+/// Whether [directory] can be listed. Root can list it whatever its permissions are.
+bool _canList(Directory directory) {
+  try {
+    directory.listSync();
+    return true;
+  } on FileSystemException {
+    return false;
+  }
+}
+
 void main() {
   late Directory root;
 
@@ -458,4 +468,24 @@ void main() {
       expect(await store.read('c'), isNotNull);
     });
   });
+
+  test('a directory that cannot be listed is an error, not an empty store', () async {
+    final DurableJsonStore store = DurableJsonStore('walls', directory: root);
+    await store.write('feed_1', <String, Object?>{'id': '1'});
+    // Write and enter, but no list.
+    Process.runSync('chmod', <String>['300', root.path]);
+    addTearDown(() => Process.runSync('chmod', <String>['700', root.path]));
+    if (_canList(root)) {
+      markTestSkipped('this user, such as root, can list every directory');
+      return;
+    }
+
+    await expectLater(store.readAllWithMeta(), throwsA(isA<FileSystemException>()));
+    await expectLater(
+      store.readFeedEvictionMetadata(keyPrefix: 'feed_', maxValueBytes: 1024),
+      throwsA(isA<FileSystemException>()),
+    );
+    Process.runSync('chmod', <String>['700', root.path]);
+    expect((await store.readAllWithMeta()).keys, <String>['feed_1']);
+  }, skip: Platform.isWindows ? 'needs POSIX permissions' : null);
 }

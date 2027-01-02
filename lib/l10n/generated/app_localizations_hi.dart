@@ -1734,9 +1734,6 @@ class AppLocalizationsHi extends AppLocalizations {
   }
 
   @override
-  String get accountUnfollow => 'अनफ़ॉलो करें';
-
-  @override
   String accountUnfollowPerson(String name) {
     return '$name को अनफ़ॉलो करें';
   }
@@ -1748,9 +1745,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get accountUnlimitedUploadsFilters => 'अनलिमिटेड अपलोड और फ़िल्टर';
-
-  @override
-  String get accountUploadFirstWallpaper => 'अपनी गैलरी शुरू करने के लिए पहला वॉलपेपर अपलोड करें।';
 
   @override
   String get accountUseShortcutsAutomation => 'Shortcuts ऑटोमेशन का इस्तेमाल करें';
@@ -3254,9 +3248,6 @@ class AppLocalizationsHi extends AppLocalizations {
   }
 
   @override
-  String get coreSaveChanges => 'बदलाव सेव करें';
-
-  @override
   String get coreSeeFullChangelog => 'बदलावों की पूरी सूची देखें';
 
   @override
@@ -3342,9 +3333,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get coreShareInstagramFailed => 'Instagram नहीं खुल सका। फिर से कोशिश करें।';
 
   @override
-  String get coreSharePreviewFailed => 'यह इमेज नहीं बन सकी। इसके बजाय “और” से लिंक शेयर करें।';
-
-  @override
   String get coreShareLinkCopied => 'शेयर करने का लिंक कॉपी हो गया!';
 
   @override
@@ -3379,9 +3367,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get coreSignInToReportContent => 'कंटेंट की रिपोर्ट करने के लिए साइन इन करें';
-
-  @override
-  String get coreSignInToSyncFavourites => 'हर डिवाइस पर अपने पसंदीदा साथ रखने के लिए साइन इन करें';
 
   @override
   String get coreSignInToSaveWallpaper => 'यह वॉलपेपर सेव करने के लिए साइन इन करें';
@@ -3721,9 +3706,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get coreWallpaperSavedPhotos => 'Photos में सेव किया गया।';
-
-  @override
-  String get coreWallpaperSavedToast => 'आपका विज्ञापन इनाम जोड़ दिया गया।';
 
   @override
   String coreWallpaperSavedWithTip(String saved, String tip) {
@@ -4197,9 +4179,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get debugSave => 'सेव करें';
 
   @override
-  String get debugSaveValueAsText => 'सेव करने पर वैल्यू टेक्स्ट के रूप में लिखी जाएगी।';
-
-  @override
   String get debugScreen => 'स्क्रीन';
 
   @override
@@ -4392,21 +4371,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get economyAdOffline => 'आप ऑफ़लाइन हैं। अपना कनेक्शन जाँचें और फिर कोशिश करें।';
-
-  @override
-  String economyAdRewardDetails(int first, int reward, int maximum) {
-    final intl.NumberFormat firstNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String firstString = firstNumberFormat.format(first);
-    final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String rewardString = rewardNumberFormat.format(reward);
-    final intl.NumberFormat maximumNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String maximumString = maximumNumberFormat.format(maximum);
-
-    return 'आज का पहला विज्ञापन +$firstString, फिर +$rewardString देगा। दिन में अधिकतम $maximumString।';
-  }
-
-  @override
-  String get economyAdRewardPending => 'हम अभी आपके इनाम की पुष्टि नहीं कर सके। ऑनलाइन आने पर कॉइन्स मिल जाएँगे।';
 
   @override
   String get economyAdUnavailable => 'अभी कोई विज्ञापन उपलब्ध नहीं है। बाद में फिर कोशिश करें।';
@@ -4704,9 +4668,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get economyAiSceneIdeaMessage => 'इस दृश्य को अपने विवरण में इस्तेमाल करें (बदल सकते हैं)';
 
   @override
-  String get economyAiSetAsWallpaper => 'वॉलपेपर के रूप में लगाएँ';
-
-  @override
   String get economyAiShare => 'शेयर करें';
 
   @override
@@ -4885,11 +4846,6 @@ class AppLocalizationsHi extends AppLocalizations {
   }
 
   @override
-  String economyBadgeName(String name) {
-    return '$name बैज';
-  }
-
-  @override
   String get economyBadgePrismVeteran => 'Prism के अनुभवी';
 
   @override
@@ -4971,9 +4927,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get economyBuy => 'खरीदें';
-
-  @override
-  String get economyBuyPremium => 'Premium खरीदें';
 
   @override
   String get economyCancel => 'रद्द करें';
@@ -5703,9 +5656,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get economyDownloadLinkUnavailable => 'डाउनलोड लिंक उपलब्ध नहीं है।';
 
   @override
-  String get economyDownloadProGuestMessage => 'कॉइन से यह वॉलपेपर सेव करने के लिए साइन इन करें, या Prism Pro लें।';
-
-  @override
   String get economyDownloadSaveLocalCopy => 'लोकल कॉपी सेव करें';
 
   @override
@@ -5718,17 +5668,7 @@ class AppLocalizationsHi extends AppLocalizations {
   String get economyDownloadSavedInDownloads => 'सेव हो गया। पहले से डाउनलोड में है';
 
   @override
-  String get economyDownloadThisWallpaper => 'यह वॉलपेपर डाउनलोड करें';
-
-  @override
   String get economyDownloadWaitForCurrent => 'डाउनलोड पूरा होने तक इंतज़ार करें!';
-
-  @override
-  String get economyDownloadWatchAdMessage => 'यह वॉलपेपर डाउनलोड करने के लिए छोटा वीडियो विज्ञापन देखें।';
-
-  @override
-  String get economyDownloadWatchAdPrivacyMessage =>
-      'यह वॉलपेपर डाउनलोड करने के लिए छोटा वीडियो विज्ञापन देखें। विज्ञापन बंद हैं। इसे सेटिंग > गोपनीयता में बदलें।';
 
   @override
   String get economyDownloads => 'डाउनलोड';
@@ -6401,17 +6341,11 @@ class AppLocalizationsHi extends AppLocalizations {
   String get economyLeaderboardFollowing => 'फ़ॉलो कर रहे हैं';
 
   @override
-  String get economyLeaderboardFriendsCaption => 'आप और वे लोग जिन्हें आप फ़ॉलो करते हैं · रीफ़्रेश करने के लिए खींचें';
-
-  @override
   String get economyLeaderboardFriendsDetails =>
       'इसमें आपका स्कोर और आपके फ़ॉलो किए गए अधिकतम शुरुआती 90 खाते शामिल हैं। हटाए गए खाते शामिल नहीं हैं; खाते की न्यूनतम उम्र की कोई शर्त नहीं है। इस टैब को पहली बार खोलने पर स्कोर लोड होते हैं। रीफ़्रेश करने के लिए खींचें। आपका स्कोर आपके हाल ही में सिंक किए गए XP पर आधारित है।';
 
   @override
   String get economyLeaderboardGlobal => 'वैश्विक';
-
-  @override
-  String get economyLeaderboardGlobalCaption => 'शीर्ष 50 · लगभग हर 3 घंटे में अपडेट';
 
   @override
   String get economyLeaderboardGlobalDetails =>
@@ -6651,9 +6585,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get economyProPrice => 'Pro की कीमत';
-
-  @override
-  String get economyProWallpaper => 'Pro वॉलपेपर';
 
   @override
   String get economyQuestBrowse10 => '10 वॉलपेपर देखें';
@@ -7058,9 +6989,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get economyShowMore => 'और दिखाएँ';
 
   @override
-  String get economySignIn => 'साइन इन करें';
-
-  @override
   String get economySoldOut => 'बिक चुका है';
 
   @override
@@ -7322,9 +7250,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get economyUseYourCoins => 'अपने कॉइन इस्तेमाल करें';
-
-  @override
-  String get economyWatchAd => 'विज्ञापन देखें';
 
   @override
   String get economyWatchVideo => 'वीडियो देखें';
@@ -7726,14 +7651,6 @@ class AppLocalizationsHi extends AppLocalizations {
       one: '$countString सूचना हटाई गई',
     );
     return '$_temp0';
-  }
-
-  @override
-  String notifGroupSameMessage(int count) {
-    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String countString = countNumberFormat.format(count);
-
-    return 'एक ही संदेश $countString बार भेजा गया। कब भेजा गया, यह देखने के लिए समय की तुलना करें।';
   }
 
   @override
@@ -8343,9 +8260,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get onboardingWelcomeHeadline => 'आपकी स्क्रीन, नए अंदाज़ में।';
 
   @override
-  String get premiumPageExplorePlans => 'Prism Premium प्लान देखें।';
-
-  @override
   String get premiumPagePlansUnavailable => 'अभी प्लान उपलब्ध नहीं हैं। अपना कनेक्शन जाँचें और फिर कोशिश करें।';
 
   @override
@@ -8736,9 +8650,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallpaperBlockCreator => 'क्रिएटर को ब्लॉक करें';
 
   @override
-  String get wallpaperBlockCreatorNotFound => 'यह क्रिएटर नहीं मिला। फिर कोशिश करें।';
-
-  @override
   String get wallpaperBoostAlready => 'पहले से बूस्ट किया गया है।';
 
   @override
@@ -8846,9 +8757,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get wallpaperClearHistoryAction => 'इतिहास साफ़ करें';
-
-  @override
-  String get wallpaperClearHistoryBody => 'इससे आपके सेट किए वॉलपेपरों की सूची हट जाएगी। वॉलपेपर वैसे ही रहेंगे।';
 
   @override
   String get wallpaperClearHistoryTitle => 'इतिहास साफ़ करें?';
@@ -9194,9 +9102,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallpaperFavouriteRestoreError => 'पसंदीदा वापस नहीं लाए जा सके।';
 
   @override
-  String get wallpaperFavouriteSearchHint => 'क्रिएटर या श्रेणी से खोजें';
-
-  @override
   String get wallpaperFavouriteSetUsesFirst => 'सेट करने पर आपके चुने हुए पहले वॉलपेपर का इस्तेमाल होगा';
 
   @override
@@ -9210,9 +9115,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get wallpaperFavouriteSortSource => 'स्रोत';
-
-  @override
-  String get wallpaperFavouriteStatus => 'आपके पसंदीदा में';
 
   @override
   String get wallpaperFavouriteTryDifferent => 'दूसरी खोज या स्रोत आज़माएँ।';
@@ -9354,9 +9256,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get wallpaperFeedWallsLoadError => 'वॉलपेपर लोड नहीं हो सके';
-
-  @override
-  String get wallpaperFewerLikeThisConfirmation => 'अब आपको इस तरह के कम वॉलपेपर दिखेंगे।';
 
   @override
   String get wallpaperFewerLikeThisUndo => 'पहले जैसा करें';
@@ -9509,9 +9408,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get wallpaperHistoryCurrentPrefix => 'मौजूदा। ';
-
-  @override
-  String get wallpaperHistoryEmptyBody => 'आपके लगाए हुए वॉलपेपर यहाँ दिखेंगे, ताकि आप उन्हें फिर से लगा सकें।';
 
   @override
   String get wallpaperHistoryEmptyTitle => 'अभी कोई वॉलपेपर नहीं';
@@ -9997,11 +9893,6 @@ class AppLocalizationsHi extends AppLocalizations {
   }
 
   @override
-  String wallpaperPreviewWatchAdUnlock(String adOption) {
-    return '$adOption और अनलॉक करें';
-  }
-
-  @override
   String get wallpaperProcessing => 'वॉलपेपर पर काम हो रहा है';
 
   @override
@@ -10206,9 +10097,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallpaperSignIn => 'साइन इन करें';
 
   @override
-  String get wallpaperSignInForPremiumFilters => 'कॉइन से प्रीमियम फ़िल्टर इस्तेमाल करने के लिए साइन इन करें।';
-
-  @override
   String get wallpaperSortDownloads => 'डाउनलोड क्रमबद्ध करें';
 
   @override
@@ -10240,13 +10128,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get wallpaperThemeModeSystem => 'सिस्टम';
-
-  @override
-  String get wallpaperThemePreference => 'थीम की पसंद';
-
-  @override
-  String get wallpaperThemePreferenceDescription =>
-      'अपनी पसंदीदा थीम चुनें। सिस्टम मोड आपके डिवाइस की सेटिंग के अनुसार हल्की और गहरी थीम के बीच अपने-आप बदलता है।';
 
   @override
   String get wallpaperThemeTitle => 'थीम';
@@ -10407,9 +10288,6 @@ class AppLocalizationsHi extends AppLocalizations {
       'हटाया नहीं जा सका। उसी खाते से साइन इन करें जिससे अपलोड किया था, फिर कोशिश करें।';
 
   @override
-  String get wallpaperUploadDeleteWallpaper => 'वॉलपेपर हटाएं';
-
-  @override
   String get wallpaperUploadDeleted => 'वॉलपेपर हटा दिया गया।';
 
   @override
@@ -10477,9 +10355,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
     return 'मुफ़्त उपयोगकर्ता हर हफ़्ते $countString वॉलपेपर अपलोड कर सकते हैं।';
   }
-
-  @override
-  String get wallpaperUploadFromGallery => 'गैलरी से';
 
   @override
   String get wallpaperUploadFullImageError => 'पूरी तस्वीर लोड नहीं हो सकी।';
@@ -10700,9 +10575,6 @@ class AppLocalizationsHi extends AppLocalizations {
     );
     return '$_temp0';
   }
-
-  @override
-  String get wallpaperViewCountUnavailable => 'देखे जाने की गिनती उपलब्ध नहीं';
 
   @override
   String wallpaperWotdByPhotographer(String name) {
@@ -11555,32 +11427,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get moodEmptyBody => 'हर दिन नए वॉलपेपर जुड़ते हैं।';
 
   @override
-  String wallpaperHistoryTileSemantic(String current, String target, String date) {
-    return '$currentफिर से लगाएँ। $target, $date';
-  }
-
-  @override
-  String get wallpaperHistoryTitle => 'वॉलपेपर इतिहास';
-
-  @override
-  String get wallpaperLibraryHistoryBody => 'आपके लगाए हुए वॉलपेपर, ताकि आप उन्हें फिर से लगा सकें।';
-
-  @override
-  String get wallpaperLibraryHistoryTitle => 'वॉलपेपर इतिहास';
-
-  @override
-  String get wallpaperLibraryOpenHistory => 'इतिहास खोलें';
-
-  @override
-  String get wallpaperRecentlySet => 'हाल ही में सेट किए गए';
-
-  @override
-  String get wallpaperSetAgain => 'यह वॉलपेपर फिर से सेट करें';
-
-  @override
-  String get wallpaperSort => 'क्रमबद्ध करें';
-
-  @override
   String get tasteQuizTitle => 'जो आपको ज़्यादा पसंद हो, उसे चुनें';
 
   @override
@@ -12325,9 +12171,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get foldersRotatingDescription => 'ऑटो-रोटेशन इस फ़ोल्डर का उपयोग करता है';
 
   @override
-  String get wallpaperAccentResetHint => 'मूल पर रीसेट सहित कार्रवाइयों के लिए दबाकर रखें';
-
-  @override
   String get wallRequestsTitle => 'वॉलपेपर अनुरोध';
 
   @override
@@ -12383,11 +12226,6 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get wallRequestSomeone => 'एक Prism उपयोगकर्ता';
-
-  @override
-  String wallRequestFilledByCreator(String name) {
-    return '$name ने पूरा किया';
-  }
 
   @override
   String get wallRequestFilledByStudio => 'Prism Studio का बनाया हुआ';
@@ -13940,9 +13778,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get promoDone => 'हो गया';
 
   @override
-  String get promoTryAnother => 'दूसरा कोड आज़माएँ';
-
-  @override
   String promoSuccessCoins(int count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String countString = countNumberFormat.format(count);
@@ -14682,19 +14517,6 @@ class AppLocalizationsHi extends AppLocalizations {
   @override
   String get adminApprovedPickLater =>
       'स्वीकृत किया गया। मूल संस्करण तैयार होने पर इसके पेज से इसे संपादकों की पसंद में जोड़ें।';
-
-  @override
-  String wallCreditBy(String name) {
-    return '$name द्वारा';
-  }
-
-  @override
-  String wallCreditPhotoBy(String name) {
-    return '$name द्वारा फ़ोटो';
-  }
-
-  @override
-  String get wallCreditByHashStudios => 'Hash Studios द्वारा';
 
   @override
   String get wallCreditPrismExclusive => 'सिर्फ़ Prism पर';
@@ -16488,9 +16310,6 @@ class AppLocalizationsHi extends AppLocalizations {
   String get liveWallSetFailed => 'लाइव वॉलपेपर सेट नहीं हो सका। फिर से कोशिश करें।';
 
   @override
-  String get liveWallIosTitle => 'यह लाइव वॉलपेपर इस्तेमाल करें';
-
-  @override
   String get liveWallIosBody =>
       'iPhone वीडियो को वॉलपेपर के रूप में इस्तेमाल नहीं कर सकता। वीडियो सेव करें, या पोस्टर को स्थिर वॉलपेपर बनाएँ।';
 
@@ -16928,4 +16747,252 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get coreCoinCoinPackRefund => 'सिक्का पैक रिफ़ंड';
+
+  @override
+  String get ritual48hSetupSheetLabel => 'अपना सेटअप पूरा करें';
+
+  @override
+  String get ritual48hSetupAndroidWidgetTitle => 'आपकी होम स्क्रीन पर नया वॉलपेपर';
+
+  @override
+  String get ritual48hSetupAndroidWidgetBody =>
+      'एक टैप में आज का वॉलपेपर विजेट जोड़ें। यह हर सुबह अपने-आप अपडेट होता है।';
+
+  @override
+  String get ritual48hSetupAndroidWidgetCta => 'विजेट जोड़ें';
+
+  @override
+  String get ritual48hSetupAndroidWidgetAlt => 'या ऑटो-रोटेट चालू करें';
+
+  @override
+  String get ritual48hSetupAndroidAccentTitle => 'अपने फ़ोन के ऐक्सेंट रंगों से मिलाएँ';
+
+  @override
+  String get ritual48hSetupAndroidAccentBody =>
+      'Prism को अपने मौजूदा रंगों के हिसाब से सेट करें, ताकि हर सुबह का वॉलपेपर आपके आइकॉन से मेल खाए।';
+
+  @override
+  String get ritual48hSetupAndroidAccentCta => 'ऐक्सेंट से मिलाएँ';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateTitle => 'वॉलपेपर अपने-आप बदलें';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateBody => 'रोज़ का ऑटो-रोटेट चालू करें, ताकि आपकी स्क्रीन हर सुबह नई दिखे।';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateCta => 'ऑटो-रोटेट सेट करें';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateAlt => 'या अपने ऐक्सेंट से मिलाएँ';
+
+  @override
+  String get ritual48hSetupIosWidgetTitle => 'कल का वॉलपेपर अपनी लॉक स्क्रीन पर देखें';
+
+  @override
+  String get ritual48hSetupIosWidgetBody => 'आज का वॉलपेपर विजेट जोड़ें और ऐप खोले बिना हर सुबह का Drop देखें।';
+
+  @override
+  String get ritual48hSetupIosWidgetCta => 'तरीका दिखाएँ';
+
+  @override
+  String get ritual48hSetupIosWidgetAlt => 'दिन और रात की जोड़ी सेट करें';
+
+  @override
+  String get ritual48hSetupIosShortcutTitle => 'सुबह और रात अपने-आप बदलें';
+
+  @override
+  String get ritual48hSetupIosShortcutBody =>
+      'एक टैप में हमारा Apple शॉर्टकट इंस्टॉल करें और अपने समय के हिसाब से वॉलपेपर बदलें।';
+
+  @override
+  String get ritual48hSetupIosShortcutCta => 'शॉर्टकट जोड़ें';
+
+  @override
+  String get ritual48hSetupIosShortcutAlt => 'या विजेट जोड़ें';
+
+  @override
+  String get ritual48hNotNow => 'अभी नहीं';
+
+  @override
+  String get ritual48hTeaserTitle => 'कल सुबह 9 बजे का Drop';
+
+  @override
+  String ritual48hTeaserStyleTag(String style) {
+    return '$style · 4K';
+  }
+
+  @override
+  String get ritual48hTeaserSubline => 'कल के रोज़ाना सेव के साथ मुफ़्त।';
+
+  @override
+  String ritual48hTeaserUnlocksAt(String time) {
+    return 'कल $time पर अनलॉक होगा';
+  }
+
+  @override
+  String ritual48hTeaserUnlocksIn(String countdown) {
+    return '$countdown में अनलॉक होगा';
+  }
+
+  @override
+  String get ritual48hTeaserRemindCta => 'सुबह 9:00 बजे याद दिलाएँ';
+
+  @override
+  String get ritual48hTeaserDismissCta => 'बाद में देखें';
+
+  @override
+  String get ritual48hTeaserReminderScheduled => 'हम आपको सुबह 9:00 बजे याद दिलाएँगे।';
+
+  @override
+  String get ritual48hTeaserPaletteSemantic => 'कल के Drop के रंगों की धुंधली झलक';
+
+  @override
+  String get ritual48hHomeStripReadyTitle => 'सुबह 9 बजे का आपका वॉलपेपर तैयार है';
+
+  @override
+  String get ritual48hHomeStripReadySubtitle => 'देखने के लिए तैयार';
+
+  @override
+  String get ritual48hHomeStripRevealCta => 'देखें';
+
+  @override
+  String get ritual48hRevealSubline => 'आज का Drop · आज के रोज़ाना सेव के साथ मुफ़्त';
+
+  @override
+  String get ritual48hRevealSetCta => 'आज के मुफ़्त सेव से सेट करें';
+
+  @override
+  String get ritual48hRevealSaveCta => 'आज के मुफ़्त सेव से सेव करें';
+
+  @override
+  String get ritual48hRevealMoreLikeThis => 'ऐसे और देखें';
+
+  @override
+  String ritual48hRevealStreakActive(int day) {
+    return 'सिलसिला जारी, दिन $day';
+  }
+
+  @override
+  String get ritual48hRevealNextDrop => 'अगला Drop: कल सुबह 9:00 बजे';
+
+  @override
+  String get ritual48hDay2BackupTitle => 'अपना 3 दिन का सिलसिला बनाए रखें';
+
+  @override
+  String get ritual48hDay2BackupBody =>
+      'साइन इन करें, ताकि आपका सिलसिला, आपकी पसंद और पसंदीदा वॉलपेपर सभी डिवाइस पर सुरक्षित रहें।';
+
+  @override
+  String get ritual48hDay2BackupCta => 'Apple / Google से जारी रखें';
+
+  @override
+  String get ritual48hDay2BackupDismiss => 'बिना साइन इन जारी रखें';
+
+  @override
+  String get ritual48hSave4NudgeBody =>
+      'आपने तीनों वेलकम सेव इस्तेमाल कर लिए हैं। आपका अगला मुफ़्त रोज़ाना सेव कल सुबह 9:00 बजे आपके Drop के साथ अनलॉक होगा।';
+
+  @override
+  String get ritual48hSave4NotifyCta => 'सुबह 9:00 बजे सूचना दें';
+
+  @override
+  String get ritual48hDefaultStyleLabel => 'चुनिंदा';
+
+  @override
+  String get ritual48hWidgetPinnedFeedback => 'आज का वॉलपेपर विजेट जुड़ गया।';
+
+  @override
+  String get ritual48hAccentMatchedFeedback => 'ऐक्सेंट आपके रंगों से मिल गया।';
+
+  @override
+  String get lscChipReady => 'लॉक स्क्रीन तैयार है';
+
+  @override
+  String get lscChipClockHardToRead => 'घड़ी पढ़ना कठिन है · ऑटो-फ़्रेम';
+
+  @override
+  String get lscChipSubjectCrowdsClock => 'विषय घड़ी को ढक रहा है · ऑटो-फ़्रेम';
+
+  @override
+  String get lscChipShiftForDepth => 'डेप्थ के लिए खिसकाएँ · ऑटो-फ़्रेम';
+
+  @override
+  String get lscChipAddTopShade => 'हल्की ऊपरी छाया जोड़ें';
+
+  @override
+  String get lscChipHint => 'लॉक स्क्रीन कंपोज़र नियंत्रण खोलता है';
+
+  @override
+  String get lscStatusClock => 'घड़ी';
+
+  @override
+  String get lscStatusClockClear => 'साफ़';
+
+  @override
+  String get lscStatusClockLowContrast => 'कम कंट्रास्ट';
+
+  @override
+  String get lscStatusDepth => 'डेप्थ';
+
+  @override
+  String get lscStatusDepthAuto => 'ऑटो';
+
+  @override
+  String get lscStatusDepthMenu => 'मेन्यू';
+
+  @override
+  String get lscStatusDepthOff => 'बंद';
+
+  @override
+  String get lscStatusSpatial => 'स्पेशियल';
+
+  @override
+  String get lscStatusSpatialClear => '3D साफ़';
+
+  @override
+  String get lscStatusSpatialLayered => '3D परतदार';
+
+  @override
+  String get lscStatusSpatialCrowded => 'घड़ी ढकी है';
+
+  @override
+  String get lscActionAutoFrame => 'ऑटो-फ़्रेम';
+
+  @override
+  String get lscActionReset => 'रीसेट';
+
+  @override
+  String get lscControlTopShade => 'ऊपरी छाया';
+
+  @override
+  String get lscShadeOff => 'बंद';
+
+  @override
+  String get lscShadeSoft => 'हल्की';
+
+  @override
+  String get lscShadeDeep => 'गहरी';
+
+  @override
+  String get lscControlBehindSubject => 'विषय के पीछे';
+
+  @override
+  String get lscControlTilt3d => '3D टिल्ट';
+
+  @override
+  String get lscCompareHint => 'तुलना करने के लिए वॉलपेपर दबाए रखें';
+
+  @override
+  String get lscProScrimTitle => 'डेप्थ-अवेयर ऊपरी छाया';
+
+  @override
+  String get lscProScrimBody =>
+      'घड़ी के पीछे विषय को उजला रखना Prism Pro का हिस्सा है। आप अब भी मुफ़्त में सामान्य ऊपरी छाया के साथ सहेज सकते हैं।';
+
+  @override
+  String get lscProScrimUseStandard => 'सामान्य छाया के साथ सहेजें (मुफ़्त)';
+
+  @override
+  String get lscProScrimUnlockPro => 'Pro के साथ अनलॉक करें';
 }

@@ -315,9 +315,11 @@ class ClockPreviewRoute extends PageRouteInfo<ClockPreviewRouteArgs> {
     WallpaperSource? wallpaperSource,
     String? thumbnailUrl,
     Color? tint,
-    Widget Function(String, List<ReadabilityFix>)? saveAction,
+    PreviewSaveAction? saveAction,
     SetScreenRequest? request,
     String? spatialMapUrl,
+    WallDepthTier? depthTier,
+    WallSpatial? spatial,
     void Function(BuildContext, ImageProvider<Object>?)? livePhotoAction,
     bool duoReveal = false,
     bool allowDuo = false,
@@ -336,6 +338,8 @@ class ClockPreviewRoute extends PageRouteInfo<ClockPreviewRouteArgs> {
            saveAction: saveAction,
            request: request,
            spatialMapUrl: spatialMapUrl,
+           depthTier: depthTier,
+           spatial: spatial,
            livePhotoAction: livePhotoAction,
            duoReveal: duoReveal,
            allowDuo: allowDuo,
@@ -361,6 +365,8 @@ class ClockPreviewRoute extends PageRouteInfo<ClockPreviewRouteArgs> {
         saveAction: args.saveAction,
         request: args.request,
         spatialMapUrl: args.spatialMapUrl,
+        depthTier: args.depthTier,
+        spatial: args.spatial,
         livePhotoAction: args.livePhotoAction,
         duoReveal: args.duoReveal,
         allowDuo: args.allowDuo,
@@ -382,6 +388,8 @@ class ClockPreviewRouteArgs {
     this.saveAction,
     this.request,
     this.spatialMapUrl,
+    this.depthTier,
+    this.spatial,
     this.livePhotoAction,
     this.duoReveal = false,
     this.allowDuo = false,
@@ -402,11 +410,15 @@ class ClockPreviewRouteArgs {
 
   final Color? tint;
 
-  final Widget Function(String, List<ReadabilityFix>)? saveAction;
+  final PreviewSaveAction? saveAction;
 
   final SetScreenRequest? request;
 
   final String? spatialMapUrl;
+
+  final WallDepthTier? depthTier;
+
+  final WallSpatial? spatial;
 
   final void Function(BuildContext, ImageProvider<Object>?)? livePhotoAction;
 
@@ -418,7 +430,7 @@ class ClockPreviewRouteArgs {
 
   @override
   String toString() {
-    return 'ClockPreviewRouteArgs{key: $key, link: $link, file: $file, wallpaperId: $wallpaperId, wallpaperSource: $wallpaperSource, thumbnailUrl: $thumbnailUrl, tint: $tint, saveAction: $saveAction, request: $request, spatialMapUrl: $spatialMapUrl, livePhotoAction: $livePhotoAction, duoReveal: $duoReveal, allowDuo: $allowDuo, paywallSource: $paywallSource}';
+    return 'ClockPreviewRouteArgs{key: $key, link: $link, file: $file, wallpaperId: $wallpaperId, wallpaperSource: $wallpaperSource, thumbnailUrl: $thumbnailUrl, tint: $tint, saveAction: $saveAction, request: $request, spatialMapUrl: $spatialMapUrl, depthTier: $depthTier, spatial: $spatial, livePhotoAction: $livePhotoAction, duoReveal: $duoReveal, allowDuo: $allowDuo, paywallSource: $paywallSource}';
   }
 
   @override
@@ -434,6 +446,8 @@ class ClockPreviewRouteArgs {
         tint == other.tint &&
         request == other.request &&
         spatialMapUrl == other.spatialMapUrl &&
+        depthTier == other.depthTier &&
+        spatial == other.spatial &&
         duoReveal == other.duoReveal &&
         allowDuo == other.allowDuo &&
         paywallSource == other.paywallSource;
@@ -450,6 +464,8 @@ class ClockPreviewRouteArgs {
       tint.hashCode ^
       request.hashCode ^
       spatialMapUrl.hashCode ^
+      depthTier.hashCode ^
+      spatial.hashCode ^
       duoReveal.hashCode ^
       allowDuo.hashCode ^
       paywallSource.hashCode;

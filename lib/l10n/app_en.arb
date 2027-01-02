@@ -2202,10 +2202,6 @@
       }
     }
   },
-  "accountUnfollow": "Unfollow",
-  "@accountUnfollow": {
-    "description": "Unfollow action tooltip."
-  },
   "accountUnfollowPerson": "Unfollow {name}",
   "@accountUnfollowPerson": {
     "description": "Accessible unfollow action label for a profile.",
@@ -2227,10 +2223,6 @@
   "accountUnlimitedUploadsFilters": "Unlimited uploads and filters",
   "@accountUnlimitedUploadsFilters": {
     "description": "Premium purchase subtitle."
-  },
-  "accountUploadFirstWallpaper": "Upload your first wallpaper to start your gallery.",
-  "@accountUploadFirstWallpaper": {
-    "description": "Empty state body on the owner's empty wallpaper gallery."
   },
   "accountUseShortcutsAutomation": "Use a Shortcuts automation",
   "@accountUseShortcutsAutomation": {
@@ -3217,7 +3209,6 @@
     },
     "description": "Retry action for one screen after a partial wallpaper set."
   },
-  "coreSaveChanges": "Save changes",
   "coreSeeFullChangelog": "See the full changelog",
   "coreSeeMore": "See more",
   "coreSelectCount": "{count} selected",
@@ -3289,7 +3280,6 @@
   "coreShareImageSaved": "Image saved",
   "coreShareImageFailed": "Couldn't save the image. Try again.",
   "coreShareInstagramFailed": "Couldn't open Instagram. Try again.",
-  "coreSharePreviewFailed": "Couldn't make this image. More shares the link instead.",
   "coreShareLinkCopied": "Sharing link copied!",
   "coreShareProfileClipboard": "Hey check out my profile on Prism ➜ {link}",
   "@coreShareProfileClipboard": {
@@ -3324,7 +3314,6 @@
   "coreSignInPopupTitle": "Sign in to Prism",
   "coreSignInPromptAction": "Sign in",
   "coreSignInToReportContent": "Sign in to report content",
-  "coreSignInToSyncFavourites": "Sign in to keep your favourites on every device",
   "coreSignInToSaveWallpaper": "Sign in to save this wallpaper",
   "coreSignInToSetWallpaper": "Sign in to set this wallpaper",
   "coreSignInToFavouriteWallpaper": "Sign in to add this wallpaper to favourites",
@@ -3532,7 +3521,6 @@
   "coreIosWallpaperNextStep": "To set it, open it in Photos, tap Share, then Use as Wallpaper.",
   "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Saved to Photos.",
-  "coreWallpaperSavedToast": "Your ad reward was added.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
   "@coreWallpaperSavedWithTip": {
     "placeholders": {
@@ -3739,7 +3727,6 @@
   "debugResetFlags": "Reset all debug flags",
   "debugResetFlagsDescription": "Restore all toggles to default values",
   "debugSave": "Save",
-  "debugSaveValueAsText": "Saving writes the value as text.",
   "debugScreen": "Screen",
   "debugSdkInt": "SDK Int",
   "debugSearchLogs": "Search logs",
@@ -3860,24 +3847,6 @@
   "economyAdDailyLimit": "Daily limit reached. Back tomorrow.",
   "economyAdNotCompleted": "Ad was not completed.",
   "economyAdOffline": "You are offline. Check your connection and try again.",
-  "economyAdRewardDetails": "First one of the day +{first}, then +{reward}. Up to {maximum} a day.",
-  "@economyAdRewardDetails": {
-    "placeholders": {
-      "first": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "reward": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "maximum": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
-  "economyAdRewardPending": "We could not confirm your reward yet. The coins arrive when you are back online.",
   "economyAdUnavailable": "No ad is available right now. Try again later.",
   "economyAddPhotoBio": "Add a photo and a bio",
   "economyAddedToBalance": "Added to your balance",
@@ -4115,7 +4084,6 @@
   "economyAiSaveFailed": "Couldn't save that file. Try again.",
   "economyAiSceneIdea": "Scene idea",
   "economyAiSceneIdeaMessage": "Use this scene in your description (editable)",
-  "economyAiSetAsWallpaper": "Set as wallpaper",
   "economyAiShare": "Share",
   "economyAiShareFailed": "Could not share. Please try again.",
   "economyAiShareReviewNotice": "Moderators review submissions before they appear in Prism. Only share work you have rights to.",
@@ -4203,14 +4171,6 @@
       }
     }
   },
-  "economyBadgeName": "{name} badge",
-  "@economyBadgeName": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "economyBadgePrismVeteran": "Prism Veteran",
   "economyBadgePrismVeteranDescription": "Use Prism for 30 days and reach a 7 day streak",
   "economyBadgeProfileComplete": "Profile Complete",
@@ -4268,7 +4228,6 @@
   },
   "economyBuildStreakDaily": "Open Prism every day to build a streak.",
   "economyBuy": "Buy",
-  "economyBuyPremium": "Buy premium",
   "economyCancel": "Cancel",
   "economyChestBonusDone": "Bonus quest done: your coins are doubled.",
   "economyChestBonusToDouble": "Do today's bonus quest first to double your coins.",
@@ -4988,15 +4947,11 @@
     }
   },
   "economyDownloadLinkUnavailable": "No download link available.",
-  "economyDownloadProGuestMessage": "Sign in to save this wallpaper with coins, or get Prism Pro.",
   "economyDownloadSaveLocalCopy": "Save local copy",
   "economyDownloadSaved": "Saved",
   "economyDownloadSavedBefore": "You saved this wallpaper before.",
   "economyDownloadSavedInDownloads": "Saved. Already in Downloads",
-  "economyDownloadThisWallpaper": "Download this wallpaper",
   "economyDownloadWaitForCurrent": "Wait for download to complete!",
-  "economyDownloadWatchAdMessage": "Watch a small video ad to download this wallpaper.",
-  "economyDownloadWatchAdPrivacyMessage": "Watch a small video ad to download this wallpaper. Ads are off. Change this in Settings > Privacy.",
   "economyDownloads": "Downloads",
   "economyDownloadsInfo": "Each wallpaper download costs {amount} coins.{hasFree, select, true{ Your first {freeCount} are free.} other{}} Pro makes downloads free.",
   "@economyDownloadsInfo": {
@@ -5595,10 +5550,8 @@
   "economyLeaderboardFollowTip": "Your score is included. Follow creators to compare weekly XP.",
   "economyLeaderboardFollowToSee": "Follow creators to see them here.",
   "economyLeaderboardFollowing": "Following",
-  "economyLeaderboardFriendsCaption": "You and people you follow · pull to refresh",
   "economyLeaderboardFriendsDetails": "Includes your score and up to the first 90 accounts you follow. Deleted accounts are left out; there is no minimum account age. Scores load when you first open this tab. Pull to refresh. Your score reflects your latest synced XP.",
   "economyLeaderboardGlobal": "Global",
-  "economyLeaderboardGlobalCaption": "Top 50 · updated about every 3 hours",
   "economyLeaderboardGlobalDetails": "Shows up to 50 accounts by weekly XP. Accounts must be at least 7 days old; deleted accounts are left out. The snapshot updates about every 3 hours, so new XP may take time to appear. Pulling to refresh loads the latest snapshot.",
   "economyLeaderboardHowScoringWorks": "How leaderboard scoring works",
   "economyLeaderboardLoadFailed": "Couldn't load the leaderboard",
@@ -5792,7 +5745,6 @@
   "economyProDailyFreeSpin": "Pro members get a free spin every day",
   "economyProDownloadsFilters": "With Pro, downloads and filters are free.",
   "economyProPrice": "Pro price",
-  "economyProWallpaper": "Pro wallpaper",
   "economyQuestBrowse10": "Look at 10 walls",
   "economyQuestColourSearch": "Search by colour",
   "economyQuestDoneMessage": "{coins, plural, =0{{xp, plural, =0{Quest done} other{Quest done: +{xp} XP}}} one{Quest done: +1 coin{xp, plural, =0{} other{ · +{xp} XP}}} other{Quest done: +{coins} coins{xp, plural, =0{} other{ · +{xp} XP}}}}",
@@ -6109,7 +6061,6 @@
   "economyShopUseTheme": "Use theme",
   "economyShopWearingNeedsPro": "Wearing this needs Pro.",
   "economyShowMore": "Show more",
-  "economySignIn": "Sign in",
   "economySoldOut": "Sold out",
   "economySoon": "soon",
   "economySpendItemSemantics": "{label}, {price}",
@@ -6359,7 +6310,6 @@
     }
   },
   "economyUseYourCoins": "Use your coins",
-  "economyWatchAd": "Watch ad",
   "economyWatchVideo": "Watch a video",
   "economyWatchVideoRewardAdsLeft": "Watch a video · {count, plural, one{1 ad} other{{count} ads}} left today",
   "@economyWatchVideoRewardAdsLeft": {
@@ -6680,15 +6630,6 @@
   },
   "notifGroupNotificationsRemoved": "{count, plural, one{1 notification removed} other{{count} notifications removed}}",
   "@notifGroupNotificationsRemoved": {
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
-  "notifGroupSameMessage": "Same message sent {count} times. Compare timestamps to see when.",
-  "@notifGroupSameMessage": {
     "placeholders": {
       "count": {
         "type": "int",
@@ -7189,10 +7130,6 @@
   "onboardingWallpaperJustForYou": "we picked this wallpaper just for you",
   "onboardingWelcomeDescription": "Millions of premium wallpapers from top artists.",
   "onboardingWelcomeHeadline": "Your screen, reimagined.",
-  "premiumPageExplorePlans": "Explore Prism Premium plans.",
-  "@premiumPageExplorePlans": {
-    "description": "Introductory message on the Prism Premium plans page."
-  },
   "premiumPagePlansUnavailable": "Plans are not available right now. Check your connection and try again.",
   "@premiumPagePlansUnavailable": {
     "description": "Message shown on the Prism Premium page when plans cannot be loaded."
@@ -7689,10 +7626,6 @@
   "@wallpaperBlockCreator": {
     "description": "Wallpaper interface text: wallpaperBlockCreator."
   },
-  "wallpaperBlockCreatorNotFound": "Couldn't find this creator. Try again.",
-  "@wallpaperBlockCreatorNotFound": {
-    "description": "Error shown when a wallpaper creator profile cannot be found."
-  },
   "wallpaperBoostAlready": "Already boosted.",
   "@wallpaperBoostAlready": {
     "description": "Notice that a wallpaper boost is already active."
@@ -7847,10 +7780,6 @@
   "wallpaperClearHistoryAction": "Clear history",
   "@wallpaperClearHistoryAction": {
     "description": "Action to clear wallpaper history."
-  },
-  "wallpaperClearHistoryBody": "This removes the list of wallpapers you set. Your wallpapers stay as they are.",
-  "@wallpaperClearHistoryBody": {
-    "description": "Confirmation dialog text before clearing wallpaper history."
   },
   "wallpaperClearHistoryTitle": "Clear history?",
   "@wallpaperClearHistoryTitle": {
@@ -8251,10 +8180,6 @@
   "@wallpaperFavouriteRestoreError": {
     "description": "Error shown when an undo action cannot restore favourites."
   },
-  "wallpaperFavouriteSearchHint": "Search by creator or category",
-  "@wallpaperFavouriteSearchHint": {
-    "description": "Search field hint in the favourites list."
-  },
   "wallpaperFavouriteSetUsesFirst": "Set uses the first one you picked",
   "@wallpaperFavouriteSetUsesFirst": {
     "description": "Hint that setting multiple selected favourites uses the first selected wallpaper."
@@ -8274,10 +8199,6 @@
   "wallpaperFavouriteSortSource": "Source",
   "@wallpaperFavouriteSortSource": {
     "description": "Sort favourites by source."
-  },
-  "wallpaperFavouriteStatus": "In your favourites",
-  "@wallpaperFavouriteStatus": {
-    "description": "Accessibility label and tooltip for the heart on a wallpaper already in the user's favourites."
   },
   "wallpaperFavouriteTryDifferent": "Try a different search or source.",
   "@wallpaperFavouriteTryDifferent": {
@@ -8462,10 +8383,6 @@
   "wallpaperFeedWallsLoadError": "Couldn't load wallpapers",
   "@wallpaperFeedWallsLoadError": {
     "description": "Title shown when a wallpaper feed cannot be loaded."
-  },
-  "wallpaperFewerLikeThisConfirmation": "You'll see fewer wallpapers like this.",
-  "@wallpaperFewerLikeThisConfirmation": {
-    "description": "Confirmation after asking to see fewer similar wallpapers."
   },
   "wallpaperFewerLikeThisUndo": "Undo",
   "@wallpaperFewerLikeThisUndo": {
@@ -8674,10 +8591,6 @@
   "wallpaperHistoryCurrentPrefix": "Current. ",
   "@wallpaperHistoryCurrentPrefix": {
     "description": "Prefix used in an accessibility description for a currently set wallpaper."
-  },
-  "wallpaperHistoryEmptyBody": "Wallpapers you set will show up here, so you can set them again.",
-  "@wallpaperHistoryEmptyBody": {
-    "description": "Empty state description for wallpaper history."
   },
   "wallpaperHistoryEmptyTitle": "No wallpapers yet",
   "@wallpaperHistoryEmptyTitle": {
@@ -9360,15 +9273,6 @@
       }
     }
   },
-  "wallpaperPreviewWatchAdUnlock": "{adOption} and unlock",
-  "@wallpaperPreviewWatchAdUnlock": {
-    "description": "Action to watch an ad and then unlock a premium collection preview.",
-    "placeholders": {
-      "adOption": {
-        "type": "String"
-      }
-    }
-  },
   "wallpaperProcessing": "Processing wallpaper",
   "@wallpaperProcessing": {
     "description": "Progress message shown while a wallpaper edit is exported."
@@ -9626,10 +9530,6 @@
   "@wallpaperSignIn": {
     "description": "Action to sign in to Prism."
   },
-  "wallpaperSignInForPremiumFilters": "Sign in to use premium filters with coins.",
-  "@wallpaperSignInForPremiumFilters": {
-    "description": "Message shown when a signed-out user selects a premium filter."
-  },
   "wallpaperSortDownloads": "Sort downloads",
   "@wallpaperSortDownloads": {
     "description": "Wallpaper interface text: wallpaperSortDownloads."
@@ -9673,14 +9573,6 @@
   "wallpaperThemeModeSystem": "System",
   "@wallpaperThemeModeSystem": {
     "description": "App theme mode option that follows the system light or dark appearance."
-  },
-  "wallpaperThemePreference": "Theme Preference",
-  "@wallpaperThemePreference": {
-    "description": "Setting that selects the app theme mode."
-  },
-  "wallpaperThemePreferenceDescription": "Select your preferred theme mode. System mode automatically switches between light and dark depending on your device mode.",
-  "@wallpaperThemePreferenceDescription": {
-    "description": "Description of the app theme preference options."
   },
   "wallpaperThemeTitle": "Themes",
   "@wallpaperThemeTitle": {
@@ -9870,10 +9762,6 @@
   "@wallpaperUploadDeletePermissionError": {
     "description": "Error shown when the user cannot delete an upload because they are signed into another account."
   },
-  "wallpaperUploadDeleteWallpaper": "Delete wallpaper",
-  "@wallpaperUploadDeleteWallpaper": {
-    "description": "Wallpaper interface text: wallpaperUploadDeleteWallpaper."
-  },
   "wallpaperUploadDeleted": "Wallpaper deleted.",
   "@wallpaperUploadDeleted": {
     "description": "Confirmation shown after deleting a submitted wallpaper."
@@ -9965,10 +9853,6 @@
         "format": "decimalPattern"
       }
     }
-  },
-  "wallpaperUploadFromGallery": "From your gallery",
-  "@wallpaperUploadFromGallery": {
-    "description": "Subtitle for uploading an image from the device gallery."
   },
   "wallpaperUploadFullImageError": "Couldn't load the full image.",
   "@wallpaperUploadFullImageError": {
@@ -10249,10 +10133,6 @@
         "format": "decimalPattern"
       }
     }
-  },
-  "wallpaperViewCountUnavailable": "View count unavailable",
-  "@wallpaperViewCountUnavailable": {
-    "description": "Fallback shown when the service returns a view count that cannot be parsed."
   },
   "wallpaperWotdByPhotographer": "Wall of the day by {name}",
   "@wallpaperWotdByPhotographer": {
@@ -10835,49 +10715,6 @@
   "moodEmptyBody": "New wallpapers join every day.",
   "@moodEmptyBody": {
     "description": "Empty state body on a mood page."
-  },
-  "wallpaperHistoryTileSemantic": "{current}Set again. {target}, {date}",
-  "@wallpaperHistoryTileSemantic": {
-    "description": "Accessibility description for a wallpaper history tile.",
-    "placeholders": {
-      "current": {
-        "type": "String"
-      },
-      "target": {
-        "type": "String"
-      },
-      "date": {
-        "type": "String"
-      }
-    }
-  },
-  "wallpaperHistoryTitle": "Wallpaper history",
-  "@wallpaperHistoryTitle": {
-    "description": "Title of the wallpaper history screen."
-  },
-  "wallpaperLibraryHistoryBody": "The wallpapers you set, so you can set them again.",
-  "@wallpaperLibraryHistoryBody": {
-    "description": "Description for the history introduction in the library."
-  },
-  "wallpaperLibraryHistoryTitle": "Wallpaper history",
-  "@wallpaperLibraryHistoryTitle": {
-    "description": "Title for the history introduction in the library."
-  },
-  "wallpaperLibraryOpenHistory": "Open history",
-  "@wallpaperLibraryOpenHistory": {
-    "description": "Action to open wallpaper history."
-  },
-  "wallpaperRecentlySet": "Recently set",
-  "@wallpaperRecentlySet": {
-    "description": "Section heading for recently set wallpapers."
-  },
-  "wallpaperSetAgain": "Set this wallpaper again",
-  "@wallpaperSetAgain": {
-    "description": "Accessibility label to set a recently set wallpaper again."
-  },
-  "wallpaperSort": "Sort",
-  "@wallpaperSort": {
-    "description": "Accessibility label for the favourites sort menu."
   },
   "tasteQuizTitle": "Pick the one you like more",
   "@tasteQuizTitle": {
@@ -11710,10 +11547,6 @@
   "@foldersRotatingDescription": {
     "description": "Tooltip and screen reader label of the Rotating label on a folder page."
   },
-  "wallpaperAccentResetHint": "Hold for actions, including Reset to original",
-  "@wallpaperAccentResetHint": {
-    "description": "Toast hint explaining how to reset the selected wallpaper accent."
-  },
   "wallRequestsTitle": "Wall requests",
   "@wallRequestsTitle": {
     "description": "Title of the wall requests page."
@@ -11782,15 +11615,6 @@
   "wallRequestSomeone": "A Prism user",
   "@wallRequestSomeone": {
     "description": "Requester name when the profile has no name."
-  },
-  "wallRequestFilledByCreator": "Filled by {name}",
-  "@wallRequestFilledByCreator": {
-    "description": "Label on a filled request; name is the creator.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
   },
   "wallRequestFilledByStudio": "Made by Prism Studio",
   "@wallRequestFilledByStudio": {
@@ -13744,10 +13568,6 @@
   "@promoDone": {
     "description": "Button that closes the sheet after a code works."
   },
-  "promoTryAnother": "Try another code",
-  "@promoTryAnother": {
-    "description": "Button after an error that clears the field."
-  },
   "promoSuccessCoins": "You got {count, plural, one{1 coin} other{{count} coins}}",
   "@promoSuccessCoins": {
     "description": "Headline after a coin code works.",
@@ -14686,28 +14506,6 @@
   "adminApprovedPickLater": "Approved. Add it to Editors' Choice from its page once its original is ready.",
   "@adminApprovedPickLater": {
     "description": "Admin message after approval when the original is not ready to pick yet."
-  },
-  "wallCreditBy": "By {name}",
-  "@wallCreditBy": {
-    "description": "Credit line naming the creator. {name} is the creator's display name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "wallCreditPhotoBy": "Photo by {name}",
-  "@wallCreditPhotoBy": {
-    "description": "Credit line for a photo. {name} is the photographer's name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "wallCreditByHashStudios": "By Hash Studios",
-  "@wallCreditByHashStudios": {
-    "description": "Credit line for a wallpaper made by Hash Studios."
   },
   "wallCreditPrismExclusive": "Prism exclusive",
   "@wallCreditPrismExclusive": {
@@ -16681,8 +16479,6 @@
   "@liveWallPreparing": {"description": "Shown while the app downloads the video before it opens the system preview."},
   "liveWallSetFailed": "Couldn't set the live wallpaper. Try again.",
   "@liveWallSetFailed": {"description": "Error after a failed live wallpaper set."},
-  "liveWallIosTitle": "Use this live wallpaper",
-  "@liveWallIosTitle": {"description": "Title of the iPhone sheet with the options for a live wallpaper."},
   "liveWallIosBody": "iPhone can't use a video as a wallpaper. Save the video, or set the poster as a still wallpaper.",
   "@liveWallIosBody": {"description": "Body of the iPhone sheet."},
   "liveWallSaveVideo": "Save video",
@@ -16860,5 +16656,221 @@
   "coreCoinCoinPack": "Coin pack",
   "@coreCoinCoinPack": {"description": "Coin history label for a bought coin pack."},
   "coreCoinCoinPackRefund": "Coin pack refund",
-  "@coreCoinCoinPackRefund": {"description": "Coin history label for a refunded coin pack."}
+  "@coreCoinCoinPackRefund": {"description": "Coin history label for a refunded coin pack."},
+  "ritual48hSetupSheetLabel": "Complete your setup",
+  "@ritual48hSetupSheetLabel": {"description": "Header label for the post-first-save setup hook card."},
+  "ritual48hSetupAndroidWidgetTitle": "Fresh wallpaper on your Home Screen",
+  "@ritual48hSetupAndroidWidgetTitle": {"description": "Headline on the Android 1-tap Wall of the Day widget setup card."},
+  "ritual48hSetupAndroidWidgetBody": "Add the Wall of the Day widget in one tap. It updates quietly each morning.",
+  "@ritual48hSetupAndroidWidgetBody": {"description": "Body copy on the Android widget setup card."},
+  "ritual48hSetupAndroidWidgetCta": "Add widget",
+  "@ritual48hSetupAndroidWidgetCta": {"description": "Primary button to pin the Wall of the Day widget on Android."},
+  "ritual48hSetupAndroidWidgetAlt": "Or turn on Auto-rotate",
+  "@ritual48hSetupAndroidWidgetAlt": {"description": "Secondary text link to switch from widget pin to Auto-rotate on Android."},
+  "ritual48hSetupAndroidAccentTitle": "Match your phone's accent colors",
+  "@ritual48hSetupAndroidAccentTitle": {"description": "Headline on the Android Match Accent fallback setup card."},
+  "ritual48hSetupAndroidAccentBody": "Tune Prism to your current palette so every morning pick fits your icons.",
+  "@ritual48hSetupAndroidAccentBody": {"description": "Body copy on the Android Match Accent fallback setup card."},
+  "ritual48hSetupAndroidAccentCta": "Match accent",
+  "@ritual48hSetupAndroidAccentCta": {"description": "Primary button to apply Match Accent on Android."},
+  "ritual48hSetupAndroidAutoRotateTitle": "Swap wallpapers automatically",
+  "@ritual48hSetupAndroidAutoRotateTitle": {"description": "Headline on the Android Auto-rotate setup card."},
+  "ritual48hSetupAndroidAutoRotateBody": "Turn on daily Auto-rotate so your screen refreshes each morning.",
+  "@ritual48hSetupAndroidAutoRotateBody": {"description": "Body copy on the Android Auto-rotate setup card."},
+  "ritual48hSetupAndroidAutoRotateCta": "Set up Auto-rotate",
+  "@ritual48hSetupAndroidAutoRotateCta": {"description": "Primary button to open Auto-rotate setup on Android."},
+  "ritual48hSetupAndroidAutoRotateAlt": "Or match your accent",
+  "@ritual48hSetupAndroidAutoRotateAlt": {"description": "Secondary link to switch from Auto-rotate back to Match Accent."},
+  "ritual48hSetupIosWidgetTitle": "See tomorrow's pick on your Lock Screen",
+  "@ritual48hSetupIosWidgetTitle": {"description": "Headline on the iOS Wall of the Day widget setup card."},
+  "ritual48hSetupIosWidgetBody": "Add the Wall of the Day widget to preview each morning's drop without opening the app.",
+  "@ritual48hSetupIosWidgetBody": {"description": "Body copy on the iOS Wall of the Day widget setup card."},
+  "ritual48hSetupIosWidgetCta": "Show me how",
+  "@ritual48hSetupIosWidgetCta": {"description": "Primary button to open the iOS widget setup guide."},
+  "ritual48hSetupIosWidgetAlt": "Set up Day & Night pair",
+  "@ritual48hSetupIosWidgetAlt": {"description": "Secondary link to switch to the iOS Shortcuts pair card."},
+  "ritual48hSetupIosShortcutTitle": "Swap automatically, morning and night",
+  "@ritual48hSetupIosShortcutTitle": {"description": "Headline on the iOS Shortcuts setup card."},
+  "ritual48hSetupIosShortcutBody": "Install our 1-tap Apple Shortcut to switch wallpapers on your schedule.",
+  "@ritual48hSetupIosShortcutBody": {"description": "Body copy on the iOS Shortcuts setup card."},
+  "ritual48hSetupIosShortcutCta": "Add Shortcut",
+  "@ritual48hSetupIosShortcutCta": {"description": "Primary button to open the Apple Shortcuts setup guide."},
+  "ritual48hSetupIosShortcutAlt": "Or add the widget",
+  "@ritual48hSetupIosShortcutAlt": {"description": "Secondary link to switch from iOS Shortcuts back to the widget card."},
+  "ritual48hNotNow": "Not now",
+  "@ritual48hNotNow": {"description": "Neutral dismiss label on the setup hook card."},
+  "ritual48hTeaserTitle": "Tomorrow's 9 AM Drop",
+  "@ritual48hTeaserTitle": {"description": "Headline on the blurred-palette teaser card."},
+  "ritual48hTeaserStyleTag": "{style} · 4K",
+  "@ritual48hTeaserStyleTag": {"description": "Style and resolution caption on the teaser card.", "placeholders": {"style": {"type": "String"}}},
+  "ritual48hTeaserSubline": "Free with tomorrow's daily save.",
+  "@ritual48hTeaserSubline": {"description": "Subline promising tomorrow's drop uses the daily free save."},
+  "ritual48hTeaserUnlocksAt": "Unlocks tomorrow at {time}",
+  "@ritual48hTeaserUnlocksAt": {"description": "Unlock time pill on the teaser card.", "placeholders": {"time": {"type": "String"}}},
+  "ritual48hTeaserUnlocksIn": "Unlocks in {countdown}",
+  "@ritual48hTeaserUnlocksIn": {"description": "Countdown pill on the Home feed teaser strip.", "placeholders": {"countdown": {"type": "String"}}},
+  "ritual48hTeaserRemindCta": "Remind me at 9:00 AM",
+  "@ritual48hTeaserRemindCta": {"description": "Primary button that requests notification permission on tap."},
+  "ritual48hTeaserDismissCta": "I'll check back",
+  "@ritual48hTeaserDismissCta": {"description": "Neutral dismiss button on the teaser card."},
+  "ritual48hTeaserReminderScheduled": "We will remind you at 9:00 AM.",
+  "@ritual48hTeaserReminderScheduled": {"description": "Feedback shown after notification permission is granted."},
+  "ritual48hTeaserPaletteSemantic": "Blurred color preview of tomorrow's drop",
+  "@ritual48hTeaserPaletteSemantic": {"description": "Accessibility label for the blurred teaser preview."},
+  "ritual48hHomeStripReadyTitle": "Your 9 AM wallpaper is ready",
+  "@ritual48hHomeStripReadyTitle": {"description": "Headline on the unlocked Day-1 or Day-2 Home strip."},
+  "ritual48hHomeStripReadySubtitle": "Ready to reveal",
+  "@ritual48hHomeStripReadySubtitle": {"description": "Subtitle on the unlocked Day-1 or Day-2 Home strip."},
+  "ritual48hHomeStripRevealCta": "Reveal",
+  "@ritual48hHomeStripRevealCta": {"description": "Action button on the unlocked Home strip."},
+  "ritual48hRevealSubline": "Today's drop · Free with today's daily save",
+  "@ritual48hRevealSubline": {"description": "Subline on the Day-1 and Day-2 reveal card."},
+  "ritual48hRevealSetCta": "Set with today's free save",
+  "@ritual48hRevealSetCta": {"description": "Android primary button on the Day-1/Day-2 reveal card."},
+  "ritual48hRevealSaveCta": "Save with today's free save",
+  "@ritual48hRevealSaveCta": {"description": "iOS primary button on the Day-1/Day-2 reveal card."},
+  "ritual48hRevealMoreLikeThis": "See more like this",
+  "@ritual48hRevealMoreLikeThis": {"description": "Secondary button on the reveal card."},
+  "ritual48hRevealStreakActive": "Day {day} streak active",
+  "@ritual48hRevealStreakActive": {"description": "Post-claim footer line showing streak progress.", "placeholders": {"day": {"type": "int"}}},
+  "ritual48hRevealNextDrop": "Next drop: Tomorrow at 9:00 AM",
+  "@ritual48hRevealNextDrop": {"description": "Post-claim footer line teeing up the Day-2 drop."},
+  "ritual48hDay2BackupTitle": "Keep your 3-day streak",
+  "@ritual48hDay2BackupTitle": {"description": "Headline on the Day-2 anonymous account backup card."},
+  "ritual48hDay2BackupBody": "Sign in to back up your streak, taste picks, and favorites across devices.",
+  "@ritual48hDay2BackupBody": {"description": "Body copy on the Day-2 anonymous account backup card."},
+  "ritual48hDay2BackupCta": "Continue with Apple / Google",
+  "@ritual48hDay2BackupCta": {"description": "Primary button on the Day-2 backup card."},
+  "ritual48hDay2BackupDismiss": "Stay anonymous",
+  "@ritual48hDay2BackupDismiss": {"description": "Neutral dismiss button on the Day-2 backup card."},
+  "ritual48hSave4NudgeBody": "You used all 3 welcome saves. Your next free daily save unlocks tomorrow at 9:00 AM with your drop.",
+  "@ritual48hSave4NudgeBody": {"description": "Calm footer note shown when Day-0 welcome saves run out."},
+  "ritual48hSave4NotifyCta": "Notify me at 9:00 AM",
+  "@ritual48hSave4NotifyCta": {"description": "Inline link on the Save-4 calm banner to opt into 9 AM notifications."},
+  "ritual48hDefaultStyleLabel": "Curated",
+  "@ritual48hDefaultStyleLabel": {"description": "Fallback style label when no taste tags are saved yet."},
+  "ritual48hWidgetPinnedFeedback": "Wall of the Day widget added.",
+  "@ritual48hWidgetPinnedFeedback": {"description": "Feedback after pinning the Android Wall of the Day widget."},
+  "ritual48hAccentMatchedFeedback": "Accent matched to your palette.",
+  "@ritual48hAccentMatchedFeedback": {"description": "Feedback after applying Match Accent from the setup card."},
+  "lscChipReady": "Lock Screen ready",
+  "@lscChipReady": {
+    "description": "Quiet status pill when clock readability, Depth, and Spatial checks are all clear."
+  },
+  "lscChipClockHardToRead": "Clock is hard to read · Auto-Frame",
+  "@lscChipClockHardToRead": {
+    "description": "Quiet action pill when the Lock Screen clock has low contrast."
+  },
+  "lscChipSubjectCrowdsClock": "Subject crowds clock · Auto-Frame",
+  "@lscChipSubjectCrowdsClock": {
+    "description": "Quiet action pill when a near-plane subject crowds the Lock Screen clock."
+  },
+  "lscChipShiftForDepth": "Shift to unlock Depth · Auto-Frame",
+  "@lscChipShiftForDepth": {
+    "description": "Quiet action pill on iOS when a small shift unlocks Lock Screen Depth Effect."
+  },
+  "lscChipAddTopShade": "Add soft top shade",
+  "@lscChipAddTopShade": {
+    "description": "Quiet action pill when Auto-Frame recommends a soft top shade without over-zooming."
+  },
+  "lscChipHint": "Opens Lock Screen composer controls",
+  "@lscChipHint": {
+    "description": "Screen reader hint for the Lock Screen composer status pill."
+  },
+  "lscStatusClock": "Clock",
+  "@lscStatusClock": {
+    "description": "Status label for Lock Screen clock legibility."
+  },
+  "lscStatusClockClear": "Clear",
+  "@lscStatusClockClear": {
+    "description": "Status value when the Lock Screen clock is easy to read."
+  },
+  "lscStatusClockLowContrast": "Low contrast",
+  "@lscStatusClockLowContrast": {
+    "description": "Status value when the Lock Screen clock has low contrast."
+  },
+  "lscStatusDepth": "Depth",
+  "@lscStatusDepth": {
+    "description": "Status label for iOS Lock Screen Depth Effect readiness."
+  },
+  "lscStatusDepthAuto": "Auto",
+  "@lscStatusDepthAuto": {
+    "description": "Status value when iOS turns Depth Effect on automatically."
+  },
+  "lscStatusDepthMenu": "Menu",
+  "@lscStatusDepthMenu": {
+    "description": "Status value when Depth Effect is available in the iOS Lock Screen menu."
+  },
+  "lscStatusDepthOff": "Off",
+  "@lscStatusDepthOff": {
+    "description": "Status value when Depth Effect is not available for the current framing."
+  },
+  "lscStatusSpatial": "Spatial",
+  "@lscStatusSpatial": {
+    "description": "Status label for Spatial 3D clock clearance."
+  },
+  "lscStatusSpatialClear": "3D clear",
+  "@lscStatusSpatialClear": {
+    "description": "Status value when near-plane depth stays clear of the clock."
+  },
+  "lscStatusSpatialLayered": "3D layered",
+  "@lscStatusSpatialLayered": {
+    "description": "Status value when near-plane depth layers cleanly at the clock edge."
+  },
+  "lscStatusSpatialCrowded": "Clock crowded",
+  "@lscStatusSpatialCrowded": {
+    "description": "Status value when near-plane depth crowds the clock."
+  },
+  "lscActionAutoFrame": "Auto-Frame",
+  "@lscActionAutoFrame": {
+    "description": "Button label that applies the optimal Lock Screen framing and top shade."
+  },
+  "lscActionReset": "Reset",
+  "@lscActionReset": {
+    "description": "Button label that resets Lock Screen composer framing and top shade."
+  },
+  "lscControlTopShade": "Top shade",
+  "@lscControlTopShade": {
+    "description": "Control label for the feathered top shade behind the Lock Screen clock."
+  },
+  "lscShadeOff": "Off",
+  "@lscShadeOff": {
+    "description": "Top shade option that turns the top shade off."
+  },
+  "lscShadeSoft": "Soft",
+  "@lscShadeSoft": {
+    "description": "Top shade option that applies a gentle feathered top shade."
+  },
+  "lscShadeDeep": "Deep",
+  "@lscShadeDeep": {
+    "description": "Top shade option that applies a deeper feathered top shade."
+  },
+  "lscControlBehindSubject": "Behind subject",
+  "@lscControlBehindSubject": {
+    "description": "Toggle chip that keeps near foreground subjects bright while shading behind the clock."
+  },
+  "lscControlTilt3d": "3D tilt",
+  "@lscControlTilt3d": {
+    "description": "Toggle chip for live 3D depth tilt preview inside the Lock Screen composer."
+  },
+  "lscCompareHint": "Hold wallpaper to compare",
+  "@lscCompareHint": {
+    "description": "Short helper text explaining press-and-hold before/after comparison."
+  },
+  "lscProScrimTitle": "Depth-aware top shade",
+  "@lscProScrimTitle": {
+    "description": "Sheet title when a free user saves with the Pro depth-aware top shade active."
+  },
+  "lscProScrimBody": "Keeping the subject bright behind the clock is part of Prism Pro. You can still save with standard top shade for free.",
+  "@lscProScrimBody": {
+    "description": "Sheet body offering free standard shade or Prism Pro."
+  },
+  "lscProScrimUseStandard": "Save with standard shade (Free)",
+  "@lscProScrimUseStandard": {
+    "description": "Action button to save using the free uniform top shade."
+  },
+  "lscProScrimUnlockPro": "Unlock with Pro",
+  "@lscProScrimUnlockPro": {
+    "description": "Action button to open Prism Pro from the depth-aware top shade choice."
+  }
 }

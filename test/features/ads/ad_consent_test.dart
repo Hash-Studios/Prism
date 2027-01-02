@@ -2,13 +2,17 @@ import 'dart:async';
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
 import 'package:Prism/core/analytics/events/events.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
 import 'package:Prism/features/ads/data/ad_consent.dart';
+import 'package:Prism/features/first_48h_ritual/first_48h_ritual_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../../support/fake_app_analytics.dart';
+import '../../support/in_memory_local_store.dart';
+import '../../support/ritual_probe.dart';
 
 void main() {
   setUp(AnalyticsRuntime.reset);
@@ -179,6 +183,153 @@ void main() {
     expect(await shown, isTrue);
     expect(steps.where((step) => step == 'tracking'), hasLength(1));
   });
+
+  test('a hold stops the tracking request and the ads, and the next call checks again', () async {
+    final DateTime until = DateTime.utc(2027, 1, 3);
+    DateTime? hold = until;
+    int asked = 0;
+    final List<DateTime> held = <DateTime>[];
+    final consent = AdConsent(
+      requestInfoUpdate: () async {},
+      showFormIfRequired: () async {},
+      canRequestAds: () async => true,
+      requestTracking: () async {
+        asked++;
+        return true;
+      },
+      trackingHoldUntil: () async => hold,
+      holdTracking: (DateTime value) async {
+        held.add(value);
+        return null;
+      },
+    );
+
+    expect(await consent.ensure(), isFalse);
+    expect(await consent.trackingAnswer(), isNull);
+    expect(asked, 0);
+    expect(held, everyElement(until));
+    expect(held, isNotEmpty);
+
+    hold = null;
+    await pumpEventQueue();
+    expect(await consent.ensure(), isTrue);
+    expect(asked, 1);
+  });
+
+  group('on a new iOS install', () {
+    const MethodChannel channel = MethodChannel('prism/tracking');
+    final DateTime installedAt = DateTime.now().toUtc();
+    late List<MethodCall> calls;
+    late Completer<void> remoteConfig;
+
+    AdConsent newInstall() => AdConsent(
+      trackingHoldUntil: () =>
+          AdConsent.ritualHoldUntil(installedAt: installedAt, remoteConfigSettled: remoteConfig.future),
+    );
+
+    setUp(() {
+      final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      calls = <MethodCall>[];
+      remoteConfig = Completer<void>();
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return call.method == 'request' ? 'denied' : null;
+      });
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+    });
+
+    test('nothing asks until Remote Config is known, then the ritual holds the prompt', () async {
+      registerRitualProbe(SettingsLocalDataSource(InMemoryLocalStore()));
+      First48hRitualConfig.enabledOverride = false;
+      final Future<bool> asked = newInstall().requestTracking();
+      await pumpEventQueue();
+      expect(calls, isEmpty);
+
+      First48hRitualConfig.enabledOverride = true;
+      remoteConfig.complete();
+      expect(await asked, isFalse);
+      expect(calls.single.method, 'hold');
+      final int untilMs = (calls.single.arguments as Map<Object?, Object?>)['untilMs']! as int;
+      final int expected = installedAt.add(const Duration(hours: 72)).millisecondsSinceEpoch;
+      expect(untilMs, closeTo(expected, 60000));
+    });
+
+    test('a hold keeps the answer that iOS already has', () async {
+      // The prompt showed on the first launch, because Remote Config was late.
+      registerRitualProbe(SettingsLocalDataSource(InMemoryLocalStore()));
+      remoteConfig.complete();
+      for (final (String? stored, bool? answer) in <(String?, bool?)>[
+        ('authorized', true),
+        ('denied', false),
+        ('restricted', false),
+        (null, null),
+      ]) {
+        TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+          call,
+        ) async {
+          calls.add(call);
+          return stored;
+        });
+        final AdConsent consent = AdConsent(
+          trackingHoldUntil: () =>
+              AdConsent.ritualHoldUntil(installedAt: installedAt, remoteConfigSettled: remoteConfig.future),
+          requestInfoUpdate: () async {},
+          showFormIfRequired: () async {},
+          canRequestAds: () async => true,
+          privacyOptionsRequired: () async => true,
+          allowAdIdentifiers: ({required bool allowed}) async {},
+        );
+
+        expect(await consent.trackingAnswer(), answer, reason: '$stored');
+        expect(await consent.ensure(), answer != null, reason: '$stored');
+        expect(await consent.privacyOptionsRequired(), answer != null, reason: '$stored');
+        expect(consent.nonPersonalizedAds, answer != true, reason: '$stored');
+      }
+      expect(calls.map((call) => call.method), everyElement('hold'));
+    });
+
+    test('with the ritual off, the prompt shows', () async {
+      remoteConfig.complete();
+      expect(await newInstall().requestTracking(), isTrue);
+      expect(calls.single.method, 'request');
+    });
+
+    test('with the ritual off, the prompt shows also when the ritual is registered, as in the app', () async {
+      registerRitualProbe(SettingsLocalDataSource(InMemoryLocalStore()));
+      First48hRitualConfig.enabledOverride = false;
+      remoteConfig.complete();
+      expect(await newInstall().requestTracking(), isTrue);
+      expect(calls.single.method, 'request');
+    });
+  });
+
+  testWidgets('the prompt shows after 8 seconds when Remote Config never answers', (tester) async {
+    const MethodChannel channel = MethodChannel('prism/tracking');
+    final List<String> calls = <String>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      return 'denied';
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    final consent = AdConsent(
+      trackingHoldUntil: () =>
+          AdConsent.ritualHoldUntil(installedAt: DateTime.now(), remoteConfigSettled: Completer<void>().future),
+      allowAdIdentifiers: ({required bool allowed}) async {},
+    );
+
+    bool? answered;
+    unawaited(consent.requestTracking().then((value) => answered = value));
+    await tester.pump(const Duration(seconds: 7));
+    expect(calls, isEmpty);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(calls, <String>['request']);
+    expect(answered, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   test('a failed tracking request refuses ads and can be retried', () async {
     var attempts = 0;

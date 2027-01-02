@@ -32,6 +32,7 @@ import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/data/offline/bundled_wallpapers.dart';
 import 'package:Prism/features/ads/ads.dart';
 import 'package:Prism/features/daily_flow/daily_moment_config.dart';
+import 'package:Prism/features/first_48h_ritual/views/first_48h_ritual_coordinator.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/features/wallpaper_detail/data/downloaded_wall_index.dart';
 import 'package:Prism/features/wallpaper_detail/domain/usecases/wallpaper_stats_usecases.dart';
@@ -68,6 +69,7 @@ class DownloadButton extends StatefulWidget {
     this.labelled = false,
     this.duoReveal = false,
     this.owned = false,
+    this.confirm,
     super.key,
   }) : assert(set == null || (variant == null && desktop == null), 'A set saves the original wall.');
 
@@ -128,6 +130,9 @@ class DownloadButton extends StatefulWidget {
 
   /// The user bought this creator wall or made it, so the server charges nothing and uses no free download.
   final bool owned;
+
+  /// Runs first on a tap. False stops the save. The button can rebuild with another [variant] meanwhile.
+  final Future<bool> Function()? confirm;
 
   @override
   State<DownloadButton> createState() => _DownloadButtonState();
@@ -485,6 +490,16 @@ class _DownloadButtonState extends State<DownloadButton> {
     final String tappedLink = widget.link?.trim() ?? '';
     final WallDesktopVariant? tappedDesktop = widget.desktop;
     final String? tappedSetKey = widget.set?.key;
+    final Future<bool> Function()? confirm = widget.confirm;
+    if (confirm != null) {
+      _signInPending = true;
+      try {
+        if (!await confirm()) return;
+      } finally {
+        _signInPending = false;
+      }
+      if (!mounted) return;
+    }
     _signInPending = true;
     late final bool signedIn;
     try {
@@ -1523,8 +1538,20 @@ class _DownloadButtonState extends State<DownloadButton> {
         logger.w('iOS wallpaper guide failed after media was saved', error: e, stackTrace: stackTrace);
       }
     }
-    // The guide only explains Photos, so it does not take the paywall's place.
+    // The guide only explains Photos, so it does not take the place of the ritual or the paywall.
+    bool ritual = false;
+    if (mounted && _ownerStillMatches(tap)) {
+      // The save can remove this button, so the ritual uses the page.
+      final BuildContext page = ModalRoute.of(context)?.subtreeContext ?? context;
+      ritual = await First48hRitualCoordinator.startAfterSave(
+        page,
+        applyTarget: 'photos',
+        savedWallpaperId: tap.contentId,
+      );
+      if (ritual) guided = true;
+    }
     if (mounted &&
+        !ritual &&
         _ownerStillMatches(tap) &&
         await FirstWallpaperPaywall.maybeShow(context, source: 'first_wallpaper_save')) {
       guided = true;

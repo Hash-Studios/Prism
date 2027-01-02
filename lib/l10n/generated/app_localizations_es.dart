@@ -1751,9 +1751,6 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String get accountUnfollow => 'Dejar de seguir';
-
-  @override
   String accountUnfollowPerson(String name) {
     return 'Dejar de seguir a $name';
   }
@@ -1765,9 +1762,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get accountUnlimitedUploadsFilters => 'Subidas y filtros ilimitados';
-
-  @override
-  String get accountUploadFirstWallpaper => 'Sube tu primer fondo de pantalla para empezar tu galería.';
 
   @override
   String get accountUseShortcutsAutomation => 'Usar una automatización de Atajos';
@@ -3262,9 +3256,6 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String get coreSaveChanges => 'Guardar cambios';
-
-  @override
   String get coreSeeFullChangelog => 'Ver el registro de cambios completo';
 
   @override
@@ -3350,9 +3341,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get coreShareInstagramFailed => 'No se pudo abrir Instagram. Inténtalo de nuevo.';
 
   @override
-  String get coreSharePreviewFailed => 'No se pudo crear esta imagen. Con Más se comparte el enlace en su lugar.';
-
-  @override
   String get coreShareLinkCopied => '¡Se copió el enlace para compartir!';
 
   @override
@@ -3387,9 +3375,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get coreSignInToReportContent => 'Inicia sesión para denunciar contenido';
-
-  @override
-  String get coreSignInToSyncFavourites => 'Inicia sesión para tener tus favoritos en todos tus dispositivos';
 
   @override
   String get coreSignInToSaveWallpaper => 'Inicia sesión para guardar este fondo';
@@ -3731,9 +3716,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get coreWallpaperSavedPhotos => 'Guardado en Fotos.';
-
-  @override
-  String get coreWallpaperSavedToast => 'Se añadió la recompensa del anuncio.';
 
   @override
   String coreWallpaperSavedWithTip(String saved, String tip) {
@@ -4209,9 +4191,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get debugSave => 'Guardar';
 
   @override
-  String get debugSaveValueAsText => 'Al guardar, el valor se escribe como texto.';
-
-  @override
   String get debugScreen => 'Pantalla';
 
   @override
@@ -4406,22 +4385,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get economyAdOffline => 'No tienes conexión. Comprueba tu conexión e inténtalo de nuevo.';
-
-  @override
-  String economyAdRewardDetails(int first, int reward, int maximum) {
-    final intl.NumberFormat firstNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String firstString = firstNumberFormat.format(first);
-    final intl.NumberFormat rewardNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String rewardString = rewardNumberFormat.format(reward);
-    final intl.NumberFormat maximumNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String maximumString = maximumNumberFormat.format(maximum);
-
-    return 'El primero del día: +$firstString; después: +$rewardString. Hasta $maximumString al día.';
-  }
-
-  @override
-  String get economyAdRewardPending =>
-      'Aún no pudimos confirmar tu recompensa. Recibirás las monedas cuando vuelvas a tener conexión.';
 
   @override
   String get economyAdUnavailable => 'No hay anuncios disponibles ahora. Inténtalo más tarde.';
@@ -4720,9 +4683,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get economyAiSceneIdeaMessage => 'Usa esta escena en tu descripción (puedes editarla)';
 
   @override
-  String get economyAiSetAsWallpaper => 'Establecer como fondo de pantalla';
-
-  @override
   String get economyAiShare => 'Compartir';
 
   @override
@@ -4903,11 +4863,6 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String economyBadgeName(String name) {
-    return 'Insignia: $name';
-  }
-
-  @override
   String get economyBadgePrismVeteran => 'Veterano de Prism';
 
   @override
@@ -4985,9 +4940,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get economyBuy => 'Comprar';
-
-  @override
-  String get economyBuyPremium => 'Comprar Premium';
 
   @override
   String get economyCancel => 'Cancelar';
@@ -5702,10 +5654,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get economyDownloadLinkUnavailable => 'No hay ningún enlace de descarga disponible.';
 
   @override
-  String get economyDownloadProGuestMessage =>
-      'Inicia sesión para guardar este fondo de pantalla con monedas o consigue Prism Pro.';
-
-  @override
   String get economyDownloadSaveLocalCopy => 'Guardar una copia local';
 
   @override
@@ -5718,17 +5666,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get economyDownloadSavedInDownloads => 'Guardado. Ya está en Descargas';
 
   @override
-  String get economyDownloadThisWallpaper => 'Descargar este fondo de pantalla';
-
-  @override
   String get economyDownloadWaitForCurrent => '¡Espera a que termine la descarga!';
-
-  @override
-  String get economyDownloadWatchAdMessage => 'Mira un breve anuncio de video para descargar este fondo de pantalla.';
-
-  @override
-  String get economyDownloadWatchAdPrivacyMessage =>
-      'Mira un breve anuncio de vídeo para descargar este fondo de pantalla. Los anuncios están desactivados. Puedes cambiarlo en Ajustes > Privacidad.';
 
   @override
   String get economyDownloads => 'Descargas';
@@ -6378,17 +6316,11 @@ class AppLocalizationsEs extends AppLocalizations {
   String get economyLeaderboardFollowing => 'Siguiendo';
 
   @override
-  String get economyLeaderboardFriendsCaption => 'Tú y las personas que sigues · desliza para actualizar';
-
-  @override
   String get economyLeaderboardFriendsDetails =>
       'Incluye tu puntuación y hasta las primeras 90 cuentas que sigues. Se excluyen las cuentas eliminadas; no hay una antigüedad mínima para las cuentas. Las puntuaciones se cargan la primera vez que abres esta pestaña. Desliza para actualizar. Tu puntuación refleja tus XP sincronizados más recientes.';
 
   @override
   String get economyLeaderboardGlobal => 'Global';
-
-  @override
-  String get economyLeaderboardGlobalCaption => '50 primeros · se actualiza cada 3 horas aproximadamente';
 
   @override
   String get economyLeaderboardGlobalDetails =>
@@ -6624,9 +6556,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get economyProPrice => 'Precio de Pro';
-
-  @override
-  String get economyProWallpaper => 'Fondo Pro';
 
   @override
   String get economyQuestBrowse10 => 'Explora 10 fondos';
@@ -7026,9 +6955,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get economyShowMore => 'Mostrar más';
 
   @override
-  String get economySignIn => 'Iniciar sesión';
-
-  @override
   String get economySoldOut => 'Agotado';
 
   @override
@@ -7281,9 +7207,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get economyUseYourCoins => 'Usa tus monedas';
-
-  @override
-  String get economyWatchAd => 'Ver anuncio';
 
   @override
   String get economyWatchVideo => 'Ver un video';
@@ -7681,14 +7604,6 @@ class AppLocalizationsEs extends AppLocalizations {
       one: 'Se quitó 1 notificación',
     );
     return '$_temp0';
-  }
-
-  @override
-  String notifGroupSameMessage(int count) {
-    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
-    final String countString = countNumberFormat.format(count);
-
-    return 'El mismo mensaje se envió $countString veces. Compara las horas para ver cuándo.';
   }
 
   @override
@@ -8303,9 +8218,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get onboardingWelcomeHeadline => 'Reimagina tu pantalla.';
 
   @override
-  String get premiumPageExplorePlans => 'Descubre los planes de Prism Premium.';
-
-  @override
   String get premiumPagePlansUnavailable =>
       'Los planes no están disponibles en este momento. Comprueba tu conexión e inténtalo de nuevo.';
 
@@ -8709,9 +8621,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get wallpaperBlockCreator => 'Bloquear creador';
 
   @override
-  String get wallpaperBlockCreatorNotFound => 'No se encontró este creador. Inténtalo de nuevo.';
-
-  @override
   String get wallpaperBoostAlready => 'Ya tiene un impulso activo.';
 
   @override
@@ -8820,10 +8729,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get wallpaperClearHistoryAction => 'Borrar historial';
-
-  @override
-  String get wallpaperClearHistoryBody =>
-      'Se borrará la lista de fondos de pantalla que has establecido. Los fondos de pantalla seguirán tal como están.';
 
   @override
   String get wallpaperClearHistoryTitle => '¿Borrar el historial?';
@@ -9172,9 +9077,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get wallpaperFavouriteRestoreError => 'No se pudieron restaurar los favoritos.';
 
   @override
-  String get wallpaperFavouriteSearchHint => 'Buscar por creador o categoría';
-
-  @override
   String get wallpaperFavouriteSetUsesFirst => 'Se aplicará el primer fondo que seleccionaste';
 
   @override
@@ -9188,9 +9090,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get wallpaperFavouriteSortSource => 'Origen';
-
-  @override
-  String get wallpaperFavouriteStatus => 'En tus favoritos';
 
   @override
   String get wallpaperFavouriteTryDifferent => 'Prueba con otra búsqueda u otro origen.';
@@ -9332,9 +9231,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get wallpaperFeedWallsLoadError => 'No se pudieron cargar los fondos de pantalla';
-
-  @override
-  String get wallpaperFewerLikeThisConfirmation => 'Verás menos fondos de pantalla como este.';
 
   @override
   String get wallpaperFewerLikeThisUndo => 'Deshacer';
@@ -9488,9 +9384,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get wallpaperHistoryCurrentPrefix => 'Actual. ';
-
-  @override
-  String get wallpaperHistoryEmptyBody => 'Aquí aparecerán los fondos que apliques para que puedas volver a usarlos.';
 
   @override
   String get wallpaperHistoryEmptyTitle => 'Aún no hay fondos de pantalla';
@@ -9986,11 +9879,6 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
-  String wallpaperPreviewWatchAdUnlock(String adOption) {
-    return '$adOption y desbloquear';
-  }
-
-  @override
   String get wallpaperProcessing => 'Procesando fondo de pantalla';
 
   @override
@@ -10196,9 +10084,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get wallpaperSignIn => 'Iniciar sesión';
 
   @override
-  String get wallpaperSignInForPremiumFilters => 'Inicia sesión para usar filtros Premium con monedas.';
-
-  @override
   String get wallpaperSortDownloads => 'Ordenar descargas';
 
   @override
@@ -10230,13 +10115,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get wallpaperThemeModeSystem => 'Sistema';
-
-  @override
-  String get wallpaperThemePreference => 'Preferencia de tema';
-
-  @override
-  String get wallpaperThemePreferenceDescription =>
-      'Elige el tema que prefieras. El modo del sistema cambia automáticamente entre claro y oscuro según la configuración de tu dispositivo.';
 
   @override
   String get wallpaperThemeTitle => 'Temas';
@@ -10397,9 +10275,6 @@ class AppLocalizationsEs extends AppLocalizations {
       'No se pudo eliminar. Inicia sesión con la cuenta que usaste para subirlo e inténtalo de nuevo.';
 
   @override
-  String get wallpaperUploadDeleteWallpaper => 'Eliminar fondo de pantalla';
-
-  @override
   String get wallpaperUploadDeleted => 'Fondo de pantalla eliminado.';
 
   @override
@@ -10468,9 +10343,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
     return 'Las cuentas gratuitas pueden subir $countString fondos de pantalla por semana.';
   }
-
-  @override
-  String get wallpaperUploadFromGallery => 'Desde tu galería';
 
   @override
   String get wallpaperUploadFullImageError => 'No se pudo cargar la imagen completa.';
@@ -10692,9 +10564,6 @@ class AppLocalizationsEs extends AppLocalizations {
     );
     return '$_temp0';
   }
-
-  @override
-  String get wallpaperViewCountUnavailable => 'Número de visualizaciones no disponible';
 
   @override
   String wallpaperWotdByPhotographer(String name) {
@@ -11555,32 +11424,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get moodEmptyBody => 'Cada día se suman nuevos fondos de pantalla.';
 
   @override
-  String wallpaperHistoryTileSemantic(String current, String target, String date) {
-    return '${current}Aplicar de nuevo. $target, $date';
-  }
-
-  @override
-  String get wallpaperHistoryTitle => 'Historial de fondos de pantalla';
-
-  @override
-  String get wallpaperLibraryHistoryBody => 'Los fondos que aplicaste, para que puedas volver a usarlos.';
-
-  @override
-  String get wallpaperLibraryHistoryTitle => 'Historial de fondos de pantalla';
-
-  @override
-  String get wallpaperLibraryOpenHistory => 'Abrir historial';
-
-  @override
-  String get wallpaperRecentlySet => 'Usados recientemente';
-
-  @override
-  String get wallpaperSetAgain => 'Volver a aplicar este fondo de pantalla';
-
-  @override
-  String get wallpaperSort => 'Ordenar';
-
-  @override
   String get tasteQuizTitle => 'Elige el que más te guste';
 
   @override
@@ -12330,9 +12173,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get foldersRotatingDescription => 'La rotación automática usa esta carpeta';
 
   @override
-  String get wallpaperAccentResetHint => 'Mantén pulsado para ver acciones, incluida Restablecer original';
-
-  @override
   String get wallRequestsTitle => 'Solicitudes de fondos';
 
   @override
@@ -12388,11 +12228,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get wallRequestSomeone => 'Un usuario de Prism';
-
-  @override
-  String wallRequestFilledByCreator(String name) {
-    return 'Cumplida por $name';
-  }
 
   @override
   String get wallRequestFilledByStudio => 'Hecha por Prism Studio';
@@ -13960,9 +13795,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get promoDone => 'Listo';
 
   @override
-  String get promoTryAnother => 'Probar otro código';
-
-  @override
   String promoSuccessCoins(int count) {
     final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
     final String countString = countNumberFormat.format(count);
@@ -14711,19 +14543,6 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get adminApprovedPickLater =>
       'Aprobado. Añádelo a la Selección del editor desde su página cuando su original esté listo.';
-
-  @override
-  String wallCreditBy(String name) {
-    return 'Por $name';
-  }
-
-  @override
-  String wallCreditPhotoBy(String name) {
-    return 'Foto de $name';
-  }
-
-  @override
-  String get wallCreditByHashStudios => 'Por Hash Studios';
 
   @override
   String get wallCreditPrismExclusive => 'Exclusivo de Prism';
@@ -16539,9 +16358,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get liveWallSetFailed => 'No se pudo establecer el fondo de pantalla animado. Inténtalo de nuevo.';
 
   @override
-  String get liveWallIosTitle => 'Usar este fondo de pantalla animado';
-
-  @override
   String get liveWallIosBody =>
       'El iPhone no puede usar un video como fondo de pantalla. Guarda el video o usa el póster como fondo fijo.';
 
@@ -16980,4 +16796,254 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get coreCoinCoinPackRefund => 'Reembolso de paquete de monedas';
+
+  @override
+  String get ritual48hSetupSheetLabel => 'Completa tu configuración';
+
+  @override
+  String get ritual48hSetupAndroidWidgetTitle => 'Un fondo nuevo en tu pantalla de inicio';
+
+  @override
+  String get ritual48hSetupAndroidWidgetBody =>
+      'Añade el widget Fondo del día con un toque. Se actualiza solo cada mañana.';
+
+  @override
+  String get ritual48hSetupAndroidWidgetCta => 'Añadir widget';
+
+  @override
+  String get ritual48hSetupAndroidWidgetAlt => 'O activa la rotación automática';
+
+  @override
+  String get ritual48hSetupAndroidAccentTitle => 'A juego con los colores de acento de tu teléfono';
+
+  @override
+  String get ritual48hSetupAndroidAccentBody =>
+      'Ajusta Prism a tu paleta actual para que cada fondo de la mañana combine con tus iconos.';
+
+  @override
+  String get ritual48hSetupAndroidAccentCta => 'Usar el color de acento';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateTitle => 'Cambia de fondo automáticamente';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateBody =>
+      'Activa la rotación automática diaria para renovar tu pantalla cada mañana.';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateCta => 'Configurar rotación automática';
+
+  @override
+  String get ritual48hSetupAndroidAutoRotateAlt => 'O usa tu color de acento';
+
+  @override
+  String get ritual48hSetupIosWidgetTitle => 'Mira el fondo de mañana en tu pantalla de bloqueo';
+
+  @override
+  String get ritual48hSetupIosWidgetBody =>
+      'Añade el widget Fondo del día para ver el Drop de cada mañana sin abrir la app.';
+
+  @override
+  String get ritual48hSetupIosWidgetCta => 'Muéstrame cómo';
+
+  @override
+  String get ritual48hSetupIosWidgetAlt => 'Configurar un par de día y noche';
+
+  @override
+  String get ritual48hSetupIosShortcutTitle => 'Cambia automáticamente, de día y de noche';
+
+  @override
+  String get ritual48hSetupIosShortcutBody =>
+      'Instala nuestro atajo de Apple con un toque para cambiar de fondo según tu horario.';
+
+  @override
+  String get ritual48hSetupIosShortcutCta => 'Añadir atajo';
+
+  @override
+  String get ritual48hSetupIosShortcutAlt => 'O añade el widget';
+
+  @override
+  String get ritual48hNotNow => 'Ahora no';
+
+  @override
+  String get ritual48hTeaserTitle => 'El Drop de mañana a las 9:00';
+
+  @override
+  String ritual48hTeaserStyleTag(String style) {
+    return '$style · 4K';
+  }
+
+  @override
+  String get ritual48hTeaserSubline => 'Gratis con tu guardado diario de mañana.';
+
+  @override
+  String ritual48hTeaserUnlocksAt(String time) {
+    return 'Se desbloquea mañana a las $time';
+  }
+
+  @override
+  String ritual48hTeaserUnlocksIn(String countdown) {
+    return 'Se desbloquea en $countdown';
+  }
+
+  @override
+  String get ritual48hTeaserRemindCta => 'Recuérdamelo a las 9:00';
+
+  @override
+  String get ritual48hTeaserDismissCta => 'Volveré a mirar';
+
+  @override
+  String get ritual48hTeaserReminderScheduled => 'Te lo recordaremos a las 9:00.';
+
+  @override
+  String get ritual48hTeaserPaletteSemantic => 'Vista previa borrosa de los colores del Drop de mañana';
+
+  @override
+  String get ritual48hHomeStripReadyTitle => 'Tu fondo de las 9:00 está listo';
+
+  @override
+  String get ritual48hHomeStripReadySubtitle => 'Listo para descubrir';
+
+  @override
+  String get ritual48hHomeStripRevealCta => 'Descubrir';
+
+  @override
+  String get ritual48hRevealSubline => 'Drop de hoy · Gratis con tu guardado diario de hoy';
+
+  @override
+  String get ritual48hRevealSetCta => 'Establecer con el guardado gratis de hoy';
+
+  @override
+  String get ritual48hRevealSaveCta => 'Guardar con el guardado gratis de hoy';
+
+  @override
+  String get ritual48hRevealMoreLikeThis => 'Ver más como este';
+
+  @override
+  String ritual48hRevealStreakActive(int day) {
+    return 'Racha activa, día $day';
+  }
+
+  @override
+  String get ritual48hRevealNextDrop => 'Próximo Drop: mañana a las 9:00';
+
+  @override
+  String get ritual48hDay2BackupTitle => 'Conserva tu racha de 3 días';
+
+  @override
+  String get ritual48hDay2BackupBody =>
+      'Inicia sesión para guardar tu racha, tus gustos y tus favoritos en todos tus dispositivos.';
+
+  @override
+  String get ritual48hDay2BackupCta => 'Continuar con Apple / Google';
+
+  @override
+  String get ritual48hDay2BackupDismiss => 'Seguir como anónimo';
+
+  @override
+  String get ritual48hSave4NudgeBody =>
+      'Ya usaste tus 3 guardados de bienvenida. Tu próximo guardado diario gratis se desbloquea mañana a las 9:00 con tu Drop.';
+
+  @override
+  String get ritual48hSave4NotifyCta => 'Avísame a las 9:00';
+
+  @override
+  String get ritual48hDefaultStyleLabel => 'Selección';
+
+  @override
+  String get ritual48hWidgetPinnedFeedback => 'Widget Fondo del día añadido.';
+
+  @override
+  String get ritual48hAccentMatchedFeedback => 'Color de acento ajustado a tu paleta.';
+
+  @override
+  String get lscChipReady => 'Pantalla de bloqueo lista';
+
+  @override
+  String get lscChipClockHardToRead => 'Reloj difícil de leer · Autoajuste';
+
+  @override
+  String get lscChipSubjectCrowdsClock => 'El sujeto tapa el reloj · Autoajuste';
+
+  @override
+  String get lscChipShiftForDepth => 'Mueve para activar Profundidad · Autoajuste';
+
+  @override
+  String get lscChipAddTopShade => 'Añadir sombra superior suave';
+
+  @override
+  String get lscChipHint => 'Abre los controles de pantalla de bloqueo';
+
+  @override
+  String get lscStatusClock => 'Reloj';
+
+  @override
+  String get lscStatusClockClear => 'Claro';
+
+  @override
+  String get lscStatusClockLowContrast => 'Bajo contraste';
+
+  @override
+  String get lscStatusDepth => 'Profundidad';
+
+  @override
+  String get lscStatusDepthAuto => 'Auto';
+
+  @override
+  String get lscStatusDepthMenu => 'Menú';
+
+  @override
+  String get lscStatusDepthOff => 'Desactivado';
+
+  @override
+  String get lscStatusSpatial => 'Espacial';
+
+  @override
+  String get lscStatusSpatialClear => '3D claro';
+
+  @override
+  String get lscStatusSpatialLayered => '3D en capas';
+
+  @override
+  String get lscStatusSpatialCrowded => 'Reloj cubierto';
+
+  @override
+  String get lscActionAutoFrame => 'Autoajuste';
+
+  @override
+  String get lscActionReset => 'Restablecer';
+
+  @override
+  String get lscControlTopShade => 'Sombra superior';
+
+  @override
+  String get lscShadeOff => 'No';
+
+  @override
+  String get lscShadeSoft => 'Suave';
+
+  @override
+  String get lscShadeDeep => 'Intensa';
+
+  @override
+  String get lscControlBehindSubject => 'Detrás del sujeto';
+
+  @override
+  String get lscControlTilt3d => 'Inclinación 3D';
+
+  @override
+  String get lscCompareHint => 'Mantén pulsado el fondo para comparar';
+
+  @override
+  String get lscProScrimTitle => 'Sombra superior con profundidad';
+
+  @override
+  String get lscProScrimBody =>
+      'Mantener el sujeto iluminado detrás del reloj forma parte de Prism Pro. Aún puedes guardar con sombra estándar gratis.';
+
+  @override
+  String get lscProScrimUseStandard => 'Guardar con sombra estándar (Gratis)';
+
+  @override
+  String get lscProScrimUnlockPro => 'Desbloquear con Pro';
 }

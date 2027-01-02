@@ -12,6 +12,7 @@ export const onWallCategorize = onDocumentCreated(
   {
     document: "walls/{wallId}",
     region: REGION,
+    memory: "512MiB",
     timeoutSeconds: 120,
     concurrency: 1,
     secrets: [falKey, ...r2Secrets],

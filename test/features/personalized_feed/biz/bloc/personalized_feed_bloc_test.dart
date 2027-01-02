@@ -908,6 +908,7 @@ void main() {
           _prismItem('allowed', authorUid: 'allowed-uid'),
         ],
         hasMore: false,
+        isStale: true,
         fromCache: true,
       ),
     );

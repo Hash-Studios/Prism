@@ -111,6 +111,12 @@ import '../../features/favourite_walls/domain/repositories/favourite_walls_repos
     as _i643;
 import '../../features/favourite_walls/domain/usecases/favourite_walls_usecases.dart'
     as _i406;
+import '../../features/first_48h_ritual/biz/first_48h_ritual_cubit.dart'
+    as _i452;
+import '../../features/first_48h_ritual/data/first_48h_ritual_store.dart'
+    as _i357;
+import '../../features/first_48h_ritual/data/ritual_drop_candidate_provider.dart'
+    as _i112;
 import '../../features/folders/biz/bloc/folders_bloc.j.dart' as _i129;
 import '../../features/folders/biz/folder_discover_cubit.dart' as _i275;
 import '../../features/folders/biz/folder_save/folder_save_bloc.j.dart'
@@ -161,6 +167,8 @@ import '../../features/live_wallpaper/data/repositories/live_wallpaper_repositor
     as _i1067;
 import '../../features/live_wallpaper/domain/repositories/live_wallpaper_repository.dart'
     as _i485;
+import '../../features/lock_screen_composer/biz/bloc/lock_screen_composer_bloc.j.dart'
+    as _i200;
 import '../../features/moods/biz/gallery_walls_cubit.dart' as _i722;
 import '../../features/moods/biz/mood_walls_cubit.dart' as _i727;
 import '../../features/moods/biz/moods_cubit.dart' as _i907;
@@ -357,6 +365,9 @@ _i174.GetIt initGetIt(
 }) {
   final gh = _i526.GetItHelper(getIt, environment, environmentFilter);
   final appModule = _$AppModule();
+  gh.factory<_i200.LockScreenComposerBloc>(
+    () => _i200.LockScreenComposerBloc(),
+  );
   gh.lazySingleton<_i974.FirebaseFirestore>(() => appModule.firebaseFirestore);
   gh.lazySingleton<_i393.FirestoreTelemetrySink>(
     () => appModule.firestoreTelemetrySink,
@@ -568,6 +579,9 @@ _i174.GetIt initGetIt(
   );
   gh.lazySingleton<_i731.TasteSignalStore>(
     () => _i731.TasteSignalStore(gh<_i1073.SettingsLocalDataSource>()),
+  );
+  gh.lazySingleton<_i357.First48hRitualStore>(
+    () => _i357.First48hRitualStore(gh<_i1073.SettingsLocalDataSource>()),
   );
   gh.lazySingleton<_i535.FeedImpressionStore>(
     () => _i535.FeedImpressionStore(gh<_i1073.SettingsLocalDataSource>()),
@@ -1056,6 +1070,12 @@ _i174.GetIt initGetIt(
       gh<_i567.PersonalizedFeedRepository>(),
     ),
   );
+  gh.lazySingleton<_i112.RitualDropCandidateProvider>(
+    () => _i112.RitualDropCandidateProvider(
+      gh<_i502.FirstWallpaperService>(),
+      gh<_i489.WallOfTheDayRepository>(),
+    ),
+  );
   gh.factory<_i408.AutoRotateBloc>(
     () => _i408.AutoRotateBloc(gh<_i563.AutoRotateRepository>()),
   );
@@ -1102,6 +1122,12 @@ _i174.GetIt initGetIt(
     () => _i651.PublicFolderCubit(
       gh<_i279.PublicFoldersRepository>(),
       gh<_i386.MoodRepository>(),
+    ),
+  );
+  gh.lazySingleton<_i452.First48hRitualCubit>(
+    () => _i452.First48hRitualCubit(
+      gh<_i357.First48hRitualStore>(),
+      gh<_i112.RitualDropCandidateProvider>(),
     ),
   );
   gh.factory<_i872.PersonalizedFeedBloc>(

@@ -3,6 +3,8 @@ import 'dart:ui' as ui;
 
 import 'package:Prism/core/utils/image_colors.dart';
 import 'package:Prism/core/wallpaper/image_encoder.dart';
+import 'package:Prism/features/lock_screen_composer/data/composer_buffers.dart';
+import 'package:Prism/features/lock_screen_composer/domain/lock_screen_composer_models.dart' show DepthMapGrid;
 import 'package:Prism/features/readability/data/readability_render.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_edit/wallpaper_edit_pipeline.dart';
 import 'package:Prism/features/wallpaper_position/domain/entities/wallpaper_placement.dart';
@@ -36,6 +38,10 @@ Future<EncodedImage> renderPlacement(
   final ui.Size content = PlacementGeometry.contentSize(image, frame, placement.fit);
   final Offset shift = PlacementGeometry.translation(content, frame, placement);
   final Rect sourceRect = Offset.zero & image;
+  final DepthMapGrid? subject = placement.topScrimStrength > 0 && placement.fit == PlacementFit.fill
+      ? placement.scrimSubject
+      : null;
+  final ui.Image? subjectMask = subject == null ? null : await subjectShadeMask(subject);
   void drawWall(Canvas canvas, Paint photo) {
     switch (placement.fit) {
       case PlacementFit.fill:
@@ -73,6 +79,15 @@ Future<EncodedImage> renderPlacement(
     if (placement.dim > 0) {
       canvas.drawRect(bounds, Paint()..color = ui.Color.fromRGBO(0, 0, 0, placement.dim));
     }
+    if (placement.topScrimStrength > 0) {
+      paintComposerTopScrim(
+        canvas,
+        frame,
+        strength: placement.topScrimStrength,
+        subjectMask: subjectMask,
+        wallRect: shift & (content * placement.zoom),
+      );
+    }
   }
 
   drawPlaced(canvas, Paint()..filterQuality = FilterQuality.high);
@@ -83,7 +98,12 @@ Future<EncodedImage> renderPlacement(
     platform: platform ?? defaultTargetPlatform,
     redraw: drawPlaced,
   );
-  final ui.Image rendered = await rasterizePicture(recorder.endRecording(), width, height);
+  final ui.Image rendered;
+  try {
+    rendered = await rasterizePicture(recorder.endRecording(), width, height);
+  } finally {
+    subjectMask?.dispose();
+  }
   try {
     return await encodeWallpaper(rendered, lossless: lossless);
   } finally {

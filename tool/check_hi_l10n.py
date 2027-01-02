@@ -76,6 +76,7 @@ UNCHANGED_ENGLISH = {
     'economyDownloadCost': '{label} · {cost}',
     'economyDrawTitle': 'Prism Draw',
     'placeTitle': 'Prism Place',
+    'ritual48hTeaserStyleTag': '{style} · 4K',
     'economyDropBrandTitle': 'THE DROP',
     'economyDropHeader': 'THE DROP · {week}',
     'economyDropTitle': 'Drop',

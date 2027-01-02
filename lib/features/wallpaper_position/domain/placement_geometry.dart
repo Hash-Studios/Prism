@@ -37,6 +37,12 @@ abstract final class PlacementGeometry {
     return Offset(-rangeX * (1 + placement.dx) / 2, -rangeY * (1 + placement.dy) / 2);
   }
 
+  /// Where the whole wall sits in the frame for [PlacementFit.fill], after the zoom and the move.
+  static Rect filledRect(Size image, Size frame, WallpaperPlacement placement) {
+    final Size content = contentSize(image, frame, PlacementFit.fill);
+    return translation(content, frame, placement) & (content * placement.zoom);
+  }
+
   /// The [WallpaperPlacement.dx] and [WallpaperPlacement.dy] that put the content at [translation].
   static ({double dx, double dy}) focus(Offset translation, Size content, Size frame, double zoom) {
     final double rangeX = content.width * zoom - frame.width;

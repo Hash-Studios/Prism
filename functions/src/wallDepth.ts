@@ -19,10 +19,10 @@ export interface WallDepth {
 export const falKey = defineSecret("FAL_API_KEY");
 
 /** iPhone 15 Pro lock screen in points. The wall is an aspect-fill centre crop to this shape. */
-const DEPTH_SCREEN = {width: 393, height: 852};
-const DEPTH_CLOCK = {left: 27.5, right: 365.5, top: 190, bottom: 260};
+export const DEPTH_SCREEN = {width: 393, height: 852};
+export const DEPTH_CLOCK = {left: 27.5, right: 365.5, top: 190, bottom: 260};
 /** iOS limits the mask only over this top share of the clock box. The band below it can be full. */
-const CLOCK_TOP_SHARE = 0.75;
+export const CLOCK_TOP_SHARE = 0.75;
 const CLOCK_WIDTH = DEPTH_CLOCK.right - DEPTH_CLOCK.left;
 const CLOCK_HEIGHT = DEPTH_CLOCK.bottom - DEPTH_CLOCK.top;
 /** Highest top coverage at which iOS turns the Depth Effect on by itself. */

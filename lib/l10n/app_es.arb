@@ -860,11 +860,9 @@
   "accountUnblock": "Desbloquear",
   "accountUnblockUserMessage": "Sus publicaciones volverán a aparecer en tu feed.",
   "accountUnblockUserTitle": "¿Desbloquear a {name}?",
-  "accountUnfollow": "Dejar de seguir",
   "accountUnfollowPerson": "Dejar de seguir a {name}",
   "accountUnfollowedPerson": "¡Has dejado de seguir a {name}!",
   "accountUnlimitedUploadsFilters": "Subidas y filtros ilimitados",
-  "accountUploadFirstWallpaper": "Sube tu primer fondo de pantalla para empezar tu galería.",
   "accountUseShortcutsAutomation": "Usar una automatización de Atajos",
   "accountUserBlocked": "Has bloqueado a {name}",
   "accountUserUnblocked": "Se ha desbloqueado a la persona",
@@ -1300,7 +1298,6 @@
   "coreRetry": "Volver a intentar",
   "coreRetryImage": "Volver a intentar la imagen",
   "coreRetryOnScreen": "Volver a intentar en {screen}",
-  "coreSaveChanges": "Guardar cambios",
   "coreSeeFullChangelog": "Ver el registro de cambios completo",
   "coreSeeMore": "Ver más",
   "coreSelectCount": "{count} seleccionados",
@@ -1325,7 +1322,6 @@
   "coreShareImageSaved": "Imagen guardada",
   "coreShareImageFailed": "No se pudo guardar la imagen. Inténtalo de nuevo.",
   "coreShareInstagramFailed": "No se pudo abrir Instagram. Inténtalo de nuevo.",
-  "coreSharePreviewFailed": "No se pudo crear esta imagen. Con Más se comparte el enlace en su lugar.",
   "coreShareLinkCopied": "¡Se copió el enlace para compartir!",
   "coreShareProfileClipboard": "Mira mi perfil en Prism ➜ {link}",
   "coreShareWallpaperClipboard": "Mira esto ➜ {link}",
@@ -1336,7 +1332,6 @@
   "coreSignInPopupTitle": "Inicia sesión en Prism",
   "coreSignInPromptAction": "Iniciar sesión",
   "coreSignInToReportContent": "Inicia sesión para denunciar contenido",
-  "coreSignInToSyncFavourites": "Inicia sesión para tener tus favoritos en todos tus dispositivos",
   "coreSignInToSaveWallpaper": "Inicia sesión para guardar este fondo",
   "coreSignInToSetWallpaper": "Inicia sesión para establecer este fondo",
   "coreSignInToFavouriteWallpaper": "Inicia sesión para añadir este fondo a favoritos",
@@ -1450,7 +1445,6 @@
   "coreIosWallpaperNextStep": "Para aplicarlo, ábrelo en Fotos, toca Compartir y luego Usar como fondo de pantalla.",
   "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Guardado en Fotos.",
-  "coreWallpaperSavedToast": "Se añadió la recompensa del anuncio.",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
   "coreWallpaperSemanticLabel": "Fondo de pantalla",
   "coreWallpaperSet": "Fondo de pantalla configurado",
@@ -1600,7 +1594,6 @@
   "debugResetFlags": "Restablecer todos los indicadores de depuración",
   "debugResetFlagsDescription": "Restaurar todos los interruptores a sus valores predeterminados",
   "debugSave": "Guardar",
-  "debugSaveValueAsText": "Al guardar, el valor se escribe como texto.",
   "debugScreen": "Pantalla",
   "debugSdkInt": "Entero del SDK",
   "debugSearchLogs": "Buscar en los registros",
@@ -1661,8 +1654,6 @@
   "economyAdDailyLimit": "Alcanzaste el límite diario. Vuelve mañana.",
   "economyAdNotCompleted": "No se completó el anuncio.",
   "economyAdOffline": "No tienes conexión. Comprueba tu conexión e inténtalo de nuevo.",
-  "economyAdRewardDetails": "El primero del día: +{first}; después: +{reward}. Hasta {maximum} al día.",
-  "economyAdRewardPending": "Aún no pudimos confirmar tu recompensa. Recibirás las monedas cuando vuelvas a tener conexión.",
   "economyAdUnavailable": "No hay anuncios disponibles ahora. Inténtalo más tarde.",
   "economyAddPhotoBio": "Añade una foto y una biografía",
   "economyAddedToBalance": "Añadido a tu saldo",
@@ -1733,7 +1724,6 @@
   "economyAiSaveFailed": "No se pudo guardar el archivo. Inténtalo de nuevo.",
   "economyAiSceneIdea": "Idea de escena",
   "economyAiSceneIdeaMessage": "Usa esta escena en tu descripción (puedes editarla)",
-  "economyAiSetAsWallpaper": "Establecer como fondo de pantalla",
   "economyAiShare": "Compartir",
   "economyAiShareFailed": "No se pudo compartir. Inténtalo de nuevo.",
   "economyAiShareReviewNotice": "Los moderadores revisan los envíos antes de que aparezcan en Prism. Comparte solo contenido sobre el que tengas derechos.",
@@ -1788,7 +1778,6 @@
   "economyBadgeDescription": "Una insignia de Prism",
   "economyBadgeEarned": "Insignia obtenida",
   "economyBadgeEarnedCount": "Obtenidas: {count} de {total}",
-  "economyBadgeName": "Insignia: {name}",
   "economyBadgePrismVeteran": "Veterano de Prism",
   "economyBadgePrismVeteranDescription": "Usa Prism durante 30 días y alcanza una racha de 7 días",
   "economyBadgeProfileComplete": "Perfil completo",
@@ -1809,7 +1798,6 @@
   "economyBoostInfo": "Destaca uno de tus fondos aprobados al principio de Tendencias. Impulsarlo cuesta {amount} monedas. Abre el fondo y toca «Impulsar».",
   "economyBuildStreakDaily": "Abre Prism todos los días para crear una racha.",
   "economyBuy": "Comprar",
-  "economyBuyPremium": "Comprar Premium",
   "economyCancel": "Cancelar",
   "economyChestBonusDone": "Misión adicional completada: duplicaste tus monedas.",
   "economyChestBonusToDouble": "Completa primero la misión adicional de hoy para duplicar tus monedas.",
@@ -1936,15 +1924,11 @@
   "economyDownloadFreeWithPro": "Gratis con Pro",
   "economyDownloadFreeWithProSemantics": "{label}. Gratis con Pro",
   "economyDownloadLinkUnavailable": "No hay ningún enlace de descarga disponible.",
-  "economyDownloadProGuestMessage": "Inicia sesión para guardar este fondo de pantalla con monedas o consigue Prism Pro.",
   "economyDownloadSaveLocalCopy": "Guardar una copia local",
   "economyDownloadSaved": "Guardado",
   "economyDownloadSavedBefore": "Ya habías guardado este fondo de pantalla.",
   "economyDownloadSavedInDownloads": "Guardado. Ya está en Descargas",
-  "economyDownloadThisWallpaper": "Descargar este fondo de pantalla",
   "economyDownloadWaitForCurrent": "¡Espera a que termine la descarga!",
-  "economyDownloadWatchAdMessage": "Mira un breve anuncio de video para descargar este fondo de pantalla.",
-  "economyDownloadWatchAdPrivacyMessage": "Mira un breve anuncio de vídeo para descargar este fondo de pantalla. Los anuncios están desactivados. Puedes cambiarlo en Ajustes > Privacidad.",
   "economyDownloads": "Descargas",
   "economyDownloadsInfo": "Cada descarga de un fondo de pantalla cuesta {amount} monedas.{hasFree, select, true{ Las primeras {freeCount} son gratis.} other{}} Con Pro, las descargas son gratis.",
   "economyDrawAllTicketsHeld": "Ya tienes los {maximum} boletos permitidos esta semana.",
@@ -2059,10 +2043,8 @@
   "economyLeaderboardFollowTip": "Tu puntuación está incluida. Sigue a creadores para comparar los XP semanales.",
   "economyLeaderboardFollowToSee": "Sigue a creadores para verlos aquí.",
   "economyLeaderboardFollowing": "Siguiendo",
-  "economyLeaderboardFriendsCaption": "Tú y las personas que sigues · desliza para actualizar",
   "economyLeaderboardFriendsDetails": "Incluye tu puntuación y hasta las primeras 90 cuentas que sigues. Se excluyen las cuentas eliminadas; no hay una antigüedad mínima para las cuentas. Las puntuaciones se cargan la primera vez que abres esta pestaña. Desliza para actualizar. Tu puntuación refleja tus XP sincronizados más recientes.",
   "economyLeaderboardGlobal": "Global",
-  "economyLeaderboardGlobalCaption": "50 primeros · se actualiza cada 3 horas aproximadamente",
   "economyLeaderboardGlobalDetails": "Muestra hasta 50 cuentas según los XP semanales. Las cuentas deben tener al menos 7 días; se excluyen las cuentas eliminadas. La instantánea se actualiza cada 3 horas aproximadamente, así que los XP nuevos pueden tardar en aparecer. Desliza para cargar la instantánea más reciente.",
   "economyLeaderboardHowScoringWorks": "Cómo funciona la puntuación de la clasificación",
   "economyLeaderboardLoadFailed": "No se pudo cargar la clasificación",
@@ -2117,7 +2099,6 @@
   "economyProDailyFreeSpin": "Los miembros Pro reciben un giro gratis cada día",
   "economyProDownloadsFilters": "Con Pro, las descargas y los filtros son gratis.",
   "economyProPrice": "Precio de Pro",
-  "economyProWallpaper": "Fondo Pro",
   "economyQuestBrowse10": "Explora 10 fondos",
   "economyQuestColourSearch": "Busca por color",
   "economyQuestDoneMessage": "{coins, plural, =0{{xp, plural, =0{Misión completada} other{Misión completada: +{xp} XP}}} one{Misión completada: +1 moneda{xp, plural, =0{} other{ · +{xp} XP}}} other{Misión completada: +{coins} monedas{xp, plural, =0{} other{ · +{xp} XP}}}}",
@@ -2214,7 +2195,6 @@
   "economyShopUseTheme": "Usar tema",
   "economyShopWearingNeedsPro": "Para llevarlo necesitas Pro.",
   "economyShowMore": "Mostrar más",
-  "economySignIn": "Iniciar sesión",
   "economySoldOut": "Agotado",
   "economySoon": "pronto",
   "economySpendItemSemantics": "{label}, {price}",
@@ -2260,7 +2240,6 @@
   "economyUpgradeToPro": "Pásate a Pro",
   "economyUseReward": "Usar {reward}",
   "economyUseYourCoins": "Usa tus monedas",
-  "economyWatchAd": "Ver anuncio",
   "economyWatchVideo": "Ver un video",
   "economyWatchVideoRewardAdsLeft": "Ver un video · quedan {count, plural, one{1 anuncio} other{{count} anuncios}} hoy",
   "economyWatchVideoRewardCoins": "Ver un video (+{coins})",
@@ -2338,7 +2317,6 @@
   "notifGroupHide": "Ocultar",
   "notifGroupNotifications": "{count, plural, one{notificación} other{notificaciones}}",
   "notifGroupNotificationsRemoved": "{count, plural, one{Se quitó 1 notificación} other{Se quitaron {count} notificaciones}}",
-  "notifGroupSameMessage": "El mismo mensaje se envió {count} veces. Compara las horas para ver cuándo.",
   "notifGroupSemantics": "{title}. {summary}. {expandedState}. {unreadStatus} {action}",
   "notifGroupSeveralCreators": "Varios creadores. Expande para ver cada fondo.",
   "notifGroupShowAll": "Mostrar todo",
@@ -2500,7 +2478,6 @@
   "onboardingWallpaperJustForYou": "elegimos este fondo de pantalla solo para ti",
   "onboardingWelcomeDescription": "Millones de fondos de pantalla prémium de los mejores artistas.",
   "onboardingWelcomeHeadline": "Reimagina tu pantalla.",
-  "premiumPageExplorePlans": "Descubre los planes de Prism Premium.",
   "premiumPagePlansUnavailable": "Los planes no están disponibles en este momento. Comprueba tu conexión e inténtalo de nuevo.",
   "premiumPageTitle": "Prism Premium",
   "premiumPageTryAgain": "Intentar de nuevo",
@@ -2610,7 +2587,6 @@
   "wallpaperAutoRotateUpdateError": "No se pudo actualizar la rotación automática.",
   "wallpaperBack": "Atrás",
   "wallpaperBlockCreator": "Bloquear creador",
-  "wallpaperBlockCreatorNotFound": "No se encontró este creador. Inténtalo de nuevo.",
   "wallpaperBoostAlready": "Ya tiene un impulso activo.",
   "wallpaperBoostAlreadyUntil": "Ya tiene un impulso activo hasta {time}.",
   "wallpaperBoostConfirmButton": "Impulsar por {coins} monedas",
@@ -2639,7 +2615,6 @@
   "wallpaperClear": "Borrar",
   "wallpaperClearFilters": "Borrar filtros",
   "wallpaperClearHistoryAction": "Borrar historial",
-  "wallpaperClearHistoryBody": "Se borrará la lista de fondos de pantalla que has establecido. Los fondos de pantalla seguirán tal como están.",
   "wallpaperClearHistoryTitle": "¿Borrar el historial?",
   "wallpaperClearSearch": "Borrar búsqueda",
   "wallpaperClosePreview": "Cerrar vista previa",
@@ -2725,13 +2700,11 @@
   "wallpaperFavouriteRemovedOne": "Se quitó de favoritos",
   "wallpaperFavouriteRemovedToast": "Se quitó de favoritos.",
   "wallpaperFavouriteRestoreError": "No se pudieron restaurar los favoritos.",
-  "wallpaperFavouriteSearchHint": "Buscar por creador o categoría",
   "wallpaperFavouriteSetUsesFirst": "Se aplicará el primer fondo que seleccionaste",
   "wallpaperFavouriteShareError": "No se pudieron compartir. Inténtalo de nuevo.",
   "wallpaperFavouriteSortOldest": "Más antiguos",
   "wallpaperFavouriteSortRecentlyAdded": "Añadidos recientemente",
   "wallpaperFavouriteSortSource": "Origen",
-  "wallpaperFavouriteStatus": "En tus favoritos",
   "wallpaperFavouriteTryDifferent": "Prueba con otra búsqueda u otro origen.",
   "wallpaperFavouriteUnavailableLegacy": "Este favorito es de una versión anterior y no se puede abrir. Mantén pulsado para quitarlo.",
   "wallpaperFavouriteWaitingSync": "Esperando a sincronizar",
@@ -2775,7 +2748,6 @@
   "wallpaperFeedTuneTitle": "Personaliza tu feed",
   "wallpaperFeedUpdating": "Actualizando",
   "wallpaperFeedWallsLoadError": "No se pudieron cargar los fondos de pantalla",
-  "wallpaperFewerLikeThisConfirmation": "Verás menos fondos de pantalla como este.",
   "wallpaperFewerLikeThisUndo": "Deshacer",
   "wallpaperFileMovedOrDeleted": "Es posible que el archivo se haya movido o eliminado.",
   "wallpaperFilterApplyCost": "Aplicar este filtro cuesta {coins} monedas. Te faltan {missing}.",
@@ -2822,7 +2794,6 @@
   "wallpaperHistoryBothScreens": "Ambas pantallas",
   "wallpaperHistoryCurrent": "Actual",
   "wallpaperHistoryCurrentPrefix": "Actual. ",
-  "wallpaperHistoryEmptyBody": "Aquí aparecerán los fondos que apliques para que puedas volver a usarlos.",
   "wallpaperHistoryEmptyTitle": "Aún no hay fondos de pantalla",
   "wallpaperHistoryRemoveAction": "Quitar del historial",
   "wallpaperHomeAppName": "Prism",
@@ -2979,7 +2950,6 @@
   "wallpaperPreviewUnlock24Hours": "Desbloquear durante 24 horas (-{cost})",
   "wallpaperPreviewUnlockCost": "Previsualiza esta colección Premium durante 24 horas por {cost} monedas.",
   "wallpaperPreviewUnlockCostMissing": "Una vista previa de 24 horas cuesta {cost} monedas. Te faltan {missing}.",
-  "wallpaperPreviewWatchAdUnlock": "{adOption} y desbloquear",
   "wallpaperProcessing": "Procesando fondo de pantalla",
   "wallpaperProfileOpenError": "No se pudo abrir el perfil",
   "wallpaperQuickAddAction": "Añadir a Ajustes rápidos",
@@ -3043,7 +3013,6 @@
   "wallpaperShowLessLikeThis": "Mostrar menos como este",
   "wallpaperShowPreviewControls": "Mostrar controles",
   "wallpaperSignIn": "Iniciar sesión",
-  "wallpaperSignInForPremiumFilters": "Inicia sesión para usar filtros Premium con monedas.",
   "wallpaperSortDownloads": "Ordenar descargas",
   "wallpaperStartupFailed": "No se pudo iniciar Prism",
   "wallpaperThemeDarkAccent": "Color de acento oscuro",
@@ -3055,8 +3024,6 @@
   "wallpaperThemeModeDark": "Oscuro",
   "wallpaperThemeModeLight": "Claro",
   "wallpaperThemeModeSystem": "Sistema",
-  "wallpaperThemePreference": "Preferencia de tema",
-  "wallpaperThemePreferenceDescription": "Elige el tema que prefieras. El modo del sistema cambia automáticamente entre claro y oscuro según la configuración de tu dispositivo.",
   "wallpaperThemeTitle": "Temas",
   "wallpaperTitle": "Título",
   "wallpaperTrendingEmptyTitle": "Aún no hay fondos populares",
@@ -3090,7 +3057,6 @@
   "wallpaperUploadDeleteConfirmTitle": "¿Eliminar este fondo de pantalla?",
   "wallpaperUploadDeleteError": "No se pudo eliminar. Inténtalo de nuevo.",
   "wallpaperUploadDeletePermissionError": "No se pudo eliminar. Inicia sesión con la cuenta que usaste para subirlo e inténtalo de nuevo.",
-  "wallpaperUploadDeleteWallpaper": "Eliminar fondo de pantalla",
   "wallpaperUploadDeleted": "Fondo de pantalla eliminado.",
   "wallpaperUploadDetailsOptional": "Detalles (opcional)",
   "wallpaperUploadDiscardBody": "Se quitarán los archivos subidos. La imagen que seleccionaste seguirá en tu dispositivo.",
@@ -3110,7 +3076,6 @@
   "wallpaperUploadFilesRemoveError": "No se pudieron quitar los archivos subidos. Inténtalo de nuevo.",
   "wallpaperUploadFlip": "Voltear",
   "wallpaperUploadFreeQuotaMessage": "Las cuentas gratuitas pueden subir {count} fondos de pantalla por semana.",
-  "wallpaperUploadFromGallery": "Desde tu galería",
   "wallpaperUploadFullImageError": "No se pudo cargar la imagen completa.",
   "wallpaperUploadInReview": "En revisión",
   "wallpaperUploadKeepDraft": "Conservar borrador",
@@ -3169,7 +3134,6 @@
   "wallpaperUsePhoneAccent": "Usar el color de acento de tu teléfono",
   "wallpaperThemeMaterialYouNote": "Material You toma los colores de tu fondo de pantalla.",
   "wallpaperViewCount": "{count, plural, one{1 visualización} other{{count} visualizaciones}}",
-  "wallpaperViewCountUnavailable": "Número de visualizaciones no disponible",
   "wallpaperWotdByPhotographer": "Fondo del día de {name}",
   "wallpaperWotdByline": "de {name}",
   "wallpaperWotdPastPicks": "Selecciones anteriores",
@@ -3251,14 +3215,6 @@
   "moodLoadError": "No se pudieron cargar estos fondos de pantalla",
   "moodEmptyTitle": "Aún no hay fondos de pantalla aquí",
   "moodEmptyBody": "Cada día se suman nuevos fondos de pantalla.",
-  "wallpaperHistoryTileSemantic": "{current}Aplicar de nuevo. {target}, {date}",
-  "wallpaperHistoryTitle": "Historial de fondos de pantalla",
-  "wallpaperLibraryHistoryBody": "Los fondos que aplicaste, para que puedas volver a usarlos.",
-  "wallpaperLibraryHistoryTitle": "Historial de fondos de pantalla",
-  "wallpaperLibraryOpenHistory": "Abrir historial",
-  "wallpaperRecentlySet": "Usados recientemente",
-  "wallpaperSetAgain": "Volver a aplicar este fondo de pantalla",
-  "wallpaperSort": "Ordenar",
   "tasteQuizTitle": "Elige el que más te guste",
   "tasteQuizWildCard": "Comodín",
   "tasteQuizProgress": "{current} de {total}",
@@ -3429,7 +3385,6 @@
   "foldersRotateThisFolder": "Rotar esta carpeta",
   "foldersRotating": "Rotando",
   "foldersRotatingDescription": "La rotación automática usa esta carpeta",
-  "wallpaperAccentResetHint": "Mantén pulsado para ver acciones, incluida Restablecer original",
   "wallRequestsTitle": "Solicitudes de fondos",
   "wallRequestsTabTop": "Top",
   "wallRequestsTabNew": "Nuevas",
@@ -3446,7 +3401,6 @@
   "wallRequestRemoveUpvote": "Quitar apoyo",
   "wallRequestMine": "Tu solicitud",
   "wallRequestSomeone": "Un usuario de Prism",
-  "wallRequestFilledByCreator": "Cumplida por {name}",
   "wallRequestFilledByStudio": "Hecha por Prism Studio",
   "wallRequestOpenWall": "Abrir el fondo",
   "wallRequestMoreActions": "Más acciones",
@@ -4005,7 +3959,6 @@
   "promoRedeemAction": "Canjear",
   "promoRedeeming": "Canjeando código",
   "promoDone": "Listo",
-  "promoTryAnother": "Probar otro código",
   "promoSuccessCoins": "Has conseguido {count, plural, one{1 moneda} other{{count} monedas}}",
   "promoSuccessCoinsMessage": "Ya están en tu saldo.",
   "promoSuccessPro": "Has conseguido {days, plural, one{1 día} other{{days} días}} de Pro",
@@ -4239,25 +4192,6 @@
   "editorsChoiceNotEligible": "Solo los fondos de pantalla gratuitos aprobados con el original listo pueden ser selecciones.",
   "adminApproveAndPick": "Aprobar y elegir",
   "adminApprovedPickLater": "Aprobado. Añádelo a la Selección del editor desde su página cuando su original esté listo.",
-  "wallCreditBy": "Por {name}",
-  "@wallCreditBy": {
-    "description": "Credit line naming the creator. {name} is the creator's display name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "wallCreditPhotoBy": "Foto de {name}",
-  "@wallCreditPhotoBy": {
-    "description": "Credit line for a photo. {name} is the photographer's name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "wallCreditByHashStudios": "Por Hash Studios",
   "wallCreditPrismExclusive": "Exclusivo de Prism",
   "wallCreditOnPexels": "De Pexels",
   "wallCreditOnWallhaven": "De Wallhaven",
@@ -4919,7 +4853,6 @@
   "liveWallSetLive": "Establecer fondo de pantalla animado",
   "liveWallPreparing": "Preparando el video",
   "liveWallSetFailed": "No se pudo establecer el fondo de pantalla animado. Inténtalo de nuevo.",
-  "liveWallIosTitle": "Usar este fondo de pantalla animado",
   "liveWallIosBody": "El iPhone no puede usar un video como fondo de pantalla. Guarda el video o usa el póster como fondo fijo.",
   "liveWallSaveVideo": "Guardar video en Fotos",
   "liveWallSaveVideoDone": "Video guardado en Fotos.",
@@ -5027,5 +4960,173 @@
   "coinPacksBuyCoins": "Comprar monedas",
   "coinPacksEarnInRewards": "Gana monedas gratis en Recompensas",
   "coreCoinCoinPack": "Paquete de monedas",
-  "coreCoinCoinPackRefund": "Reembolso de paquete de monedas"
+  "coreCoinCoinPackRefund": "Reembolso de paquete de monedas",
+  "ritual48hSetupSheetLabel": "Completa tu configuración",
+  "ritual48hSetupAndroidWidgetTitle": "Un fondo nuevo en tu pantalla de inicio",
+  "ritual48hSetupAndroidWidgetBody": "Añade el widget Fondo del día con un toque. Se actualiza solo cada mañana.",
+  "ritual48hSetupAndroidWidgetCta": "Añadir widget",
+  "ritual48hSetupAndroidWidgetAlt": "O activa la rotación automática",
+  "ritual48hSetupAndroidAccentTitle": "A juego con los colores de acento de tu teléfono",
+  "ritual48hSetupAndroidAccentBody": "Ajusta Prism a tu paleta actual para que cada fondo de la mañana combine con tus iconos.",
+  "ritual48hSetupAndroidAccentCta": "Usar el color de acento",
+  "ritual48hSetupAndroidAutoRotateTitle": "Cambia de fondo automáticamente",
+  "ritual48hSetupAndroidAutoRotateBody": "Activa la rotación automática diaria para renovar tu pantalla cada mañana.",
+  "ritual48hSetupAndroidAutoRotateCta": "Configurar rotación automática",
+  "ritual48hSetupAndroidAutoRotateAlt": "O usa tu color de acento",
+  "ritual48hSetupIosWidgetTitle": "Mira el fondo de mañana en tu pantalla de bloqueo",
+  "ritual48hSetupIosWidgetBody": "Añade el widget Fondo del día para ver el Drop de cada mañana sin abrir la app.",
+  "ritual48hSetupIosWidgetCta": "Muéstrame cómo",
+  "ritual48hSetupIosWidgetAlt": "Configurar un par de día y noche",
+  "ritual48hSetupIosShortcutTitle": "Cambia automáticamente, de día y de noche",
+  "ritual48hSetupIosShortcutBody": "Instala nuestro atajo de Apple con un toque para cambiar de fondo según tu horario.",
+  "ritual48hSetupIosShortcutCta": "Añadir atajo",
+  "ritual48hSetupIosShortcutAlt": "O añade el widget",
+  "ritual48hNotNow": "Ahora no",
+  "ritual48hTeaserTitle": "El Drop de mañana a las 9:00",
+  "ritual48hTeaserStyleTag": "{style} · 4K",
+  "ritual48hTeaserSubline": "Gratis con tu guardado diario de mañana.",
+  "ritual48hTeaserUnlocksAt": "Se desbloquea mañana a las {time}",
+  "ritual48hTeaserUnlocksIn": "Se desbloquea en {countdown}",
+  "ritual48hTeaserRemindCta": "Recuérdamelo a las 9:00",
+  "ritual48hTeaserDismissCta": "Volveré a mirar",
+  "ritual48hTeaserReminderScheduled": "Te lo recordaremos a las 9:00.",
+  "ritual48hTeaserPaletteSemantic": "Vista previa borrosa de los colores del Drop de mañana",
+  "ritual48hHomeStripReadyTitle": "Tu fondo de las 9:00 está listo",
+  "ritual48hHomeStripReadySubtitle": "Listo para descubrir",
+  "ritual48hHomeStripRevealCta": "Descubrir",
+  "ritual48hRevealSubline": "Drop de hoy · Gratis con tu guardado diario de hoy",
+  "ritual48hRevealSetCta": "Establecer con el guardado gratis de hoy",
+  "ritual48hRevealSaveCta": "Guardar con el guardado gratis de hoy",
+  "ritual48hRevealMoreLikeThis": "Ver más como este",
+  "ritual48hRevealStreakActive": "Racha activa, día {day}",
+  "ritual48hRevealNextDrop": "Próximo Drop: mañana a las 9:00",
+  "ritual48hDay2BackupTitle": "Conserva tu racha de 3 días",
+  "ritual48hDay2BackupBody": "Inicia sesión para guardar tu racha, tus gustos y tus favoritos en todos tus dispositivos.",
+  "ritual48hDay2BackupCta": "Continuar con Apple / Google",
+  "ritual48hDay2BackupDismiss": "Seguir como anónimo",
+  "ritual48hSave4NudgeBody": "Ya usaste tus 3 guardados de bienvenida. Tu próximo guardado diario gratis se desbloquea mañana a las 9:00 con tu Drop.",
+  "ritual48hSave4NotifyCta": "Avísame a las 9:00",
+  "ritual48hDefaultStyleLabel": "Selección",
+  "ritual48hWidgetPinnedFeedback": "Widget Fondo del día añadido.",
+  "ritual48hAccentMatchedFeedback": "Color de acento ajustado a tu paleta.",
+  "lscChipReady": "Pantalla de bloqueo lista",
+  "@lscChipReady": {
+    "description": "Quiet status pill when clock readability, Depth, and Spatial checks are all clear."
+  },
+  "lscChipClockHardToRead": "Reloj difícil de leer · Autoajuste",
+  "@lscChipClockHardToRead": {
+    "description": "Quiet action pill when the Lock Screen clock has low contrast."
+  },
+  "lscChipSubjectCrowdsClock": "El sujeto tapa el reloj · Autoajuste",
+  "@lscChipSubjectCrowdsClock": {
+    "description": "Quiet action pill when a near-plane subject crowds the Lock Screen clock."
+  },
+  "lscChipShiftForDepth": "Mueve para activar Profundidad · Autoajuste",
+  "@lscChipShiftForDepth": {
+    "description": "Quiet action pill on iOS when a small shift unlocks Lock Screen Depth Effect."
+  },
+  "lscChipAddTopShade": "Añadir sombra superior suave",
+  "@lscChipAddTopShade": {
+    "description": "Quiet action pill when Auto-Frame recommends a soft top shade without over-zooming."
+  },
+  "lscChipHint": "Abre los controles de pantalla de bloqueo",
+  "@lscChipHint": {
+    "description": "Screen reader hint for the Lock Screen composer status pill."
+  },
+  "lscStatusClock": "Reloj",
+  "@lscStatusClock": {
+    "description": "Status label for Lock Screen clock legibility."
+  },
+  "lscStatusClockClear": "Claro",
+  "@lscStatusClockClear": {
+    "description": "Status value when the Lock Screen clock is easy to read."
+  },
+  "lscStatusClockLowContrast": "Bajo contraste",
+  "@lscStatusClockLowContrast": {
+    "description": "Status value when the Lock Screen clock has low contrast."
+  },
+  "lscStatusDepth": "Profundidad",
+  "@lscStatusDepth": {
+    "description": "Status label for iOS Lock Screen Depth Effect readiness."
+  },
+  "lscStatusDepthAuto": "Auto",
+  "@lscStatusDepthAuto": {
+    "description": "Status value when iOS turns Depth Effect on automatically."
+  },
+  "lscStatusDepthMenu": "Menú",
+  "@lscStatusDepthMenu": {
+    "description": "Status value when Depth Effect is available in the iOS Lock Screen menu."
+  },
+  "lscStatusDepthOff": "Desactivado",
+  "@lscStatusDepthOff": {
+    "description": "Status value when Depth Effect is not available for the current framing."
+  },
+  "lscStatusSpatial": "Espacial",
+  "@lscStatusSpatial": {
+    "description": "Status label for Spatial 3D clock clearance."
+  },
+  "lscStatusSpatialClear": "3D claro",
+  "@lscStatusSpatialClear": {
+    "description": "Status value when near-plane depth stays clear of the clock."
+  },
+  "lscStatusSpatialLayered": "3D en capas",
+  "@lscStatusSpatialLayered": {
+    "description": "Status value when near-plane depth layers cleanly at the clock edge."
+  },
+  "lscStatusSpatialCrowded": "Reloj cubierto",
+  "@lscStatusSpatialCrowded": {
+    "description": "Status value when near-plane depth crowds the clock."
+  },
+  "lscActionAutoFrame": "Autoajuste",
+  "@lscActionAutoFrame": {
+    "description": "Button label that applies the optimal Lock Screen framing and top shade."
+  },
+  "lscActionReset": "Restablecer",
+  "@lscActionReset": {
+    "description": "Button label that resets Lock Screen composer framing and top shade."
+  },
+  "lscControlTopShade": "Sombra superior",
+  "@lscControlTopShade": {
+    "description": "Control label for the feathered top shade behind the Lock Screen clock."
+  },
+  "lscShadeOff": "No",
+  "@lscShadeOff": {
+    "description": "Top shade option that turns the top shade off."
+  },
+  "lscShadeSoft": "Suave",
+  "@lscShadeSoft": {
+    "description": "Top shade option that applies a gentle feathered top shade."
+  },
+  "lscShadeDeep": "Intensa",
+  "@lscShadeDeep": {
+    "description": "Top shade option that applies a deeper feathered top shade."
+  },
+  "lscControlBehindSubject": "Detrás del sujeto",
+  "@lscControlBehindSubject": {
+    "description": "Toggle chip that keeps near foreground subjects bright while shading behind the clock."
+  },
+  "lscControlTilt3d": "Inclinación 3D",
+  "@lscControlTilt3d": {
+    "description": "Toggle chip for live 3D depth tilt preview inside the Lock Screen composer."
+  },
+  "lscCompareHint": "Mantén pulsado el fondo para comparar",
+  "@lscCompareHint": {
+    "description": "Short helper text explaining press-and-hold before/after comparison."
+  },
+  "lscProScrimTitle": "Sombra superior con profundidad",
+  "@lscProScrimTitle": {
+    "description": "Sheet title when a free user saves with the Pro depth-aware top shade active."
+  },
+  "lscProScrimBody": "Mantener el sujeto iluminado detrás del reloj forma parte de Prism Pro. Aún puedes guardar con sombra estándar gratis.",
+  "@lscProScrimBody": {
+    "description": "Sheet body offering free standard shade or Prism Pro."
+  },
+  "lscProScrimUseStandard": "Guardar con sombra estándar (Gratis)",
+  "@lscProScrimUseStandard": {
+    "description": "Action button to save using the free uniform top shade."
+  },
+  "lscProScrimUnlockPro": "Desbloquear con Pro",
+  "@lscProScrimUnlockPro": {
+    "description": "Action button to open Prism Pro from the depth-aware top shade choice."
+  }
 }

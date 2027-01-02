@@ -62,19 +62,19 @@ class PagedFeedCache {
       }
     }
     if (isCurrent != null && !isCurrent()) return;
-    pages.add(_cloneJsonValue(payload));
+    pages.add(_normalizeJsonValue(payload));
     if (pages.length > _maxPages) {
       pages.removeRange(0, pages.length - _maxPages);
     }
     while (pages.length > 1 && _itemCount(pages) > _maxItems) {
       pages.removeAt(0);
     }
-    while (_itemCount(pages) > _maxItems || _snapshotBytes(pages, nextPage, hasMore) > _maxSnapshotBytes) {
+    while (_itemCount(pages) > _maxItems || _exceedsSnapshotBudget(pages, nextPage, hasMore)) {
       if (pages.length > 1) {
         pages.removeAt(0);
         continue;
       }
-      final Object? trimmedPage = _trimPage(pages.single);
+      final Object? trimmedPage = _trimPage(_cloneJsonValue(pages.single));
       if (trimmedPage == null) {
         throw const DurableJsonStoreLimitException('The feed page is larger than the feed cache budget.');
       }
@@ -87,6 +87,52 @@ class PagedFeedCache {
       payload: <String, Object?>{'pages': pages, 'nextPage': nextPage, 'hasMore': hasMore},
     );
     if (isCurrent == null || isCurrent()) advance(key, nextPage: nextPage, hasMore: hasMore);
+  }
+
+  /// Converts nested DTO objects (whose `toJson()` is not yet expanded) into plain JSON values while
+  /// zero-copying maps and lists that are already plain JSON.
+  static Object? _normalizeJsonValue(Object? value) {
+    if (value == null || value is num || value is String || value is bool) {
+      return value;
+    }
+    if (value is List) {
+      List<Object?>? copy;
+      for (var i = 0; i < value.length; i++) {
+        final Object? original = value[i];
+        final Object? normalized = _normalizeJsonValue(original);
+        if (copy != null) {
+          copy[i] = normalized;
+        } else if (!identical(normalized, original)) {
+          copy = List<Object?>.of(value, growable: true);
+          copy[i] = normalized;
+        }
+      }
+      return copy ?? value;
+    }
+    if (value is Map) {
+      Map<String, Object?>? copy;
+      var index = 0;
+      for (final MapEntry<Object?, Object?> entry in value.entries) {
+        final Object? key = entry.key;
+        final Object? original = entry.value;
+        final bool keyNeedsString = key is! String;
+        final Object? normalized = _normalizeJsonValue(original);
+        if (copy != null) {
+          copy[key is String ? key : key.toString()] = normalized;
+        } else if (keyNeedsString || !identical(normalized, original)) {
+          copy = <String, Object?>{};
+          var prefix = 0;
+          for (final MapEntry<Object?, Object?> prev in value.entries) {
+            if (prefix++ >= index) break;
+            copy[prev.key as String] = prev.value;
+          }
+          copy[key is String ? key : key.toString()] = normalized;
+        }
+        index++;
+      }
+      return copy ?? value;
+    }
+    return jsonDecode(jsonEncode(value));
   }
 
   Object? _cloneJsonValue(Object? value) {
@@ -103,6 +149,37 @@ class PagedFeedCache {
       return <Object?>[for (final Object? element in value) _cloneJsonValue(element)];
     }
     return jsonDecode(jsonEncode(value));
+  }
+
+  /// Exact upper bound on UTF-8 JSON bytes; avoids main-isolate `jsonEncode` unless pages are close to the cap.
+  bool _exceedsSnapshotBudget(List<Object?> pages, int nextPage, bool hasMore) {
+    if (_estimateMaxJsonBytes(pages) + 256 <= _maxSnapshotBytes) return false;
+    return _snapshotBytes(pages, nextPage, hasMore) > _maxSnapshotBytes;
+  }
+
+  static int _estimateMaxJsonBytes(Object? value) {
+    if (value == null) return 4;
+    if (value is bool) return 5;
+    if (value is num) return 24;
+    if (value is String) return value.length * 6 + 2;
+    if (value is List) {
+      var total = 2 + value.length;
+      for (var i = 0; i < value.length; i++) {
+        total += _estimateMaxJsonBytes(value[i]);
+        if (total > _maxSnapshotBytes) return total;
+      }
+      return total;
+    }
+    if (value is Map) {
+      var total = 2 + value.length * 2;
+      for (final MapEntry<Object?, Object?> entry in value.entries) {
+        final String key = entry.key is String ? entry.key! as String : entry.key.toString();
+        total += key.length * 6 + 2 + _estimateMaxJsonBytes(entry.value);
+        if (total > _maxSnapshotBytes) return total;
+      }
+      return total;
+    }
+    return _maxSnapshotBytes + 1;
   }
 
   int _snapshotBytes(List<Object?> pages, int nextPage, bool hasMore) => utf8

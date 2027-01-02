@@ -2216,10 +2216,6 @@
       }
     }
   },
-  "accountUnfollow": "अनफ़ॉलो करें",
-  "@accountUnfollow": {
-    "description": "Unfollow action tooltip."
-  },
   "accountUnfollowPerson": "{name} को अनफ़ॉलो करें",
   "@accountUnfollowPerson": {
     "description": "Accessible unfollow action label for a profile.",
@@ -2241,10 +2237,6 @@
   "accountUnlimitedUploadsFilters": "अनलिमिटेड अपलोड और फ़िल्टर",
   "@accountUnlimitedUploadsFilters": {
     "description": "Premium purchase subtitle."
-  },
-  "accountUploadFirstWallpaper": "अपनी गैलरी शुरू करने के लिए पहला वॉलपेपर अपलोड करें।",
-  "@accountUploadFirstWallpaper": {
-    "description": "Empty state body on the owner's empty wallpaper gallery."
   },
   "accountUseShortcutsAutomation": "Shortcuts ऑटोमेशन का इस्तेमाल करें",
   "@accountUseShortcutsAutomation": {
@@ -3231,7 +3223,6 @@
     },
     "description": "Retry action for one screen after a partial wallpaper set."
   },
-  "coreSaveChanges": "बदलाव सेव करें",
   "coreSeeFullChangelog": "बदलावों की पूरी सूची देखें",
   "coreSeeMore": "और देखें",
   "coreSelectCount": "{count} चुने गए",
@@ -3303,7 +3294,6 @@
   "coreShareImageSaved": "इमेज सेव हो गई",
   "coreShareImageFailed": "इमेज सेव नहीं हो सकी। फिर से कोशिश करें।",
   "coreShareInstagramFailed": "Instagram नहीं खुल सका। फिर से कोशिश करें।",
-  "coreSharePreviewFailed": "यह इमेज नहीं बन सकी। इसके बजाय “और” से लिंक शेयर करें।",
   "coreShareLinkCopied": "शेयर करने का लिंक कॉपी हो गया!",
   "coreShareProfileClipboard": "Prism पर मेरी प्रोफ़ाइल देखें ➜ {link}",
   "@coreShareProfileClipboard": {
@@ -3338,7 +3328,6 @@
   "coreSignInPopupTitle": "Prism में साइन इन करें",
   "coreSignInPromptAction": "साइन इन करें",
   "coreSignInToReportContent": "कंटेंट की रिपोर्ट करने के लिए साइन इन करें",
-  "coreSignInToSyncFavourites": "हर डिवाइस पर अपने पसंदीदा साथ रखने के लिए साइन इन करें",
   "coreSignInToSaveWallpaper": "यह वॉलपेपर सेव करने के लिए साइन इन करें",
   "coreSignInToSetWallpaper": "यह वॉलपेपर लगाने के लिए साइन इन करें",
   "coreSignInToFavouriteWallpaper": "यह वॉलपेपर पसंदीदा में जोड़ने के लिए साइन इन करें",
@@ -3546,7 +3535,6 @@
   "coreIosWallpaperNextStep": "इसे सेट करने के लिए Photos में खोलें, शेयर करें पर और फिर वॉलपेपर के रूप में इस्तेमाल करें पर टैप करें।",
   "@coreIosWallpaperNextStep": {"description": "iOS toast after a save: how to set the saved wallpaper. Same words as the iPhone's own Share sheet."},
   "coreWallpaperSavedPhotos": "Photos में सेव किया गया।",
-  "coreWallpaperSavedToast": "आपका विज्ञापन इनाम जोड़ दिया गया।",
   "coreWallpaperSavedWithTip": "{saved} {tip}",
   "@coreWallpaperSavedWithTip": {
     "placeholders": {
@@ -3753,7 +3741,6 @@
   "debugResetFlags": "सभी डिबग फ़्लैग रीसेट करें",
   "debugResetFlagsDescription": "सभी टॉगल को डिफ़ॉल्ट वैल्यू पर लौटाएँ",
   "debugSave": "सेव करें",
-  "debugSaveValueAsText": "सेव करने पर वैल्यू टेक्स्ट के रूप में लिखी जाएगी।",
   "debugScreen": "स्क्रीन",
   "debugSdkInt": "SDK पूर्णांक",
   "debugSearchLogs": "लॉग खोजें",
@@ -3874,24 +3861,6 @@
   "economyAdDailyLimit": "आज की सीमा पूरी हो गई। कल फिर आएँ।",
   "economyAdNotCompleted": "विज्ञापन पूरा नहीं हुआ।",
   "economyAdOffline": "आप ऑफ़लाइन हैं। अपना कनेक्शन जाँचें और फिर कोशिश करें।",
-  "economyAdRewardDetails": "आज का पहला विज्ञापन +{first}, फिर +{reward} देगा। दिन में अधिकतम {maximum}।",
-  "@economyAdRewardDetails": {
-    "placeholders": {
-      "first": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "reward": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "maximum": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
-  "economyAdRewardPending": "हम अभी आपके इनाम की पुष्टि नहीं कर सके। ऑनलाइन आने पर कॉइन्स मिल जाएँगे।",
   "economyAdUnavailable": "अभी कोई विज्ञापन उपलब्ध नहीं है। बाद में फिर कोशिश करें।",
   "economyAddPhotoBio": "तस्वीर और परिचय जोड़ें",
   "economyAddedToBalance": "आपके बैलेंस में जोड़ा गया",
@@ -4103,7 +4072,6 @@
   "economyAiSaveFailed": "फ़ाइल सेव नहीं हो सकी। फिर कोशिश करें।",
   "economyAiSceneIdea": "दृश्य का विचार",
   "economyAiSceneIdeaMessage": "इस दृश्य को अपने विवरण में इस्तेमाल करें (बदल सकते हैं)",
-  "economyAiSetAsWallpaper": "वॉलपेपर के रूप में लगाएँ",
   "economyAiShare": "शेयर करें",
   "economyAiShareFailed": "शेयर नहीं हो सका। कृपया फिर कोशिश करें।",
   "economyAiShareReviewNotice": "Prism पर दिखने से पहले मॉडरेटर सबमिशन की समीक्षा करते हैं। केवल वही काम शेयर करें जिसके अधिकार आपके पास हैं।",
@@ -4191,14 +4159,6 @@
       }
     }
   },
-  "economyBadgeName": "{name} बैज",
-  "@economyBadgeName": {
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
   "economyBadgePrismVeteran": "Prism के अनुभवी",
   "economyBadgePrismVeteranDescription": "Prism को 30 दिन इस्तेमाल करें और 7 दिन की स्ट्रीक बनाएँ",
   "economyBadgeProfileComplete": "पूरा प्रोफ़ाइल",
@@ -4256,7 +4216,6 @@
   },
   "economyBuildStreakDaily": "स्ट्रीक बनाने के लिए हर दिन Prism खोलें।",
   "economyBuy": "खरीदें",
-  "economyBuyPremium": "Premium खरीदें",
   "economyCancel": "रद्द करें",
   "economyChestBonusDone": "बोनस क्वेस्ट पूरी: आपके कॉइन्स दोगुने हो गए।",
   "economyChestBonusToDouble": "अपने कॉइन्स दोगुने करने के लिए पहले आज की बोनस क्वेस्ट पूरी करें।",
@@ -4976,15 +4935,11 @@
     }
   },
   "economyDownloadLinkUnavailable": "डाउनलोड लिंक उपलब्ध नहीं है।",
-  "economyDownloadProGuestMessage": "कॉइन से यह वॉलपेपर सेव करने के लिए साइन इन करें, या Prism Pro लें।",
   "economyDownloadSaveLocalCopy": "लोकल कॉपी सेव करें",
   "economyDownloadSaved": "सेव हो गया",
   "economyDownloadSavedBefore": "आपने यह वॉलपेपर पहले सेव किया है।",
   "economyDownloadSavedInDownloads": "सेव हो गया। पहले से डाउनलोड में है",
-  "economyDownloadThisWallpaper": "यह वॉलपेपर डाउनलोड करें",
   "economyDownloadWaitForCurrent": "डाउनलोड पूरा होने तक इंतज़ार करें!",
-  "economyDownloadWatchAdMessage": "यह वॉलपेपर डाउनलोड करने के लिए छोटा वीडियो विज्ञापन देखें।",
-  "economyDownloadWatchAdPrivacyMessage": "यह वॉलपेपर डाउनलोड करने के लिए छोटा वीडियो विज्ञापन देखें। विज्ञापन बंद हैं। इसे सेटिंग > गोपनीयता में बदलें।",
   "economyDownloads": "डाउनलोड",
   "economyDownloadsInfo": "हर वॉलपेपर डाउनलोड करने में {amount} कॉइन लगते हैं।{hasFree, select, true{ आपके पहले {freeCount} डाउनलोड मुफ़्त हैं।} other{}} Pro में डाउनलोड मुफ़्त हैं।",
   "@economyDownloadsInfo": {
@@ -5583,10 +5538,8 @@
   "economyLeaderboardFollowTip": "आपका स्कोर शामिल है। साप्ताहिक XP की तुलना करने के लिए क्रिएटर्स को फ़ॉलो करें।",
   "economyLeaderboardFollowToSee": "उन्हें यहाँ देखने के लिए क्रिएटर्स को फ़ॉलो करें।",
   "economyLeaderboardFollowing": "फ़ॉलो कर रहे हैं",
-  "economyLeaderboardFriendsCaption": "आप और वे लोग जिन्हें आप फ़ॉलो करते हैं · रीफ़्रेश करने के लिए खींचें",
   "economyLeaderboardFriendsDetails": "इसमें आपका स्कोर और आपके फ़ॉलो किए गए अधिकतम शुरुआती 90 खाते शामिल हैं। हटाए गए खाते शामिल नहीं हैं; खाते की न्यूनतम उम्र की कोई शर्त नहीं है। इस टैब को पहली बार खोलने पर स्कोर लोड होते हैं। रीफ़्रेश करने के लिए खींचें। आपका स्कोर आपके हाल ही में सिंक किए गए XP पर आधारित है।",
   "economyLeaderboardGlobal": "वैश्विक",
-  "economyLeaderboardGlobalCaption": "शीर्ष 50 · लगभग हर 3 घंटे में अपडेट",
   "economyLeaderboardGlobalDetails": "साप्ताहिक XP के आधार पर अधिकतम 50 खाते दिखाता है। खाते कम-से-कम 7 दिन पुराने होने चाहिए; हटाए गए खाते शामिल नहीं हैं। स्नैपशॉट लगभग हर 3 घंटे में अपडेट होता है, इसलिए नया XP दिखने में समय लग सकता है। रीफ़्रेश करने के लिए खींचें और नवीनतम स्नैपशॉट लोड करें।",
   "economyLeaderboardHowScoringWorks": "लीडरबोर्ड स्कोरिंग कैसे काम करती है",
   "economyLeaderboardLoadFailed": "लीडरबोर्ड लोड नहीं हो सका",
@@ -5780,7 +5733,6 @@
   "economyProDailyFreeSpin": "Pro सदस्यों को हर दिन एक मुफ़्त स्पिन मिलता है",
   "economyProDownloadsFilters": "Pro के साथ डाउनलोड और फ़िल्टर मुफ़्त हैं।",
   "economyProPrice": "Pro की कीमत",
-  "economyProWallpaper": "Pro वॉलपेपर",
   "economyQuestBrowse10": "10 वॉलपेपर देखें",
   "economyQuestColourSearch": "रंग के आधार पर खोजें",
   "economyQuestDoneMessage": "{coins, plural, =0{{xp, plural, =0{मिशन पूरा} other{मिशन पूरा: +{xp} XP}}} one{मिशन पूरा: +{coins} कॉइन{xp, plural, =0{} other{ · +{xp} XP}}} other{मिशन पूरा: +{coins} कॉइन{xp, plural, =0{} other{ · +{xp} XP}}}}",
@@ -6097,7 +6049,6 @@
   "economyShopUseTheme": "थीम इस्तेमाल करें",
   "economyShopWearingNeedsPro": "इसे पहनने के लिए Pro चाहिए।",
   "economyShowMore": "और दिखाएँ",
-  "economySignIn": "साइन इन करें",
   "economySoldOut": "बिक चुका है",
   "economySoon": "जल्द",
   "economySpendItemSemantics": "{label}, {price}",
@@ -6347,7 +6298,6 @@
     }
   },
   "economyUseYourCoins": "अपने कॉइन इस्तेमाल करें",
-  "economyWatchAd": "विज्ञापन देखें",
   "economyWatchVideo": "वीडियो देखें",
   "economyWatchVideoRewardAdsLeft": "वीडियो देखें · आज {count, plural, one{{count} विज्ञापन} other{{count} विज्ञापन}} बाकी",
   "@economyWatchVideoRewardAdsLeft": {
@@ -6668,15 +6618,6 @@
   },
   "notifGroupNotificationsRemoved": "{count, plural, one{{count} सूचना हटाई गई} other{{count} सूचनाएँ हटाई गईं}}",
   "@notifGroupNotificationsRemoved": {
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
-  "notifGroupSameMessage": "एक ही संदेश {count} बार भेजा गया। कब भेजा गया, यह देखने के लिए समय की तुलना करें।",
-  "@notifGroupSameMessage": {
     "placeholders": {
       "count": {
         "type": "int",
@@ -7177,10 +7118,6 @@
   "onboardingWallpaperJustForYou": "हमने यह वॉलपेपर सिर्फ़ आपके लिए चुना है",
   "onboardingWelcomeDescription": "शीर्ष कलाकारों के लाखों Premium वॉलपेपर।",
   "onboardingWelcomeHeadline": "आपकी स्क्रीन, नए अंदाज़ में।",
-  "premiumPageExplorePlans": "Prism Premium प्लान देखें।",
-  "@premiumPageExplorePlans": {
-    "description": "Introductory message on the Prism Premium plans page."
-  },
   "premiumPagePlansUnavailable": "अभी प्लान उपलब्ध नहीं हैं। अपना कनेक्शन जाँचें और फिर कोशिश करें।",
   "@premiumPagePlansUnavailable": {
     "description": "Message shown on the Prism Premium page when plans cannot be loaded."
@@ -7677,10 +7614,6 @@
   "@wallpaperBlockCreator": {
     "description": "Wallpaper interface text: wallpaperBlockCreator."
   },
-  "wallpaperBlockCreatorNotFound": "यह क्रिएटर नहीं मिला। फिर कोशिश करें।",
-  "@wallpaperBlockCreatorNotFound": {
-    "description": "Error shown when a wallpaper creator profile cannot be found."
-  },
   "wallpaperBoostAlready": "पहले से बूस्ट किया गया है।",
   "@wallpaperBoostAlready": {
     "description": "Notice that a wallpaper boost is already active."
@@ -7835,10 +7768,6 @@
   "wallpaperClearHistoryAction": "इतिहास साफ़ करें",
   "@wallpaperClearHistoryAction": {
     "description": "Action to clear wallpaper history."
-  },
-  "wallpaperClearHistoryBody": "इससे आपके सेट किए वॉलपेपरों की सूची हट जाएगी। वॉलपेपर वैसे ही रहेंगे।",
-  "@wallpaperClearHistoryBody": {
-    "description": "Confirmation dialog text before clearing wallpaper history."
   },
   "wallpaperClearHistoryTitle": "इतिहास साफ़ करें?",
   "@wallpaperClearHistoryTitle": {
@@ -8239,10 +8168,6 @@
   "@wallpaperFavouriteRestoreError": {
     "description": "Error shown when an undo action cannot restore favourites."
   },
-  "wallpaperFavouriteSearchHint": "क्रिएटर या श्रेणी से खोजें",
-  "@wallpaperFavouriteSearchHint": {
-    "description": "Search field hint in the favourites list."
-  },
   "wallpaperFavouriteSetUsesFirst": "सेट करने पर आपके चुने हुए पहले वॉलपेपर का इस्तेमाल होगा",
   "@wallpaperFavouriteSetUsesFirst": {
     "description": "Hint that setting multiple selected favourites uses the first selected wallpaper."
@@ -8262,10 +8187,6 @@
   "wallpaperFavouriteSortSource": "स्रोत",
   "@wallpaperFavouriteSortSource": {
     "description": "Sort favourites by source."
-  },
-  "wallpaperFavouriteStatus": "आपके पसंदीदा में",
-  "@wallpaperFavouriteStatus": {
-    "description": "Accessibility label and tooltip for the heart on a wallpaper already in the user's favourites."
   },
   "wallpaperFavouriteTryDifferent": "दूसरी खोज या स्रोत आज़माएँ।",
   "@wallpaperFavouriteTryDifferent": {
@@ -8450,10 +8371,6 @@
   "wallpaperFeedWallsLoadError": "वॉलपेपर लोड नहीं हो सके",
   "@wallpaperFeedWallsLoadError": {
     "description": "Title shown when a wallpaper feed cannot be loaded."
-  },
-  "wallpaperFewerLikeThisConfirmation": "अब आपको इस तरह के कम वॉलपेपर दिखेंगे।",
-  "@wallpaperFewerLikeThisConfirmation": {
-    "description": "Confirmation after asking to see fewer similar wallpapers."
   },
   "wallpaperFewerLikeThisUndo": "पहले जैसा करें",
   "@wallpaperFewerLikeThisUndo": {
@@ -8662,10 +8579,6 @@
   "wallpaperHistoryCurrentPrefix": "मौजूदा। ",
   "@wallpaperHistoryCurrentPrefix": {
     "description": "Prefix used in an accessibility description for a currently set wallpaper."
-  },
-  "wallpaperHistoryEmptyBody": "आपके लगाए हुए वॉलपेपर यहाँ दिखेंगे, ताकि आप उन्हें फिर से लगा सकें।",
-  "@wallpaperHistoryEmptyBody": {
-    "description": "Empty state description for wallpaper history."
   },
   "wallpaperHistoryEmptyTitle": "अभी कोई वॉलपेपर नहीं",
   "@wallpaperHistoryEmptyTitle": {
@@ -9348,15 +9261,6 @@
       }
     }
   },
-  "wallpaperPreviewWatchAdUnlock": "{adOption} और अनलॉक करें",
-  "@wallpaperPreviewWatchAdUnlock": {
-    "description": "Action to watch an ad and then unlock a premium collection preview.",
-    "placeholders": {
-      "adOption": {
-        "type": "String"
-      }
-    }
-  },
   "wallpaperProcessing": "वॉलपेपर पर काम हो रहा है",
   "@wallpaperProcessing": {
     "description": "Progress message shown while a wallpaper edit is exported."
@@ -9614,10 +9518,6 @@
   "@wallpaperSignIn": {
     "description": "Action to sign in to Prism."
   },
-  "wallpaperSignInForPremiumFilters": "कॉइन से प्रीमियम फ़िल्टर इस्तेमाल करने के लिए साइन इन करें।",
-  "@wallpaperSignInForPremiumFilters": {
-    "description": "Message shown when a signed-out user selects a premium filter."
-  },
   "wallpaperSortDownloads": "डाउनलोड क्रमबद्ध करें",
   "@wallpaperSortDownloads": {
     "description": "Wallpaper interface text: wallpaperSortDownloads."
@@ -9661,14 +9561,6 @@
   "wallpaperThemeModeSystem": "सिस्टम",
   "@wallpaperThemeModeSystem": {
     "description": "App theme mode option that follows the system light or dark appearance."
-  },
-  "wallpaperThemePreference": "थीम की पसंद",
-  "@wallpaperThemePreference": {
-    "description": "Setting that selects the app theme mode."
-  },
-  "wallpaperThemePreferenceDescription": "अपनी पसंदीदा थीम चुनें। सिस्टम मोड आपके डिवाइस की सेटिंग के अनुसार हल्की और गहरी थीम के बीच अपने-आप बदलता है।",
-  "@wallpaperThemePreferenceDescription": {
-    "description": "Description of the app theme preference options."
   },
   "wallpaperThemeTitle": "थीम",
   "@wallpaperThemeTitle": {
@@ -9858,10 +9750,6 @@
   "@wallpaperUploadDeletePermissionError": {
     "description": "Error shown when the user cannot delete an upload because they are signed into another account."
   },
-  "wallpaperUploadDeleteWallpaper": "वॉलपेपर हटाएं",
-  "@wallpaperUploadDeleteWallpaper": {
-    "description": "Wallpaper interface text: wallpaperUploadDeleteWallpaper."
-  },
   "wallpaperUploadDeleted": "वॉलपेपर हटा दिया गया।",
   "@wallpaperUploadDeleted": {
     "description": "Confirmation shown after deleting a submitted wallpaper."
@@ -9953,10 +9841,6 @@
         "format": "decimalPattern"
       }
     }
-  },
-  "wallpaperUploadFromGallery": "गैलरी से",
-  "@wallpaperUploadFromGallery": {
-    "description": "Subtitle for uploading an image from the device gallery."
   },
   "wallpaperUploadFullImageError": "पूरी तस्वीर लोड नहीं हो सकी।",
   "@wallpaperUploadFullImageError": {
@@ -10237,10 +10121,6 @@
         "format": "decimalPattern"
       }
     }
-  },
-  "wallpaperViewCountUnavailable": "देखे जाने की गिनती उपलब्ध नहीं",
-  "@wallpaperViewCountUnavailable": {
-    "description": "Fallback shown when the service returns a view count that cannot be parsed."
   },
   "wallpaperWotdByPhotographer": "आज का वॉलपेपर, {name} द्वारा",
   "@wallpaperWotdByPhotographer": {
@@ -10835,49 +10715,6 @@
   "moodEmptyBody": "हर दिन नए वॉलपेपर जुड़ते हैं।",
   "@moodEmptyBody": {
     "description": "Empty state body on a mood page."
-  },
-  "wallpaperHistoryTileSemantic": "{current}फिर से लगाएँ। {target}, {date}",
-  "@wallpaperHistoryTileSemantic": {
-    "description": "Accessibility description for a wallpaper history tile.",
-    "placeholders": {
-      "current": {
-        "type": "String"
-      },
-      "target": {
-        "type": "String"
-      },
-      "date": {
-        "type": "String"
-      }
-    }
-  },
-  "wallpaperHistoryTitle": "वॉलपेपर इतिहास",
-  "@wallpaperHistoryTitle": {
-    "description": "Title of the wallpaper history screen."
-  },
-  "wallpaperLibraryHistoryBody": "आपके लगाए हुए वॉलपेपर, ताकि आप उन्हें फिर से लगा सकें।",
-  "@wallpaperLibraryHistoryBody": {
-    "description": "Description for the history introduction in the library."
-  },
-  "wallpaperLibraryHistoryTitle": "वॉलपेपर इतिहास",
-  "@wallpaperLibraryHistoryTitle": {
-    "description": "Title for the history introduction in the library."
-  },
-  "wallpaperLibraryOpenHistory": "इतिहास खोलें",
-  "@wallpaperLibraryOpenHistory": {
-    "description": "Action to open wallpaper history."
-  },
-  "wallpaperRecentlySet": "हाल ही में सेट किए गए",
-  "@wallpaperRecentlySet": {
-    "description": "Section heading for recently set wallpapers."
-  },
-  "wallpaperSetAgain": "यह वॉलपेपर फिर से सेट करें",
-  "@wallpaperSetAgain": {
-    "description": "Accessibility label to set a recently set wallpaper again."
-  },
-  "wallpaperSort": "क्रमबद्ध करें",
-  "@wallpaperSort": {
-    "description": "Accessibility label for the favourites sort menu."
   },
   "tasteQuizTitle": "जो आपको ज़्यादा पसंद हो, उसे चुनें",
   "@tasteQuizTitle": {
@@ -11831,10 +11668,6 @@
   "@foldersRotatingDescription": {
     "description": "Tooltip and screen reader label of the Rotating label on a folder page."
   },
-  "wallpaperAccentResetHint": "मूल पर रीसेट सहित कार्रवाइयों के लिए दबाकर रखें",
-  "@wallpaperAccentResetHint": {
-    "description": "Toast hint explaining how to reset the selected wallpaper accent."
-  },
   "wallRequestsTitle": "वॉलपेपर अनुरोध",
   "@wallRequestsTitle": {
     "description": "Title of the wall requests page."
@@ -11903,15 +11736,6 @@
   "wallRequestSomeone": "एक Prism उपयोगकर्ता",
   "@wallRequestSomeone": {
     "description": "Requester name when the profile has no name."
-  },
-  "wallRequestFilledByCreator": "{name} ने पूरा किया",
-  "@wallRequestFilledByCreator": {
-    "description": "Label on a filled request; name is the creator.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
   },
   "wallRequestFilledByStudio": "Prism Studio का बनाया हुआ",
   "@wallRequestFilledByStudio": {
@@ -13865,10 +13689,6 @@
   "@promoDone": {
     "description": "Button that closes the sheet after a code works."
   },
-  "promoTryAnother": "दूसरा कोड आज़माएँ",
-  "@promoTryAnother": {
-    "description": "Button after an error that clears the field."
-  },
   "promoSuccessCoins": "आपको {count, plural, one{1 सिक्का} other{{count} सिक्के}} मिले",
   "@promoSuccessCoins": {
     "description": "Headline after a coin code works.",
@@ -14624,28 +14444,6 @@
   "adminApprovedPickLater": "स्वीकृत किया गया। मूल संस्करण तैयार होने पर इसके पेज से इसे संपादकों की पसंद में जोड़ें।",
   "@adminApprovedPickLater": {
     "description": "Admin message after approval when the original is not ready to pick yet."
-  },
-  "wallCreditBy": "{name} द्वारा",
-  "@wallCreditBy": {
-    "description": "Credit line naming the creator. {name} is the creator's display name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "wallCreditPhotoBy": "{name} द्वारा फ़ोटो",
-  "@wallCreditPhotoBy": {
-    "description": "Credit line for a photo. {name} is the photographer's name.",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "wallCreditByHashStudios": "Hash Studios द्वारा",
-  "@wallCreditByHashStudios": {
-    "description": "Credit line for a wallpaper made by Hash Studios."
   },
   "wallCreditPrismExclusive": "सिर्फ़ Prism पर",
   "@wallCreditPrismExclusive": {
@@ -16619,8 +16417,6 @@
   "@liveWallPreparing": {"description": "Shown while the app downloads the video before it opens the system preview."},
   "liveWallSetFailed": "लाइव वॉलपेपर सेट नहीं हो सका। फिर से कोशिश करें।",
   "@liveWallSetFailed": {"description": "Error after a failed live wallpaper set."},
-  "liveWallIosTitle": "यह लाइव वॉलपेपर इस्तेमाल करें",
-  "@liveWallIosTitle": {"description": "Title of the iPhone sheet with the options for a live wallpaper."},
   "liveWallIosBody": "iPhone वीडियो को वॉलपेपर के रूप में इस्तेमाल नहीं कर सकता। वीडियो सेव करें, या पोस्टर को स्थिर वॉलपेपर बनाएँ।",
   "@liveWallIosBody": {"description": "Body of the iPhone sheet."},
   "liveWallSaveVideo": "वीडियो Photos में सेव करें",
@@ -16861,5 +16657,221 @@
   "coreCoinCoinPack": "सिक्का पैक",
   "@coreCoinCoinPack": {"description": "Coin history label for a bought coin pack."},
   "coreCoinCoinPackRefund": "सिक्का पैक रिफ़ंड",
-  "@coreCoinCoinPackRefund": {"description": "Coin history label for a refunded coin pack."}
+  "@coreCoinCoinPackRefund": {"description": "Coin history label for a refunded coin pack."},
+  "ritual48hSetupSheetLabel": "अपना सेटअप पूरा करें",
+  "@ritual48hSetupSheetLabel": {"description": "Header label for the post-first-save setup hook card."},
+  "ritual48hSetupAndroidWidgetTitle": "आपकी होम स्क्रीन पर नया वॉलपेपर",
+  "@ritual48hSetupAndroidWidgetTitle": {"description": "Headline on the Android 1-tap Wall of the Day widget setup card."},
+  "ritual48hSetupAndroidWidgetBody": "एक टैप में आज का वॉलपेपर विजेट जोड़ें। यह हर सुबह अपने-आप अपडेट होता है।",
+  "@ritual48hSetupAndroidWidgetBody": {"description": "Body copy on the Android widget setup card."},
+  "ritual48hSetupAndroidWidgetCta": "विजेट जोड़ें",
+  "@ritual48hSetupAndroidWidgetCta": {"description": "Primary button to pin the Wall of the Day widget on Android."},
+  "ritual48hSetupAndroidWidgetAlt": "या ऑटो-रोटेट चालू करें",
+  "@ritual48hSetupAndroidWidgetAlt": {"description": "Secondary text link to switch from widget pin to Auto-rotate on Android."},
+  "ritual48hSetupAndroidAccentTitle": "अपने फ़ोन के ऐक्सेंट रंगों से मिलाएँ",
+  "@ritual48hSetupAndroidAccentTitle": {"description": "Headline on the Android Match Accent fallback setup card."},
+  "ritual48hSetupAndroidAccentBody": "Prism को अपने मौजूदा रंगों के हिसाब से सेट करें, ताकि हर सुबह का वॉलपेपर आपके आइकॉन से मेल खाए।",
+  "@ritual48hSetupAndroidAccentBody": {"description": "Body copy on the Android Match Accent fallback setup card."},
+  "ritual48hSetupAndroidAccentCta": "ऐक्सेंट से मिलाएँ",
+  "@ritual48hSetupAndroidAccentCta": {"description": "Primary button to apply Match Accent on Android."},
+  "ritual48hSetupAndroidAutoRotateTitle": "वॉलपेपर अपने-आप बदलें",
+  "@ritual48hSetupAndroidAutoRotateTitle": {"description": "Headline on the Android Auto-rotate setup card."},
+  "ritual48hSetupAndroidAutoRotateBody": "रोज़ का ऑटो-रोटेट चालू करें, ताकि आपकी स्क्रीन हर सुबह नई दिखे।",
+  "@ritual48hSetupAndroidAutoRotateBody": {"description": "Body copy on the Android Auto-rotate setup card."},
+  "ritual48hSetupAndroidAutoRotateCta": "ऑटो-रोटेट सेट करें",
+  "@ritual48hSetupAndroidAutoRotateCta": {"description": "Primary button to open Auto-rotate setup on Android."},
+  "ritual48hSetupAndroidAutoRotateAlt": "या अपने ऐक्सेंट से मिलाएँ",
+  "@ritual48hSetupAndroidAutoRotateAlt": {"description": "Secondary link to switch from Auto-rotate back to Match Accent."},
+  "ritual48hSetupIosWidgetTitle": "कल का वॉलपेपर अपनी लॉक स्क्रीन पर देखें",
+  "@ritual48hSetupIosWidgetTitle": {"description": "Headline on the iOS Wall of the Day widget setup card."},
+  "ritual48hSetupIosWidgetBody": "आज का वॉलपेपर विजेट जोड़ें और ऐप खोले बिना हर सुबह का Drop देखें।",
+  "@ritual48hSetupIosWidgetBody": {"description": "Body copy on the iOS Wall of the Day widget setup card."},
+  "ritual48hSetupIosWidgetCta": "तरीका दिखाएँ",
+  "@ritual48hSetupIosWidgetCta": {"description": "Primary button to open the iOS widget setup guide."},
+  "ritual48hSetupIosWidgetAlt": "दिन और रात की जोड़ी सेट करें",
+  "@ritual48hSetupIosWidgetAlt": {"description": "Secondary link to switch to the iOS Shortcuts pair card."},
+  "ritual48hSetupIosShortcutTitle": "सुबह और रात अपने-आप बदलें",
+  "@ritual48hSetupIosShortcutTitle": {"description": "Headline on the iOS Shortcuts setup card."},
+  "ritual48hSetupIosShortcutBody": "एक टैप में हमारा Apple शॉर्टकट इंस्टॉल करें और अपने समय के हिसाब से वॉलपेपर बदलें।",
+  "@ritual48hSetupIosShortcutBody": {"description": "Body copy on the iOS Shortcuts setup card."},
+  "ritual48hSetupIosShortcutCta": "शॉर्टकट जोड़ें",
+  "@ritual48hSetupIosShortcutCta": {"description": "Primary button to open the Apple Shortcuts setup guide."},
+  "ritual48hSetupIosShortcutAlt": "या विजेट जोड़ें",
+  "@ritual48hSetupIosShortcutAlt": {"description": "Secondary link to switch from iOS Shortcuts back to the widget card."},
+  "ritual48hNotNow": "अभी नहीं",
+  "@ritual48hNotNow": {"description": "Neutral dismiss label on the setup hook card."},
+  "ritual48hTeaserTitle": "कल सुबह 9 बजे का Drop",
+  "@ritual48hTeaserTitle": {"description": "Headline on the blurred-palette teaser card."},
+  "ritual48hTeaserStyleTag": "{style} · 4K",
+  "@ritual48hTeaserStyleTag": {"description": "Style and resolution caption on the teaser card.", "placeholders": {"style": {"type": "String"}}},
+  "ritual48hTeaserSubline": "कल के रोज़ाना सेव के साथ मुफ़्त।",
+  "@ritual48hTeaserSubline": {"description": "Subline promising tomorrow's drop uses the daily free save."},
+  "ritual48hTeaserUnlocksAt": "कल {time} पर अनलॉक होगा",
+  "@ritual48hTeaserUnlocksAt": {"description": "Unlock time pill on the teaser card.", "placeholders": {"time": {"type": "String"}}},
+  "ritual48hTeaserUnlocksIn": "{countdown} में अनलॉक होगा",
+  "@ritual48hTeaserUnlocksIn": {"description": "Countdown pill on the Home feed teaser strip.", "placeholders": {"countdown": {"type": "String"}}},
+  "ritual48hTeaserRemindCta": "सुबह 9:00 बजे याद दिलाएँ",
+  "@ritual48hTeaserRemindCta": {"description": "Primary button that requests notification permission on tap."},
+  "ritual48hTeaserDismissCta": "बाद में देखें",
+  "@ritual48hTeaserDismissCta": {"description": "Neutral dismiss button on the teaser card."},
+  "ritual48hTeaserReminderScheduled": "हम आपको सुबह 9:00 बजे याद दिलाएँगे।",
+  "@ritual48hTeaserReminderScheduled": {"description": "Feedback shown after notification permission is granted."},
+  "ritual48hTeaserPaletteSemantic": "कल के Drop के रंगों की धुंधली झलक",
+  "@ritual48hTeaserPaletteSemantic": {"description": "Accessibility label for the blurred teaser preview."},
+  "ritual48hHomeStripReadyTitle": "सुबह 9 बजे का आपका वॉलपेपर तैयार है",
+  "@ritual48hHomeStripReadyTitle": {"description": "Headline on the unlocked Day-1 or Day-2 Home strip."},
+  "ritual48hHomeStripReadySubtitle": "देखने के लिए तैयार",
+  "@ritual48hHomeStripReadySubtitle": {"description": "Subtitle on the unlocked Day-1 or Day-2 Home strip."},
+  "ritual48hHomeStripRevealCta": "देखें",
+  "@ritual48hHomeStripRevealCta": {"description": "Action button on the unlocked Home strip."},
+  "ritual48hRevealSubline": "आज का Drop · आज के रोज़ाना सेव के साथ मुफ़्त",
+  "@ritual48hRevealSubline": {"description": "Subline on the Day-1 and Day-2 reveal card."},
+  "ritual48hRevealSetCta": "आज के मुफ़्त सेव से सेट करें",
+  "@ritual48hRevealSetCta": {"description": "Android primary button on the Day-1/Day-2 reveal card."},
+  "ritual48hRevealSaveCta": "आज के मुफ़्त सेव से सेव करें",
+  "@ritual48hRevealSaveCta": {"description": "iOS primary button on the Day-1/Day-2 reveal card."},
+  "ritual48hRevealMoreLikeThis": "ऐसे और देखें",
+  "@ritual48hRevealMoreLikeThis": {"description": "Secondary button on the reveal card."},
+  "ritual48hRevealStreakActive": "सिलसिला जारी, दिन {day}",
+  "@ritual48hRevealStreakActive": {"description": "Post-claim footer line showing streak progress.", "placeholders": {"day": {"type": "int"}}},
+  "ritual48hRevealNextDrop": "अगला Drop: कल सुबह 9:00 बजे",
+  "@ritual48hRevealNextDrop": {"description": "Post-claim footer line teeing up the Day-2 drop."},
+  "ritual48hDay2BackupTitle": "अपना 3 दिन का सिलसिला बनाए रखें",
+  "@ritual48hDay2BackupTitle": {"description": "Headline on the Day-2 anonymous account backup card."},
+  "ritual48hDay2BackupBody": "साइन इन करें, ताकि आपका सिलसिला, आपकी पसंद और पसंदीदा वॉलपेपर सभी डिवाइस पर सुरक्षित रहें।",
+  "@ritual48hDay2BackupBody": {"description": "Body copy on the Day-2 anonymous account backup card."},
+  "ritual48hDay2BackupCta": "Apple / Google से जारी रखें",
+  "@ritual48hDay2BackupCta": {"description": "Primary button on the Day-2 backup card."},
+  "ritual48hDay2BackupDismiss": "बिना साइन इन जारी रखें",
+  "@ritual48hDay2BackupDismiss": {"description": "Neutral dismiss button on the Day-2 backup card."},
+  "ritual48hSave4NudgeBody": "आपने तीनों वेलकम सेव इस्तेमाल कर लिए हैं। आपका अगला मुफ़्त रोज़ाना सेव कल सुबह 9:00 बजे आपके Drop के साथ अनलॉक होगा।",
+  "@ritual48hSave4NudgeBody": {"description": "Calm footer note shown when Day-0 welcome saves run out."},
+  "ritual48hSave4NotifyCta": "सुबह 9:00 बजे सूचना दें",
+  "@ritual48hSave4NotifyCta": {"description": "Inline link on the Save-4 calm banner to opt into 9 AM notifications."},
+  "ritual48hDefaultStyleLabel": "चुनिंदा",
+  "@ritual48hDefaultStyleLabel": {"description": "Fallback style label when no taste tags are saved yet."},
+  "ritual48hWidgetPinnedFeedback": "आज का वॉलपेपर विजेट जुड़ गया।",
+  "@ritual48hWidgetPinnedFeedback": {"description": "Feedback after pinning the Android Wall of the Day widget."},
+  "ritual48hAccentMatchedFeedback": "ऐक्सेंट आपके रंगों से मिल गया।",
+  "@ritual48hAccentMatchedFeedback": {"description": "Feedback after applying Match Accent from the setup card."},
+  "lscChipReady": "लॉक स्क्रीन तैयार है",
+  "@lscChipReady": {
+    "description": "Quiet status pill when clock readability, Depth, and Spatial checks are all clear."
+  },
+  "lscChipClockHardToRead": "घड़ी पढ़ना कठिन है · ऑटो-फ़्रेम",
+  "@lscChipClockHardToRead": {
+    "description": "Quiet action pill when the Lock Screen clock has low contrast."
+  },
+  "lscChipSubjectCrowdsClock": "विषय घड़ी को ढक रहा है · ऑटो-फ़्रेम",
+  "@lscChipSubjectCrowdsClock": {
+    "description": "Quiet action pill when a near-plane subject crowds the Lock Screen clock."
+  },
+  "lscChipShiftForDepth": "डेप्थ के लिए खिसकाएँ · ऑटो-फ़्रेम",
+  "@lscChipShiftForDepth": {
+    "description": "Quiet action pill on iOS when a small shift unlocks Lock Screen Depth Effect."
+  },
+  "lscChipAddTopShade": "हल्की ऊपरी छाया जोड़ें",
+  "@lscChipAddTopShade": {
+    "description": "Quiet action pill when Auto-Frame recommends a soft top shade without over-zooming."
+  },
+  "lscChipHint": "लॉक स्क्रीन कंपोज़र नियंत्रण खोलता है",
+  "@lscChipHint": {
+    "description": "Screen reader hint for the Lock Screen composer status pill."
+  },
+  "lscStatusClock": "घड़ी",
+  "@lscStatusClock": {
+    "description": "Status label for Lock Screen clock legibility."
+  },
+  "lscStatusClockClear": "साफ़",
+  "@lscStatusClockClear": {
+    "description": "Status value when the Lock Screen clock is easy to read."
+  },
+  "lscStatusClockLowContrast": "कम कंट्रास्ट",
+  "@lscStatusClockLowContrast": {
+    "description": "Status value when the Lock Screen clock has low contrast."
+  },
+  "lscStatusDepth": "डेप्थ",
+  "@lscStatusDepth": {
+    "description": "Status label for iOS Lock Screen Depth Effect readiness."
+  },
+  "lscStatusDepthAuto": "ऑटो",
+  "@lscStatusDepthAuto": {
+    "description": "Status value when iOS turns Depth Effect on automatically."
+  },
+  "lscStatusDepthMenu": "मेन्यू",
+  "@lscStatusDepthMenu": {
+    "description": "Status value when Depth Effect is available in the iOS Lock Screen menu."
+  },
+  "lscStatusDepthOff": "बंद",
+  "@lscStatusDepthOff": {
+    "description": "Status value when Depth Effect is not available for the current framing."
+  },
+  "lscStatusSpatial": "स्पेशियल",
+  "@lscStatusSpatial": {
+    "description": "Status label for Spatial 3D clock clearance."
+  },
+  "lscStatusSpatialClear": "3D साफ़",
+  "@lscStatusSpatialClear": {
+    "description": "Status value when near-plane depth stays clear of the clock."
+  },
+  "lscStatusSpatialLayered": "3D परतदार",
+  "@lscStatusSpatialLayered": {
+    "description": "Status value when near-plane depth layers cleanly at the clock edge."
+  },
+  "lscStatusSpatialCrowded": "घड़ी ढकी है",
+  "@lscStatusSpatialCrowded": {
+    "description": "Status value when near-plane depth crowds the clock."
+  },
+  "lscActionAutoFrame": "ऑटो-फ़्रेम",
+  "@lscActionAutoFrame": {
+    "description": "Button label that applies the optimal Lock Screen framing and top shade."
+  },
+  "lscActionReset": "रीसेट",
+  "@lscActionReset": {
+    "description": "Button label that resets Lock Screen composer framing and top shade."
+  },
+  "lscControlTopShade": "ऊपरी छाया",
+  "@lscControlTopShade": {
+    "description": "Control label for the feathered top shade behind the Lock Screen clock."
+  },
+  "lscShadeOff": "बंद",
+  "@lscShadeOff": {
+    "description": "Top shade option that turns the top shade off."
+  },
+  "lscShadeSoft": "हल्की",
+  "@lscShadeSoft": {
+    "description": "Top shade option that applies a gentle feathered top shade."
+  },
+  "lscShadeDeep": "गहरी",
+  "@lscShadeDeep": {
+    "description": "Top shade option that applies a deeper feathered top shade."
+  },
+  "lscControlBehindSubject": "विषय के पीछे",
+  "@lscControlBehindSubject": {
+    "description": "Toggle chip that keeps near foreground subjects bright while shading behind the clock."
+  },
+  "lscControlTilt3d": "3D टिल्ट",
+  "@lscControlTilt3d": {
+    "description": "Toggle chip for live 3D depth tilt preview inside the Lock Screen composer."
+  },
+  "lscCompareHint": "तुलना करने के लिए वॉलपेपर दबाए रखें",
+  "@lscCompareHint": {
+    "description": "Short helper text explaining press-and-hold before/after comparison."
+  },
+  "lscProScrimTitle": "डेप्थ-अवेयर ऊपरी छाया",
+  "@lscProScrimTitle": {
+    "description": "Sheet title when a free user saves with the Pro depth-aware top shade active."
+  },
+  "lscProScrimBody": "घड़ी के पीछे विषय को उजला रखना Prism Pro का हिस्सा है। आप अब भी मुफ़्त में सामान्य ऊपरी छाया के साथ सहेज सकते हैं।",
+  "@lscProScrimBody": {
+    "description": "Sheet body offering free standard shade or Prism Pro."
+  },
+  "lscProScrimUseStandard": "सामान्य छाया के साथ सहेजें (मुफ़्त)",
+  "@lscProScrimUseStandard": {
+    "description": "Action button to save using the free uniform top shade."
+  },
+  "lscProScrimUnlockPro": "Pro के साथ अनलॉक करें",
+  "@lscProScrimUnlockPro": {
+    "description": "Action button to open Prism Pro from the depth-aware top shade choice."
+  }
 }

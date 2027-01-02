@@ -5,17 +5,23 @@ import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/constants/app_functions.dart';
 import 'package:Prism/core/error/failure.dart';
 import 'package:Prism/core/firestore/firestore_client.dart';
+import 'package:Prism/core/startup/firebase_init.dart';
 import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/core/utils/result.dart';
 import 'package:Prism/core/view_stats/view_stats_repository.dart';
 import 'package:Prism/features/daily_flow/daily_moment_config.dart';
 import 'package:cloud_functions/cloud_functions.dart' as cf;
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:injectable/injectable.dart';
 
 @LazySingleton(as: ViewStatsRepository)
 class FirebaseViewStatsRepository implements ViewStatsRepository {
-  FirebaseViewStatsRepository(this._firestoreClient, {@ignoreParam DateTime Function()? now})
-    : _now = now ?? DateTime.now;
+  FirebaseViewStatsRepository(
+    this._firestoreClient, {
+    @ignoreParam DateTime Function()? now,
+    @ignoreParam bool Function()? hasFirebaseUser,
+  }) : _now = now ?? DateTime.now,
+       _hasFirebaseUser = hasFirebaseUser ?? _defaultHasFirebaseUser;
 
   static const Duration _callableTimeout = Duration(seconds: 20);
   static const Duration _countsCacheTtl = Duration(seconds: 60);
@@ -24,6 +30,7 @@ class FirebaseViewStatsRepository implements ViewStatsRepository {
 
   final FirestoreClient _firestoreClient;
   final DateTime Function() _now;
+  final bool Function() _hasFirebaseUser;
   final Map<(String, String), ({String views, DateTime recordedAt})> _viewsThisSession =
       <(String, String), ({String views, DateTime recordedAt})>{};
   final Map<(String, String), Future<Result<String>>> _viewsInFlight = <(String, String), Future<Result<String>>>{};
@@ -36,6 +43,9 @@ class FirebaseViewStatsRepository implements ViewStatsRepository {
     final String id = wallId.trim().toUpperCase();
     if (id.isEmpty) {
       return Result.error(const ServerFailure('Invalid wall id'));
+    }
+    if (!app_state.prismUser.loggedIn && !_hasFirebaseUser()) {
+      return Result.error(const ServerFailure('Failed to record wallpaper view: unauthenticated'));
     }
     final (String, String) key = (app_state.prismUser.loggedIn ? app_state.prismUser.id : '', id);
     final ({String views, DateTime recordedAt})? known = _viewsThisSession[key];
@@ -154,6 +164,8 @@ class FirebaseViewStatsRepository implements ViewStatsRepository {
       return Result.error(ServerFailure('Failed to read wallpaper stats: $e'));
     }
   }
+
+  static bool _defaultHasFirebaseUser() => FirebaseInit.hasDefaultApp && FirebaseAuth.instance.currentUser != null;
 
   static int? _count(Object? raw) => raw is num ? raw.toInt() : null;
 

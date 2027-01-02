@@ -43,6 +43,7 @@ class SpatialTiltView extends StatefulWidget {
     this.onMode,
     this.tiltSource = phoneTilt,
     this.mapProvider,
+    this.frameBuilder,
   });
 
   final ImageProvider image;
@@ -56,6 +57,9 @@ class SpatialTiltView extends StatefulWidget {
 
   /// Overrides the network depth map. For tests.
   final ImageProvider? mapProvider;
+
+  /// Places the tilting picture in the frame, for example to crop it. [child] stays where it is.
+  final Widget Function(Widget picture)? frameBuilder;
 
   @override
   State<SpatialTiltView> createState() => _SpatialTiltViewState();
@@ -274,6 +278,7 @@ class _SpatialTiltViewState extends State<SpatialTiltView> with SingleTickerProv
     if (widget.tint != null) {
       picture = ColorFiltered(colorFilter: ColorFilter.mode(widget.tint!, BlendMode.hue), child: picture);
     }
+    picture = widget.frameBuilder?.call(picture) ?? picture;
     final bool drag = _mode == SpatialTiltMode.drag;
     return LayoutBuilder(
       builder: (context, constraints) {

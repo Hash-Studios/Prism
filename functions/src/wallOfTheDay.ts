@@ -549,6 +549,7 @@ async function sendDueBuckets(slotMs: number): Promise<void> {
         fcmTarget: {topic},
         pushOnly: true,
         scoreKind: "wotd",
+        retryRateLimitMs: 60_000,
       });
     } finally {
       if (!delivered) await releaseBucket(topic, claim.claimId, claim.previous);

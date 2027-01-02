@@ -20,6 +20,7 @@ import 'package:Prism/features/creator_directory/data/creator_directory_reposito
 import 'package:Prism/features/creator_directory/domain/creator_directory_repository.dart';
 import 'package:Prism/features/draw/data/repositories/draw_repository_impl.dart';
 import 'package:Prism/features/favourite_walls/data/guest_favourites_store.dart';
+import 'package:Prism/features/first_48h_ritual/biz/first_48h_ritual_cubit.dart';
 import 'package:Prism/features/folders/data/repositories/folders_repository_impl.dart';
 import 'package:Prism/features/folders/domain/repositories/folders_repository.dart';
 import 'package:Prism/features/ios_shortcuts/data/native_asset_paths_store.dart';
@@ -107,6 +108,14 @@ class LocalAccountDataCleaner {
       run: (String userId) async {
         if (getIt.isRegistered<SettingsLocalDataSource>()) {
           await StarterFollows.clearForUser(getIt<SettingsLocalDataSource>(), userId);
+        }
+      },
+    ),
+    (
+      name: 'first 48h ritual state',
+      run: (_) async {
+        if (getIt.isRegistered<First48hRitualCubit>()) {
+          await getIt<First48hRitualCubit>().reset();
         }
       },
     ),

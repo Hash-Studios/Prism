@@ -29,6 +29,8 @@ import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.da
 import 'package:Prism/features/creator_directory/views/widgets/creators_section.dart';
 import 'package:Prism/features/editors_choice/views/widgets/editors_choice_row.dart';
 import 'package:Prism/features/favourite_walls/views/widgets/favourite_wallpaper_card.dart';
+import 'package:Prism/features/first_48h_ritual/first_48h_ritual_config.dart';
+import 'package:Prism/features/first_48h_ritual/views/ritual_home_strip.dart';
 import 'package:Prism/features/followed_topics/views/widgets/following_topics_row.dart';
 import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/layout_prefs/views/widgets/pinch_density.dart';
@@ -1125,6 +1127,7 @@ class _PersonalizedFeedScreenState extends State<PersonalizedFeedScreen>
     if (visibleItems.isNotEmpty) PerformanceProbe.markOnce('home.grid_first_paint');
     return SliverMainAxisGroup(
       slivers: <Widget>[
+        if (!loadingFirstPage && First48hRitualConfig.enabled) const SliverToBoxAdapter(child: RitualHomeStrip()),
         SliverPadding(
           padding: const EdgeInsets.only(bottom: PrismFeedLayout.gridSpacing),
           sliver: SliverToBoxAdapter(

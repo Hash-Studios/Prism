@@ -43,6 +43,8 @@ export interface NotificationPayload {
   nativeLocalizationVersion?: 1 | 2;
   /** Android shows `heroUrl`; the iOS service extension shows `stripUrl` with wall `thumbIndex` as the thumbnail. */
   gallery?: PushGallery;
+  /** Wait this long plus up to 15 s of jitter, then retry once on messaging/message-rate-exceeded. */
+  retryRateLimitMs?: number;
 }
 
 export function notificationDocument(payload: NotificationPayload) {
@@ -81,6 +83,8 @@ export function queuedNotificationDocument(payload: PersonalPayload) {
 export type PushOutcome = "sent" | "unregistered" | "failed";
 
 const UNREGISTERED_TOKEN_CODE = "messaging/registration-token-not-registered";
+const RATE_LIMIT_CODE = "messaging/message-rate-exceeded";
+const RATE_LIMIT_JITTER_MS = 15_000;
 
 /**
  * Core notification helper — used by every Cloud Function that needs to
@@ -190,15 +194,33 @@ async function sendPush(
   const message = fcmMessage({...payload, fcmTarget});
   const kind = scoreKindFor(payload);
   const gallery = Boolean(payload.gallery);
+  const targetType = "token" in fcmTarget ? "token" : "topic" in fcmTarget ? "topic" : "condition";
   try {
     if (kind) await recordPushOutcome(kind, "sends", new Date(), gallery);
-    const messageId = await messaging.send(message);
+    let messageId: string;
+    try {
+      messageId = await messaging.send(message);
+    } catch (err) {
+      const code = (err as {code?: unknown} | null)?.code;
+      const waitMs = payload.retryRateLimitMs;
+      if (!waitMs || !Number.isFinite(waitMs) || waitMs <= 0 || code !== RATE_LIMIT_CODE) throw err;
+      const delayMs = waitMs + Math.floor(Math.random() * RATE_LIMIT_JITTER_MS);
+      logger.warn("FCM push rate-limited; retrying once.", {
+        route: payload.data.route,
+        kind,
+        code,
+        delayMs,
+        targetType,
+      });
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      messageId = await messaging.send(message);
+    }
     if (kind) await recordPushOutcome(kind, "accepts", new Date(), gallery);
     logger.info("FCM push sent.", {
       messageId,
       route: payload.data.route,
       kind,
-      targetType: "token" in fcmTarget ? "token" : "topic" in fcmTarget ? "topic" : "condition",
+      targetType,
     });
     return "sent";
   } catch (err) {
@@ -217,6 +239,12 @@ async function sendPush(
     logger.error("Failed to send FCM push.", err, {route: payload.data.route, kind});
     return "failed";
   }
+}
+
+/** APNs caps apns-collapse-id at 64 UTF-8 bytes; hash longer keys with a dedicated prefix. */
+function apnsCollapseId(key: string): string {
+  if (Buffer.byteLength(key, "utf8") <= 64) return key;
+  return `ck_${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
 }
 
 /** Builds the FCM message for a payload that has a delivery target. */
@@ -326,7 +354,7 @@ export function fcmMessage(
     },
     apns: {
       ...(outgoing.collapseKey ?
-        {headers: {"apns-collapse-id": outgoing.collapseKey}} :
+        {headers: {"apns-collapse-id": apnsCollapseId(outgoing.collapseKey)}} :
         {}),
       payload: {
         aps: {

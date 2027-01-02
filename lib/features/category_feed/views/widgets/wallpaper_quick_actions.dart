@@ -38,6 +38,7 @@ class WallpaperQuickActionRegion extends StatelessWidget {
     this.onTogglePin,
     this.variants,
     this.surface,
+    this.tone,
   });
 
   final FeedItemEntity item;
@@ -58,6 +59,9 @@ class WallpaperQuickActionRegion extends StatelessWidget {
   /// Optional analytics surface override; defaults to enclosing [WallpaperImpression.surface] or source-derived surface.
   final AnalyticsSurfaceValue? surface;
 
+  /// Optional precomputed placeholder tone so callers that already computed [placeholderColorOf] avoid recomputing it.
+  final Color? tone;
+
   AnalyticsSurfaceValue _resolveSurface(BuildContext context) {
     final AnalyticsSurfaceValue? explicit = surface;
     if (explicit != null) return explicit;
@@ -72,34 +76,37 @@ class WallpaperQuickActionRegion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final AnalyticsSurfaceValue resolvedSurface = _resolveSurface(context);
+    final AppLocalizations l10n = context.l10n;
+    AnalyticsSurfaceValue? cachedSurface = surface;
+    AnalyticsSurfaceValue resolveSurface() => cachedSurface ??= _resolveSurface(context);
     return WallpaperHoldRegion(
       identity: (item.source, item.id, item.thumbnailUrl),
-      favouriteLabel: context.l10n.wallpaperFavourite,
-      unfavouriteLabel: context.l10n.wallpaperUnfavourite,
-      shareLabel: context.l10n.wallpaperShareLink,
-      showLessLabel: onShowLessLikeThis == null ? null : context.l10n.wallpaperShowLessLikeThis,
-      resetOriginalLabel: onResetOriginal == null ? null : context.l10n.wallpaperResetOriginal,
-      saveToFolderLabel: context.l10n.foldersSaveToFolder,
-      pinLabel: onTogglePin == null ? null : context.l10n.favouritePin,
-      unpinLabel: context.l10n.favouriteUnpin,
+      favouriteLabel: l10n.wallpaperFavourite,
+      unfavouriteLabel: l10n.wallpaperUnfavourite,
+      shareLabel: l10n.wallpaperShareLink,
+      showLessLabel: onShowLessLikeThis == null ? null : l10n.wallpaperShowLessLikeThis,
+      resetOriginalLabel: onResetOriginal == null ? null : l10n.wallpaperResetOriginal,
+      saveToFolderLabel: l10n.foldersSaveToFolder,
+      pinLabel: onTogglePin == null ? null : l10n.favouritePin,
+      unpinLabel: l10n.favouriteUnpin,
       readIsPinned: readIsPinned,
-      dayNightLabel: dayNightSupportedNow ? context.l10n.dayNightTitle : null,
+      dayNightLabel: dayNightSupportedNow ? l10n.dayNightTitle : null,
       readIsFavourite: () => _isFavourite(item),
-      tone: placeholderColorOf(item, Theme.of(context).colorScheme.surface),
-      preview:
-          preview ??
-          PrismImageTile(
-            url: item.thumbnailUrl,
-            fallbackUrl: item.source == WallpaperSource.prism ? null : item.fullUrl,
-            borderRadius: PrismWallGrid.tileRadius,
-          ),
+      tone: tone ?? placeholderColorOf(item, Theme.of(context).colorScheme.surface),
+      preview: preview,
+      previewBuilder: preview != null
+          ? null
+          : (_) => PrismImageTile(
+              url: item.thumbnailUrl,
+              fallbackUrl: item.source == WallpaperSource.prism ? null : item.fullUrl,
+              borderRadius: PrismWallGrid.tileRadius,
+            ),
       onOpened: (actionCount) => unawaited(
         analytics.track(
           QuickActionMenuOpenedEvent(
             itemId: item.id,
             provider: item.source.name,
-            surface: resolvedSurface,
+            surface: resolveSurface(),
             actionCount: actionCount,
           ),
         ),
@@ -110,7 +117,7 @@ class WallpaperQuickActionRegion extends StatelessWidget {
             action: 'none',
             itemId: item.id,
             provider: item.source.name,
-            surface: resolvedSurface,
+            surface: resolveSurface(),
             result: QuickActionResultValue.cancelled,
           ),
         ),
@@ -120,7 +127,7 @@ class WallpaperQuickActionRegion extends StatelessWidget {
           context,
           item,
           action,
-          surface: resolvedSurface,
+          surface: resolveSurface(),
           onShowLessLikeThis: onShowLessLikeThis,
           onResetOriginal: onResetOriginal,
           onTogglePin: onTogglePin,

@@ -3,6 +3,7 @@ import 'dart:io' show SocketException;
 import 'dart:io' as io;
 
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
 import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
@@ -404,5 +405,23 @@ void main() {
     expect(image.memCacheHeight, 300);
     expect(image.memCacheWidth, 150);
     expect(image.cacheManager, same(PrismImageCache.instance));
+  });
+
+  testWidgets('a tile keeps its full-image URL when the loaded in-memory index is empty', (tester) async {
+    final IndexedFullImageCacheManager emptyIndex = IndexedFullImageCacheManager(_MockCacheManager.new);
+    PrismFullImageCache.testOverride = emptyIndex;
+    addTearDown(() => PrismFullImageCache.testOverride = null);
+    expect(emptyIndex.isIndexLoaded, isTrue);
+    respondNever(thumbnail);
+
+    const FeedItemEntity item = FeedItemEntity.pexels(
+      id: 'pexels-wall',
+      wallpaper: PexelsWallpaper(
+        core: WallpaperCore(id: 'pexels-wall', source: WallpaperSource.pexels, fullUrl: full, thumbnailUrl: thumbnail),
+      ),
+    );
+    await pumpLoadingTile(tester, const WallpaperTile(index: 0, item: item));
+
+    expect(tester.widget<PrismImageTile>(find.byType(PrismImageTile)).cachedFullUrl, full);
   });
 }

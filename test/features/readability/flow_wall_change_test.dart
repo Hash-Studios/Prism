@@ -129,7 +129,7 @@ void main() {
         link: _wall,
         file: true,
         wallpaperId: id,
-        saveAction: (label, fixes) => ElevatedButton(
+        saveAction: (label, fixes, _) => ElevatedButton(
           key: const ValueKey<String>('save'),
           onPressed: () => savedFixes = fixes,
           child: Text(label),

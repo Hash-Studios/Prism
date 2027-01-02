@@ -5,9 +5,9 @@ import { duoIsIndexable, duoRoute, duoWalls } from "@/lib/duo-wallpapers";
 
 export const dynamic = "force-static";
 
-const routes = ["/", ...seoRouteOrder.map((slug) => `/${slug}`), "/changelog", "/download",
+const routes = ["/", ...seoRouteOrder.map((slug) => `/${slug}`), "/stories/fourth-wallpaper-cliff", "/changelog", "/download",
   "/about", "/contact", "/docs", "/developers", "/mcp", "/privacy", "/terms", "/delete-account", "/wallpapers",
-  "/desktop-wallpapers", "/matching-sets",
+  "/desktop-wallpapers", "/matching-sets", "/stories/ios-depth-effect-and-spatial-scenes",
   ...(duoIsIndexable(duoWalls) ? [duoRoute] : [])];
 
 export default function sitemap(): MetadataRoute.Sitemap {
