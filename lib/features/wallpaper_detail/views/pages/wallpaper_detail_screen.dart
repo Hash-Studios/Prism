@@ -1637,20 +1637,10 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     }
   }
 
+  /// A tap on the wall, with or without colour variants. The dots change the colour.
   void _toggleImmersive() {
     _hideHint();
     _Immersion.read(context)?.toggle(ImmersiveToggleSourceValue.tap);
-  }
-
-  /// A tap on a wall with colour variants shows the next one. While the controls are hidden, a tap shows them again,
-  /// so a variant wall never traps the user in immersive mode. A wall with no variants toggles immersive mode.
-  void _onCardTap(WallpaperDetailLoaded state) {
-    final VariantGroup? group = state.variants;
-    if (group == null || (_Immersion.maybeOf(context)?.on ?? false)) {
-      _toggleImmersive();
-      return;
-    }
-    _selectVariant(state, (state.variantIndex + 1) % group.length, VariantSwitchSourceValue.tap);
   }
 
   void _selectVariant(WallpaperDetailLoaded state, int index, VariantSwitchSourceValue source) {
@@ -1765,12 +1755,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   }
 
   /// Shows "Tap to see it on your lock screen" on the first wall the user ever opens, for a few seconds.
-  ///
-  /// A wall with colour variants does not get it: a tap there shows the next colour (see [_onCardTap]), so the hint
-  /// waits for a wall without them. The variants load after the wall, so its group id counts too.
-  void _maybeShowImmersiveHint(WallpaperDetailLoaded state) {
-    final bool inGroup = state.entity.maybeWhen(prism: (_, wall) => wall.variantGroupId != null, orElse: () => false);
-    if (_hintChecked || !mounted || inGroup || state.variants != null) return;
+  void _maybeShowImmersiveHint() {
+    if (_hintChecked || !mounted) return;
     _hintChecked = true;
     if (_Immersion.read(context) == null || !getIt.isRegistered<SettingsLocalDataSource>()) return;
     final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
@@ -2258,7 +2244,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
 
   Widget _buildLoadedState(BuildContext context, WallpaperDetailLoaded state, {bool canonicalLoading = false}) {
     if (!canonicalLoading && !_hintChecked) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowImmersiveHint(state));
+      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowImmersiveHint());
     }
     final _FeedStep? feed = _FeedStep.maybeOf(context);
     final _Immersion? immersion = _Immersion.maybeOf(context);
@@ -4338,8 +4324,6 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   }) {
     final _FeedStep? feed = _FeedStep.maybeOf(context);
     final entity = state.entity;
-    // The variants can load while the hint shows.
-    final bool hint = _hintVisible && state.variants == null;
     final Widget image = _buildWallpaperImage(context, state, paletteLoading);
     final Widget card = Stack(
       fit: StackFit.expand,
@@ -4374,7 +4358,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                 feed: feed,
                 zoomable: _Immersion.maybeOf(context)?.on ?? false,
                 overlay: _tryOn(context, state),
-                onTap: () => _onCardTap(state),
+                onTap: _toggleImmersive,
                 child: _withHero(image),
               ),
             ),
@@ -4395,7 +4379,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
           Positioned.fill(
             child: _hiddenWhenImmersive(
               AnimatedOpacity(
-                opacity: hint ? 0 : 1,
+                opacity: _hintVisible ? 0 : 1,
                 duration: context.motion(PrismDurations.fast),
                 curve: PrismCurves.enter,
                 child: GestureHintOverlay(
@@ -4414,7 +4398,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
           child: IgnorePointer(
             child: Center(
               child: AnimatedOpacity(
-                opacity: hint ? 1 : 0,
+                opacity: _hintVisible ? 1 : 0,
                 duration: context.motion(PrismDurations.base),
                 curve: PrismCurves.enter,
                 child: DecoratedBox(

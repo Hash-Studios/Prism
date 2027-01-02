@@ -29,6 +29,7 @@ import 'package:Prism/features/wallpaper_detail/domain/entities/recommendation_s
 import 'package:Prism/features/wallpaper_detail/domain/entities/variant_group.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_detail_screen.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_feed.dart';
+import 'package:Prism/features/wallpaper_detail/views/widgets/lock_screen_try_on.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/variant_dots.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
@@ -222,35 +223,21 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  for (final bool loaded in <bool>[true, false]) {
-    testWidgets('a wall in a colour group leaves the lock screen hint for a plain wall, variants loaded: $loaded', (
+  testWidgets('a wall with variants gets the lock screen hint too', (tester) async {
+    await getIt<SettingsLocalDataSource>().set('wallpaper_detail.immersive_hint_shown', false);
+    await pumpFeed(
       tester,
-    ) async {
-      const String hintKey = 'wallpaper_detail.immersive_hint_shown';
-      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
-      await settings.set(hintKey, false);
-      final Finder hint = find.ancestor(
-        of: find.text('Tap to see it on your lock screen'),
-        matching: find.byType(AnimatedOpacity),
-      );
-      Future<void> open(FeedItemEntity wall, {VariantGroup? variants}) => pumpFeed(
-        tester,
-        feed: <FeedItemEntity>[wall],
-        open: wall,
-        states: <WallpaperDetailState>[_state(entity: wall, variants: variants)],
-      );
-
-      await open(_entity(_v0), variants: loaded ? _group : null);
-      expect(tester.widget<AnimatedOpacity>(hint.first).opacity, 0, reason: 'a tap here shows the next colour');
-      expect(settings.get<bool>(hintKey, defaultValue: false), isFalse);
-
-      await tester.pumpWidget(const SizedBox());
-      await open(_plain('plain'));
-      expect(tester.widget<AnimatedOpacity>(hint.first).opacity, 1);
-      expect(settings.get<bool>(hintKey, defaultValue: false), isTrue);
-      await tester.pumpWidget(const SizedBox());
-    });
-  }
+      feed: [_entity(_v0)],
+      open: _entity(_v0),
+      states: [_state(entity: _entity(_v0), variants: _group)],
+    );
+    final Finder hint = find.ancestor(
+      of: find.text('Tap to see it on your lock screen'),
+      matching: find.byType(AnimatedOpacity),
+    );
+    expect(tester.widget<AnimatedOpacity>(hint.first).opacity, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('shows one dot per variant with its label', (tester) async {
     await pumpDetail(tester, _state(entity: _entity(_v0), variants: _group));
@@ -300,31 +287,29 @@ void main() {
     verify(() => bloc.add(const SelectVariant(index: 2))).called(1);
   });
 
-  testWidgets('a tap on the wall selects the next variant', (tester) async {
-    final _MockWallpaperDetailBloc bloc = await pumpDetail(tester, _state(entity: _entity(_v0), variants: _group));
+  for (final bool variants in <bool>[false, true]) {
+    testWidgets('a tap opens the wall on the lock screen, with variants: $variants', (tester) async {
+      final FeedItemEntity wall = variants ? _entity(_v0) : _plain('solo');
+      await pumpFeed(
+        tester,
+        feed: [wall],
+        open: wall,
+        states: [_state(entity: wall, variants: variants ? _group : null)],
+      );
+      expect(_controlsShown(tester), isTrue);
 
-    await tester.tapAt(tester.getCenter(find.byType(ProgressiveWallpaperImage).first));
-    await tester.pump();
+      await tester.tapAt(tester.getCenter(_card));
+      await tester.pumpAndSettle();
+      expect(_controlsShown(tester), isFalse);
+      expect(find.byType(LockScreenTryOn), findsOneWidget);
 
-    verify(() => bloc.add(const SelectVariant(index: 1))).called(1);
-  });
-
-  testWidgets('a wall with no variants keeps the immersive tap', (tester) async {
-    final FeedItemEntity solo = _plain('solo');
-    await pumpFeed(
-      tester,
-      feed: [solo],
-      open: solo,
-      states: [_state(entity: solo)],
-    );
-    expect(_controlsShown(tester), isTrue);
-
-    await tester.tapAt(tester.getCenter(_card));
-    await tester.pumpAndSettle();
-
-    verifyNever(() => createdBlocs.first.add(any(that: isA<SelectVariant>())));
-    expect(_controlsShown(tester), isFalse);
-  });
+      await tester.tapAt(tester.getCenter(_card));
+      await tester.pumpAndSettle();
+      expect(_controlsShown(tester), isTrue);
+      verifyNever(() => createdBlocs.first.add(any(that: isA<SelectVariant>())));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('Download and Set use the selected variant', (tester) async {
     await pumpDetail(tester, _state(entity: _entity(_v1), variants: _group));
@@ -510,8 +495,8 @@ void main() {
 
     await tester.tapAt(tester.getCenter(_card));
     await tester.pumpAndSettle();
-    verify(() => createdBlocs.first.add(const SelectVariant(index: 1))).called(1);
-    expect(_controlsShown(tester), isTrue);
+    expect(_controlsShown(tester), isFalse);
+    verifyNever(() => createdBlocs.first.add(any(that: isA<SelectVariant>())));
 
     await tester.pumpWidget(const SizedBox());
     semantics.dispose();
