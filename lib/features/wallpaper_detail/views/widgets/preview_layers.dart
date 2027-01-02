@@ -193,15 +193,18 @@ class LockShade extends StatelessWidget {
   const LockShade({super.key});
 
   @override
-  Widget build(BuildContext context) => const DecoratedBox(
-    decoration: BoxDecoration(
-      gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: <Color>[Color(0x40000000), Color(0x00000000)],
+  Widget build(BuildContext context) {
+    final Color shade = Theme.of(context).colorScheme.scrim;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[shade.withValues(alpha: 0.25), shade.withValues(alpha: 0)],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class LockPreviewLayer extends StatelessWidget {

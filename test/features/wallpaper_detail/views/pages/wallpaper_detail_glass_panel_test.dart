@@ -133,33 +133,34 @@ void main() {
     expect(find.byType(PrismWallTile).evaluate().length, lessThan(30));
   });
 
-  testWidgets('the card is round at the bottom only, and Back and the clock stay under the status bar while the feed scrolls', (
-    tester,
-  ) async {
-    await pump(tester);
-    final card = tester.getRect(find.byType(ShakeOnce));
-    final clip = tester.widget<ClipRRect>(
-      find.descendant(of: find.byType(ShakeOnce), matching: find.byType(ClipRRect)).first,
-    );
-    expect(clip.borderRadius, const BorderRadius.vertical(bottom: Radius.circular(PrismRadius.card)));
-    final back = tester.getRect(find.byTooltip('Back'));
-    final clock = tester.getRect(find.byTooltip('Preview on your screen'));
-    expect(back, Rect.fromLTWH(card.left + 12, 47 + 12, 44, 44));
-    // The clock is a labelled Preview pill: as tall as Back, its end on the same inset.
-    expect(clock.right, card.right - 12);
-    expect(clock.top, 47 + 12);
-    expect(clock.height, 44);
-    expect(clock.width, greaterThan(44));
-    expect(
-      find.descendant(of: find.byTooltip('Preview on your screen'), matching: find.text('Preview')),
-      findsOneWidget,
-    );
+  testWidgets(
+    'the card is round at the bottom only, and Back and the clock stay under the status bar while the feed scrolls',
+    (tester) async {
+      await pump(tester);
+      final card = tester.getRect(find.byType(ShakeOnce));
+      final clip = tester.widget<ClipRRect>(
+        find.descendant(of: find.byType(ShakeOnce), matching: find.byType(ClipRRect)).first,
+      );
+      expect(clip.borderRadius, const BorderRadius.vertical(bottom: Radius.circular(PrismRadius.card)));
+      final back = tester.getRect(find.byTooltip('Back'));
+      final clock = tester.getRect(find.byTooltip('Preview on your screen'));
+      expect(back, Rect.fromLTWH(card.left + 12, 47 + 12, 44, 44));
+      // The clock is a labelled Preview pill: as tall as Back, its end on the same inset.
+      expect(clock.right, card.right - 12);
+      expect(clock.top, 47 + 12);
+      expect(clock.height, 44);
+      expect(clock.width, greaterThan(44));
+      expect(
+        find.descendant(of: find.byTooltip('Preview on your screen'), matching: find.text('Preview')),
+        findsOneWidget,
+      );
 
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -1200));
-    await tester.pumpAndSettle();
-    expect(tester.getRect(find.byTooltip('Back')).center, back.center - const Offset(8, 8));
-    expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
-  });
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -1200));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byTooltip('Back')).center, back.center - const Offset(8, 8));
+      expect(find.byTooltip('Back').hitTestable(), findsOneWidget);
+    },
+  );
 
   testWidgets('once the card scrolls away, a solid header holds Back and the clock hides off the actions', (
     tester,

@@ -1024,11 +1024,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
             curve: PrismCurves.enter,
             child: const Align(
               alignment: Alignment.topCenter,
-              child: FractionallySizedBox(
-                heightFactor: 0.4,
-                widthFactor: 1,
-                child: LockShade(),
-              ),
+              child: FractionallySizedBox(heightFactor: 0.4, widthFactor: 1, child: LockShade()),
             ),
           ),
         ),
