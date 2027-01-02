@@ -6,6 +6,7 @@ import {DUO_SERIES, DUO_SUBJECT_PAIRS} from "../studio/duo";
 import {buildDailyPlan, studioPrompt} from "../studio/plan";
 import {sizeCheck} from "../studio/gates";
 import {renderWallpaper} from "../studio/process";
+import {studioPostCaption} from "../studio/telegram";
 import {seededRng} from "./studioTestUtil";
 
 test("Duo manual plan has 24 unique original pairs, never scheduled by weights", () => {
@@ -49,4 +50,19 @@ test("sharp writes exact wide original and never upscales a small candidate", as
   const small = await sharp(bytes).resize(2000, 1408).png().toBuffer();
   await assert.rejects(renderWallpaper(small, true), /cannot be enlarged/);
   assert.equal(spec.foldedLeftFraction, 1 - (1878 * 1398 / 2034 / 2670));
+});
+
+test("Duo Telegram caption still uses the subject title for prompts generated before the wording change", () => {
+  const subject = DUO_SERIES.subjects[0];
+  const palette = DUO_SERIES.palettes[0];
+  const currentPrompt = studioPrompt(DUO_SERIES, subject, palette);
+  const previousPrompt = currentPrompt.replace(
+    `${subject.prompt}, `,
+    `${subject.prompt} Invent every subject; use only original creatures and objects., `,
+  );
+  assert.notEqual(previousPrompt, currentPrompt);
+  for (const aiPrompt of [currentPrompt, previousPrompt]) {
+    const caption = studioPostCaption({seriesId: DUO_SERIES.id, aiPrompt, tags: ["duo", "duo-reveal"]});
+    assert.ok(caption.startsWith(`${subject.title}.\n\nPart of the Duo reveal collection`), caption);
+  }
 });
