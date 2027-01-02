@@ -335,7 +335,7 @@ void main() {
 
     final Map<String, dynamic> index =
         jsonDecode(File('${durableDir.path}/.feed_eviction.idx').readAsStringSync()) as Map<String, dynamic>;
-    final List<dynamic> entryA = (index['e'] as Map<String, dynamic>)[keyA] as List<dynamic>;
+    final List<Object?> entryA = (index['e'] as Map<String, dynamic>)[keyA] as List<Object?>;
     expect(entryA.first, DateTime.parse(newTime).microsecondsSinceEpoch);
   });
 
