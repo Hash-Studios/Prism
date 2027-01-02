@@ -161,8 +161,13 @@ void main() {
     const Size slot = Size(360, 240);
 
     /// The card in a 360 by 240 slot at the top of a 360 wide phone, like a page of the home carousel.
-    Future<void> pumpCard(WidgetTester tester, WallOfTheDayEntity entity, {double textScale = 1}) async {
-      tester.view.physicalSize = const Size(360, 640);
+    Future<void> pumpCard(
+      WidgetTester tester,
+      WallOfTheDayEntity entity, {
+      double textScale = 1,
+      double width = 360,
+    }) async {
+      tester.view.physicalSize = Size(width, 640);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final bloc = _MockWotdBloc();
@@ -183,7 +188,10 @@ void main() {
               value: bloc,
               child: Align(
                 alignment: Alignment.topLeft,
-                child: SizedBox.fromSize(size: slot, child: const WallOfTheDayCard()),
+                child: SizedBox.fromSize(
+                  size: width == 360 ? slot : Size(width - 32, (width - 32) * 0.48),
+                  child: const WallOfTheDayCard(),
+                ),
               ),
             ),
           ),
@@ -440,24 +448,30 @@ void main() {
     });
 
     testWidgets(
-      'the pill sits at the bottom right of the card, 16 px from the end edge and clear of the retry button',
+      'the pill sits at the top right of the card, level with the tag and clear of the dots and the retry button',
       (tester) async {
         await pumpCard(tester, _wall);
 
         final Rect card = tester.getRect(find.byType(WallOfTheDayCard));
         final Rect hitTarget = tester.getRect(pillTarget);
-        final Rect creator = tester.getRect(find.text('by Ana'));
 
-        expect(card.right - hitTarget.right, 16);
-        expect(hitTarget.top, greaterThanOrEqualTo(card.top));
-        expect(hitTarget.left, greaterThanOrEqualTo(card.left));
-        expect(hitTarget.center.dy, greaterThan(card.center.dy));
-        expect(hitTarget.left, greaterThan(creator.right));
-        expect(card.bottom - hitTarget.bottom, 26);
-        // The retry button of a failed image sits in the corner. The pill must not cover its centre.
-        expect(hitTarget.contains(card.bottomRight - const Offset(24, 24)), isFalse);
+        expect(card.right - hitTarget.right, 8);
+        expect(hitTarget.top - card.top, 2);
+        expect(tester.getRect(pill).top - card.top, 8);
+        expect(hitTarget.left, greaterThan(tester.getRect(find.text('Wall of the day')).right));
+        // The page dots and the retry button of a failed image share the bottom right corner.
+        expect(hitTarget.bottom, lessThanOrEqualTo(card.center.dy));
       },
     );
+
+    for (final double textScale in <double>[1, 1.5, 2]) {
+      testWidgets('at $textScale times text on a small phone the tag never runs under the pill', (tester) async {
+        await pumpCard(tester, _wall, textScale: textScale, width: 320);
+
+        expect(tester.takeException(), isNull);
+        expect(tester.getRect(find.byType(PrismTag)).right, lessThanOrEqualTo(tester.getRect(pill).left));
+      });
+    }
 
     testWidgets('the pill is a lightweight translucent tinted pill with a scrim tint and white label', (tester) async {
       await pumpCard(tester, _wall);
@@ -512,7 +526,7 @@ void main() {
       expect(tester.renderObject<RenderParagraph>(find.text('Past picks')).textScaler.scale(10), 15);
     });
 
-    testWidgets('a long creator name ellipsizes and leaves the pill in place', (tester) async {
+    testWidgets('a long creator name ellipsizes before the page dots', (tester) async {
       final String name = 'Ana Maria Rodriguez-Fernandez ' * 4;
       await pumpCard(tester, WallOfTheDayEntity(wallId: 'long', url: '', thumbnailUrl: '', photographer: name));
 
@@ -521,8 +535,7 @@ void main() {
 
       expect(tester.takeException(), isNull);
       expect(creator.left, greaterThanOrEqualTo(card.left));
-      expect(creator.right, lessThanOrEqualTo(card.right));
-      expect(creator.right, lessThanOrEqualTo(tester.getRect(pill).left));
+      expect(creator.right, lessThanOrEqualTo(card.right - 96));
     });
   });
 }

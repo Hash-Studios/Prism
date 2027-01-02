@@ -4,6 +4,7 @@
 
 - The home feed has no premium or coin gate. A guest sees every tab except Following (sign-in prompt, no Firestore read).
 - A boost pays for the top of Trending for 24 hours. Boosted walls also show in the For you carousel right after the Wall of the Day, so users see them early. The carousel finds boosted walls in the Trending week list only. At most 10 show, and the server allows at most 10 active boosts.
+- A carousel page is 0.48 times as tall as it is wide, so a phone shows part of the second row of walls.
 - A wall shows once. The carousel preview pages and the For you grid skip walls the boosted pages already show.
 - The mood rows use only walls the free daily pick can use (`isWotdEligible`): reviewed, protected original, not reserved for a Drop, not in a Drop, not streak exclusive, not in a premium collection.
 - The Remote Config key `feed_ranker_x2026_enabled` turns the new ranker rules on. The in-app default is true. False gives the old ranker, order for order.

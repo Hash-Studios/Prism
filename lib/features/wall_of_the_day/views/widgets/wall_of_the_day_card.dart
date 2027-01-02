@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:Prism/analytics/analytics_service.dart';
 import 'package:Prism/core/analytics/analytics_correlation.dart';
@@ -198,12 +199,20 @@ class _WotdCardContent extends StatelessWidget {
               ? context.l10n.wallpaperWotdTitle
               : context.l10n.wallpaperWotdByPhotographer(photographer),
           title: photographer.isEmpty ? null : context.l10n.wallpaperWotdByline(photographer),
-          textEndInset: _pillEnd + _pillWidth(context) - PrismSpace.md + PrismSpace.sm,
-          tag: ClipRRect(
-            borderRadius: BorderRadius.circular(PrismRadius.pill),
-            child: ColoredBox(
-              color: cs.surfaceContainerHigh,
-              child: PrismTag(label: context.l10n.wallpaperWotdTitle),
+          textEndInset: _dotsRoom,
+          // The tag shares the top line with the pill, so large text shortens the tag and never runs under the pill.
+          tag: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: cardHeight > 0
+                  ? max(0, cardHeight / feedCarouselAspect - _pillWidth(context) - _pillEnd - 2 * PrismSpace.sm)
+                  : double.infinity,
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(PrismRadius.pill),
+              child: ColoredBox(
+                color: cs.surfaceContainerHigh,
+                child: PrismTag(label: context.l10n.wallpaperWotdTitle, maxLines: 1),
+              ),
             ),
           ),
           onTap: () {
@@ -212,10 +221,10 @@ class _WotdCardContent extends StatelessWidget {
           },
         ),
         // A sibling of the card, not a child, so the card's own semantics do not swallow it.
-        // Bottom right, as on the current app: the target is 16 from the end edge. Its bottom is 26 up, which keeps the
-        // centre of the image retry button (24 from the corner) out of reach of the pill.
+        // Top end, level with the "Wall of the day" tag, so it clears the page dots and the image retry button, which
+        // share the bottom end corner.
         PositionedDirectional(
-          bottom: _pillBottom,
+          top: _pillTop,
           end: _pillEnd,
           child: _PastPicksPill(onTap: () => _openArchive(context)),
         ),
@@ -225,7 +234,12 @@ class _WotdCardContent extends StatelessWidget {
   }
 }
 
-const double _pillEnd = 16;
+/// The pill is 36 tall in a 48 tall target, so this puts its top 8 under the card's, as the tag's is.
+const double _pillTop = 2;
+const double _pillEnd = PrismSpace.xs;
+
+/// Room at the end of the byline for the page dots, which the carousel draws over the bottom end corner.
+const double _dotsRoom = 96;
 
 class _WotdImageError extends StatefulWidget {
   const _WotdImageError({required this.wallId, required this.retry});
@@ -305,8 +319,6 @@ double _pillWidth(BuildContext context) {
   _pillWidthCache[key] = width;
   return width;
 }
-
-const double _pillBottom = 26;
 
 /// Opens the archive of earlier picks. A 36 point translucent tinted pill on the image inside a 48 point tap target.
 class _PastPicksPill extends StatelessWidget {

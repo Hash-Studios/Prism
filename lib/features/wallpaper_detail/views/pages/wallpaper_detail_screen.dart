@@ -2153,7 +2153,13 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         }
         return HeroMode(
           enabled: !context.reduceMotion,
-          child: WallpaperDetailHero(key: _cardHeroKey, tag: widget.heroTag!, radius: radius, topRadius: topRadius, image: image!),
+          child: WallpaperDetailHero(
+            key: _cardHeroKey,
+            tag: widget.heroTag!,
+            radius: radius,
+            topRadius: topRadius,
+            image: image!,
+          ),
         );
       },
     );
@@ -2474,10 +2480,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
               ),
             ),
             if (canonicalLoading && feed != null)
-              AnimatedBuilder(
-                animation: _shapeMorph,
-                builder: (context, _) => _feedSwipeOverlay(feed, _cardShown),
-              ),
+              AnimatedBuilder(animation: _shapeMorph, builder: (context, _) => _feedSwipeOverlay(feed, _cardShown)),
             // A solid bar under the status bar once the card has scrolled away, so nothing draws over the actions.
             AnimatedBuilder(
               animation: _shapeMorph,
@@ -2951,6 +2954,15 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (showTitle) ...[
+                    Text(
+                      wallpaperPreviewTitle(context.l10n, entity),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PrismTextStyles.rowTitle(context).copyWith(fontSize: 18, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: PrismSpace.xxs + 2),
+                  ],
                   Row(
                     children: [
                       PrismAvatar(url: photo, name: creator ?? provider, size: 22),
@@ -2976,15 +2988,6 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                       ),
                     ],
                   ),
-                  if (showTitle) ...[
-                    const SizedBox(height: PrismSpace.xxs + 2),
-                    Text(
-                      wallpaperPreviewTitle(context.l10n, entity),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: PrismTextStyles.rowTitle(context).copyWith(fontSize: 16, fontWeight: FontWeight.w500),
-                    ),
-                  ],
                   ?_buildQualityLine(context, entity.wallpaperCore),
                 ],
               ),
