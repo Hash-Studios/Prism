@@ -17,6 +17,9 @@ class ComposedSave {
 
   final WallpaperPlacement placement;
 
+  /// False when there is nothing to compose yet. [confirm] can still find an edit made just before the tap.
+  bool get hasEdits => placement != const WallpaperPlacement();
+
   /// Runs on the tap, before anything is charged. It asks about the Pro shade when the account has no Pro, and gives
   /// the placement to save. Null means the user stopped.
   final Future<WallpaperPlacement?> Function() confirm;

@@ -324,7 +324,7 @@ void main() {
       ),
     );
     await until(tester, ready, 'the wall is checked');
-    expect(composed, isNull);
+    expect(composed?.hasEdits, isFalse);
     await compose(tester);
     expect(composed?.placement, const WallpaperPlacement(dx: 0.3, dy: 0.2, zoom: 1.1, topScrimStrength: 0.28));
     expect(composed?.key, 'lsc_30_20_110_28');
@@ -563,6 +563,29 @@ void main() {
     expect(find.byKey(const ValueKey<String>('lsc-scrim')), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
+  testWidgets('Save right after the first edit saves that edit', (tester) async {
+    ComposedSave? composed;
+    await pump(
+      tester,
+      ClockOverlay(
+        link: _wall,
+        file: true,
+        saveAction: (label, _, save) {
+          composed = save;
+          return Text(label);
+        },
+      ),
+    );
+    await until(tester, ready, 'the wall is checked');
+    LockScreenComposerBloc.useIsolate = true;
+    bloc.add(const LockScreenComposerEvent.scrimChanged(strength: ScrimStrength.soft));
+    WallpaperPlacement? confirmed;
+    unawaited(composed!.confirm().then((placement) => confirmed = placement));
+    await until(tester, () => confirmed != null, 'the save goes on');
+    expect(confirmed?.topScrimStrength, 0.28);
+    expect(composed?.hasEdits, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('Set right after Reset sets the wall without the edits', (tester) async {
     final List<WallpaperPlacement> applied = <WallpaperPlacement>[];
     final results = await openLockSet(
@@ -764,9 +787,9 @@ void main() {
       ('wall_tint-ff8800-lsc_0_-20_100_0 (1)', true),
       ('wall_read-clock-dim', true),
     ]) {
-      final String path = File(
-        _copy(),
-      ).renameSync('${Directory.systemTemp.createTempSync('named_').path}/$name.webp').path;
+      final String path = File(_copy())
+          .renameSync('${Directory.systemTemp.createTempSync('named_').path}/$name.webp')
+          .path;
       addTearDown(() => File(path).parent.deleteSync(recursive: true));
       tester.view
         ..physicalSize = const Size(393, 852)

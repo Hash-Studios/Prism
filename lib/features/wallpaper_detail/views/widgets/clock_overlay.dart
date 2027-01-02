@@ -839,10 +839,11 @@ class _ClockOverlayState extends State<ClockOverlay> {
     );
   }
 
-  /// What Save must add to the wall, or null when the composer changed nothing.
+  /// What Save must add to the wall. It is there without edits too, so that Save waits for one made just before the
+  /// tap. Null when the composer is not in use.
   ComposedSave? _composedSave() {
     final LockScreenComposerBloc? composer = _composerBloc;
-    if (composer == null || !_composes || composer.state.transform.isIdentity) return null;
+    if (composer == null || !_composes) return null;
     return ComposedSave(
       placement: _composedPlacement(composer.state.transform),
       confirm: () async {
