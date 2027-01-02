@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
-import {DUO_REVEAL_SPEC as spec, hasBannedDuoPhrase} from "../duo_reveal_spec";
+import {DUO_REVEAL_SPEC as spec} from "../duo_reveal_spec";
 import {DUO_SERIES, DUO_SUBJECT_PAIRS} from "../studio/duo";
 import {buildDailyPlan, studioPrompt} from "../studio/plan";
 import {sizeCheck} from "../studio/gates";
 import {renderWallpaper} from "../studio/process";
+import {studioPostCaption} from "../studio/telegram";
 import {seededRng} from "./studioTestUtil";
 
 test("Duo manual plan has 24 unique original pairs, never scheduled by weights", () => {
@@ -21,21 +22,12 @@ test("Duo manual plan has 24 unique original pairs, never scheduled by weights",
     assert.deepEqual(item.tags.slice(0, 2), ["duo", "duo-reveal"]);
     assert.ok(item.prompt.includes("2670x1878"));
     assert.ok(!item.prompt.includes("Vertical phone"));
-    assert.equal(hasBannedDuoPhrase(item.prompt), false);
   }
 });
 
-test("Duo catalog checks tags, titles, palette and full Unicode phrases", () => {
-  for (const text of ["ＳＴＡＲ　ＷＡＲＳ", "mickey-mouse", "Ta\u200bylor Swift", "pokémon"]) {
-    assert.equal(hasBannedDuoPhrase(text), true, text);
-  }
-  assert.equal(hasBannedDuoPhrase("a batmanlike rock and a sonic wave"), false);
-  const subject = DUO_SERIES.subjects[0];
-  const palette = DUO_SERIES.palettes[0];
-  for (const replacement of [{title: "Mickey Mouse"}, {tags: ["star wars"]}, {foldedPrompt: "Pikachu"}]) {
-    assert.throws(() => studioPrompt(DUO_SERIES, {...subject, ...replacement}, palette), /banned phrase/);
-  }
-  assert.throws(() => studioPrompt(DUO_SERIES, subject, {...palette, prompt: "Disney"}), /banned phrase/);
+test("Duo prompts may name characters and brands", () => {
+  const subject = {...DUO_SERIES.subjects[0], title: "Mickey Mouse", tags: ["star wars"], prompt: "Pikachu"};
+  assert.ok(studioPrompt(DUO_SERIES, subject, DUO_SERIES.palettes[0]).startsWith("Pikachu, "));
 });
 
 test("Duo size gate does not weaken portrait gates", () => {
@@ -58,4 +50,19 @@ test("sharp writes exact wide original and never upscales a small candidate", as
   const small = await sharp(bytes).resize(2000, 1408).png().toBuffer();
   await assert.rejects(renderWallpaper(small, true), /cannot be enlarged/);
   assert.equal(spec.foldedLeftFraction, 1 - (1878 * 1398 / 2034 / 2670));
+});
+
+test("Duo Telegram caption still uses the subject title for prompts generated before the wording change", () => {
+  const subject = DUO_SERIES.subjects[0];
+  const palette = DUO_SERIES.palettes[0];
+  const currentPrompt = studioPrompt(DUO_SERIES, subject, palette);
+  const previousPrompt = currentPrompt.replace(
+    `${subject.prompt}, `,
+    `${subject.prompt} Invent every subject; use only original creatures and objects., `,
+  );
+  assert.notEqual(previousPrompt, currentPrompt);
+  for (const aiPrompt of [currentPrompt, previousPrompt]) {
+    const caption = studioPostCaption({seriesId: DUO_SERIES.id, aiPrompt, tags: ["duo", "duo-reveal"]});
+    assert.ok(caption.startsWith(`${subject.title}.\n\nPart of the Duo reveal collection`), caption);
+  }
 });

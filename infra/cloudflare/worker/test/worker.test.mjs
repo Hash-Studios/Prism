@@ -5,7 +5,6 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { AiQuotaCoordinator, classifyCategory, gptImageSize, seedreamImageSize, thumbnailDimensions } from '../src/ai.ts';
 import {composeDuoPrompt, parseDuoPrompt, imageDimensions} from '../src/ai_duo_prompt.ts';
-import {hasBannedDuoPhrase} from '../src/duo_reveal_spec.ts';
 import { verifyFirebaseIdTokenFromRequest } from '../src/firebase_auth.ts';
 import { FIRESTORE_ORIGIN, computeWeakEtag } from '../src/http_cache.ts';
 import worker from '../src/index.ts';
@@ -4007,16 +4006,16 @@ function sizedPng(width, height) {
 
 test('Duo fields trim and validate whole normalized phrases without clipping composition', () => {
   assert.deepEqual(parseDuoPrompt({...DUO_FIELDS, foldedPrompt: '  fox  '}), {...DUO_FIELDS, foldedPrompt: 'fox'});
-  for (const patch of [{foldedPrompt: ''}, {revealedPrompt: 'x'.repeat(161)}, {foldedPrompt: 5},
-    {foldedPrompt: 'ＳＴＡＲ ＷＡＲＳ'}, {revealedPrompt: 'Mickey-Mouse'}, {revealedPrompt: 'Taylor\u200b Swift'}]) {
+  for (const patch of [{foldedPrompt: ''}, {revealedPrompt: 'x'.repeat(161)}, {foldedPrompt: 5}, {foldedPrompt: '<b>fox</b>'}]) {
     assert.equal(parseDuoPrompt({...DUO_FIELDS, ...patch}), null);
   }
+  const named = {...DUO_FIELDS, foldedPrompt: 'Mickey Mouse', revealedPrompt: 'Star Wars'};
+  assert.deepEqual(parseDuoPrompt(named), named);
   const prompt = composeDuoPrompt({...DUO_FIELDS, revealedPrompt: 'r'.repeat(160)});
   assert.ok(prompt.length > 320);
   assert.ok(prompt.includes('r'.repeat(160)));
   assert.match(prompt, /2670x1878/);
   assert.match(prompt, /top quarter/);
-  assert.equal(hasBannedDuoPhrase('a sonic wave'), false);
   assert.deepEqual(imageDimensions(sizedPng(2688, 1888)), {width: 2688, height: 1888});
 });
 
@@ -4027,11 +4026,9 @@ test('Duo rejects invalid and unavailable renderer requests before provider call
   const restore = mockFal({stats});
   try {
     assert.equal((await postGeneration(env, DUO_FIELDS)).status, 503);
-    for (const patch of [{format: 'wide'}, {foldedPrompt: ''}, {revealedPrompt: 'Pikachu'}]) {
+    for (const patch of [{format: 'wide'}, {foldedPrompt: ''}, {revealedPrompt: '<Pikachu>'}]) {
       assert.equal((await postGeneration(env, {...DUO_FIELDS, ...patch})).status, 400);
     }
-    assert.equal(stats.fal ?? 0, 0);
-    assert.equal((await postStudioGeneration(studioEnv(), {prompt: 'ＭＩＣＫＥＹ MOUSE'})).status, 422);
     assert.equal(stats.fal ?? 0, 0);
   } finally { restore(); }
 });

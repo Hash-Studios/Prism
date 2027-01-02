@@ -1,5 +1,5 @@
 import type {Rng} from "./ids";
-import {DUO_REVEAL_SPEC, hasBannedDuoPhrase} from "../duo_reveal_spec";
+import {DUO_REVEAL_SPEC} from "../duo_reveal_spec";
 import {DEFAULT_CATEGORY} from "../wallCategory";
 import {REQUEST_CATEGORIES, type StudioRequestPick} from "../wallRequests";
 import {
@@ -83,11 +83,6 @@ export function studioTitle(subject: StudioSubject, palette: StudioPalette): str
 
 export function studioPrompt(series: StudioSeries, subject: StudioSubject, palette: StudioPalette): string {
   if (series.duoReveal) {
-    if (hasBannedDuoPhrase([subject.id, subject.title, subject.prompt, subject.category, ...subject.tags,
-      series.id, series.name, series.category, series.style, ...series.tags,
-      palette.id, palette.prompt, palette.name, ...palette.tags, subject.foldedPrompt, subject.revealedPrompt].join(" "))) {
-      throw new Error("Duo catalog contains a banned phrase.");
-    }
     return `${subject.prompt}, ${palette.prompt}. ${series.style}`;
   }
   return `${subject.prompt}, ${palette.prompt}. ${series.style} ${series.depth ? STUDIO_DEPTH_COMPOSITION : STUDIO_COMPOSITION}`;
