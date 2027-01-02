@@ -9837,6 +9837,9 @@ class AppLocalizationsHi extends AppLocalizations {
   String get wallpaperLoadingWallpaper => 'वॉलपेपर लोड हो रहा है';
 
   @override
+  String get wallpaperSharpOnScreen => 'आपकी स्क्रीन पर साफ़';
+
+  @override
   String get wallpaperLowResolutionScreen => 'आपकी स्क्रीन के लिए रिज़ॉल्यूशन कम है';
 
   @override

@@ -9721,6 +9721,9 @@ class AppLocalizationsId extends AppLocalizations {
   String get wallpaperLoadingWallpaper => 'Memuat wallpaper';
 
   @override
+  String get wallpaperSharpOnScreen => 'Tajam di layar Anda';
+
+  @override
   String get wallpaperLowResolutionScreen => 'Resolusi terlalu rendah untuk layar Anda';
 
   @override

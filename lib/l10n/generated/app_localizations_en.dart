@@ -9695,6 +9695,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wallpaperLoadingWallpaper => 'Loading wallpaper';
 
   @override
+  String get wallpaperSharpOnScreen => 'Sharp on your screen';
+
+  @override
   String get wallpaperLowResolutionScreen => 'Low resolution for your screen';
 
   @override

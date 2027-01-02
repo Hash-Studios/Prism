@@ -2969,6 +2969,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                       style: PrismTextStyles.rowTitle(context).copyWith(fontSize: 16, fontWeight: FontWeight.w500),
                     ),
                   ],
+                  ?_buildQualityLine(context, entity.wallpaperCore),
                 ],
               ),
             ),
@@ -2997,6 +2998,42 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// The wall's size in pixels and what it means on this phone. Null when the size is not known.
+  Widget? _buildQualityLine(BuildContext context, WallpaperCore core) {
+    final Size? size = wallpaperPixelSize(core);
+    if (size == null) return null;
+    final Size screen = _screenPixels(context);
+    final bool low = isLowResolutionForScreen(core, screen);
+    final String? verdict = low
+        ? context.l10n.wallpaperLowResolutionScreen
+        : isSharpOnScreen(core, screen)
+        ? context.l10n.wallpaperSharpOnScreen
+        : null;
+    final ColorScheme cs = Theme.of(context).colorScheme;
+    return Padding(
+      key: const ValueKey<String>('detail-quality'),
+      padding: const EdgeInsets.only(top: PrismSpace.xxs),
+      child: Row(
+        children: [
+          if (verdict != null) ...[
+            Icon(low ? PrismIcons.info : PrismIcons.checkCircle, size: 16, color: cs.onSurfaceVariant),
+            const SizedBox(width: PrismSpace.xxs),
+          ],
+          Flexible(
+            child: Text(
+              [?verdict, '${size.width.round()} × ${size.height.round()}'].join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: PrismTextStyles.caption(
+                context,
+              ).copyWith(fontFeatures: const <FontFeature>[FontFeature.tabularFigures()]),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -9144,6 +9144,10 @@
   "@wallpaperLoadingWallpaper": {
     "description": "Loading status shown while wallpaper details are being loaded."
   },
+  "wallpaperSharpOnScreen": "Sharp on your screen",
+  "@wallpaperSharpOnScreen": {
+    "description": "Under the wallpaper title, after its size in pixels, when the image fills this phone without being enlarged."
+  },
   "wallpaperLowResolutionScreen": "Low resolution for your screen",
   "@wallpaperLowResolutionScreen": {
     "description": "Wallpaper title or recommendation text: wallpaperLowResolutionScreen."

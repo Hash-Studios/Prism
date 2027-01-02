@@ -15223,6 +15223,12 @@ abstract class AppLocalizations {
   /// **'Loading wallpaper'**
   String get wallpaperLoadingWallpaper;
 
+  /// Under the wallpaper title, after its size in pixels, when the image fills this phone without being enlarged.
+  ///
+  /// In en, this message translates to:
+  /// **'Sharp on your screen'**
+  String get wallpaperSharpOnScreen;
+
   /// Wallpaper title or recommendation text: wallpaperLowResolutionScreen.
   ///
   /// In en, this message translates to:

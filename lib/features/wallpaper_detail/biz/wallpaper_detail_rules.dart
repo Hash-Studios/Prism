@@ -56,6 +56,12 @@ bool isLowResolutionForScreen(WallpaperCore core, Size screenPixels) {
   return _coverScale(wall, screenPixels) > _maxSharpScale;
 }
 
+/// True when "Fill screen" shows the wall without enlarging it, so every pixel of the screen gets one of its own.
+bool isSharpOnScreen(WallpaperCore core, Size screenPixels) {
+  final Size? wall = wallpaperPixelSize(core);
+  return wall != null && !screenPixels.isEmpty && _coverScale(wall, screenPixels) <= 1;
+}
+
 /// True when the wall is wider than it is tall, so "Fill screen" crops its sides.
 bool isLandscapeWallpaper(WallpaperCore core) {
   final Size? wall = wallpaperPixelSize(core);

@@ -8869,6 +8869,7 @@
   "@wallpaperLoadingWallpaper": {
     "description": "Loading status shown while wallpaper details are being loaded."
   },
+  "wallpaperSharpOnScreen": "Scharf auf deinem Bildschirm",
   "wallpaperLowResolutionScreen": "Niedrige Auflösung für deinen Bildschirm",
   "@wallpaperLowResolutionScreen": {
     "description": "Wallpaper title or recommendation text: wallpaperLowResolutionScreen."

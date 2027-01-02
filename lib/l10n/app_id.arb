@@ -9130,6 +9130,7 @@
   "@wallpaperLoadingWallpaper": {
     "description": "Loading status shown while wallpaper details are being loaded."
   },
+  "wallpaperSharpOnScreen": "Tajam di layar Anda",
   "wallpaperLowResolutionScreen": "Resolusi terlalu rendah untuk layar Anda",
   "@wallpaperLowResolutionScreen": {
     "description": "Wallpaper title or recommendation text: wallpaperLowResolutionScreen."

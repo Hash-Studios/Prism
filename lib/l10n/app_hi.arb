@@ -9132,6 +9132,7 @@
   "@wallpaperLoadingWallpaper": {
     "description": "Loading status shown while wallpaper details are being loaded."
   },
+  "wallpaperSharpOnScreen": "आपकी स्क्रीन पर साफ़",
   "wallpaperLowResolutionScreen": "आपकी स्क्रीन के लिए रिज़ॉल्यूशन कम है",
   "@wallpaperLowResolutionScreen": {
     "description": "Wallpaper title or recommendation text: wallpaperLowResolutionScreen."

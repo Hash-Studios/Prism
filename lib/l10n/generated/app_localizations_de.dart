@@ -9848,6 +9848,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get wallpaperLoadingWallpaper => 'Hintergrundbild wird geladen';
 
   @override
+  String get wallpaperSharpOnScreen => 'Scharf auf deinem Bildschirm';
+
+  @override
   String get wallpaperLowResolutionScreen => 'Niedrige Auflösung für deinen Bildschirm';
 
   @override

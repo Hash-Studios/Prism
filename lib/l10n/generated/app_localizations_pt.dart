@@ -10026,6 +10026,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallpaperLoadingWallpaper => 'Carregando papel de parede';
 
   @override
+  String get wallpaperSharpOnScreen => 'Nítido na sua tela';
+
+  @override
   String get wallpaperLowResolutionScreen => 'Baixa resolução para sua tela';
 
   @override
@@ -27198,6 +27201,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wallpaperLoadingWallpaper => 'Carregando papel de parede';
+
+  @override
+  String get wallpaperSharpOnScreen => 'Nítido na sua tela';
 
   @override
   String get wallpaperLowResolutionScreen => 'Baixa resolução para sua tela';
