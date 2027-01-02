@@ -115,7 +115,7 @@ test.describe("without JavaScript", () => {
     await expect(main.getByRole("link", { name: "App Store" })).toHaveAttribute("href", APP_STORE_URL);
     await expect(main.getByRole("link", { name: "Source on GitHub" })).toHaveAttribute("href", GITHUB_URL);
     await expect(main.locator('a[href="/download"]')).toHaveCount(APK_DOWNLOAD_AVAILABLE ? 1 : 0);
-    await expect(main.getByRole("link", { name: "BSD 3-Clause" })).toHaveAttribute(
+    await expect(main.getByRole("link", { name: "BSD 3-Clause", exact: true })).toHaveAttribute(
       "href", `${GITHUB_URL}/blob/master/LICENSE.txt`);
     await expect(main).toContainText("Google Play and the App Store");
     await expect(main).toContainText(

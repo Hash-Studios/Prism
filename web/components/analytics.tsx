@@ -7,7 +7,7 @@ import { APP_STORE_URL, PLAY_STORE_URL } from "@/lib/site-config";
 const campaignKeys = ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"];
 const pagePaths = new Set(["/", "/4k-wallpapers", "/about", "/amoled-wallpapers", "/changelog", "/collections",
   "/contact", "/delete-account", "/developers", "/docs", "/download", "/iphone-duo-wallpapers", "/mcp",
-  "/open-source-android-wallpaper-app", "/privacy", "/terms"]);
+  "/open-source-android-wallpaper-app", "/privacy", "/terms", "/why-prism"]);
 const changelogPage = /^\/changelog\/v\d+(?:-\d+){2,3}$/;
 const apkFile = /\/prism-(\d+\.\d+\.\d+)-\d+\.apk$/;
 
