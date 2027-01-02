@@ -19,7 +19,9 @@
 - Creator account deleted: walls stay as "Deleted Account", buyers keep access, new unlocks are refused.
 - The upload screen saves the wall first, then calls `setWallPrice`. If the price write fails, the wall exists unpriced. The creator retries in the metadata editor.
 
-## Rollout (both flags off)
+## Rollout (live since 2027-01-02)
+
+Both switches are on. Remote Config gives `true` to Android and iOS builds 3.42.0 or later, the first with the owned-wall label fix, and `false` to older builds. To stop sales, set `flags.creatorWallsEnabled` to `false` first.
 
 - Server switch `economyConfig/current.flags.creatorWallsEnabled`. App switch Remote Config `creator_premium_walls_enabled`.
 - The refund query needs the ascending collection-group index on `creatorWallUnlocks.pendingRefundKey`.
