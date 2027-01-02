@@ -182,7 +182,8 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
     if (cached == null || cached.items.isEmpty) {
       return _load(emit, sourceContext: 'personalized_feed_initial', keepItems: false);
     }
-    final bool knownOffline = await _isKnownOffline();
+    final bool cachedStartersOnly = cached.items.every(BundledWallpapers.isStarter);
+    final bool knownOffline = !cachedStartersOnly && cached.isStale ? await _isKnownOffline() : false;
     if (loadVersion != _loadVersion || emit.isDone) return;
     final List<FeedItemEntity> visibleCached = _withoutHidden(cached.items);
     final bool startersOnly = visibleCached.isNotEmpty && visibleCached.every(BundledWallpapers.isStarter);
@@ -240,6 +241,7 @@ class PersonalizedFeedBloc extends Bloc<PersonalizedFeedEvent, PersonalizedFeedS
   }
 
   Future<bool> _isKnownOffline() async {
+    if (isKnownOfflineSync()) return true;
     if (!getIt.isRegistered<ConnectivityService>()) return false;
     try {
       return !(await getIt<ConnectivityService>().hasConnection().timeout(

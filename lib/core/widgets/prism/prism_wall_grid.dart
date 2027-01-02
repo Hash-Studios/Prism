@@ -118,6 +118,15 @@ class PrismWallTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final String resolvedSemanticLabel = semanticLabel ?? context.l10n.coreWallpaperSemanticLabel;
+    final Widget image = PrismImageTile(
+      url: url,
+      fallbackUrl: fallbackUrl,
+      heroTag: heroTag,
+      borderRadius: borderRadius,
+      memCacheHeight: memCacheHeight,
+      placeholderColor: placeholderColor,
+      cachedFullUrl: cachedFullUrl,
+    );
     return PressScale(
       scale: 0.97,
       enabled: onTap != null,
@@ -129,21 +138,7 @@ class PrismWallTile extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           onLongPress: onLongPress,
-          child: Stack(
-            fit: StackFit.expand,
-            children: <Widget>[
-              PrismImageTile(
-                url: url,
-                fallbackUrl: fallbackUrl,
-                heroTag: heroTag,
-                borderRadius: borderRadius,
-                memCacheHeight: memCacheHeight,
-                placeholderColor: placeholderColor,
-                cachedFullUrl: cachedFullUrl,
-              ),
-              ?overlay,
-            ],
-          ),
+          child: overlay == null ? image : Stack(fit: StackFit.expand, children: <Widget>[image, overlay!]),
         ),
       ),
     );

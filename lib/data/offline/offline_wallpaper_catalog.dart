@@ -354,13 +354,14 @@ class OfflineWallpaperCatalog {
 }
 
 class _CatalogRecord {
-  _CatalogRecord({required this.item, required this.savedAtUtc, required this.bytes})
-    : searchText = _searchableText(item);
+  _CatalogRecord({required this.item, required this.savedAtUtc, required this.bytes});
 
   final FeedItemEntity item;
   final DateTime savedAtUtc;
   final int bytes;
-  final String searchText;
+  String? _searchText;
+
+  String get searchText => _searchText ??= _searchableText(item);
 
   static String _searchableText(FeedItemEntity item) {
     final List<String> terms = <String>[

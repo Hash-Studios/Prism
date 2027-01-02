@@ -201,7 +201,7 @@ void main() {
     });
   });
 
-  test('the home feed asks Pexels for 30 photos a page and the category grids ask for 24', () async {
+  test('the home feed asks Pexels for 16 photos a page and the category grids ask for 24', () async {
     final List<String> perPage = <String>[];
     final http.Client client = MockClient((http.Request request) async {
       perPage.add(request.url.queryParameters['per_page']!);
@@ -214,7 +214,7 @@ void main() {
       await repository.fetchFeed(categoryName: 'Nature', refresh: true);
     }, () => client);
 
-    expect(perPage, <String>['30', '24']);
+    expect(perPage, <String>['16', '24']);
   });
 
   test('category and personalized searches keep independent pagination', () async {

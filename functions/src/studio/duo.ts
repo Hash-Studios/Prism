@@ -38,7 +38,7 @@ export function duoComposition(folded: string, revealed: string): string {
   return `One continuous ${spec.canvasWidth}x${spec.canvasHeight} landscape wallpaper. ` +
     `The rightmost ${spec.canvasHeight * spec.outerWidth / spec.outerHeight} pixels show: ${folded}. ` +
     `Only the left area reveals: ${revealed}. Both areas form one coherent scene, not panels or a collage. ` +
-    "Keep the top quarter quiet and low detail. No text or logos. Invent every subject; use only original creatures and objects.";
+    "Keep the top quarter quiet and low detail. No text or logos.";
 }
 
 export const DUO_SERIES: StudioSeries = {

@@ -187,7 +187,9 @@ void main() {
             ..add(body);
           await res.close();
         } else {
-          res.statusCode = HttpStatus.notFound;
+          res
+            ..statusCode = HttpStatus.notFound
+            ..write('not found');
           await res.close();
         }
       });
@@ -199,6 +201,19 @@ void main() {
       }
       heldSockets.clear();
       await server.close(force: true);
+    });
+
+    test('failed images whose bodies nobody reads do not block later images from the same host', () async {
+      final http.Client client = PrismImageFileService.createHttpClient(idleTimeout: const Duration(seconds: 2));
+      addTearDown(client.close);
+      final PrismImageFileService service = PrismImageFileService(httpClient: client);
+
+      // flutter_cache_manager throws on a 404 without reading its body, so the socket stays in use.
+      for (var i = 0; i < 12; i++) {
+        expect((await service.get('$baseUrl/missing/$i')).statusCode, HttpStatus.notFound);
+      }
+
+      expect((await service.get('$baseUrl/ok/after')).statusCode, HttpStatus.ok);
     });
 
     test('times out and closes the socket when server is silent before headers', () async {

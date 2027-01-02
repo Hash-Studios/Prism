@@ -26,7 +26,8 @@ function responseError(message: string, status: number): Error {
 export function studioPostCaption(wall: admin.firestore.DocumentData): string {
   const series = STUDIO_SERIES.find((s) => s.id === wall.seriesId);
   const prompt = typeof wall.aiPrompt === "string" ? wall.aiPrompt : "";
-  const subject = series?.subjects.find((s) => prompt.startsWith(`${s.prompt}, `));
+  const subject = series?.subjects.find((s) =>
+    prompt.startsWith(`${s.prompt}, `) || (series.duoReveal === true && prompt.startsWith(`${s.prompt} `)));
   const scene = (series?.duoReveal ? subject?.title : subject?.prompt) ??
     prompt.split(/[,.]/)[0].trim();
   const sentence = scene ? `${scene[0].toUpperCase()}${scene.slice(1)}.` : "";

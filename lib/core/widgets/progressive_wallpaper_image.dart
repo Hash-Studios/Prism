@@ -271,7 +271,7 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
     if (!mounted || generation != _generation || attempt != _attempt || _failed) return;
     final String full = _full ?? widget.display.full;
     if (_attempt == 0) {
-      _evict(full, () => PrismFullImageCache.instance);
+      unawaited(_evict(full, () => PrismFullImageCache.instance));
       setState(() {
         _attempt++;
         _instant = false;
@@ -300,25 +300,38 @@ class _ProgressiveWallpaperImageState extends State<ProgressiveWallpaperImage> {
   }
 
   /// Caches are passed as getters: a local file or asset must not open the disk cache.
-  void _evict(String url, BaseCacheManager Function() cache) {
-    if (!isValidNetworkUrl(url)) return;
-    unawaited(CachedNetworkImage.evictFromCache(url, cacheManager: cache()).catchError((Object _) => false));
+  Future<void> _evict(String url, BaseCacheManager Function() cache) {
+    if (!isValidNetworkUrl(url)) return Future<void>.value();
+    return CachedNetworkImage.evictFromCache(url, cacheManager: cache()).then<void>((_) {}, onError: (Object _) {});
   }
 
   void _retry() {
     if (!mounted) return;
-    _evict(widget.display.thumbnail, () => PrismImageCache.instance);
-    _evict(_full ?? widget.display.full, () => PrismFullImageCache.instance);
+    final String thumb = widget.display.thumbnail;
+    final String full = _full ?? widget.display.full;
+    final ImageProvider? paintedProvider = _lastPaintedProvider;
+    final int generation = ++_generation;
     _clearPaintedImages();
     setState(() {
       _failed = false;
       _errorReported = false;
       _shown = false;
+      _full = null;
+      _fullFile = null;
       _attempt = 0;
       _retries++;
       _reportedSize = null;
-      _resolve();
     });
+    unawaited(
+      Future.wait(<Future<void>>[
+        if (paintedProvider != null) paintedProvider.evict().then<void>((_) {}, onError: (Object _) {}),
+        _evict(thumb, () => PrismImageCache.instance),
+        _evict(full, () => PrismFullImageCache.instance),
+      ]).then((_) {
+        if (!mounted || generation != _generation) return;
+        setState(_resolve);
+      }),
+    );
   }
 
   ImageProvider? _provider(String link, BaseCacheManager Function() cache, File? file) {

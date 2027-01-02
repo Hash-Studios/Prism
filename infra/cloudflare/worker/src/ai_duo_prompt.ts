@@ -1,4 +1,4 @@
-import {DUO_REVEAL_SPEC as spec, hasBannedDuoPhrase} from './duo_reveal_spec';
+import {DUO_REVEAL_SPEC as spec} from './duo_reveal_spec';
 
 export interface DuoPromptFields {
   format: 'duo-reveal';
@@ -11,7 +11,7 @@ export function parseDuoPrompt(body: Record<string, unknown>): DuoPromptFields |
   const field = (value: unknown): string | null => {
     if (typeof value !== 'string') return null;
     const text = value.trim();
-    return text.length >= 1 && text.length <= 160 && !hasBannedDuoPhrase(text) && !/[<>]/.test(text) ? text : null;
+    return text.length >= 1 && text.length <= 160 && !/[<>]/.test(text) ? text : null;
   };
   const foldedPrompt = field(body.foldedPrompt);
   const revealedPrompt = field(body.revealedPrompt);
@@ -22,7 +22,7 @@ export function composeDuoPrompt(fields: DuoPromptFields): string {
   return `One continuous ${spec.canvasWidth}x${spec.canvasHeight} landscape wallpaper. ` +
     `Rightmost ${spec.canvasHeight * spec.outerWidth / spec.outerHeight} pixels show: ${fields.foldedPrompt}. ` +
     `Only the left area reveals: ${fields.revealedPrompt}. Connect both into one coherent scene, not separate panels. ` +
-    'Keep the top quarter quiet and low detail. Invent original creatures and objects. No text, logos or watermarks.';
+    'Keep the top quarter quiet and low detail. No text, logos or watermarks.';
 }
 
 export function imageDimensions(bytes: Uint8Array): {width: number; height: number} | null {

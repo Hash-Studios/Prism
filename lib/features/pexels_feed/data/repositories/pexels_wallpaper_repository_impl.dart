@@ -54,9 +54,9 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
   static const Duration freshCacheWindow = Duration(minutes: 20);
   static const int _perPage = 24;
 
-  /// The home feed ranks 24 items per page from a few queries, so it asks for fewer photos per query.
+  /// The home feed ranks 24 items per page from multiple queries, so it asks for fewer photos per query.
   static const String _personalizedKeyPrefix = 'personalized:';
-  static const int _personalizedPerPage = 30;
+  static const int _personalizedPerPage = 16;
 
   @override
   bool hasMoreForCategory(String categoryName, {String? paginationKey}) =>
@@ -240,7 +240,7 @@ class PexelsWallpaperRepositoryImpl implements PexelsWallpaperRepository, Pagina
         await cache.write(
           pageKey,
           scope: scope,
-          payload: payload.toJson(),
+          payload: decoded,
           nextPage: currentPage + 1,
           hasMore: hasMore,
           append: !refresh,
