@@ -1752,3 +1752,51 @@ test("a topic send that FCM answers with not registered stays a logged failure",
   assert.equal(await sendNotification(topicPayload), true);
   assert.equal(await sendNotification({...topicPayload, fcmTarget: {topic: "u_abc"}}), false);
 });
+
+test("rate-limit retry records one send and one final scoreboard outcome", async (t) => {
+  const {documents} = scoreboardSetup(t);
+  t.mock.method(logger, "warn", () => undefined);
+  t.mock.method(logger, "info", () => undefined);
+  t.mock.method(logger, "error", () => undefined);
+  const waits: number[] = [];
+  t.mock.method(globalThis, "setTimeout", (fn: (...args: unknown[]) => void, ms?: number) => {
+    waits.push(Number(ms));
+    fn();
+    return 0 as unknown as ReturnType<typeof setTimeout>;
+  });
+  let calls = 0;
+  t.mock.method(admin.messaging(), "send", async () => {
+    calls++;
+    if (calls === 1) throw Object.assign(new Error("limit"), {code: "messaging/message-rate-exceeded"});
+    if (calls >= 2 && calls <= 3) return "msg-1";
+    throw Object.assign(new Error("limit"), {code: "messaging/message-rate-exceeded"});
+  });
+  const payload = {
+    ...personal,
+    data: {route: "wall_of_the_day"},
+    scoreKind: "wotd",
+    modifier: "all",
+    fcmTarget: {topic: "wall_of_the_day_utc_p0530_loc_v1"},
+    pushOnly: true,
+    retryRateLimitMs: 60_000,
+  };
+
+  assert.equal(await sendNotificationWithOutcome(payload), "sent");
+  assert.equal(calls, 2);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] >= 60_000 && waits[0] < 75_000);
+
+  // Without retryRateLimitMs, a rate limit fails immediately with no wait.
+  calls = 3;
+  assert.equal(await sendNotificationWithOutcome({...payload, retryRateLimitMs: undefined}), "failed");
+  assert.equal(calls, 4);
+  assert.equal(waits.length, 1);
+
+  const totals = {sends: 0, accepts: 0, fails: 0};
+  for (const data of documents.values()) {
+    totals.sends += Number((data.sends as Record<string, number> | undefined)?.wotd ?? 0);
+    totals.accepts += Number((data.accepts as Record<string, number> | undefined)?.wotd ?? 0);
+    totals.fails += Number((data.fails as Record<string, number> | undefined)?.wotd ?? 0);
+  }
+  assert.deepEqual(totals, {sends: 2, accepts: 1, fails: 1});
+});

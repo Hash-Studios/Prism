@@ -770,3 +770,149 @@ test("an unavailable same-day WOTD can be replaced once, but a stale replacement
   assert.equal(await commitWotdPick(slot, "stale", [], false, observed), false);
   assert.equal(store.get("wall_of_the_day/current")?.wallId, "replacement");
 });
+
+const rateLimitError = () => Object.assign(new Error("Rate exceeded"), {code: "messaging/message-rate-exceeded"});
+
+function fakeWaits(t: TestContext): number[] {
+  const waits: number[] = [];
+  t.mock.method(globalThis, "setTimeout", (fn: (...args: unknown[]) => void, ms?: number) => {
+    waits.push(Number(ms));
+    fn();
+    return 0 as unknown as ReturnType<typeof setTimeout>;
+  });
+  return waits;
+}
+
+test("bucket push retries only the rate-limited half once after 60 to 75 s", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: TODAY_SLOT});
+  const waits = fakeWaits(t);
+  const warnings: unknown[][] = [];
+  t.mock.method(logger, "warn", (...args: unknown[]) => warnings.push(args));
+  const h = harness(t, {
+    current: {wallId: "w1", date: admin.firestore.Timestamp.fromMillis(Date.now() - 60_000)},
+    wallDoc: {title: "Dunes"},
+  });
+  const attempts: string[] = [];
+  const localized = `${bucket}_loc_v1`;
+  t.mock.method(admin.messaging(), "send", async (message: {topic?: string}) => {
+    const topic = String(message.topic);
+    attempts.push(topic);
+    if (topic === localized && attempts.filter((x) => x === localized).length === 1) {
+      throw rateLimitError();
+    }
+    h.topics.push(topic);
+    return "id";
+  });
+
+  await sendWallOfTheDayBuckets.run(scheduled());
+  assert.equal(attempts.filter((x) => x === bucket).length, 1);
+  assert.equal(attempts.filter((x) => x === localized).length, 2);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] >= 60_000 && waits[0] < 75_000, `unexpected wait ${waits[0]}`);
+  assert.ok(warnings.some((args) => /rate-limited/i.test(String(args[0]))));
+  assert.equal(deliveredWall(h, bucket), "w1");
+
+  await sendWallOfTheDayBuckets.run(scheduled());
+  assert.equal(attempts.length, 3);
+});
+
+test("bucket push refused twice on the localized half still marks the bucket sent like today", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: TODAY_SLOT});
+  const waits = fakeWaits(t);
+  const errors: unknown[][] = [];
+  t.mock.method(logger, "error", (...args: unknown[]) => errors.push(args));
+  const h = harness(t, {
+    current: {wallId: "w1", date: admin.firestore.Timestamp.fromMillis(Date.now() - 60_000)},
+    wallDoc: {title: "Dunes"},
+  });
+  const attempts: string[] = [];
+  const localized = `${bucket}_loc_v1`;
+  t.mock.method(admin.messaging(), "send", async (message: {topic?: string}) => {
+    const topic = String(message.topic);
+    attempts.push(topic);
+    if (topic === localized) throw rateLimitError();
+    h.topics.push(topic);
+    return "id";
+  });
+
+  await sendWallOfTheDayBuckets.run(scheduled());
+  assert.equal(attempts.filter((x) => x === bucket).length, 1);
+  assert.equal(attempts.filter((x) => x === localized).length, 2);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] >= 60_000 && waits[0] < 75_000, `unexpected wait ${waits[0]}`);
+  assert.equal(errors.length, 1);
+  assert.equal(deliveredWall(h, bucket), "w1");
+
+  await sendWallOfTheDayBuckets.run(scheduled());
+  assert.equal(attempts.length, 3);
+});
+
+test("bucket push refused twice on both halves throws and releases the claim", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: TODAY_SLOT});
+  const waits = fakeWaits(t);
+  const h = harness(t, {
+    current: {wallId: "w1", date: admin.firestore.Timestamp.fromMillis(Date.now() - 60_000)},
+    wallDoc: {title: "Dunes"},
+    deliveries: {[bucket]: entry("w0", "2026-01-01")},
+  });
+  const attempts: string[] = [];
+  t.mock.method(admin.messaging(), "send", async (message: {topic?: string}) => {
+    attempts.push(String(message.topic));
+    throw rateLimitError();
+  });
+
+  await assert.rejects(async () => {
+    await sendWallOfTheDayBuckets.run(scheduled());
+  }, /bucket push failed/);
+  assert.equal(attempts.filter((x) => x === bucket).length, 2);
+  assert.equal(attempts.filter((x) => x === `${bucket}_loc_v1`).length, 2);
+  assert.equal(waits.length, 2);
+  for (const wait of waits) assert.ok(wait >= 60_000 && wait < 75_000, `unexpected wait ${wait}`);
+  assert.equal(deliveredWall(h, bucket), "w0");
+});
+
+test("bucket push does not retry non-rate-limit errors", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: TODAY_SLOT});
+  const waits = fakeWaits(t);
+  const h = harness(t, {
+    current: {wallId: "w1", date: admin.firestore.Timestamp.fromMillis(Date.now() - 60_000)},
+    wallDoc: {title: "Dunes"},
+  });
+  const attempts: string[] = [];
+  const localized = `${bucket}_loc_v1`;
+  t.mock.method(admin.messaging(), "send", async (message: {topic?: string}) => {
+    const topic = String(message.topic);
+    attempts.push(topic);
+    if (topic === localized) throw Object.assign(new Error("boom"), {code: "messaging/internal-error"});
+    h.topics.push(topic);
+    return "id";
+  });
+
+  await sendWallOfTheDayBuckets.run(scheduled());
+  assert.equal(attempts.filter((x) => x === bucket).length, 1);
+  assert.equal(attempts.filter((x) => x === localized).length, 1);
+  assert.deepEqual(waits, []);
+  assert.equal(deliveredWall(h, bucket), "w1");
+});
+
+test("the wall of the day announce push does not wait or retry on rate limit", async (t) => {
+  t.mock.timers.enable({apis: ["Date"], now: TODAY_SLOT});
+  const waits = fakeWaits(t);
+  const h = harness(t, {
+    current: {wallId: "w1", date: admin.firestore.Timestamp.now()},
+    wallDoc: {title: "Dunes"},
+    deliveries: {[bucket]: entry("w1", "2026-01-02")},
+  });
+  const attempts: string[] = [];
+  t.mock.method(admin.messaging(), "send", async (message: {topic?: string}) => {
+    attempts.push(String(message.topic));
+    throw rateLimitError();
+  });
+
+  await assert.rejects(async () => {
+    await wallOfTheDay.run(scheduled());
+  }, /push failed/);
+  assert.deepEqual(attempts.sort(), ["wall_of_the_day", "wall_of_the_day_loc_v1"]);
+  assert.deepEqual(waits, []);
+  assert.equal(h.updates.some((u) => u.pushedAt), false);
+});
