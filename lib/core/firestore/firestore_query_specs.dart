@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:Prism/core/utils/json_utils.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 
 enum FirestoreFilterOp {
   isEqualTo,
@@ -89,103 +90,108 @@ class FirestoreQuerySpec {
     'startAfterFieldValues': startAfterFieldValues?.map(toJsonSafe).toList(growable: false),
   };
 
-  static final Expando<(int, int, String)> _cacheKeyMemo = Expando<(int, int, String)>('firestore_query_cache_key');
-  static final Expando<(int, int, String)> _filtersHashMemo = Expando<(int, int, String)>(
-    'firestore_query_filters_hash',
-  );
+  static final Expando<_MemoizedKey> _cacheKeyMemo = Expando<_MemoizedKey>('firestore_query_cache_key');
+  static final Expando<_MemoizedKey> _filtersHashMemo = Expando<_MemoizedKey>('firestore_query_filters_hash');
 
   /// Structural query identity for in-memory caching and in-flight coalescing.
   /// Excludes telemetry and cache-policy metadata (`sourceTag`, `cachePolicy`, `dedupeWindowMs`, `isStream`)
   /// so identical queries from different features share cached entries and in-flight requests.
-  String get cacheKey {
-    final (int h1, int h2) = _mutableInputFingerprint();
-    final (int, int, String)? cached = _cacheKeyMemo[this];
-    if (cached != null && cached.$1 == h1 && cached.$2 == h2) {
-      return cached.$3;
-    }
-    final String encoded = base64Url.encode(utf8.encode(jsonEncode(_toCacheKeyJson())));
-    _cacheKeyMemo[this] = (h1, h2, encoded);
+  String get cacheKey => _memoized(_cacheKeyMemo, _toCacheKeyJson);
+
+  String get filtersHash => _memoized(_filtersHashMemo, toJson);
+
+  /// Callers can change `filters`, `orderBy` and `startAfterFieldValues` in place, so a saved key is used only while
+  /// those lists equal the copy taken with it. Comparing hashes is not enough: a collision returns another query's key.
+  String _memoized(Expando<_MemoizedKey> memo, Map<String, Object?> Function() toKeyJson) {
+    final _MemoizedKey? cached = memo[this];
+    if (cached != null && cached.matches(this)) return cached.encoded;
+    final String encoded = base64Url.encode(utf8.encode(jsonEncode(toKeyJson())));
+    memo[this] = _MemoizedKey.of(this, encoded);
     return encoded;
   }
+}
 
-  String get filtersHash {
-    final (int h1, int h2) = _mutableInputFingerprint();
-    final (int, int, String)? cached = _filtersHashMemo[this];
-    if (cached != null && cached.$1 == h1 && cached.$2 == h2) {
-      return cached.$3;
+/// An encoded key with a detached copy of the mutable inputs it was made from.
+class _MemoizedKey {
+  _MemoizedKey.of(FirestoreQuerySpec spec, this.encoded)
+    : _filters = List<FirestoreFilter>.of(spec.filters, growable: false),
+      _filterValues = <Object?>[for (final FirestoreFilter filter in spec.filters) _copy(filter.value)],
+      _orderBy = List<FirestoreOrderBy>.of(spec.orderBy, growable: false),
+      _cursor = _copy(spec.startAfterFieldValues);
+
+  final String encoded;
+  final List<FirestoreFilter> _filters;
+  final List<Object?> _filterValues;
+  final List<FirestoreOrderBy> _orderBy;
+  final Object? _cursor;
+
+  bool matches(FirestoreQuerySpec spec) {
+    if (spec.filters.length != _filters.length || spec.orderBy.length != _orderBy.length) return false;
+    for (var i = 0; i < _filters.length; i++) {
+      // A filter's own fields are final, so only its value can change under the same object.
+      if (!identical(spec.filters[i], _filters[i]) || !_same(spec.filters[i].value, _filterValues[i])) return false;
     }
-    final String encoded = base64Url.encode(utf8.encode(jsonEncode(toJson())));
-    _filtersHashMemo[this] = (h1, h2, encoded);
-    return encoded;
+    for (var i = 0; i < _orderBy.length; i++) {
+      if (!identical(spec.orderBy[i], _orderBy[i])) return false;
+    }
+    return _same(spec.startAfterFieldValues, _cursor);
   }
 
-  /// Zero-allocation 2-lane fingerprint over mutable list/map inputs (`filters`, `orderBy`, `startAfterFieldValues`),
-  /// so memoized keys invalidate immediately if a caller mutates an input list in place.
-  (int, int) _mutableInputFingerprint() {
-    var h1 = 0x811c9dc5;
-    var h2 = 0x01000193;
-
-    void mix(int v) {
-      h1 = ((h1 ^ v) * 16777619) & 0x7fffffff;
-      h2 = (((h2 * 31) + v) ^ (v >> 16)) & 0x7fffffff;
+  static Object? _copy(Object? value) {
+    if (value is List) return _ListCopy(<Object?>[for (final Object? item in value) _copy(item)]);
+    if (value is Map) {
+      return _MapCopy(<Object?>[
+        for (final MapEntry<Object?, Object?> entry in value.entries) ...<Object?>[entry.key, _copy(entry.value)],
+      ]);
     }
-
-    void mixValue(Object? value) {
-      if (value == null) {
-        mix(1);
-        return;
-      }
-      if (value is String || value is num || value is bool || value is DateTime || value is Enum) {
-        mix(value.hashCode);
-        return;
-      }
-      if (value is List) {
-        mix(value.length ^ 0x4c495354);
-        for (var i = 0; i < value.length; i++) {
-          mixValue(value[i]);
-        }
-        return;
-      }
-      if (value is Iterable) {
-        var count = 0;
-        for (final Object? element in value) {
-          count++;
-          mixValue(element);
-        }
-        mix(count ^ 0x49544552);
-        return;
-      }
-      if (value is Map) {
-        mix(value.length ^ 0x4d415021);
-        value.forEach((Object? k, Object? v) {
-          mixValue(k);
-          mixValue(v);
-        });
-        return;
-      }
-      mix(value.hashCode);
-    }
-
-    mix(filters.length);
-    for (var i = 0; i < filters.length; i++) {
-      final FirestoreFilter f = filters[i];
-      mix(f.field.hashCode);
-      mix(f.op.index);
-      mixValue(f.value);
-    }
-    mix(orderBy.length);
-    for (var i = 0; i < orderBy.length; i++) {
-      final FirestoreOrderBy o = orderBy[i];
-      mix(o.field.hashCode);
-      mix(o.descending ? 1 : 0);
-    }
-    final List<Object?>? cursor = startAfterFieldValues;
-    if (cursor != null) {
-      mix(cursor.length ^ 0x43555253);
-      for (var i = 0; i < cursor.length; i++) {
-        mixValue(cursor[i]);
-      }
-    }
-    return (h1, h2);
+    if (_isImmutable(value)) return value;
+    return const _NeverSame();
   }
+
+  static bool _same(Object? value, Object? copy) {
+    if (copy is _ListCopy) {
+      if (value is! List || value.length != copy.items.length) return false;
+      for (var i = 0; i < copy.items.length; i++) {
+        if (!_same(value[i], copy.items[i])) return false;
+      }
+      return true;
+    }
+    if (copy is _MapCopy) {
+      if (value is! Map || value.length * 2 != copy.keysAndValues.length) return false;
+      var i = 0;
+      // The order counts, because the encoded key keeps it.
+      for (final MapEntry<Object?, Object?> entry in value.entries) {
+        if (!_same(entry.key, copy.keysAndValues[i++]) || !_same(entry.value, copy.keysAndValues[i++])) return false;
+      }
+      return true;
+    }
+    // `identical` and not `==`: 1 and 1.0 are equal but encode differently.
+    return identical(value, copy) || (value is String && value == copy);
+  }
+
+  static bool _isImmutable(Object? value) =>
+      value == null ||
+      value is String ||
+      value is num ||
+      value is bool ||
+      value is DateTime ||
+      value is Timestamp ||
+      value is Enum;
+}
+
+class _ListCopy {
+  const _ListCopy(this.items);
+
+  final List<Object?> items;
+}
+
+class _MapCopy {
+  const _MapCopy(this.keysAndValues);
+
+  final List<Object?> keysAndValues;
+}
+
+/// Stands in for a value that may change unseen, so its key is encoded again each time.
+class _NeverSame {
+  const _NeverSame();
 }

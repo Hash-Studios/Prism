@@ -15,6 +15,9 @@ class DurableJsonRecord {
   final int valueBytes;
 }
 
+/// What the feed cache needs to know about one record to choose what to evict. Times are in microseconds.
+typedef FeedEvictionMeta = ({int cachedAt, int valueBytes, int fileBytes, int modified});
+
 typedef _PendingRecord = (String key, String id, Map<String, Object?> value, int temporaryId, int? maxValueBytes);
 typedef _EncodedRecord = (String key, String id, Uint8List bytes, int valueBytes, int temporaryId);
 typedef _IsolateReadAllRequest = (String dirPath, int maxRecords, int maxStoreBytes);
@@ -72,7 +75,6 @@ class DurableJsonStore {
   Map<String, int>? _fileSizes;
   final Set<String> _pendingTouches = <String>{};
   int _totalBytes = 0;
-  int _filesChecksum = 0;
   DateTime? _dirModified;
 
   Future<Map<String, Object?>?> read(String key) async => (await readWithMeta(key))?.value;
@@ -126,32 +128,25 @@ class DurableJsonStore {
   /// Resolves the backing directory for this store (used by sidecar indexes in the same store directory).
   Future<Directory> resolveDirectory() => _directory();
 
-  /// Returns an O(1) in-memory deterministic fingerprint of `.json` files in this store when stats are warm.
-  (int fileCount, int totalFileBytes, int checksum)? get cachedStatsFingerprint {
-    final Map<String, int>? sizes = _fileSizes;
-    if (sizes == null) return null;
-    return (sizes.length, _totalBytes, _filesChecksum);
+  /// The name of the file that holds [key], without its extension.
+  static String recordIdOf(String key) => _recordId(key);
+
+  /// The size and modified time of the file that holds [key], or null when there is none.
+  Future<(int fileBytes, int modifiedMicros)?> statRecord(String key) async {
+    final Directory directory = await _directory();
+    final FileStat stat = await File(path.join(directory.path, '${_recordId(key)}.json')).stat();
+    return stat.type == FileSystemEntityType.file ? (stat.size, stat.modified.microsecondsSinceEpoch) : null;
   }
 
-  /// Deterministic per-file fingerprint component matching [_filesChecksum] across restarts.
-  static int fileChecksumComponent(String recordId, int size) {
-    var h = 2166136261;
-    final int limit = recordId.length < 16 ? recordId.length : 16;
-    for (var i = 0; i < limit; i++) {
-      h = ((h ^ recordId.codeUnitAt(i)) * 16777619) & 0x7fffffff;
-    }
-    return h ^ ((size * 2654435761) & 0x7fffffff);
-  }
-
-  /// Scans all `.json` records in a worker isolate and extracts only `(cachedAtMicros, valueBytes)` for keys starting
+  /// Scans all `.json` records in a worker isolate and extracts only [FeedEvictionMeta] for keys starting
   /// with [keyPrefix], avoiding transferring megabytes of snapshot payloads across the isolate boundary.
-  Future<Map<String, (int cachedAtMicros, int valueBytes)>> readFeedEvictionMetadata({
+  Future<Map<String, FeedEvictionMeta>> readFeedEvictionMetadata({
     required String keyPrefix,
     required int maxValueBytes,
   }) async {
     await _writeTail;
     final directory = await _directory();
-    if (!await directory.exists()) return <String, (int, int)>{};
+    if (!await directory.exists()) return <String, FeedEvictionMeta>{};
     return compute(_readFeedEvictionMetaInIsolate, (
       directory.path,
       _maxRecords,
@@ -259,12 +254,10 @@ class DurableJsonStore {
     for (final MapEntry<String, int> entry in writtenSizes.entries) {
       final int? previous = sizes.remove(entry.key);
       if (previous != null) {
-        _filesChecksum ^= fileChecksumComponent(entry.key, previous);
         _totalBytes -= previous;
       }
       sizes[entry.key] = entry.value;
       _totalBytes += entry.value;
-      _filesChecksum ^= fileChecksumComponent(entry.key, entry.value);
     }
   }
 
@@ -332,7 +325,6 @@ class DurableJsonStore {
           final int? removed = sizes.remove(recordId);
           if (removed != null) {
             _totalBytes -= removed;
-            _filesChecksum ^= fileChecksumComponent(recordId, removed);
           }
           _dirModified = (await directory.stat()).modified;
         }
@@ -395,7 +387,6 @@ class DurableJsonStore {
             final int? removed = sizes.remove(recordId);
             if (removed != null) {
               _totalBytes -= removed;
-              _filesChecksum ^= fileChecksumComponent(recordId, removed);
             }
           }
         }
@@ -421,7 +412,6 @@ class DurableJsonStore {
     if (!await directory.exists()) {
       _fileSizes = <String, int>{};
       _totalBytes = 0;
-      _filesChecksum = 0;
       _dirModified = null;
       return;
     }
@@ -442,7 +432,6 @@ class DurableJsonStore {
     }
     _fileSizes = <String, int>{};
     _totalBytes = 0;
-    _filesChecksum = 0;
     _dirModified = (await directory.stat()).modified;
   });
 
@@ -480,7 +469,6 @@ class DurableJsonStore {
               final int? removed = sizes.remove(recordId);
               if (removed != null) {
                 _totalBytes -= removed;
-                _filesChecksum ^= fileChecksumComponent(recordId, removed);
               }
             }
           } on FileSystemException {
@@ -511,7 +499,6 @@ class DurableJsonStore {
     if (dirStat.type == FileSystemEntityType.notFound) {
       _fileSizes = <String, int>{};
       _totalBytes = 0;
-      _filesChecksum = 0;
       _dirModified = null;
       _pendingTouches.clear();
       return;
@@ -602,15 +589,12 @@ class DurableJsonStore {
     });
     final Map<String, int> sizes = <String, int>{};
     var total = 0;
-    var checksum = 0;
     for (final (String recordId, int size, DateTime _) in scannedEntries) {
       sizes[recordId] = size;
       total += size;
-      checksum ^= fileChecksumComponent(recordId, size);
     }
     _fileSizes = sizes;
     _totalBytes = total;
-    _filesChecksum = checksum;
     _dirModified = dirModified;
     for (final String id in _pendingTouches) {
       _touchRecord(id);
@@ -621,7 +605,6 @@ class DurableJsonStore {
   void _invalidateStats() {
     _fileSizes = null;
     _totalBytes = 0;
-    _filesChecksum = 0;
     _dirModified = null;
   }
 
@@ -696,10 +679,10 @@ class DurableJsonStore {
     return records;
   }
 
-  static Map<String, (int, int)> _readFeedEvictionMetaInIsolate(_IsolateFeedMetaRequest request) {
+  static Map<String, FeedEvictionMeta> _readFeedEvictionMetaInIsolate(_IsolateFeedMetaRequest request) {
     final (String dirPath, int maxRecs, int maxBytes, String keyPrefix, int maxValueBytes) = request;
     final Directory directory = Directory(dirPath);
-    if (!directory.existsSync()) return <String, (int, int)>{};
+    if (!directory.existsSync()) return <String, FeedEvictionMeta>{};
     final List<File> files = <File>[];
     var scanned = 0;
     // A failed listing must reach the caller. An empty result would look like an empty store.
@@ -709,14 +692,17 @@ class DurableJsonStore {
         files.add(entity);
       }
     }
-    if (files.isEmpty) return <String, (int, int)>{};
+    if (files.isEmpty) return <String, FeedEvictionMeta>{};
     files.sort((left, right) => path.basename(left.path).compareTo(path.basename(right.path)));
-    final Map<String, (int, int)> meta = <String, (int, int)>{};
+    final Map<String, FeedEvictionMeta> meta = <String, FeedEvictionMeta>{};
     var totalReadBytes = 0;
     for (final File file in files) {
       if (totalReadBytes >= maxBytes) break;
       try {
-        final int fileBytes = file.lengthSync();
+        // Taken before the read, so a file replaced during it does not match its own entry later.
+        final FileStat stat = file.statSync();
+        final int fileBytes = stat.size;
+        final int modified = stat.modified.microsecondsSinceEpoch;
         if (fileBytes > maxRecordBytes) continue;
         final Uint8List rawBytes = file.readAsBytesSync();
         final List<int>? jsonBytes = _decodePayloadBytes(rawBytes);
@@ -732,7 +718,7 @@ class DurableJsonStore {
           if (totalReadBytes + rawBytes.length > maxBytes) continue;
           totalReadBytes += rawBytes.length;
           if (!meta.containsKey(fast.$1)) {
-            meta[fast.$1] = (fast.$2, fast.$3);
+            meta[fast.$1] = (cachedAt: fast.$2, valueBytes: fast.$3, fileBytes: fileBytes, modified: modified);
           }
           continue;
         }
@@ -753,7 +739,12 @@ class DurableJsonStore {
         if (ttlHours != null && ttlHours is! num) continue;
         final DateTime? cachedAt = DateTime.tryParse(val['cachedAtUtc']?.toString() ?? '')?.toUtc();
         if (cachedAt == null) continue;
-        meta[key] = (cachedAt.microsecondsSinceEpoch, valueBytes);
+        meta[key] = (
+          cachedAt: cachedAt.microsecondsSinceEpoch,
+          valueBytes: valueBytes,
+          fileBytes: fileBytes,
+          modified: modified,
+        );
       } on FormatException {
         continue;
       } on FileSystemException {

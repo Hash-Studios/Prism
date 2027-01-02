@@ -222,6 +222,26 @@ void main() {
     expect(await orphan.exists(), isFalse);
   });
 
+  test('keeps every draft photo when the record folder cannot be listed', () async {
+    final File original = File('${root.path}/selected.png')..writeAsBytesSync(<int>[1, 2, 3, 4]);
+    UploadDraftStore open() => UploadDraftStore(
+      store: DurableJsonStore('upload_test_unlistable', directory: recordsDirectory),
+      directory: filesDirectory,
+    );
+    Future<void> save(String id) =>
+        open().save(owner: 'guest', draftId: id, selectedFile: original, metadata: const SubmissionMetadata());
+    await save('draft-1');
+    final List<FileSystemEntity> photos = Directory('${filesDirectory.path}/files').listSync();
+    expect(photos, hasLength(1));
+
+    // Write and enter, but no list.
+    Process.runSync('chmod', <String>['300', recordsDirectory.path]);
+    addTearDown(() => Process.runSync('chmod', <String>['700', recordsDirectory.path]));
+    await expectLater(save('draft-2'), throwsA(isA<FileSystemException>()));
+
+    expect(File(photos.single.path).existsSync(), isTrue);
+  }, skip: Platform.isWindows ? 'needs POSIX permissions' : null);
+
   test('clears only records and owned files for the requested user', () async {
     final File original = File('${root.path}/selected.png')..writeAsBytesSync(<int>[1, 2, 3, 4]);
     final DurableJsonStore records = DurableJsonStore('upload_test', directory: recordsDirectory);

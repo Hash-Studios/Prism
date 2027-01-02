@@ -7,6 +7,7 @@ import 'package:Prism/core/offline/durable_json_store.dart';
 import 'package:Prism/core/persistence/persistence_keys.dart';
 import 'package:Prism/core/persistence/store_adapters/lazy_file_cache.dart';
 import 'package:Prism/core/utils/json_utils.dart';
+import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as path;
 
@@ -31,6 +32,7 @@ class FeedCacheLocalDataSource {
   static const int maxTotalBytes = 4 * 1024 * 1024;
   static const int _maxMemoryCacheEntries = 8;
   static const String _evictionIndexFileName = '.feed_eviction.idx';
+  static const int _evictionIndexVersion = 2;
 
   final DurableJsonStore _store;
   final LazyFileCache _legacyCache;
@@ -79,7 +81,7 @@ class FeedCacheLocalDataSource {
           if (snapshot != null) {
             await _ensureEvictionIndexLoaded();
             await _store.writeWithBudget(key, migrated, maxValueBytes: maxSnapshotBytes, cloneValue: false);
-            _putRecord(key, _FeedCacheRecord(cachedAtUtc: snapshot.cachedAtUtc, bytes: bytes));
+            await _recordWrite(key, snapshot.cachedAtUtc, bytes);
             _cachePut(key, snapshot);
             await _evictOverBudget();
             _evictionIndexDirty = true;
@@ -104,7 +106,7 @@ class FeedCacheLocalDataSource {
       };
       await _ensureEvictionIndexLoaded();
       final int bytes = await _store.writeWithBudget(key, value, maxValueBytes: maxSnapshotBytes, cloneValue: false);
-      _putRecord(key, _FeedCacheRecord(cachedAtUtc: cachedAtUtc, bytes: bytes));
+      await _recordWrite(key, cachedAtUtc, bytes);
       _cachePut(key, FeedSnapshot(payload: safePayload, cachedAtUtc: cachedAtUtc, ttlHours: ttlHours));
       await _evictOverBudget();
       _evictionIndexDirty = true;
@@ -162,100 +164,104 @@ class FeedCacheLocalDataSource {
       await _evictOverBudget();
       return;
     }
-    final Map<String, (int, int)> stored = await _store.readFeedEvictionMetadata(
-      keyPrefix: PersistenceKeys.cacheFeedPrefix,
-      maxValueBytes: maxSnapshotBytes,
+    _useEvictionMeta(
+      await _store.readFeedEvictionMetadata(
+        keyPrefix: PersistenceKeys.cacheFeedPrefix,
+        maxValueBytes: maxSnapshotBytes,
+      ),
     );
-    for (final MapEntry<String, (int, int)> entry in stored.entries) {
-      final (int micros, int valueBytes) = entry.value;
-      final DateTime cachedAt = DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
-      _putRecord(entry.key, _FeedCacheRecord(cachedAtUtc: cachedAt, bytes: valueBytes));
-      final DateTime? last = _lastCachedAtUtc;
-      if (last == null || cachedAt.isAfter(last)) {
-        _lastCachedAtUtc = cachedAt;
-      }
-    }
     _evictionIndexLoaded = true;
     await _evictOverBudget();
     _evictionIndexDirty = true;
   }
 
-  (int fileCount, int totalFileBytes, int checksum)? _directoryFingerprintSync(Directory dir) {
-    final (int, int, int)? cached = _store.cachedStatsFingerprint;
-    if (cached != null) return cached;
-    if (!dir.existsSync()) return (0, 0, 0);
-    try {
-      var count = 0;
-      var totalBytes = 0;
-      var checksum = 0;
-      for (final FileSystemEntity entity in dir.listSync(followLinks: false)) {
-        if (entity is File && path.extension(entity.path) == '.json') {
-          final FileStat stat = entity.statSync();
-          if (stat.type != FileSystemEntityType.file) continue;
-          count++;
-          totalBytes += stat.size;
-          checksum ^= DurableJsonStore.fileChecksumComponent(path.basenameWithoutExtension(entity.path), stat.size);
-        }
-      }
-      return (count, totalBytes, checksum);
-    } on FileSystemException {
-      return null;
+  void _useEvictionMeta(Map<String, FeedEvictionMeta> stored) {
+    for (final MapEntry<String, FeedEvictionMeta> entry in stored.entries) {
+      final FeedEvictionMeta meta = entry.value;
+      final DateTime cachedAt = DateTime.fromMicrosecondsSinceEpoch(meta.cachedAt, isUtc: true);
+      _putRecord(
+        entry.key,
+        _FeedCacheRecord(cachedAtUtc: cachedAt, bytes: meta.valueBytes, file: (meta.fileBytes, meta.modified)),
+      );
+      final DateTime? last = _lastCachedAtUtc;
+      if (last == null || cachedAt.isAfter(last)) _lastCachedAtUtc = cachedAt;
     }
   }
 
   Future<bool> _tryLoadPersistedEvictionIndex() async {
     try {
       final Directory dir = await _store.resolveDirectory();
-      final File indexFile = File(path.join(dir.path, _evictionIndexFileName));
-      if (!indexFile.existsSync()) return false;
-      final (int count, int totalFileBytes, int dirModified)? fp = _directoryFingerprintSync(dir);
-      if (fp == null) return false;
-      final Object? decoded = jsonDecode(indexFile.readAsStringSync());
-      if (decoded is! Map<String, dynamic>) return false;
-      if (decoded['v'] != 1 || decoded['c'] != fp.$1 || decoded['b'] != fp.$2 || decoded['m'] != fp.$3) {
-        return false;
-      }
-      final Object? rawEntries = decoded['e'];
-      if (rawEntries is! Map<String, dynamic>) return false;
-      final Map<String, _FeedCacheRecord> loaded = <String, _FeedCacheRecord>{};
-      DateTime? latest;
-      for (final MapEntry<String, dynamic> entry in rawEntries.entries) {
-        if (!entry.key.startsWith(PersistenceKeys.cacheFeedPrefix)) return false;
-        final Object? meta = entry.value;
-        if (meta is! List || meta.length != 2 || meta[0] is! int || meta[1] is! int) return false;
-        final int micros = meta[0] as int;
-        final int bytes = meta[1] as int;
-        if (bytes < 0 || bytes > maxSnapshotBytes) continue;
-        final DateTime cachedAt = DateTime.fromMicrosecondsSinceEpoch(micros, isUtc: true);
-        loaded[entry.key] = _FeedCacheRecord(cachedAtUtc: cachedAt, bytes: bytes);
-        if (latest == null || cachedAt.isAfter(latest)) latest = cachedAt;
-      }
-      for (final MapEntry<String, _FeedCacheRecord> entry in loaded.entries) {
-        _putRecord(entry.key, entry.value);
-      }
-      if (latest != null && (_lastCachedAtUtc == null || latest.isAfter(_lastCachedAtUtc!))) {
-        _lastCachedAtUtc = latest;
-      }
+      final Map<String, FeedEvictionMeta>? saved = await compute(
+        _readMatchingEvictionIndex,
+        dir.path,
+        debugLabel: 'feedCache.readIndex',
+      );
+      if (saved == null) return false;
+      _useEvictionMeta(saved);
       return true;
     } catch (_) {
       return false;
     }
   }
 
+  /// Reads the saved index in a worker isolate. Returns null unless it names every record on disk, each with the size
+  /// and modified time it has now.
+  static Map<String, FeedEvictionMeta>? _readMatchingEvictionIndex(String directoryPath) {
+    final File indexFile = File(path.join(directoryPath, _evictionIndexFileName));
+    if (!indexFile.existsSync()) return null;
+    final Object? decoded = jsonDecode(indexFile.readAsStringSync());
+    if (decoded is! Map<String, dynamic> || decoded['v'] != _evictionIndexVersion) return null;
+    final Object? rawEntries = decoded['e'];
+    if (rawEntries is! Map<String, dynamic>) return null;
+    final Map<String, FeedEvictionMeta> entries = <String, FeedEvictionMeta>{};
+    final Map<String, (int, int)> expectedFiles = <String, (int, int)>{};
+    for (final MapEntry<String, dynamic> entry in rawEntries.entries) {
+      if (!entry.key.startsWith(PersistenceKeys.cacheFeedPrefix)) return null;
+      if (entry.value case [
+        final int cachedAt,
+        final int valueBytes,
+        final int fileBytes,
+        final int modified,
+      ] when valueBytes >= 0 && valueBytes <= maxSnapshotBytes) {
+        entries[entry.key] = (cachedAt: cachedAt, valueBytes: valueBytes, fileBytes: fileBytes, modified: modified);
+        expectedFiles[DurableJsonStore.recordIdOf(entry.key)] = (fileBytes, modified);
+      } else {
+        return null;
+      }
+    }
+    for (final FileSystemEntity entity in Directory(directoryPath).listSync(followLinks: false)) {
+      if (entity is! File || path.extension(entity.path) != '.json') continue;
+      final FileStat stat = entity.statSync();
+      final (int, int)? expected = expectedFiles.remove(path.basenameWithoutExtension(entity.path));
+      if (expected != (stat.size, stat.modified.microsecondsSinceEpoch)) return null;
+    }
+    return expectedFiles.isEmpty ? entries : null;
+  }
+
   Future<void> _persistEvictionIndex() async {
     try {
-      final (int count, int totalFileBytes, int dirModified)? fp = _store.cachedStatsFingerprint;
-      if (fp == null) return;
       final Directory dir = await _store.resolveDirectory();
+      // A record without file details is left out. The next start then finds a file the index does not name and rescans.
       final Map<String, Object?> entries = <String, Object?>{
         for (final MapEntry<String, _FeedCacheRecord> entry in _records.entries)
-          entry.key: <int>[entry.value.cachedAtUtc.microsecondsSinceEpoch, entry.value.bytes],
+          if (entry.value.file case (final int fileBytes, final int modified))
+            entry.key: <int>[entry.value.cachedAtUtc.microsecondsSinceEpoch, entry.value.bytes, fileBytes, modified],
       };
-      final String encoded = jsonEncode(<String, Object?>{'v': 1, 'c': fp.$1, 'b': fp.$2, 'm': fp.$3, 'e': entries});
+      final String encoded = jsonEncode(<String, Object?>{'v': _evictionIndexVersion, 'e': entries});
       await File(path.join(dir.path, _evictionIndexFileName)).writeAsString(encoded);
     } catch (_) {
-      // Best-effort sidecar index: cold starts still self-heal via readFeedEvictionMetadata.
+      // Best effort: the next start rebuilds the index from the records.
     }
+  }
+
+  Future<void> _recordWrite(String key, DateTime cachedAtUtc, int bytes) async {
+    (int, int)? file;
+    try {
+      file = await _store.statRecord(key);
+    } on FileSystemException {
+      // The snapshot is saved. Only the index goes without this record.
+    }
+    _putRecord(key, _FeedCacheRecord(cachedAtUtc: cachedAtUtc, bytes: bytes, file: file));
   }
 
   void _putRecord(String key, _FeedCacheRecord record) {
@@ -369,8 +375,11 @@ class FeedCacheLocalDataSource {
 }
 
 class _FeedCacheRecord {
-  const _FeedCacheRecord({required this.cachedAtUtc, required this.bytes});
+  const _FeedCacheRecord({required this.cachedAtUtc, required this.bytes, this.file});
 
   final DateTime cachedAtUtc;
   final int bytes;
+
+  /// The size and modified time of the saved file, or null when unknown.
+  final (int fileBytes, int modifiedMicros)? file;
 }
