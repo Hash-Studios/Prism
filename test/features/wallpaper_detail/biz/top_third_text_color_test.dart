@@ -58,14 +58,43 @@ void main() {
     });
   });
 
-  testWidgets('a viewport counts only the part that cover shows in it', (tester) async {
+  testWidgets('with a viewport only the wall behind the clock counts', (tester) async {
     await tester.runAsync(() async {
-      // Bright top third, dark rest. A wide screen crops the bright part away.
-      final ui.Image image = await _split(const Color(0xFFF5F5F5), const Color(0xFF000000));
-      expect(await textColorForTopThird(image, viewport: const Size(320, 100)), const Color(0xFFFFFFFF));
-      expect(await textColorForTopThird(image, viewport: const Size(320, 300)), const Color(0xFF000000));
-      // A narrow screen crops the sides only, so the same rows count.
-      expect(await textColorForTopThird(image, viewport: const Size(100, 300)), const Color(0xFF000000));
+      // A dark hill of shape [hill] on a bright wall.
+      Future<Color> read(Rect hill, {Size? viewport}) async {
+        final ui.PictureRecorder recorder = ui.PictureRecorder();
+        Canvas(recorder)
+          ..drawRect(const Rect.fromLTWH(0, 0, 32, 70), Paint()..color = const Color(0xFFF5F5F5))
+          ..drawRect(hill, Paint()..color = const Color(0xFF303030));
+        final ui.Image image = await recorder.endRecording().toImage(32, 70);
+        try {
+          return await textColorForTopThird(image, viewport: viewport);
+        } finally {
+          image.dispose();
+        }
+      }
+
+      const Color black = Color(0xFF000000);
+      const Color white = Color(0xFFFFFFFF);
+      const Size phone = Size(390, 844);
+      expect(await read(Rect.zero, viewport: phone), black);
+      // The hill is behind the clock, but the bright sky around it wins the average of the top third.
+      const Rect behindClock = Rect.fromLTRB(6, 10, 26, 24);
+      expect(await read(behindClock), black);
+      expect(await read(behindClock, viewport: phone), white);
+      // A wide screen crops the bright top away and shows the hill.
+      const Rect middle = Rect.fromLTRB(0, 25, 32, 45);
+      expect(await read(middle, viewport: phone), black);
+      expect(await read(middle, viewport: const Size(800, 390)), white);
+    });
+  });
+
+  testWidgets('a wall just past the middle gets white text, because white has the shade behind it', (tester) async {
+    await tester.runAsync(() async {
+      // The purple sunset of the Android check: luminance 0.19, where black alone would win.
+      final ui.Image image = await _split(const Color(0xFF986C7D), const Color(0xFF986C7D));
+      expect(await textColorForTopThird(image), const Color(0xFF000000));
+      expect(await textColorForTopThird(image, viewport: const Size(390, 844)), const Color(0xFFFFFFFF));
       image.dispose();
     });
   });

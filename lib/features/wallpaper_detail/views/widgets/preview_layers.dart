@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:Prism/features/wallpaper_detail/biz/top_third_text_color.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -198,7 +199,10 @@ class LockShade extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: <Color>[shade.withValues(alpha: 0.25), shade.withValues(alpha: 0)],
+          colors: <Color>[
+            shade.withValues(alpha: lockShadeAlpha),
+            shade.withValues(alpha: 0),
+          ],
         ),
       ),
     );

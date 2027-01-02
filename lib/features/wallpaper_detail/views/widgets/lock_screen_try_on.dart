@@ -123,7 +123,7 @@ class _LockScreenTryOnState extends State<LockScreenTryOn> {
           if (_text == PrismColors.onPrimary)
             const Align(
               alignment: Alignment.topCenter,
-              child: FractionallySizedBox(heightFactor: 0.4, widthFactor: 1, child: LockShade()),
+              child: FractionallySizedBox(heightFactor: lockShadeHeight, widthFactor: 1, child: LockShade()),
             ),
           LockPreviewLayer(textColor: _text),
         ],

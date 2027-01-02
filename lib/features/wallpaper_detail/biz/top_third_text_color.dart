@@ -3,12 +3,25 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:Prism/theme/contrast.dart';
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
+
+/// The black shade iOS draws behind white lock screen text: this strong at the top, and gone at [lockShadeHeight] of the
+/// screen.
+const double lockShadeAlpha = 0.25;
+const double lockShadeHeight = 0.4;
+
+/// Where the date and the clock are on the lock screen mock, as fractions of the screen. Measured on the real screens.
+ui.Rect get _clockText => defaultTargetPlatform == TargetPlatform.iOS
+    ? const ui.Rect.fromLTRB(0.22, 0.09, 0.78, 0.24)
+    : const ui.Rect.fromLTRB(0.24, 0.17, 0.76, 0.33);
 
 /// Black or white text, whichever reads on the top third of [image], where the clock sits.
 /// Pass a small decode, about 32 px wide: the colour is the average of its top rows.
 ///
 /// With a [tint] the top third is measured as the preview shows it, under a hue blend of that colour.
-/// With a [viewport] only the part that `BoxFit.cover` shows in a box of that shape counts.
+/// With a [viewport] the wall is measured as `BoxFit.cover` shows it on a screen of that shape, and only where the lock
+/// screen date and clock are. White text also gets [lockShadeAlpha] behind it, so it may sit on a slightly brighter
+/// wall than black text may sit on a darker one.
 Future<ui.Color> textColorForTopThird(ui.Image image, {ui.Color? tint, ui.Size? viewport}) async {
   final ui.Image shown = tint == null ? image : await _withHue(image, tint);
   try {
@@ -30,33 +43,54 @@ Future<ui.Image> _withHue(ui.Image image, ui.Color tint) async {
   }
 }
 
-/// The pixels of [image] that a centred `BoxFit.cover` shows in [viewport]. All of them without one.
-({int left, int top, int right, int bottom}) _covered(ui.Image image, ui.Size? viewport) {
+/// The pixels of [image] behind the clock on a screen of shape [viewport]. The whole top third without one.
+({int left, int top, int right, int bottom}) _behindClock(ui.Image image, ui.Size? viewport) {
   final int width = image.width;
   final int height = image.height;
-  if (viewport == null || viewport.isEmpty) return (left: 0, top: 0, right: width, bottom: height);
+  if (viewport == null || viewport.isEmpty) {
+    return (left: 0, top: 0, right: width, bottom: (height / 3).ceil().clamp(1, height));
+  }
   final double scale = math.max(viewport.width / width, viewport.height / height);
-  final int left = ((width - viewport.width / scale) / 2).round().clamp(0, width - 1);
-  final int top = ((height - viewport.height / scale) / 2).round().clamp(0, height - 1);
-  return (left: left, top: top, right: math.max(left + 1, width - left), bottom: math.max(top + 1, height - top));
+  final ui.Size shown = viewport / scale;
+  final ui.Rect clock = _clockText;
+  int x(double share) => ((width - shown.width) / 2 + share * shown.width).round();
+  int y(double share) => ((height - shown.height) / 2 + share * shown.height).round();
+  final int left = x(clock.left).clamp(0, width - 1);
+  final int top = y(clock.top).clamp(0, height - 1);
+  return (
+    left: left,
+    top: top,
+    right: x(clock.right).clamp(left + 1, width),
+    bottom: y(clock.bottom).clamp(top + 1, height),
+  );
 }
 
 Future<ui.Color> _readableOn(ui.Image image, ui.Size? viewport) async {
   final ByteData? data = await image.toByteData();
   if (data == null || image.width == 0 || image.height == 0) return const ui.Color(0xFFFFFFFF);
-  final ({int left, int top, int right, int bottom}) shown = _covered(image, viewport);
-  final int rows = ((shown.bottom - shown.top) / 3).ceil();
+  final ({int left, int top, int right, int bottom}) area = _behindClock(image, viewport);
   double red = 0;
   double green = 0;
   double blue = 0;
-  final int pixels = rows * (shown.right - shown.left);
-  for (int y = shown.top; y < shown.top + rows; y++) {
-    for (int x = shown.left; x < shown.right; x++) {
+  final int pixels = (area.bottom - area.top) * (area.right - area.left);
+  for (int y = area.top; y < area.bottom; y++) {
+    for (int x = area.left; x < area.right; x++) {
       final int offset = (y * image.width + x) * 4;
       red += data.getUint8(offset);
       green += data.getUint8(offset + 1);
       blue += data.getUint8(offset + 2);
     }
   }
-  return onColor(ui.Color.fromARGB(255, (red / pixels).round(), (green / pixels).round(), (blue / pixels).round()));
+  final ui.Color wall = ui.Color.fromARGB(
+    255,
+    (red / pixels).round(),
+    (green / pixels).round(),
+    (blue / pixels).round(),
+  );
+  if (viewport == null || viewport.isEmpty) return onColor(wall);
+  const ui.Color black = ui.Color(0xFF000000);
+  const ui.Color white = ui.Color(0xFFFFFFFF);
+  final double shade = lockShadeAlpha * (1 - _clockText.center.dy / lockShadeHeight);
+  final ui.Color shaded = ui.Color.alphaBlend(black.withValues(alpha: shade), wall);
+  return contrastRatio(black, wall) > contrastRatio(white, shaded) ? black : white;
 }
