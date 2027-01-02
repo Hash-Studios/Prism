@@ -293,13 +293,57 @@ def compare_remote_config(read_keys, template_keys):
     return items
 
 
-def migration_items(scripts, notes):
+def _parse_done_time(value, now):
+    if not isinstance(value, str) or 'T' not in value.upper():
+        return None, 'invalid done timestamp'
+    try:
+        parsed = parse_time(value)
+    except ValueError:
+        return None, 'invalid done timestamp'
+    if parsed.tzinfo is None:
+        return None, 'invalid done timestamp'
+    try:
+        parsed = parsed.astimezone(timezone.utc)
+    except OverflowError:
+        return None, 'invalid done timestamp'
+    if parsed.timestamp() > now:
+        return None, 'done timestamp is in the future'
+    return parsed, ''
+
+
+def migration_items(scripts, notes, code_times=None, prs_since=None, reasons=None, now=None):
+    now_ts = datetime.now(timezone.utc).timestamp() if now is None else now
+    code_times = code_times or {}
+    reasons = reasons or {}
     items = []
     for script in scripts:
         note = notes.get(script, {})
         prs = [note['pr']] if note.get('pr') else []
-        items.append(DriftItem(MIGRATION, script, note.get('npm') or 'node lib/...', 'cannot be read',
-                               UNKNOWN, f"ask the owner. {note.get('note', 'No note in a PR or the docs.')}", prs))
+        master = note.get('npm') or 'node lib/...'
+        detail = note.get('note', 'No note in a PR or the docs.')
+        if 'done' not in note:
+            items.append(DriftItem(MIGRATION, script, master, 'cannot be read',
+                                   UNKNOWN, f'ask the owner. {detail}', prs))
+            continue
+        done_at, done_error = _parse_done_time(note['done'], now_ts)
+        if done_at is None:
+            items.append(DriftItem(MIGRATION, script, master, 'cannot be read',
+                                   UNKNOWN, f'ask the owner. {done_error}. {detail}', prs))
+            continue
+        landed = code_times.get(script)
+        if landed is None:
+            why = reasons.get(script) or 'migration history is not available'
+            items.append(DriftItem(MIGRATION, script, master, f'done {_iso(done_at)}',
+                                   UNKNOWN, f'ask the owner. {why}. {detail}', prs))
+            continue
+        # Git times have whole seconds, so a change in the same second as `done` counts as later.
+        if landed >= int(done_at.timestamp()):
+            changed_prs = prs_since(script, int(done_at.timestamp()) - 1) if prs_since else []
+            items.append(DriftItem(MIGRATION, script, f'code landed {_iso(landed)}', f'done {_iso(done_at)}',
+                                   UNKNOWN, f'ask the owner. script changed after done {_iso(done_at)}. {detail}',
+                                   changed_prs))
+            continue
+        items.append(DriftItem(MIGRATION, script, master, f'done {_iso(done_at)}', IN_SYNC, detail, prs))
     return items
 
 
@@ -336,16 +380,15 @@ class History:
             self.commits.append((int(stamp), sha, pr_label(subject, sha), {f for f in files if f}))
 
     def landed(self, paths):
-        return next((c[0] for c in self.commits if c[3] & paths), None)
+        # The latest time, not the first commit: a wrong clock can put a newer change behind an older time.
+        return max((c[0] for c in self.commits if c[3] & paths), default=None)
 
     def prs_since(self, paths, since):
         return _unique(c[2] for c in self.commits if c[0] > since and c[3] & paths)
 
     def landed_under(self, prefix, exclude=()):
-        for stamp, _, _, files in self.commits:
-            if any(f.startswith(prefix) and not f.startswith(exclude) for f in files):
-                return stamp
-        return None
+        return max((stamp for stamp, _, _, files in self.commits
+                    if any(f.startswith(prefix) and not f.startswith(exclude) for f in files)), default=None)
 
     def prs_since_under(self, prefix, since, exclude=()):
         return _unique(c[2] for c in self.commits
@@ -701,7 +744,33 @@ def collect(project):
 
     def migrations():
         notes = json.loads(MIGRATION_NOTES.read_text())
-        items.extend(migration_items(apply_scripts(), notes))
+        scripts = apply_scripts()
+        now_ts = datetime.now(timezone.utc).timestamp()
+        code_times, script_paths, reasons = {}, {}, {}
+        for script in scripts:
+            note = notes.get(script, {})
+            if 'done' not in note:
+                continue
+            done_at, _ = _parse_done_time(note['done'], now_ts)
+            if done_at is None:
+                continue
+            if history is None:
+                reasons[script] = 'migration history is not available'
+                continue
+            try:
+                paths = import_closure(ROOT / script)
+                if not all(any(p == root or p.startswith(root + '/') for root in HISTORY_PATHS) for p in paths):
+                    raise DriftError('import is outside tracked history')
+                require_clean(sorted(paths))
+            except DriftError as error:
+                reasons[script] = str(error)
+                continue
+            script_paths[script] = paths
+            code_times[script] = history.landed(paths)
+        items.extend(migration_items(
+            scripts, notes, code_times,
+            lambda script, since: history.prs_since(script_paths[script], since),
+            reasons, now_ts))
 
     attempt(RULES, rules)
     attempt(INDEX, indexes)

@@ -19,7 +19,7 @@ Do not deploy from this page without the human owner's yes at each step. The `pr
 - `make deploy-drift` (add `JSON=1` for JSON) compares master with production and prints a deploy plan. It changes nothing. Needs a trusted checkout, committed source, gcloud login for `prism-wallpapers`, `npm ci` in `functions/` and `web/`, and a Wrangler login (account from `CLOUDFLARE_ACCOUNT_ID`, else `BROWSER_RENDERING_ACCOUNT_ID` in the worker `wrangler.toml`).
 - Limits: it reads deploy times, not deployed code. A deploy from an old checkout after a merge can show `in sync`. A shallow checkout can show a false `different`, never a false `in sync`. Uncommitted source makes functions and worker `unknown`.
 - Any change in the import graph of `functions/src/index.ts` marks every function `different`. This is a false positive, never a false `in sync`.
-- It cannot see whether a migration ran with `--apply`. Each shows `unknown` with the note in `tool/deploy_drift_migrations.json`. Update that note when you run an `--apply`.
+- It cannot see whether a migration ran with `--apply`. Each shows `unknown` with the note in `tool/deploy_drift_migrations.json`, except a migration with a valid UTC `"done"` timestamp whose script and imports have not changed since then, which shows `in sync`. Update that note when you run an `--apply`.
 
 ## Production state, 2026-11-19 (dated claim, not re-verified)
 
