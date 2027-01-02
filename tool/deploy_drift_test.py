@@ -871,6 +871,14 @@ class HistoryTest(unittest.TestCase):
         with patch.object(deploy_drift, 'git', side_effect=history_git):
             self.assertEqual(deploy_drift.pr_for_line('firestore.rules', 1), '#900')
 
+    def test_landed_is_the_latest_time_when_a_later_commit_has_an_older_clock(self):
+        history = object.__new__(deploy_drift.History)
+        history.commits = [(100, 'b' * 40, '#2', {'functions/src/a.ts'}), (200, 'a' * 40, '#1', {'functions/src/a.ts'})]
+        self.assertEqual(history.landed({'functions/src/a.ts'}), 200)
+        self.assertEqual(history.landed_under('functions/'), 200)
+        self.assertIsNone(history.landed({'functions/src/none.ts'}))
+        self.assertIsNone(history.landed_under('web/'))
+
 
 class RunErrorMessageTest(unittest.TestCase):
     def test_failed_command_names_program_and_exit_code_but_not_stderr(self):

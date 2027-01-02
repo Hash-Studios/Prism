@@ -190,12 +190,15 @@ shows no new errors.
 ### 5. Data migrations (dry run, then human-approved apply)
 
 Scripts use Admin credentials from gcloud. The human logs in once: `gcloud auth application-default login`
-(as the account that owns Prism). Every run needs `GOOGLE_CLOUD_PROJECT=prism-wallpapers`. Take the list of
-dry runs from `make deploy-drift` (skip migrations shown as `in sync` unless their script or an imported file
-changed since `done`, or the owner asks for a spot check). Never copy the list or a dry-run script from an
-earlier release. Run one final dry run of `qualifyFavouriteKeys` after `obsoleteVersion` passes `3.25.0` and
-`validFavourite` in `firestore.rules` removes the raw-ID fallback. The npm names are the `migrate:*` entries
-in `functions/package.json`:
+(as the account that owns Prism). Every run needs `GOOGLE_CLOUD_PROJECT=prism-wallpapers`. At each release, dry
+run only these repair scripts: `backfillCreatorUids`, `backfillPublishedAt`, `backfillSmartWallKeys`,
+`backfillWallAuthors`, `backfillWallCategories`, `backfillWallCollections` and `backfillWallSearchTerms`. Also run each
+migration that a PR in this release adds or changes, and one that `make deploy-drift` shows as changed after `done`. Run any other script from that plan only when the
+owner asks: some are operator commands, some run for over an hour, and `backfillWallDepth` pays fal even in a dry
+run. Never copy the list from an earlier release. Run one last dry run of `qualifyFavouriteKeys` after
+`obsoleteVersion` passes `3.25.0` and the rules without the raw-ID fallback in `validFavourite` are live, not only
+merged. The npm names are in `functions/package.json`; without one, use
+`npm run build && node lib/scripts/<name>.js`:
 ```sh
 cd functions
 GOOGLE_CLOUD_PROJECT=prism-wallpapers npm run migrate:<name>      # dry run: "scanned=N changed=M applied=false"

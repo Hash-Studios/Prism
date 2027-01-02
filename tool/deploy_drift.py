@@ -375,16 +375,15 @@ class History:
             self.commits.append((int(stamp), sha, pr_label(subject, sha), {f for f in files if f}))
 
     def landed(self, paths):
-        return next((c[0] for c in self.commits if c[3] & paths), None)
+        # The latest time, not the first commit: a wrong clock can put a newer change behind an older time.
+        return max((c[0] for c in self.commits if c[3] & paths), default=None)
 
     def prs_since(self, paths, since):
         return _unique(c[2] for c in self.commits if c[0] > since and c[3] & paths)
 
     def landed_under(self, prefix, exclude=()):
-        for stamp, _, _, files in self.commits:
-            if any(f.startswith(prefix) and not f.startswith(exclude) for f in files):
-                return stamp
-        return None
+        return max((stamp for stamp, _, _, files in self.commits
+                    if any(f.startswith(prefix) and not f.startswith(exclude) for f in files)), default=None)
 
     def prs_since_under(self, prefix, since, exclude=()):
         return _unique(c[2] for c in self.commits
