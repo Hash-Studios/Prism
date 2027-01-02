@@ -5691,6 +5691,86 @@ class WallpaperVariantUploadStartedEvent extends AnalyticsEvent {
   }
 }
 
+class SetupOpenedEvent extends AnalyticsEvent {
+  const SetupOpenedEvent({required this.setupId, required this.platform, required this.surface});
+
+  final String setupId;
+  final String platform;
+  final String surface;
+
+  @override
+  String get eventName => 'setup_opened';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'setup_id': setupId, 'platform': platform, 'surface': surface};
+  }
+}
+
+class SetupSavedEvent extends AnalyticsEvent {
+  const SetupSavedEvent({required this.setupId, required this.saved, required this.surface});
+
+  final String setupId;
+  final bool saved;
+  final String surface;
+
+  @override
+  String get eventName => 'setup_saved';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'setup_id': setupId, 'saved': saved ? 1 : 0, 'surface': surface};
+  }
+}
+
+class SetupsFilteredEvent extends AnalyticsEvent {
+  const SetupsFilteredEvent({required this.kind, required this.value});
+
+  final String kind;
+  final String value;
+
+  @override
+  String get eventName => 'setups_filtered';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'kind': kind, 'value': value};
+  }
+}
+
+class SetupStepChangedEvent extends AnalyticsEvent {
+  const SetupStepChangedEvent({required this.setupId, required this.step, required this.done, required this.finished});
+
+  final String setupId;
+  final String step;
+  final bool done;
+  final bool finished;
+
+  @override
+  String get eventName => 'setup_step_changed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'setup_id': setupId, 'step': step, 'done': done ? 1 : 0, 'finished': finished ? 1 : 0};
+  }
+}
+
+class SetupShareActionEvent extends AnalyticsEvent {
+  const SetupShareActionEvent({required this.action, required this.step, this.reason});
+
+  final String action;
+  final int step;
+  final String? reason;
+
+  @override
+  String get eventName => 'setup_share_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'action': action, 'step': step, if (reason != null) 'reason': reason!};
+  }
+}
+
 class DesktopUploadStartedEvent extends AnalyticsEvent {
   const DesktopUploadStartedEvent({required this.wallId, required this.replace});
 

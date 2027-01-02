@@ -417,7 +417,8 @@ enum NavTabValue {
   home,
   search,
   streak,
-  collection;
+  collection,
+  setups;
 
   String get wireValue => _snakeCase(name);
 }

@@ -16755,4 +16755,666 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get coreCoinCoinPackRefund => 'Coin pack refund';
+
+  @override
+  String get setupsTitle => 'Setups';
+
+  @override
+  String get setupsExplore => 'Explore';
+
+  @override
+  String get setupsSort => 'Sort';
+
+  @override
+  String get setupsSortNewest => 'Newest';
+
+  @override
+  String get setupsSortSaved => 'Most saved';
+
+  @override
+  String get setupsPhone => 'Phone';
+
+  @override
+  String get setupsPhoneTitle => 'Show setups for';
+
+  @override
+  String get setupsPlatformIphone => 'iPhone';
+
+  @override
+  String get setupsPlatformAndroid => 'Android';
+
+  @override
+  String get setupsPlatformAll => 'All phones';
+
+  @override
+  String get setupsStyle => 'Style';
+
+  @override
+  String get setupsStyleMinimal => 'Minimal';
+
+  @override
+  String get setupsStyleDark => 'Dark';
+
+  @override
+  String get setupsStyleSoft => 'Soft';
+
+  @override
+  String get setupsStyleColourful => 'Colourful';
+
+  @override
+  String get setupsStyleTextOnly => 'Text only';
+
+  @override
+  String get setupsStyleWidgets => 'Lots of widgets';
+
+  @override
+  String get setupsStylePick => 'Style, up to two';
+
+  @override
+  String get setupsIcons => 'Icons';
+
+  @override
+  String get setupsIconsDefault => 'Default icons';
+
+  @override
+  String get setupsIconsDark => 'Dark icons';
+
+  @override
+  String get setupsIconsClear => 'Clear icons';
+
+  @override
+  String get setupsIconsTinted => 'Tinted icons';
+
+  @override
+  String get setupsIconsShortcuts => 'Shortcuts icons';
+
+  @override
+  String get setupsIconsThemed => 'Themed icons';
+
+  @override
+  String get setupsIconsNone => 'App names, no icons';
+
+  @override
+  String get setupsIconsHintIphone => 'Search or type a name';
+
+  @override
+  String get setupsIconsHintAndroid => 'Icon pack name';
+
+  @override
+  String get setupsColour => 'Colour';
+
+  @override
+  String get setupsApps => 'Apps people use';
+
+  @override
+  String get setupsWidget => 'Widget';
+
+  @override
+  String get setupsWidgets => 'Widgets';
+
+  @override
+  String get setupsLauncher => 'Launcher';
+
+  @override
+  String get setupsWallpaper => 'Wallpaper';
+
+  @override
+  String get setupsWallpapers => 'Wallpapers';
+
+  @override
+  String get setupsSearchHint => 'App, icon pack, name or creator';
+
+  @override
+  String get setupsSearchEmptyTitle => 'No setups found';
+
+  @override
+  String get setupsSearchEmptyBody => 'Try an app name like KWGT, or a creator.';
+
+  @override
+  String get setupsLoadError => 'Setups did not load';
+
+  @override
+  String get setupsEmptyTitle => 'No setups here yet';
+
+  @override
+  String get setupsEmptyBody => 'Share your Home Screen and be the first.';
+
+  @override
+  String setupsEmptyPhoneBody(String phone) {
+    return 'Nobody has shared one like this for $phone.';
+  }
+
+  @override
+  String get setupsShowAllPhones => 'Show all phones';
+
+  @override
+  String get setupsWeek => 'Setup of the week';
+
+  @override
+  String setupsWeekLabel(String name, String creator) {
+    return 'Setup of the week: $name by $creator';
+  }
+
+  @override
+  String setupsTileLabel(String name, String creator, String phone) {
+    return '$name by $creator, $phone';
+  }
+
+  @override
+  String setupsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count setups', one: '$count setup');
+    return '$_temp0';
+  }
+
+  @override
+  String setupsSaves(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString saves',
+      one: '$countString save',
+      zero: 'No saves yet',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String setupsSave(String name) {
+    return 'Save $name';
+  }
+
+  @override
+  String setupsUnsave(String name) {
+    return 'Remove $name from saved';
+  }
+
+  @override
+  String get setupsSaveSignIn => 'Sign in to save setups';
+
+  @override
+  String get setupsSaveError => 'That did not save. Try again.';
+
+  @override
+  String get setupsGoneTitle => 'This setup is gone';
+
+  @override
+  String get setupsGoneBody => 'Its creator may have removed it.';
+
+  @override
+  String get setupsReport => 'Report setup';
+
+  @override
+  String setupsBlock(String name) {
+    return 'Block $name';
+  }
+
+  @override
+  String get setupsGet => 'Get this setup';
+
+  @override
+  String get setupsUseWallpaper => 'Use the wallpaper';
+
+  @override
+  String get setupsParts => 'What\'s in it';
+
+  @override
+  String setupsSimilarForPhone(String phone) {
+    return 'Like this, for $phone';
+  }
+
+  @override
+  String get setupsHome => 'Home';
+
+  @override
+  String get setupsLock => 'Lock';
+
+  @override
+  String get setupsHomeScreen => 'Home Screen';
+
+  @override
+  String get setupsLockScreen => 'Lock Screen';
+
+  @override
+  String setupsOpenFull(String screen) {
+    return '$screen, open full size';
+  }
+
+  @override
+  String setupsMadeOn(String phone) {
+    return 'Made on $phone';
+  }
+
+  @override
+  String setupsMadeFor(String phone) {
+    return 'Made for $phone';
+  }
+
+  @override
+  String setupsOtherPhoneWallpaper(String phone) {
+    return 'The wallpaper works on your phone. The rest needs $phone.';
+  }
+
+  @override
+  String setupsOtherPhoneNothing(String phone) {
+    return 'These parts need $phone. Look below for setups that work on your phone.';
+  }
+
+  @override
+  String get setupsAppStore => 'App Store';
+
+  @override
+  String get setupsGooglePlay => 'Google Play';
+
+  @override
+  String setupsBuiltIn(String part) {
+    return '$part, comes with the phone';
+  }
+
+  @override
+  String setupsInStore(String part, String store) {
+    return '$part, on $store';
+  }
+
+  @override
+  String get setupsStoreError => 'The store did not open. Search for the app there.';
+
+  @override
+  String get setupsWallOnPrism => 'Wallpaper on Prism';
+
+  @override
+  String setupsWallBy(String creator) {
+    return 'Wallpaper by $creator';
+  }
+
+  @override
+  String get setupsWallOther => 'Another wallpaper';
+
+  @override
+  String get setupsWallNotOnPrism => 'Not on Prism';
+
+  @override
+  String get setupsWithWallpaper => 'Setups with this wallpaper';
+
+  @override
+  String get setupsGetTheLook => 'Get the look';
+
+  @override
+  String setupsFinish(String name) {
+    return 'Finish $name';
+  }
+
+  @override
+  String setupsStepsDone(int done, int total) {
+    return '$done of $total steps done';
+  }
+
+  @override
+  String setupsStepsDoneBody(int done, int total) {
+    return '$done of $total steps done. You can leave and come back.';
+  }
+
+  @override
+  String get setupsAllDone => 'All steps are done.';
+
+  @override
+  String get setupsProgress => 'Setup progress';
+
+  @override
+  String setupsMarkDone(String step) {
+    return 'Mark as done: $step';
+  }
+
+  @override
+  String setupsMarkNotDone(String step) {
+    return 'Mark as not done: $step';
+  }
+
+  @override
+  String get setupsStepWallpaper => 'Set the wallpaper';
+
+  @override
+  String setupsStepWallpaperHow(String name) {
+    return 'Open $name and use it on your Home and Lock Screen.';
+  }
+
+  @override
+  String get setupsOpenWallpaper => 'Open wallpaper';
+
+  @override
+  String setupsStepLauncher(String name) {
+    return 'Install $name';
+  }
+
+  @override
+  String get setupsStepLauncherHow => 'Then choose it as your home app in Settings.';
+
+  @override
+  String setupsStepIcons(String name) {
+    return 'Change your icons: $name';
+  }
+
+  @override
+  String get setupsStepIconsIphoneHow =>
+      'Touch and hold an empty spot, tap Edit, then Customize. Pick this look there.';
+
+  @override
+  String get setupsStepShortcutsHow =>
+      'In the Shortcuts app, make one shortcut for each app and add it to your Home Screen with a picture.';
+
+  @override
+  String get setupsStepIconsAndroidHow =>
+      'Open the wallpaper and style settings of your phone or launcher, and turn it on there.';
+
+  @override
+  String get setupsStepIconPackHow => 'Install the icon pack, then choose it in the settings of your launcher.';
+
+  @override
+  String setupsStepWidget(String name) {
+    return 'Add the widget: $name';
+  }
+
+  @override
+  String get setupsStepWidgetStoreHow => 'Install the app, make the widget there, then place it on your Home Screen.';
+
+  @override
+  String get setupsStepWidgetIphoneHow => 'Touch and hold an empty spot, tap Edit, then Add Widget, and search for it.';
+
+  @override
+  String get setupsStepWidgetAndroidHow =>
+      'Touch and hold an empty spot, tap Widgets, then drag it to your Home Screen.';
+
+  @override
+  String get setupsOpenAppStore => 'Open App Store';
+
+  @override
+  String get setupsOpenGooglePlay => 'Open Google Play';
+
+  @override
+  String get setupsDoneTitle => 'That\'s the look';
+
+  @override
+  String get setupsDoneBody => 'Changed something? Show people your version.';
+
+  @override
+  String get setupsCreate => 'Setup';
+
+  @override
+  String get setupsCreateBody => 'Your Home Screen and what is on it';
+
+  @override
+  String get setupsShareTitle => 'Share your setup';
+
+  @override
+  String get setupsFixTitle => 'Fix your setup';
+
+  @override
+  String setupsStepOf(int step, int total) {
+    return 'Step $step of $total';
+  }
+
+  @override
+  String get setupsNext => 'Next';
+
+  @override
+  String get setupsSend => 'Send for review';
+
+  @override
+  String get setupsScreensTitle => 'Add your screens';
+
+  @override
+  String get setupsScreensHide => 'Tap anything you want to hide. It is blurred before anyone sees it.';
+
+  @override
+  String get setupsScreensIphone => 'Take a screenshot of your Home Screen first. Press the side button and volume up.';
+
+  @override
+  String get setupsScreensAndroid => 'Take a screenshot of your Home Screen first. Press power and volume down.';
+
+  @override
+  String get setupsScreensPrivacy =>
+      'Your screenshots stay on this phone until you send them. What you blur is sent only as a blur.';
+
+  @override
+  String get setupsChooseScreenshot => 'Choose a screenshot';
+
+  @override
+  String get setupsOptional => 'Optional';
+
+  @override
+  String get setupsAddHome => 'Add your Home Screen';
+
+  @override
+  String get setupsAddLock => 'Add your Lock Screen, optional';
+
+  @override
+  String get setupsReplaceHome => 'Change the Home Screen picture';
+
+  @override
+  String get setupsReplaceLock => 'Change the Lock Screen picture';
+
+  @override
+  String get setupsRemoveLock => 'Remove the Lock Screen';
+
+  @override
+  String setupsHideSquare(int row, int column) {
+    return 'Blur row $row, column $column';
+  }
+
+  @override
+  String setupsHideWidget(int number) {
+    return 'Blur widget $number';
+  }
+
+  @override
+  String get setupsPartsTitle => 'What\'s in it?';
+
+  @override
+  String get setupsPartsBody => 'People copy your setup from this list.';
+
+  @override
+  String get setupsWallGuess => 'The last wallpaper you used from Prism. Tap to change it.';
+
+  @override
+  String get setupsWallPick => 'Pick the one in your screenshot. These are the ones you set or downloaded.';
+
+  @override
+  String get setupsWallNoHistory => 'Set or download a wallpaper in Prism and you can pick it here.';
+
+  @override
+  String setupsWallNumber(int number) {
+    return 'Wallpaper $number';
+  }
+
+  @override
+  String get setupsAddLauncher => 'Add your launcher';
+
+  @override
+  String get setupsLauncherHint => 'Launcher name';
+
+  @override
+  String get setupsAddIcons => 'Add your icons';
+
+  @override
+  String get setupsAddWidget => 'Add a widget';
+
+  @override
+  String get setupsWidgetHint => 'Which app is it from?';
+
+  @override
+  String setupsWidgetsFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Prism sees $count widgets in your screenshot. Which apps are they from?',
+      one: 'Prism sees $count widget in your screenshot. Which app is it from?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String setupsRemovePart(String name) {
+    return 'Remove $name';
+  }
+
+  @override
+  String setupsUseName(String name) {
+    return 'Use \"$name\"';
+  }
+
+  @override
+  String get setupsOnPhone => 'Comes with the phone';
+
+  @override
+  String get setupsFromStore => 'From the app store';
+
+  @override
+  String get setupsNameTitle => 'Name it';
+
+  @override
+  String get setupsNameBody => 'People find setups by name, style and the apps you used.';
+
+  @override
+  String get setupsName => 'Name';
+
+  @override
+  String get setupsNameHint => 'Evening Post';
+
+  @override
+  String get setupsNote => 'Tip for people who copy it (optional)';
+
+  @override
+  String get setupsNoteFact => 'Tip';
+
+  @override
+  String get setupsNoteHint => 'Keep page two empty';
+
+  @override
+  String get setupsReviewNote => 'A person checks every setup. You get a message in Prism with the decision.';
+
+  @override
+  String setupsSentTitle(String name) {
+    return '$name is in review';
+  }
+
+  @override
+  String get setupsSentBody => 'You get a message in Prism with the decision.';
+
+  @override
+  String get setupsSeeUploads => 'See your uploads';
+
+  @override
+  String get setupsLeaveTitle => 'Leave without sending?';
+
+  @override
+  String get setupsLeaveBody => 'What you added here is not kept.';
+
+  @override
+  String get setupsLeave => 'Leave';
+
+  @override
+  String get setupsErrorNotPhone => 'That is not a phone screenshot in portrait. Pick another one.';
+
+  @override
+  String get setupsErrorTooSmall => 'That picture is too small. Pick the original screenshot.';
+
+  @override
+  String get setupsErrorUnreadable => 'Prism could not open that picture. Pick another one.';
+
+  @override
+  String get setupsErrorText => 'A name or note has a word that is not allowed. Change it and send again.';
+
+  @override
+  String get setupsErrorTooMany => 'You have 5 setups in review. Wait for one or withdraw it first.';
+
+  @override
+  String get setupsErrorDaily => 'You reached today\'s upload limit. Try again tomorrow.';
+
+  @override
+  String get setupsErrorWallGone => 'That wallpaper is no longer on Prism. Pick another one.';
+
+  @override
+  String get setupsErrorSend => 'Your setup was not sent. Check your connection and try again.';
+
+  @override
+  String get setupsMineEmptyTitle => 'You have not shared a setup';
+
+  @override
+  String get setupsMineEmptyBody => 'Share one and follow its review here.';
+
+  @override
+  String get setupsNeedsChange => 'Needs a change';
+
+  @override
+  String get setupsLive => 'Live';
+
+  @override
+  String get setupsReviewWait => 'We message you when it is live.';
+
+  @override
+  String get setupsFix => 'Fix it';
+
+  @override
+  String get setupsWithdraw => 'Withdraw';
+
+  @override
+  String get setupsDelete => 'Delete';
+
+  @override
+  String setupsWithdrawTitle(String name) {
+    return 'Withdraw $name?';
+  }
+
+  @override
+  String setupsDeleteTitle(String name) {
+    return 'Delete $name?';
+  }
+
+  @override
+  String get setupsDeleteBody => 'This removes the setup and its screenshots. You cannot undo it.';
+
+  @override
+  String get setupsDeleteError => 'The setup is still there. Check your connection and try again.';
+
+  @override
+  String get setupsSavedEmptyTitle => 'No setups saved';
+
+  @override
+  String get setupsSavedEmptyBody => 'Tap the heart on a setup to keep it here.';
+
+  @override
+  String get setupsBrowse => 'Browse setups';
+
+  @override
+  String get setupsContentType => 'Setup';
+
+  @override
+  String get setupsAdminEmpty => 'New setups wait here for your decision.';
+
+  @override
+  String get setupsAdminApproved => 'Setup approved';
+
+  @override
+  String get setupsAdminReject => 'Reject setup';
+
+  @override
+  String get setupsAdminTakeDown => 'Take down';
+
+  @override
+  String get setupsAdminOpen => 'Open setup';
+
+  @override
+  String get notifPushSetupApprovedTitle => 'Your setup is live';
+
+  @override
+  String notifPushSetupApprovedBody(String setupName) {
+    return 'People can now find \"$setupName\" in Setups.';
+  }
+
+  @override
+  String notifPushSetupRejectedTitle(String setupName) {
+    return '\"$setupName\" needs a change';
+  }
 }

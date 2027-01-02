@@ -15,6 +15,7 @@ String adminReviewReportReasonLabel(String wireValue, AppLocalizations l10n) =>
 String adminReviewContentTypeLabel(String wireValue, AppLocalizations l10n) => switch (wireValue.trim().toLowerCase()) {
   'user' => l10n.coreContentReportUser,
   'wall' || 'setup' => l10n.coreContentReportWallpaper,
+  'homesetup' => l10n.setupsContentType,
   'comment' => l10n.adminContentTypeComment,
   'place' => l10n.placeTitle,
   _ => l10n.notifReportUnknownContentType,

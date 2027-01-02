@@ -6,6 +6,7 @@ import {sendToUserByEmail} from "./notificationHelper";
 import {db, REGION} from "./common";
 import {parseCommentTarget, setCommentState} from "./comments";
 import {weekKey} from "./economy";
+import {holdSetup} from "./homeSetups";
 import {hideFolder} from "./publicFolders";
 
 interface ReportDoc {
@@ -153,6 +154,18 @@ export const onContentReportCreated = onDocumentCreated(
           logger.error("onContentReportCreated: could not check the folder reports.", {reportId, targetId, err});
           throw err;
         }
+      }
+    }
+
+    if (contentType === "homeSetup" && targetId.length > 0) {
+      try {
+        if (await reportedByTrustedUsers("homeSetup", targetId) && await holdSetup(targetId)) {
+          logger.warn("onContentReportCreated: setup held for review after reports.", {reportId, targetId});
+        }
+      } catch (err) {
+        logger.error("onContentReportCreated: could not check the setup reports.", {reportId, targetId, err});
+        // holdSetup holds a setup once, so a retry is safe.
+        throw err;
       }
     }
 

@@ -242,6 +242,20 @@ test("desktop submissions have the admin queue index: state, newest first", () =
   assert.deepEqual(index.fields.map((f) => [f.fieldPath, f.order]), [["state", "ASCENDING"], ["createdAt", "DESCENDING"]]);
 });
 
+test("home setups have an index for every list the app reads", () => {
+  const shapes = config.indexes.filter((i) => i.collectionGroup === "homeSetups")
+    .map((i) => i.fields.map((f) => `${f.fieldPath} ${f.order ?? f.arrayConfig}`).join(", ")).sort();
+  assert.deepEqual(shapes, [
+    "creatorUid ASCENDING, createdAt DESCENDING",
+    "creatorUid ASCENDING, state ASCENDING, approvedAt DESCENDING",
+    "facets CONTAINS, state ASCENDING, approvedAt DESCENDING",
+    "facets CONTAINS, state ASCENDING, saveCount DESCENDING, approvedAt DESCENDING",
+    "state ASCENDING, approvedAt DESCENDING",
+    "state ASCENDING, saveCount DESCENDING, approvedAt DESCENDING",
+    "state ASCENDING, submittedAt ASCENDING",
+  ]);
+});
+
 const shapeOf = (i: Index) => i.fields.map((f) => [f.fieldPath, f.order ?? f.arrayConfig]);
 const hasTtl = (collectionGroup: string) =>
   config.fieldOverrides.some((o) => o.collectionGroup === collectionGroup && o.fieldPath === "expireAt" && o.ttl === true);

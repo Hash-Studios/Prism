@@ -121,3 +121,17 @@ for (const [contentType, collection] of [["aiGeneration", "aiGenerations"], ["ph
     assert.equal(store.get(`contentReports/${result.reportId}`)?.targetCollection, collection);
   });
 }
+
+test("only an approved home setup can be reported", async (t) => {
+  const store = setup(t, {
+    "homeSetups/pending": {state: "pending"},
+    "homeSetups/rejected": {state: "rejected"},
+    "homeSetups/live": {state: "approved"},
+  });
+  await assert.rejects(() => submitContentReport.run(request({contentType: "homeSetup", targetFirestoreDocId: "pending"})),
+    {code: "not-found"});
+  await assert.rejects(() => submitContentReport.run(request({contentType: "homeSetup", targetFirestoreDocId: "rejected"})),
+    {code: "not-found"});
+  const result = await submitContentReport.run(request({contentType: "homeSetup", targetFirestoreDocId: "live"}));
+  assert.equal(store.get(`contentReports/${result.reportId}`)?.targetCollection, "homeSetups");
+});

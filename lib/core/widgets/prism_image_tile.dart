@@ -43,6 +43,7 @@ class PrismImageTile extends StatefulWidget {
     this.borderRadius,
     this.placeholderColor,
     this.cachedFullUrl,
+    this.alignment = Alignment.center,
   });
 
   final String url;
@@ -62,6 +63,9 @@ class PrismImageTile extends StatefulWidget {
   /// already in [PrismFullImageCache], the tile shows it at tile size instead of the small [url]. It is never
   /// downloaded here. Leave it empty for a wall whose full picture is withheld.
   final String? cachedFullUrl;
+
+  /// The part that stays when the picture has another shape than the tile.
+  final Alignment alignment;
 
   @override
   State<PrismImageTile> createState() => _PrismImageTileState();
@@ -297,6 +301,7 @@ class _PrismImageTileState extends State<PrismImageTile> {
     imageUrl: url,
     cacheManager: PrismImageCache.instance,
     fit: BoxFit.cover,
+    alignment: widget.alignment,
     fadeInDuration: context.motion(widget.placeholderColor == null ? PrismDurations.fast : _colourFade),
     fadeInCurve: PrismCurves.enter,
     fadeOutDuration: Duration.zero,
@@ -309,7 +314,13 @@ class _PrismImageTileState extends State<PrismImageTile> {
             final ImageProvider provider = imageProvider is ResizeImage
                 ? imageProvider
                 : ResizeImage.resizeIfNeeded(widget.memCacheWidth, decodeHeight, imageProvider);
-            return Image(image: provider, fit: BoxFit.cover, width: double.infinity, height: double.infinity);
+            return Image(
+              image: provider,
+              fit: BoxFit.cover,
+              alignment: widget.alignment,
+              width: double.infinity,
+              height: double.infinity,
+            );
           },
     placeholder: (_, _) => _placeholder(),
     errorWidget: (context, _, _) {
@@ -358,6 +369,7 @@ class _PrismImageTileState extends State<PrismImageTile> {
   Widget _fileImage(File file, int? decodeHeight, {String? fallbackUrl, String? secondaryFallbackUrl}) => Image.file(
     file,
     fit: BoxFit.cover,
+    alignment: widget.alignment,
     cacheHeight: decodeHeight,
     cacheWidth: widget.memCacheWidth,
     frameBuilder: (context, child, frame, sync) => sync

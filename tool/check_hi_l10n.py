@@ -11,6 +11,10 @@ from pathlib import Path
 # Reviewed messages that are intentionally identical in English and Hindi.
 # Keep values exact so a generic English UI message cannot be added by mistake.
 UNCHANGED_ENGLISH = {
+    'setupsPlatformIphone': 'iPhone',
+    'setupsPlatformAndroid': 'Android',
+    'setupsGooglePlay': 'Google Play',
+    'setupsAppStore': 'App Store',
     'foldersSmartRuleSummary': '{kind}: {values}',
     'economyCoinReward': '+{count}',
     'coinEventAdBadge': '{multiplier}x',

@@ -16811,4 +16811,665 @@ class AppLocalizationsId extends AppLocalizations {
 
   @override
   String get coreCoinCoinPackRefund => 'Pengembalian paket koin';
+
+  @override
+  String get setupsTitle => 'Setup';
+
+  @override
+  String get setupsExplore => 'Jelajahi';
+
+  @override
+  String get setupsSort => 'Urutkan';
+
+  @override
+  String get setupsSortNewest => 'Terbaru';
+
+  @override
+  String get setupsSortSaved => 'Paling banyak disimpan';
+
+  @override
+  String get setupsPhone => 'Ponsel';
+
+  @override
+  String get setupsPhoneTitle => 'Tampilkan setup untuk';
+
+  @override
+  String get setupsPlatformIphone => 'iPhone';
+
+  @override
+  String get setupsPlatformAndroid => 'Android';
+
+  @override
+  String get setupsPlatformAll => 'Semua ponsel';
+
+  @override
+  String get setupsStyle => 'Gaya';
+
+  @override
+  String get setupsStyleMinimal => 'Minimalis';
+
+  @override
+  String get setupsStyleDark => 'Gelap';
+
+  @override
+  String get setupsStyleSoft => 'Lembut';
+
+  @override
+  String get setupsStyleColourful => 'Penuh warna';
+
+  @override
+  String get setupsStyleTextOnly => 'Hanya teks';
+
+  @override
+  String get setupsStyleWidgets => 'Banyak widget';
+
+  @override
+  String get setupsStylePick => 'Gaya, maksimal dua';
+
+  @override
+  String get setupsIcons => 'Ikon';
+
+  @override
+  String get setupsIconsDefault => 'Ikon bawaan';
+
+  @override
+  String get setupsIconsDark => 'Ikon gelap';
+
+  @override
+  String get setupsIconsClear => 'Ikon bening';
+
+  @override
+  String get setupsIconsTinted => 'Ikon berwarna';
+
+  @override
+  String get setupsIconsShortcuts => 'Ikon dari Pintasan';
+
+  @override
+  String get setupsIconsThemed => 'Ikon bertema';
+
+  @override
+  String get setupsIconsNone => 'Nama aplikasi, tanpa ikon';
+
+  @override
+  String get setupsIconsHintIphone => 'Cari atau ketik nama';
+
+  @override
+  String get setupsIconsHintAndroid => 'Nama paket ikon';
+
+  @override
+  String get setupsColour => 'Warna';
+
+  @override
+  String get setupsApps => 'Aplikasi yang dipakai';
+
+  @override
+  String get setupsWidget => 'Widget';
+
+  @override
+  String get setupsWidgets => 'Widget';
+
+  @override
+  String get setupsLauncher => 'Peluncur';
+
+  @override
+  String get setupsWallpaper => 'Wallpaper';
+
+  @override
+  String get setupsWallpapers => 'Wallpaper';
+
+  @override
+  String get setupsSearchHint => 'Aplikasi, paket ikon, nama, atau kreator';
+
+  @override
+  String get setupsSearchEmptyTitle => 'Setup tidak ditemukan';
+
+  @override
+  String get setupsSearchEmptyBody => 'Coba nama aplikasi seperti KWGT, atau nama kreator.';
+
+  @override
+  String get setupsLoadError => 'Setup tidak dapat dimuat';
+
+  @override
+  String get setupsEmptyTitle => 'Belum ada setup di sini';
+
+  @override
+  String get setupsEmptyBody => 'Bagikan Layar Utama kamu dan jadilah yang pertama.';
+
+  @override
+  String setupsEmptyPhoneBody(String phone) {
+    return 'Belum ada yang membagikan setup seperti ini untuk $phone.';
+  }
+
+  @override
+  String get setupsShowAllPhones => 'Tampilkan semua ponsel';
+
+  @override
+  String get setupsWeek => 'Setup minggu ini';
+
+  @override
+  String setupsWeekLabel(String name, String creator) {
+    return 'Setup minggu ini: $name oleh $creator';
+  }
+
+  @override
+  String setupsTileLabel(String name, String creator, String phone) {
+    return '$name oleh $creator, $phone';
+  }
+
+  @override
+  String setupsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count setup');
+    return '$_temp0';
+  }
+
+  @override
+  String setupsSaves(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Disimpan $countString kali',
+      zero: 'Belum ada yang menyimpan',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String setupsSave(String name) {
+    return 'Simpan $name';
+  }
+
+  @override
+  String setupsUnsave(String name) {
+    return 'Hapus $name dari yang disimpan';
+  }
+
+  @override
+  String get setupsSaveSignIn => 'Masuk untuk menyimpan setup';
+
+  @override
+  String get setupsSaveError => 'Belum tersimpan. Coba lagi.';
+
+  @override
+  String get setupsGoneTitle => 'Setup ini sudah tidak ada';
+
+  @override
+  String get setupsGoneBody => 'Mungkin kreatornya sudah menghapusnya.';
+
+  @override
+  String get setupsReport => 'Laporkan setup';
+
+  @override
+  String setupsBlock(String name) {
+    return 'Blokir $name';
+  }
+
+  @override
+  String get setupsGet => 'Pakai setup ini';
+
+  @override
+  String get setupsUseWallpaper => 'Pakai wallpapernya';
+
+  @override
+  String get setupsParts => 'Isi setup ini';
+
+  @override
+  String setupsSimilarForPhone(String phone) {
+    return 'Serupa, untuk $phone';
+  }
+
+  @override
+  String get setupsHome => 'Utama';
+
+  @override
+  String get setupsLock => 'Kunci';
+
+  @override
+  String get setupsHomeScreen => 'Layar Utama';
+
+  @override
+  String get setupsLockScreen => 'Layar Kunci';
+
+  @override
+  String setupsOpenFull(String screen) {
+    return '$screen, buka ukuran penuh';
+  }
+
+  @override
+  String setupsMadeOn(String phone) {
+    return 'Dibuat di $phone';
+  }
+
+  @override
+  String setupsMadeFor(String phone) {
+    return 'Dibuat untuk $phone';
+  }
+
+  @override
+  String setupsOtherPhoneWallpaper(String phone) {
+    return 'Wallpapernya bisa dipakai di ponsel kamu. Sisanya butuh $phone.';
+  }
+
+  @override
+  String setupsOtherPhoneNothing(String phone) {
+    return 'Bagian ini butuh $phone. Lihat setup untuk ponsel kamu di bawah.';
+  }
+
+  @override
+  String get setupsAppStore => 'App Store';
+
+  @override
+  String get setupsGooglePlay => 'Google Play';
+
+  @override
+  String setupsBuiltIn(String part) {
+    return '$part, bawaan ponsel';
+  }
+
+  @override
+  String setupsInStore(String part, String store) {
+    return '$part, di $store';
+  }
+
+  @override
+  String get setupsStoreError => 'Toko aplikasi tidak terbuka. Cari aplikasinya di sana.';
+
+  @override
+  String get setupsWallOnPrism => 'Wallpaper di Prism';
+
+  @override
+  String setupsWallBy(String creator) {
+    return 'Wallpaper oleh $creator';
+  }
+
+  @override
+  String get setupsWallOther => 'Wallpaper lain';
+
+  @override
+  String get setupsWallNotOnPrism => 'Tidak ada di Prism';
+
+  @override
+  String get setupsWithWallpaper => 'Setup dengan wallpaper ini';
+
+  @override
+  String get setupsGetTheLook => 'Tiru tampilannya';
+
+  @override
+  String setupsFinish(String name) {
+    return 'Selesaikan $name';
+  }
+
+  @override
+  String setupsStepsDone(int done, int total) {
+    return '$done dari $total langkah selesai';
+  }
+
+  @override
+  String setupsStepsDoneBody(int done, int total) {
+    return '$done dari $total langkah selesai. Kamu bisa keluar dan kembali lagi.';
+  }
+
+  @override
+  String get setupsAllDone => 'Semua langkah selesai.';
+
+  @override
+  String get setupsProgress => 'Kemajuan setup';
+
+  @override
+  String setupsMarkDone(String step) {
+    return 'Tandai selesai: $step';
+  }
+
+  @override
+  String setupsMarkNotDone(String step) {
+    return 'Tandai belum selesai: $step';
+  }
+
+  @override
+  String get setupsStepWallpaper => 'Pasang wallpaper';
+
+  @override
+  String setupsStepWallpaperHow(String name) {
+    return 'Buka $name, lalu pakai di Layar Utama dan Layar Kunci.';
+  }
+
+  @override
+  String get setupsOpenWallpaper => 'Buka wallpaper';
+
+  @override
+  String setupsStepLauncher(String name) {
+    return 'Instal $name';
+  }
+
+  @override
+  String get setupsStepLauncherHow => 'Lalu pilih sebagai aplikasi layar utama di Setelan.';
+
+  @override
+  String setupsStepIcons(String name) {
+    return 'Ubah ikon kamu: $name';
+  }
+
+  @override
+  String get setupsStepIconsIphoneHow =>
+      'Sentuh lama area kosong, ketuk Edit, lalu Sesuaikan. Pilih tampilan ini di sana.';
+
+  @override
+  String get setupsStepShortcutsHow =>
+      'Di aplikasi Pintasan, buat satu pintasan untuk tiap aplikasi, lalu tambahkan ke Layar Utama dengan gambar.';
+
+  @override
+  String get setupsStepIconsAndroidHow =>
+      'Buka setelan wallpaper dan gaya di ponsel atau peluncur kamu, lalu aktifkan di sana.';
+
+  @override
+  String get setupsStepIconPackHow => 'Instal paket ikonnya, lalu pilih di setelan peluncur kamu.';
+
+  @override
+  String setupsStepWidget(String name) {
+    return 'Tambahkan widget: $name';
+  }
+
+  @override
+  String get setupsStepWidgetStoreHow => 'Instal aplikasinya, buat widget di sana, lalu letakkan di Layar Utama.';
+
+  @override
+  String get setupsStepWidgetIphoneHow =>
+      'Sentuh lama area kosong, ketuk Edit, lalu Tambah Widget, dan cari widgetnya.';
+
+  @override
+  String get setupsStepWidgetAndroidHow => 'Sentuh lama area kosong, ketuk Widget, lalu seret ke Layar Utama.';
+
+  @override
+  String get setupsOpenAppStore => 'Buka App Store';
+
+  @override
+  String get setupsOpenGooglePlay => 'Buka Google Play';
+
+  @override
+  String get setupsDoneTitle => 'Tampilannya sudah jadi';
+
+  @override
+  String get setupsDoneBody => 'Ada yang kamu ubah? Tunjukkan versimu.';
+
+  @override
+  String get setupsCreate => 'Setup';
+
+  @override
+  String get setupsCreateBody => 'Layar Utama kamu dan isinya';
+
+  @override
+  String get setupsShareTitle => 'Bagikan setup kamu';
+
+  @override
+  String get setupsFixTitle => 'Perbaiki setup kamu';
+
+  @override
+  String setupsStepOf(int step, int total) {
+    return 'Langkah $step dari $total';
+  }
+
+  @override
+  String get setupsNext => 'Lanjut';
+
+  @override
+  String get setupsSend => 'Kirim untuk ditinjau';
+
+  @override
+  String get setupsScreensTitle => 'Tambahkan layar kamu';
+
+  @override
+  String get setupsScreensHide =>
+      'Ketuk apa pun yang ingin kamu sembunyikan. Bagian itu dikaburkan sebelum dilihat orang.';
+
+  @override
+  String get setupsScreensIphone => 'Ambil tangkapan Layar Utama dulu. Tekan tombol samping dan tombol volume naik.';
+
+  @override
+  String get setupsScreensAndroid => 'Ambil tangkapan Layar Utama dulu. Tekan tombol daya dan volume turun.';
+
+  @override
+  String get setupsScreensPrivacy =>
+      'Tangkapan layar tetap di ponsel ini sampai kamu mengirimnya. Bagian yang dikaburkan hanya dikirim dalam keadaan kabur.';
+
+  @override
+  String get setupsChooseScreenshot => 'Pilih tangkapan layar';
+
+  @override
+  String get setupsOptional => 'Tidak wajib';
+
+  @override
+  String get setupsAddHome => 'Tambahkan Layar Utama';
+
+  @override
+  String get setupsAddLock => 'Tambahkan Layar Kunci, tidak wajib';
+
+  @override
+  String get setupsReplaceHome => 'Ganti gambar Layar Utama';
+
+  @override
+  String get setupsReplaceLock => 'Ganti gambar Layar Kunci';
+
+  @override
+  String get setupsRemoveLock => 'Hapus Layar Kunci';
+
+  @override
+  String setupsHideSquare(int row, int column) {
+    return 'Kaburkan baris $row, kolom $column';
+  }
+
+  @override
+  String setupsHideWidget(int number) {
+    return 'Kaburkan widget $number';
+  }
+
+  @override
+  String get setupsPartsTitle => 'Apa saja isinya?';
+
+  @override
+  String get setupsPartsBody => 'Orang meniru setup kamu dari daftar ini.';
+
+  @override
+  String get setupsWallGuess => 'Wallpaper Prism terakhir yang kamu pakai. Ketuk untuk mengganti.';
+
+  @override
+  String get setupsWallPick => 'Pilih yang ada di tangkapan layarmu. Ini yang pernah kamu pasang atau unduh.';
+
+  @override
+  String get setupsWallNoHistory => 'Pasang atau unduh wallpaper di Prism, lalu kamu bisa memilihnya di sini.';
+
+  @override
+  String setupsWallNumber(int number) {
+    return 'Wallpaper nomor $number';
+  }
+
+  @override
+  String get setupsAddLauncher => 'Tambahkan peluncur kamu';
+
+  @override
+  String get setupsLauncherHint => 'Nama peluncur';
+
+  @override
+  String get setupsAddIcons => 'Tambahkan ikon kamu';
+
+  @override
+  String get setupsAddWidget => 'Tambahkan widget';
+
+  @override
+  String get setupsWidgetHint => 'Dari aplikasi apa?';
+
+  @override
+  String setupsWidgetsFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Prism melihat $count widget di tangkapan layarmu. Dari aplikasi apa saja?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String setupsRemovePart(String name) {
+    return 'Hapus $name';
+  }
+
+  @override
+  String setupsUseName(String name) {
+    return 'Pakai \"$name\"';
+  }
+
+  @override
+  String get setupsOnPhone => 'Bawaan ponsel';
+
+  @override
+  String get setupsFromStore => 'Dari toko aplikasi';
+
+  @override
+  String get setupsNameTitle => 'Beri nama';
+
+  @override
+  String get setupsNameBody => 'Orang menemukan setup lewat nama, gaya, dan aplikasinya.';
+
+  @override
+  String get setupsName => 'Nama';
+
+  @override
+  String get setupsNameHint => 'Kabar Senja';
+
+  @override
+  String get setupsNote => 'Tips untuk yang menirunya (tidak wajib)';
+
+  @override
+  String get setupsNoteFact => 'Tips';
+
+  @override
+  String get setupsNoteHint => 'Biarkan halaman kedua kosong';
+
+  @override
+  String get setupsReviewNote => 'Setiap setup diperiksa oleh orang. Keputusannya kamu terima lewat pesan di Prism.';
+
+  @override
+  String setupsSentTitle(String name) {
+    return '$name sedang ditinjau';
+  }
+
+  @override
+  String get setupsSentBody => 'Keputusannya kamu terima lewat pesan di Prism.';
+
+  @override
+  String get setupsSeeUploads => 'Lihat unggahan kamu';
+
+  @override
+  String get setupsLeaveTitle => 'Keluar tanpa mengirim?';
+
+  @override
+  String get setupsLeaveBody => 'Yang kamu tambahkan di sini tidak disimpan.';
+
+  @override
+  String get setupsLeave => 'Keluar';
+
+  @override
+  String get setupsErrorNotPhone => 'Itu bukan tangkapan layar ponsel dalam posisi tegak. Pilih yang lain.';
+
+  @override
+  String get setupsErrorTooSmall => 'Gambarnya terlalu kecil. Pilih tangkapan layar aslinya.';
+
+  @override
+  String get setupsErrorUnreadable => 'Prism tidak bisa membuka gambar itu. Pilih yang lain.';
+
+  @override
+  String get setupsErrorText => 'Ada kata yang tidak diizinkan di nama atau tips. Ubah lalu kirim lagi.';
+
+  @override
+  String get setupsErrorTooMany => 'Kamu punya 5 setup yang ditinjau. Tunggu satu selesai atau tarik dulu.';
+
+  @override
+  String get setupsErrorDaily => 'Batas unggahan hari ini sudah tercapai. Coba lagi besok.';
+
+  @override
+  String get setupsErrorWallGone => 'Wallpaper itu sudah tidak ada di Prism. Pilih yang lain.';
+
+  @override
+  String get setupsErrorSend => 'Setup kamu belum terkirim. Periksa koneksi lalu coba lagi.';
+
+  @override
+  String get setupsMineEmptyTitle => 'Kamu belum membagikan setup';
+
+  @override
+  String get setupsMineEmptyBody => 'Bagikan satu dan pantau peninjauannya di sini.';
+
+  @override
+  String get setupsNeedsChange => 'Perlu diubah';
+
+  @override
+  String get setupsLive => 'Tayang';
+
+  @override
+  String get setupsReviewWait => 'Kami kirim pesan saat sudah tayang.';
+
+  @override
+  String get setupsFix => 'Perbaiki';
+
+  @override
+  String get setupsWithdraw => 'Tarik';
+
+  @override
+  String get setupsDelete => 'Hapus';
+
+  @override
+  String setupsWithdrawTitle(String name) {
+    return 'Tarik $name?';
+  }
+
+  @override
+  String setupsDeleteTitle(String name) {
+    return 'Hapus $name?';
+  }
+
+  @override
+  String get setupsDeleteBody => 'Setup dan tangkapan layarnya akan dihapus. Ini tidak bisa dibatalkan.';
+
+  @override
+  String get setupsDeleteError => 'Setupnya masih ada. Periksa koneksi lalu coba lagi.';
+
+  @override
+  String get setupsSavedEmptyTitle => 'Belum ada setup tersimpan';
+
+  @override
+  String get setupsSavedEmptyBody => 'Ketuk hati di sebuah setup untuk menyimpannya di sini.';
+
+  @override
+  String get setupsBrowse => 'Lihat setup';
+
+  @override
+  String get setupsContentType => 'Setup';
+
+  @override
+  String get setupsAdminEmpty => 'Setup baru menunggu keputusanmu di sini.';
+
+  @override
+  String get setupsAdminApproved => 'Setup disetujui';
+
+  @override
+  String get setupsAdminReject => 'Tolak setup';
+
+  @override
+  String get setupsAdminTakeDown => 'Turunkan';
+
+  @override
+  String get setupsAdminOpen => 'Buka setup';
+
+  @override
+  String get notifPushSetupApprovedTitle => 'Setup kamu sudah tayang';
+
+  @override
+  String notifPushSetupApprovedBody(String setupName) {
+    return '\"$setupName\" kini bisa ditemukan di Setup.';
+  }
+
+  @override
+  String notifPushSetupRejectedTitle(String setupName) {
+    return '\"$setupName\" perlu diubah';
+  }
 }

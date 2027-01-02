@@ -226,6 +226,9 @@ import '../../features/session/data/repositories/session_repository_impl.dart'
 import '../../features/session/domain/repositories/session_repository.dart'
     as _i738;
 import '../../features/session/domain/usecases/session_usecases.dart' as _i986;
+import '../../features/setups/data/saved_setups_store.dart' as _i65;
+import '../../features/setups/data/setup_progress_store.dart' as _i1073;
+import '../../features/setups/data/setups_repository.dart' as _i301;
 import '../../features/shop/biz/bloc/shop_bloc.j.dart' as _i693;
 import '../../features/startup/biz/bloc/startup_bloc.j.dart' as _i313;
 import '../../features/startup/data/repositories/startup_repository_impl.dart'
@@ -560,6 +563,9 @@ _i174.GetIt initGetIt(
   gh.factory<_i693.ShopBloc>(
     () => _i693.ShopBloc(gh<_i1073.SettingsLocalDataSource>()),
   );
+  gh.lazySingleton<_i1073.SetupProgressStore>(
+    () => _i1073.SetupProgressStore(gh<_i1073.SettingsLocalDataSource>()),
+  );
   gh.lazySingleton<_i366.RecentlyViewedStore>(
     () => _i366.RecentlyViewedStore(gh<_i1073.SettingsLocalDataSource>()),
   );
@@ -755,6 +761,12 @@ _i174.GetIt initGetIt(
   );
   gh.lazySingleton<_i95.SaveInterestsUseCase>(
     () => _i95.SaveInterestsUseCase(gh<_i897.OnboardingV2Repository>()),
+  );
+  gh.lazySingleton<_i301.SetupsRepository>(
+    () => _i301.SetupsRepository(
+      gh<_i349.FirestoreClient>(),
+      gh<_i112.UserBlockRepository>(),
+    ),
   );
   gh.lazySingleton<_i289.PrismWallSearch>(
     () => _i289.PrismWallSearch(
@@ -955,6 +967,9 @@ _i174.GetIt initGetIt(
   );
   gh.lazySingleton<_i1021.FolderSaveBloc>(
     () => _i1021.FolderSaveBloc(gh<_i507.FolderSaveGateway>()),
+  );
+  gh.lazySingleton<_i65.SavedSetupsStore>(
+    () => _i65.SavedSetupsStore(gh<_i301.SetupsRepository>()),
   );
   gh.lazySingleton<_i887.TasteQuizRepository>(
     () => _i939.TasteQuizRepositoryImpl(

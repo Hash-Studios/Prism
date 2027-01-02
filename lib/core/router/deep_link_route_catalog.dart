@@ -168,6 +168,7 @@ final class DeepLinkRouteCatalog {
     DeepLinkRouteExample('/upload-wall', DeepLinkPageTarget.uploadInput),
     DeepLinkRouteExample('/edit-wall', DeepLinkPageTarget.editWallInput),
     DeepLinkRouteExample('/review', DeepLinkPageTarget.review),
+    DeepLinkRouteExample('/review?tab=setups', DeepLinkPageTarget.review),
     DeepLinkRouteExample('/coin-transactions', DeepLinkPageTarget.rewards),
     DeepLinkRouteExample('/streak', DeepLinkPageTarget.rewards),
     DeepLinkRouteExample('/theme', DeepLinkPageTarget.theme),
@@ -242,6 +243,7 @@ final class DeepLinkRouteCatalog {
   static const Map<DeepLinkPageTarget, Set<String>> _allowedQuery = <DeepLinkPageTarget, Set<String>>{
     DeepLinkPageTarget.wallpaperDetail: <String>{'wallId', 'id', 'source', 'provider'},
     DeepLinkPageTarget.library: <String>{'tab'},
+    DeepLinkPageTarget.review: <String>{'tab'},
     DeepLinkPageTarget.collectionView: <String>{'collectionName', 'name'},
     DeepLinkPageTarget.gallery: <String>{'ids', 'source'},
     DeepLinkPageTarget.wallRequests: <String>{'tab'},
@@ -413,6 +415,7 @@ final class DeepLinkRouteCatalog {
         !const <String>{'favourites', 'folders', 'downloads', 'history'}.contains(query['tab']!.toLowerCase())) {
       return null;
     }
+    if (target == DeepLinkPageTarget.review && query['tab'] != null && query['tab'] != 'setups') return null;
     if (target == DeepLinkPageTarget.home &&
         query['feed'] != null &&
         !HomeFeedChip.values.asNameMap().containsKey(query['feed'])) {

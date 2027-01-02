@@ -37,6 +37,9 @@ const double _scrollTopSize = 44;
 double _oneHandedRowSpace(BuildContext context) =>
     MediaQuery.sizeOf(context).width - MediaQuery.paddingOf(context).horizontal - 2 * _barInset;
 
+/// What the row leaves for the pill when only the create button stands next to it.
+double _pillRoom(BuildContext context) => _oneHandedRowSpace(context) - _createGap - _createSize;
+
 /// With one-handed controls on, the bottom row has room for both the avatar and the bell. Else the avatar alone holds
 /// both, in a sheet.
 bool oneHandedRowHasRoom(BuildContext context) =>
@@ -245,7 +248,7 @@ class _BottomBarState extends State<BottomBar> {
                     : Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const PrismBottomNav(),
+                          PrismBottomNav(maxWidth: _pillRoom(context)),
                           const SizedBox(width: _createGap),
                           const PrismFab(),
                         ],
@@ -279,7 +282,7 @@ class _OneHandedRow extends StatelessWidget {
     final Widget tabsAndCreate = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const PrismBottomNav(compact: true),
+        PrismBottomNav(compact: true, maxWidth: _pillRoom(context)),
         const SizedBox(width: _createGap),
         const PrismFab(),
       ],

@@ -26490,6 +26490,1134 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Coin pack refund'**
   String get coreCoinCoinPackRefund;
+
+  /// A setup is a home screen design: wallpaper, icons, widgets and launcher together. Tab and page title.
+  ///
+  /// In en, this message translates to:
+  /// **'Setups'**
+  String get setupsTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Explore'**
+  String get setupsExplore;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort'**
+  String get setupsSort;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Newest'**
+  String get setupsSortNewest;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Most saved'**
+  String get setupsSortSaved;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone'**
+  String get setupsPhone;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Show setups for'**
+  String get setupsPhoneTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'iPhone'**
+  String get setupsPlatformIphone;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Android'**
+  String get setupsPlatformAndroid;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'All phones'**
+  String get setupsPlatformAll;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Style'**
+  String get setupsStyle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimal'**
+  String get setupsStyleMinimal;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark'**
+  String get setupsStyleDark;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft'**
+  String get setupsStyleSoft;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Colourful'**
+  String get setupsStyleColourful;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Text only'**
+  String get setupsStyleTextOnly;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Lots of widgets'**
+  String get setupsStyleWidgets;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Style, up to two'**
+  String get setupsStylePick;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Icons'**
+  String get setupsIcons;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Default icons'**
+  String get setupsIconsDefault;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark icons'**
+  String get setupsIconsDark;
+
+  /// The Clear icon look of iOS.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear icons'**
+  String get setupsIconsClear;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Tinted icons'**
+  String get setupsIconsTinted;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Shortcuts icons'**
+  String get setupsIconsShortcuts;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Themed icons'**
+  String get setupsIconsThemed;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'App names, no icons'**
+  String get setupsIconsNone;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Search or type a name'**
+  String get setupsIconsHintIphone;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Icon pack name'**
+  String get setupsIconsHintAndroid;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Colour'**
+  String get setupsColour;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Apps people use'**
+  String get setupsApps;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Widget'**
+  String get setupsWidget;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Widgets'**
+  String get setupsWidgets;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Launcher'**
+  String get setupsLauncher;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallpaper'**
+  String get setupsWallpaper;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallpapers'**
+  String get setupsWallpapers;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'App, icon pack, name or creator'**
+  String get setupsSearchHint;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'No setups found'**
+  String get setupsSearchEmptyTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Try an app name like KWGT, or a creator.'**
+  String get setupsSearchEmptyBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Setups did not load'**
+  String get setupsLoadError;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'No setups here yet'**
+  String get setupsEmptyTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Share your Home Screen and be the first.'**
+  String get setupsEmptyBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Nobody has shared one like this for {phone}.'**
+  String setupsEmptyPhoneBody(String phone);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all phones'**
+  String get setupsShowAllPhones;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Setup of the week'**
+  String get setupsWeek;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Setup of the week: {name} by {creator}'**
+  String setupsWeekLabel(String name, String creator);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} by {creator}, {phone}'**
+  String setupsTileLabel(String name, String creator, String phone);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} setup} other{{count} setups}}'**
+  String setupsCount(int count);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No saves yet} one{{count} save} other{{count} saves}}'**
+  String setupsSaves(int count);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Save {name}'**
+  String setupsSave(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name} from saved'**
+  String setupsUnsave(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to save setups'**
+  String get setupsSaveSignIn;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'That did not save. Try again.'**
+  String get setupsSaveError;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'This setup is gone'**
+  String get setupsGoneTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Its creator may have removed it.'**
+  String get setupsGoneBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Report setup'**
+  String get setupsReport;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Block {name}'**
+  String setupsBlock(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Get this setup'**
+  String get setupsGet;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the wallpaper'**
+  String get setupsUseWallpaper;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'What\'s in it'**
+  String get setupsParts;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Like this, for {phone}'**
+  String setupsSimilarForPhone(String phone);
+
+  /// Switch next to Lock: shows the Home Screen of a setup.
+  ///
+  /// In en, this message translates to:
+  /// **'Home'**
+  String get setupsHome;
+
+  /// Switch next to Home: shows the Lock Screen of a setup.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock'**
+  String get setupsLock;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Home Screen'**
+  String get setupsHomeScreen;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock Screen'**
+  String get setupsLockScreen;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'{screen}, open full size'**
+  String setupsOpenFull(String screen);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Made on {phone}'**
+  String setupsMadeOn(String phone);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Made for {phone}'**
+  String setupsMadeFor(String phone);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'The wallpaper works on your phone. The rest needs {phone}.'**
+  String setupsOtherPhoneWallpaper(String phone);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'These parts need {phone}. Look below for setups that work on your phone.'**
+  String setupsOtherPhoneNothing(String phone);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'App Store'**
+  String get setupsAppStore;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Play'**
+  String get setupsGooglePlay;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'{part}, comes with the phone'**
+  String setupsBuiltIn(String part);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'{part}, on {store}'**
+  String setupsInStore(String part, String store);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'The store did not open. Search for the app there.'**
+  String get setupsStoreError;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallpaper on Prism'**
+  String get setupsWallOnPrism;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallpaper by {creator}'**
+  String setupsWallBy(String creator);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Another wallpaper'**
+  String get setupsWallOther;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Not on Prism'**
+  String get setupsWallNotOnPrism;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Setups with this wallpaper'**
+  String get setupsWithWallpaper;
+
+  /// Page title of the checklist that copies a setup.
+  ///
+  /// In en, this message translates to:
+  /// **'Get the look'**
+  String get setupsGetTheLook;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Finish {name}'**
+  String setupsFinish(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total} steps done'**
+  String setupsStepsDone(int done, int total);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'{done} of {total} steps done. You can leave and come back.'**
+  String setupsStepsDoneBody(int done, int total);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'All steps are done.'**
+  String get setupsAllDone;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Setup progress'**
+  String get setupsProgress;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as done: {step}'**
+  String setupsMarkDone(String step);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Mark as not done: {step}'**
+  String setupsMarkNotDone(String step);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Set the wallpaper'**
+  String get setupsStepWallpaper;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Open {name} and use it on your Home and Lock Screen.'**
+  String setupsStepWallpaperHow(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Open wallpaper'**
+  String get setupsOpenWallpaper;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Install {name}'**
+  String setupsStepLauncher(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Then choose it as your home app in Settings.'**
+  String get setupsStepLauncherHow;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Change your icons: {name}'**
+  String setupsStepIcons(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Touch and hold an empty spot, tap Edit, then Customize. Pick this look there.'**
+  String get setupsStepIconsIphoneHow;
+
+  /// Shortcuts is the Apple app.
+  ///
+  /// In en, this message translates to:
+  /// **'In the Shortcuts app, make one shortcut for each app and add it to your Home Screen with a picture.'**
+  String get setupsStepShortcutsHow;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Open the wallpaper and style settings of your phone or launcher, and turn it on there.'**
+  String get setupsStepIconsAndroidHow;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Install the icon pack, then choose it in the settings of your launcher.'**
+  String get setupsStepIconPackHow;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Add the widget: {name}'**
+  String setupsStepWidget(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Install the app, make the widget there, then place it on your Home Screen.'**
+  String get setupsStepWidgetStoreHow;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Touch and hold an empty spot, tap Edit, then Add Widget, and search for it.'**
+  String get setupsStepWidgetIphoneHow;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Touch and hold an empty spot, tap Widgets, then drag it to your Home Screen.'**
+  String get setupsStepWidgetAndroidHow;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Open App Store'**
+  String get setupsOpenAppStore;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Google Play'**
+  String get setupsOpenGooglePlay;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'That\'s the look'**
+  String get setupsDoneTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Changed something? Show people your version.'**
+  String get setupsDoneBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Setup'**
+  String get setupsCreate;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Home Screen and what is on it'**
+  String get setupsCreateBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Share your setup'**
+  String get setupsShareTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Fix your setup'**
+  String get setupsFixTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Step {step} of {total}'**
+  String setupsStepOf(int step, int total);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get setupsNext;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Send for review'**
+  String get setupsSend;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your screens'**
+  String get setupsScreensTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap anything you want to hide. It is blurred before anyone sees it.'**
+  String get setupsScreensHide;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a screenshot of your Home Screen first. Press the side button and volume up.'**
+  String get setupsScreensIphone;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a screenshot of your Home Screen first. Press power and volume down.'**
+  String get setupsScreensAndroid;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Your screenshots stay on this phone until you send them. What you blur is sent only as a blur.'**
+  String get setupsScreensPrivacy;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a screenshot'**
+  String get setupsChooseScreenshot;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional'**
+  String get setupsOptional;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your Home Screen'**
+  String get setupsAddHome;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your Lock Screen, optional'**
+  String get setupsAddLock;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Change the Home Screen picture'**
+  String get setupsReplaceHome;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Change the Lock Screen picture'**
+  String get setupsReplaceLock;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove the Lock Screen'**
+  String get setupsRemoveLock;
+
+  /// Home screen setups. A square of the screenshot, for screen readers.
+  ///
+  /// In en, this message translates to:
+  /// **'Blur row {row}, column {column}'**
+  String setupsHideSquare(int row, int column);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Blur widget {number}'**
+  String setupsHideWidget(int number);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'What\'s in it?'**
+  String get setupsPartsTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'People copy your setup from this list.'**
+  String get setupsPartsBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'The last wallpaper you used from Prism. Tap to change it.'**
+  String get setupsWallGuess;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick the one in your screenshot. These are the ones you set or downloaded.'**
+  String get setupsWallPick;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Set or download a wallpaper in Prism and you can pick it here.'**
+  String get setupsWallNoHistory;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Wallpaper {number}'**
+  String setupsWallNumber(int number);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your launcher'**
+  String get setupsAddLauncher;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Launcher name'**
+  String get setupsLauncherHint;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Add your icons'**
+  String get setupsAddIcons;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a widget'**
+  String get setupsAddWidget;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Which app is it from?'**
+  String get setupsWidgetHint;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Prism sees {count} widget in your screenshot. Which app is it from?} other{Prism sees {count} widgets in your screenshot. Which apps are they from?}}'**
+  String setupsWidgetsFound(int count);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {name}'**
+  String setupsRemovePart(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Use \"{name}\"'**
+  String setupsUseName(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Comes with the phone'**
+  String get setupsOnPhone;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'From the app store'**
+  String get setupsFromStore;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Name it'**
+  String get setupsNameTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'People find setups by name, style and the apps you used.'**
+  String get setupsNameBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get setupsName;
+
+  /// Example name of a setup, shown in the empty name field.
+  ///
+  /// In en, this message translates to:
+  /// **'Evening Post'**
+  String get setupsNameHint;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Tip for people who copy it (optional)'**
+  String get setupsNote;
+
+  /// Label of the tip in the admin review of a home screen setup.
+  ///
+  /// In en, this message translates to:
+  /// **'Tip'**
+  String get setupsNoteFact;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep page two empty'**
+  String get setupsNoteHint;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'A person checks every setup. You get a message in Prism with the decision.'**
+  String get setupsReviewNote;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is in review'**
+  String setupsSentTitle(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'You get a message in Prism with the decision.'**
+  String get setupsSentBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'See your uploads'**
+  String get setupsSeeUploads;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave without sending?'**
+  String get setupsLeaveTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'What you added here is not kept.'**
+  String get setupsLeaveBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave'**
+  String get setupsLeave;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'That is not a phone screenshot in portrait. Pick another one.'**
+  String get setupsErrorNotPhone;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'That picture is too small. Pick the original screenshot.'**
+  String get setupsErrorTooSmall;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Prism could not open that picture. Pick another one.'**
+  String get setupsErrorUnreadable;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'A name or note has a word that is not allowed. Change it and send again.'**
+  String get setupsErrorText;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'You have 5 setups in review. Wait for one or withdraw it first.'**
+  String get setupsErrorTooMany;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'You reached today\'s upload limit. Try again tomorrow.'**
+  String get setupsErrorDaily;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'That wallpaper is no longer on Prism. Pick another one.'**
+  String get setupsErrorWallGone;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Your setup was not sent. Check your connection and try again.'**
+  String get setupsErrorSend;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'You have not shared a setup'**
+  String get setupsMineEmptyTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Share one and follow its review here.'**
+  String get setupsMineEmptyBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs a change'**
+  String get setupsNeedsChange;
+
+  /// Section of setups that are public.
+  ///
+  /// In en, this message translates to:
+  /// **'Live'**
+  String get setupsLive;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'We message you when it is live.'**
+  String get setupsReviewWait;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Fix it'**
+  String get setupsFix;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw'**
+  String get setupsWithdraw;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get setupsDelete;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw {name}?'**
+  String setupsWithdrawTitle(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete {name}?'**
+  String setupsDeleteTitle(String name);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'This removes the setup and its screenshots. You cannot undo it.'**
+  String get setupsDeleteBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'The setup is still there. Check your connection and try again.'**
+  String get setupsDeleteError;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'No setups saved'**
+  String get setupsSavedEmptyTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the heart on a setup to keep it here.'**
+  String get setupsSavedEmptyBody;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse setups'**
+  String get setupsBrowse;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Setup'**
+  String get setupsContentType;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'New setups wait here for your decision.'**
+  String get setupsAdminEmpty;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Setup approved'**
+  String get setupsAdminApproved;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Reject setup'**
+  String get setupsAdminReject;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Take down'**
+  String get setupsAdminTakeDown;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Open setup'**
+  String get setupsAdminOpen;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'Your setup is live'**
+  String get notifPushSetupApprovedTitle;
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'People can now find \"{setupName}\" in Setups.'**
+  String notifPushSetupApprovedBody(String setupName);
+
+  /// Home screen setups.
+  ///
+  /// In en, this message translates to:
+  /// **'\"{setupName}\" needs a change'**
+  String notifPushSetupRejectedTitle(String setupName);
 }
 
 class _AppLocalizationsDelegate extends LocalizationsDelegate<AppLocalizations> {

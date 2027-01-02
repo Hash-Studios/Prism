@@ -6,6 +6,8 @@ export type NotificationCopy =
   | { kind: "wallApprovedForArtist"; wallTitle: string }
   | { kind: "desktopVersionApproved"; wallTitle: string }
   | { kind: "desktopVersionRejected"; wallTitle: string; reason: string }
+  | { kind: "setupApproved"; setupName: string }
+  | { kind: "setupRejected"; setupName: string; reason: string }
   | { kind: "wallRejected"; wallTitle: string; reason: string }
   | { kind: "wallRestored"; wallTitle: string }
   | { kind: "commentHidden"; wallTitle: string }
@@ -131,6 +133,20 @@ export function renderNotificationCopy(
       kind: copy.kind,
       args: {wallTitle: copy.wallTitle, reason: copy.reason},
       title: "Desktop version not approved",
+      body: `Reason: ${copy.reason}`,
+    };
+  case "setupApproved":
+    return {
+      kind: copy.kind,
+      args: {setupName: copy.setupName},
+      title: "Your setup is live",
+      body: `People can now find "${copy.setupName}" in Setups.`,
+    };
+  case "setupRejected":
+    return {
+      kind: copy.kind,
+      args: {setupName: copy.setupName, reason: copy.reason},
+      title: `"${copy.setupName}" needs a change`,
       body: `Reason: ${copy.reason}`,
     };
   case "wallRejected": {
@@ -511,6 +527,8 @@ export function nativeNotificationLocalization(
   if (kind === "wallCommented") return null;
   // Installed builds lack notif_push_desktop_version_* resources, so banners stay English and the inbox localizes.
   if (kind === "desktopVersionApproved" || kind === "desktopVersionRejected") return null;
+  // Installed builds lack notif_push_setup_* resources, so banners stay English and the inbox localizes.
+  if (kind === "setupApproved" || kind === "setupRejected") return null;
   // Installed builds lack resources for these kinds, so banners stay English and the inbox localizes.
   if (kind === "wallRejected" || kind === "wallRestored" || kind === "commentHidden" ||
     kind === "reviewQueueWaiting") return null;

@@ -53,6 +53,7 @@ class _Router extends AppRouter {
           SearchTabRoute.name,
           RewardsTabRoute.name,
           CollectionTabRoute.name,
+          SetupsTabRoute.name,
         ])
           AutoRoute(
             path: route,
@@ -105,7 +106,7 @@ class _NestedSearchRouter extends AppRouter {
             ),
           ],
         ),
-        for (final String route in <String>[RewardsTabRoute.name, CollectionTabRoute.name])
+        for (final String route in <String>[RewardsTabRoute.name, CollectionTabRoute.name, SetupsTabRoute.name])
           AutoRoute(
             path: route,
             page: PageInfo(

@@ -4,6 +4,7 @@ import 'package:Prism/core/analytics/events/analytics_enums.dart';
 import 'package:Prism/core/coins/coins_service.dart';
 import 'package:Prism/core/coins/spin_wheel.dart';
 import 'package:Prism/core/motion/prism_motion.dart';
+import 'package:Prism/core/router/deep_link_action_entity.dart' show DeepLinkActionEntity;
 import 'package:Prism/core/router/not_found_page.dart';
 import 'package:Prism/core/router/route_guards.dart';
 import 'package:Prism/core/router/wallpaper_detail_route.dart';
@@ -34,12 +35,14 @@ import 'package:Prism/features/drops/biz/bloc/drops_bloc.j.dart';
 import 'package:Prism/features/drops/views/pages/drop_detail_page.dart';
 import 'package:Prism/features/drops/views/pages/drop_preview_page.dart';
 import 'package:Prism/features/drops/views/pages/drops_page.dart';
+import 'package:Prism/features/onboarding_v2/src/utils/waiting_link.dart' show WaitingLink;
 import 'package:Prism/features/place/views/place_page.dart';
 import 'package:Prism/features/editors_choice/views/pages/editors_choice_screen.dart';
 import 'package:Prism/features/favourite_walls/views/pages/favourite_wall_screen.dart';
 import 'package:Prism/features/folders/views/pages/folder_invite_screen.dart';
 import 'package:Prism/features/folders/views/pages/folder_screen.dart';
 import 'package:Prism/features/folders/views/pages/folders_discover_page.dart';
+import 'package:Prism/features/home_fit/views/home_fit_sheet.dart' show HomeShotPicker;
 import 'package:Prism/features/in_app_notifications/views/pages/notification_screen.dart';
 import 'package:Prism/features/ios_shortcuts/views/pages/ios_shortcuts_guide_screen.dart';
 import 'package:Prism/features/layout_prefs/views/pages/layout_settings_page.dart';
@@ -66,6 +69,14 @@ import 'package:Prism/features/rewards/views/pages/rewards_page.dart';
 import 'package:Prism/features/session/views/pages/about_screen.dart';
 import 'package:Prism/features/session/views/pages/settings_screen.dart';
 import 'package:Prism/features/session/views/pages/share_prism_screen.dart';
+import 'package:Prism/features/setups/data/setups_repository.dart';
+import 'package:Prism/features/setups/domain/home_setup.dart';
+import 'package:Prism/features/setups/views/pages/home_setup_page.dart';
+import 'package:Prism/features/setups/views/pages/setup_shelf_page.dart';
+import 'package:Prism/features/setups/views/pages/setup_steps_page.dart';
+import 'package:Prism/features/setups/views/pages/setups_explore_page.dart';
+import 'package:Prism/features/setups/views/pages/setups_tab_page.dart';
+import 'package:Prism/features/setups/views/pages/share_setup_page.dart';
 import 'package:Prism/features/share_in/domain/shared_item.dart';
 import 'package:Prism/features/share_in/views/pages/share_in_page.dart';
 import 'package:Prism/features/shop/shop.dart';
@@ -159,6 +170,8 @@ class AppRouter extends RootStackRouter {
         RedirectRoute(path: 'streak', redirectTo: 'rewards'),
         // Collection tab
         AutoRoute(path: 'collection', page: CollectionTabRoute.page),
+        // Setups tab
+        AutoRoute(path: 'setups', page: SetupsTabRoute.page),
       ],
     ),
 
@@ -217,6 +230,13 @@ class AppRouter extends RootStackRouter {
     AutoRoute(path: '/edit-wall', page: EditWallRoute.page),
     AutoRoute(path: '/creator-stats', page: CreatorStatsRoute.page),
     AutoRoute(path: '/review', page: ReviewRoute.page),
+
+    // Home screen setups
+    AutoRoute(path: '/setups/explore', page: SetupsExploreRoute.page),
+    AutoRoute(path: '/setups/shelf', page: SetupShelfRoute.page),
+    AutoRoute(path: '/setups/share', page: ShareSetupRoute.page),
+    AutoRoute(path: '/setups/:setupId', page: HomeSetupRoute.page),
+    AutoRoute(path: '/setups/:setupId/steps', page: SetupStepsRoute.page),
     RedirectRoute(path: '/coin-transactions', redirectTo: '/rewards'),
     AutoRoute(path: '/theme', page: ThemeViewRoute.page),
     AutoRoute(path: '/notifications', page: NotificationRoute.page),

@@ -33,14 +33,17 @@ function normalizeTargetDocId(raw: unknown): string {
   return t;
 }
 
-type ContentType = "wall" | "setup" | "user" | "folder" | "wallRequest" | "comment" | "aiGeneration" | "photoJob" | "place";
+type ContentType = "wall" | "setup" | "user" | "folder" | "wallRequest" | "comment" | "aiGeneration" | "photoJob" | "place" |
+  "homeSetup";
 
 /** Private AI output. Only its owner sees it, so only its owner can report it. */
 const OWNER_ONLY_CONTENT_TYPES = new Set<ContentType>(["aiGeneration", "photoJob"]);
 
 const COLLECTION_BY_CONTENT_TYPE: Record<ContentType, string> = {
   wall: "walls",
+  // The setups of old app builds. The app reports a "homeSetup" now.
   setup: "setups",
+  homeSetup: "homeSetups",
   user: "usersv2",
   // Only a public folder can be reported, so the target is its projection.
   folder: "publicFolders",
@@ -136,8 +139,9 @@ export const submitContentReport = onCall(
     const targetSnap = await (comment ?
       db.collection("walls").doc(comment.wallId).collection(collection).doc(comment.commentId) :
       db.collection(collection).doc(targetFirestoreDocId)).get();
-    // Someone else's private AI output reads as missing, so a report cannot probe which ids exist.
-    if (!targetSnap.exists || (OWNER_ONLY_CONTENT_TYPES.has(contentType) && targetSnap.data()?.userId !== uid)) {
+    // Someone else's private AI output or a non-public setup reads as missing, so a report cannot probe which ids exist.
+    if (!targetSnap.exists || (OWNER_ONLY_CONTENT_TYPES.has(contentType) && targetSnap.data()?.userId !== uid) ||
+      (contentType === "homeSetup" && targetSnap.data()?.state !== "approved")) {
       throw new HttpsError("not-found", "Content was not found.");
     }
 

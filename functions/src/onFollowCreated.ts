@@ -3,6 +3,7 @@ import {onDocumentUpdated} from "firebase-functions/v2/firestore";
 import {logger} from "firebase-functions/v2";
 import {db, REGION, str} from "./common";
 import {usernameLowerOf} from "./usernameLower";
+import {syncSetupAuthor} from "./homeSetups";
 import {authorOf, syncAuthorFields} from "./wallAuthor";
 import {verifiedUidForEmail} from "./authoredContentUid";
 import {applyFollowEdge} from "./profiles";
@@ -42,6 +43,7 @@ export const onFollowCreated = onDocumentUpdated(
     if (beforeAuthor.by !== afterAuthor.by || beforeAuthor.userPhoto !== afterAuthor.userPhoto) {
       try {
         await syncAuthorFields(uid, after);
+        await syncSetupAuthor(uid, afterAuthor);
       } catch (err) {
         logger.warn("onFollowCreated: author sync failed.", {err});
       }

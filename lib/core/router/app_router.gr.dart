@@ -69,6 +69,7 @@ class AdminReviewRoute extends PageRouteInfo<AdminReviewRouteArgs> {
     Key? key,
     AdminModerationRepository? repository,
     DesktopSubmissionRepository? desktopRepository,
+    SetupsRepository? setupsRepository,
     void Function(void Function(Duration))? scheduleThumbnailPrecache,
     List<PageRouteInfo>? children,
   }) : super(
@@ -77,6 +78,7 @@ class AdminReviewRoute extends PageRouteInfo<AdminReviewRouteArgs> {
            key: key,
            repository: repository,
            desktopRepository: desktopRepository,
+           setupsRepository: setupsRepository,
            scheduleThumbnailPrecache: scheduleThumbnailPrecache,
          ),
          initialChildren: children,
@@ -94,6 +96,7 @@ class AdminReviewRoute extends PageRouteInfo<AdminReviewRouteArgs> {
         key: args.key,
         repository: args.repository,
         desktopRepository: args.desktopRepository,
+        setupsRepository: args.setupsRepository,
         scheduleThumbnailPrecache: args.scheduleThumbnailPrecache,
       );
     },
@@ -105,6 +108,7 @@ class AdminReviewRouteArgs {
     this.key,
     this.repository,
     this.desktopRepository,
+    this.setupsRepository,
     this.scheduleThumbnailPrecache,
   });
 
@@ -114,11 +118,13 @@ class AdminReviewRouteArgs {
 
   final DesktopSubmissionRepository? desktopRepository;
 
+  final SetupsRepository? setupsRepository;
+
   final void Function(void Function(Duration))? scheduleThumbnailPrecache;
 
   @override
   String toString() {
-    return 'AdminReviewRouteArgs{key: $key, repository: $repository, desktopRepository: $desktopRepository, scheduleThumbnailPrecache: $scheduleThumbnailPrecache}';
+    return 'AdminReviewRouteArgs{key: $key, repository: $repository, desktopRepository: $desktopRepository, setupsRepository: $setupsRepository, scheduleThumbnailPrecache: $scheduleThumbnailPrecache}';
   }
 
   @override
@@ -127,12 +133,16 @@ class AdminReviewRouteArgs {
     if (other is! AdminReviewRouteArgs) return false;
     return key == other.key &&
         repository == other.repository &&
-        desktopRepository == other.desktopRepository;
+        desktopRepository == other.desktopRepository &&
+        setupsRepository == other.setupsRepository;
   }
 
   @override
   int get hashCode =>
-      key.hashCode ^ repository.hashCode ^ desktopRepository.hashCode;
+      key.hashCode ^
+      repository.hashCode ^
+      desktopRepository.hashCode ^
+      setupsRepository.hashCode;
 }
 
 /// generated route for
@@ -1668,6 +1678,60 @@ class GalleryRouteArgs {
 }
 
 /// generated route for
+/// [HomeSetupPage]
+class HomeSetupRoute extends PageRouteInfo<HomeSetupRouteArgs> {
+  HomeSetupRoute({
+    Key? key,
+    required String setupId,
+    HomeSetup? setup,
+    List<PageRouteInfo>? children,
+  }) : super(
+         HomeSetupRoute.name,
+         args: HomeSetupRouteArgs(key: key, setupId: setupId, setup: setup),
+         initialChildren: children,
+       );
+
+  static const String name = 'HomeSetupRoute';
+
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) {
+      final args = data.argsAs<HomeSetupRouteArgs>();
+      return HomeSetupPage(
+        key: args.key,
+        setupId: args.setupId,
+        setup: args.setup,
+      );
+    },
+  );
+}
+
+class HomeSetupRouteArgs {
+  const HomeSetupRouteArgs({this.key, required this.setupId, this.setup});
+
+  final Key? key;
+
+  final String setupId;
+
+  final HomeSetup? setup;
+
+  @override
+  String toString() {
+    return 'HomeSetupRouteArgs{key: $key, setupId: $setupId, setup: $setup}';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! HomeSetupRouteArgs) return false;
+    return key == other.key && setupId == other.setupId && setup == other.setup;
+  }
+
+  @override
+  int get hashCode => key.hashCode ^ setupId.hashCode ^ setup.hashCode;
+}
+
+/// generated route for
 /// [HomeTabPage]
 class HomeTabRoute extends PageRouteInfo<void> {
   const HomeTabRoute({List<PageRouteInfo>? children})
@@ -1991,12 +2055,14 @@ class OnboardingV2ShellRoute extends PageRouteInfo<OnboardingV2ShellRouteArgs> {
   OnboardingV2ShellRoute({
     Key? key,
     Future<bool> Function()? signOutForRecovery,
+    Future<WaitingLink?> Function(DeepLinkActionEntity?)? resolveLink,
     List<PageRouteInfo>? children,
   }) : super(
          OnboardingV2ShellRoute.name,
          args: OnboardingV2ShellRouteArgs(
            key: key,
            signOutForRecovery: signOutForRecovery,
+           resolveLink: resolveLink,
          ),
          initialChildren: children,
        );
@@ -2012,21 +2078,28 @@ class OnboardingV2ShellRoute extends PageRouteInfo<OnboardingV2ShellRouteArgs> {
       return OnboardingV2Shell(
         key: args.key,
         signOutForRecovery: args.signOutForRecovery,
+        resolveLink: args.resolveLink,
       );
     },
   );
 }
 
 class OnboardingV2ShellRouteArgs {
-  const OnboardingV2ShellRouteArgs({this.key, this.signOutForRecovery});
+  const OnboardingV2ShellRouteArgs({
+    this.key,
+    this.signOutForRecovery,
+    this.resolveLink,
+  });
 
   final Key? key;
 
   final Future<bool> Function()? signOutForRecovery;
 
+  final Future<WaitingLink?> Function(DeepLinkActionEntity?)? resolveLink;
+
   @override
   String toString() {
-    return 'OnboardingV2ShellRouteArgs{key: $key, signOutForRecovery: $signOutForRecovery}';
+    return 'OnboardingV2ShellRouteArgs{key: $key, signOutForRecovery: $signOutForRecovery, resolveLink: $resolveLink}';
   }
 
   @override
@@ -2358,6 +2431,7 @@ class ReviewRoute extends PageRouteInfo<ReviewRouteArgs> {
     Key? key,
     int earnedCoins = 0,
     String? earnedCoinsOwnerId,
+    bool showSetups = false,
     List<PageRouteInfo>? children,
   }) : super(
          ReviewRoute.name,
@@ -2365,6 +2439,7 @@ class ReviewRoute extends PageRouteInfo<ReviewRouteArgs> {
            key: key,
            earnedCoins: earnedCoins,
            earnedCoinsOwnerId: earnedCoinsOwnerId,
+           showSetups: showSetups,
          ),
          initialChildren: children,
        );
@@ -2381,6 +2456,7 @@ class ReviewRoute extends PageRouteInfo<ReviewRouteArgs> {
         key: args.key,
         earnedCoins: args.earnedCoins,
         earnedCoinsOwnerId: args.earnedCoinsOwnerId,
+        showSetups: args.showSetups,
       );
     },
   );
@@ -2391,6 +2467,7 @@ class ReviewRouteArgs {
     this.key,
     this.earnedCoins = 0,
     this.earnedCoinsOwnerId,
+    this.showSetups = false,
   });
 
   final Key? key;
@@ -2399,9 +2476,11 @@ class ReviewRouteArgs {
 
   final String? earnedCoinsOwnerId;
 
+  final bool showSetups;
+
   @override
   String toString() {
-    return 'ReviewRouteArgs{key: $key, earnedCoins: $earnedCoins, earnedCoinsOwnerId: $earnedCoinsOwnerId}';
+    return 'ReviewRouteArgs{key: $key, earnedCoins: $earnedCoins, earnedCoinsOwnerId: $earnedCoinsOwnerId, showSetups: $showSetups}';
   }
 
   @override
@@ -2410,12 +2489,16 @@ class ReviewRouteArgs {
     if (other is! ReviewRouteArgs) return false;
     return key == other.key &&
         earnedCoins == other.earnedCoins &&
-        earnedCoinsOwnerId == other.earnedCoinsOwnerId;
+        earnedCoinsOwnerId == other.earnedCoinsOwnerId &&
+        showSetups == other.showSetups;
   }
 
   @override
   int get hashCode =>
-      key.hashCode ^ earnedCoins.hashCode ^ earnedCoinsOwnerId.hashCode;
+      key.hashCode ^
+      earnedCoins.hashCode ^
+      earnedCoinsOwnerId.hashCode ^
+      showSetups.hashCode;
 }
 
 /// generated route for
@@ -2513,18 +2596,51 @@ class RewardsTabRoute extends PageRouteInfo<void> {
 
 /// generated route for
 /// [SearchScreen]
-class SearchRoute extends PageRouteInfo<void> {
-  const SearchRoute({List<PageRouteInfo>? children})
-    : super(SearchRoute.name, initialChildren: children);
+class SearchRoute extends PageRouteInfo<SearchRouteArgs> {
+  SearchRoute({
+    Key? key,
+    DateTime Function()? sessionClock,
+    List<PageRouteInfo>? children,
+  }) : super(
+         SearchRoute.name,
+         args: SearchRouteArgs(key: key, sessionClock: sessionClock),
+         initialChildren: children,
+       );
 
   static const String name = 'SearchRoute';
 
   static PageInfo page = PageInfo(
     name,
     builder: (data) {
-      return const SearchScreen();
+      final args = data.argsAs<SearchRouteArgs>(
+        orElse: () => const SearchRouteArgs(),
+      );
+      return SearchScreen(key: args.key, sessionClock: args.sessionClock);
     },
   );
+}
+
+class SearchRouteArgs {
+  const SearchRouteArgs({this.key, this.sessionClock});
+
+  final Key? key;
+
+  final DateTime Function()? sessionClock;
+
+  @override
+  String toString() {
+    return 'SearchRouteArgs{key: $key, sessionClock: $sessionClock}';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! SearchRouteArgs) return false;
+    return key == other.key;
+  }
+
+  @override
+  int get hashCode => key.hashCode;
 }
 
 /// generated route for
@@ -2555,6 +2671,208 @@ class SettingsRoute extends PageRouteInfo<void> {
     name,
     builder: (data) {
       return const SettingsScreen();
+    },
+  );
+}
+
+/// generated route for
+/// [SetupShelfPage]
+class SetupShelfRoute extends PageRouteInfo<SetupShelfRouteArgs> {
+  SetupShelfRoute({
+    Key? key,
+    required String title,
+    SetupFacet? facet,
+    String? creatorUid,
+    SetupPlatform? platform,
+    List<PageRouteInfo>? children,
+  }) : super(
+         SetupShelfRoute.name,
+         args: SetupShelfRouteArgs(
+           key: key,
+           title: title,
+           facet: facet,
+           creatorUid: creatorUid,
+           platform: platform,
+         ),
+         initialChildren: children,
+       );
+
+  static const String name = 'SetupShelfRoute';
+
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) {
+      final args = data.argsAs<SetupShelfRouteArgs>();
+      return SetupShelfPage(
+        key: args.key,
+        title: args.title,
+        facet: args.facet,
+        creatorUid: args.creatorUid,
+        platform: args.platform,
+      );
+    },
+  );
+}
+
+class SetupShelfRouteArgs {
+  const SetupShelfRouteArgs({
+    this.key,
+    required this.title,
+    this.facet,
+    this.creatorUid,
+    this.platform,
+  });
+
+  final Key? key;
+
+  final String title;
+
+  final SetupFacet? facet;
+
+  final String? creatorUid;
+
+  final SetupPlatform? platform;
+
+  @override
+  String toString() {
+    return 'SetupShelfRouteArgs{key: $key, title: $title, facet: $facet, creatorUid: $creatorUid, platform: $platform}';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! SetupShelfRouteArgs) return false;
+    return key == other.key &&
+        title == other.title &&
+        facet == other.facet &&
+        creatorUid == other.creatorUid &&
+        platform == other.platform;
+  }
+
+  @override
+  int get hashCode =>
+      key.hashCode ^
+      title.hashCode ^
+      facet.hashCode ^
+      creatorUid.hashCode ^
+      platform.hashCode;
+}
+
+/// generated route for
+/// [SetupStepsPage]
+class SetupStepsRoute extends PageRouteInfo<SetupStepsRouteArgs> {
+  SetupStepsRoute({
+    Key? key,
+    required String setupId,
+    HomeSetup? setup,
+    List<PageRouteInfo>? children,
+  }) : super(
+         SetupStepsRoute.name,
+         args: SetupStepsRouteArgs(key: key, setupId: setupId, setup: setup),
+         initialChildren: children,
+       );
+
+  static const String name = 'SetupStepsRoute';
+
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) {
+      final args = data.argsAs<SetupStepsRouteArgs>();
+      return SetupStepsPage(
+        key: args.key,
+        setupId: args.setupId,
+        setup: args.setup,
+      );
+    },
+  );
+}
+
+class SetupStepsRouteArgs {
+  const SetupStepsRouteArgs({this.key, required this.setupId, this.setup});
+
+  final Key? key;
+
+  final String setupId;
+
+  final HomeSetup? setup;
+
+  @override
+  String toString() {
+    return 'SetupStepsRouteArgs{key: $key, setupId: $setupId, setup: $setup}';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! SetupStepsRouteArgs) return false;
+    return key == other.key && setupId == other.setupId && setup == other.setup;
+  }
+
+  @override
+  int get hashCode => key.hashCode ^ setupId.hashCode ^ setup.hashCode;
+}
+
+/// generated route for
+/// [SetupsExplorePage]
+class SetupsExploreRoute extends PageRouteInfo<SetupsExploreRouteArgs> {
+  SetupsExploreRoute({
+    Key? key,
+    SetupPlatform? platform,
+    List<PageRouteInfo>? children,
+  }) : super(
+         SetupsExploreRoute.name,
+         args: SetupsExploreRouteArgs(key: key, platform: platform),
+         initialChildren: children,
+       );
+
+  static const String name = 'SetupsExploreRoute';
+
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) {
+      final args = data.argsAs<SetupsExploreRouteArgs>(
+        orElse: () => const SetupsExploreRouteArgs(),
+      );
+      return SetupsExplorePage(key: args.key, platform: args.platform);
+    },
+  );
+}
+
+class SetupsExploreRouteArgs {
+  const SetupsExploreRouteArgs({this.key, this.platform});
+
+  final Key? key;
+
+  final SetupPlatform? platform;
+
+  @override
+  String toString() {
+    return 'SetupsExploreRouteArgs{key: $key, platform: $platform}';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! SetupsExploreRouteArgs) return false;
+    return key == other.key && platform == other.platform;
+  }
+
+  @override
+  int get hashCode => key.hashCode ^ platform.hashCode;
+}
+
+/// generated route for
+/// [SetupsTabPage]
+class SetupsTabRoute extends PageRouteInfo<void> {
+  const SetupsTabRoute({List<PageRouteInfo>? children})
+    : super(SetupsTabRoute.name, initialChildren: children);
+
+  static const String name = 'SetupsTabRoute';
+
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) {
+      return const SetupsTabPage();
     },
   );
 }
@@ -2623,6 +2941,62 @@ class SharePrismRoute extends PageRouteInfo<void> {
       return SharePrismScreen();
     },
   );
+}
+
+/// generated route for
+/// [ShareSetupPage]
+class ShareSetupRoute extends PageRouteInfo<ShareSetupRouteArgs> {
+  ShareSetupRoute({
+    Key? key,
+    HomeSetup? fix,
+    HomeShotPicker? pickShot,
+    List<PageRouteInfo>? children,
+  }) : super(
+         ShareSetupRoute.name,
+         args: ShareSetupRouteArgs(key: key, fix: fix, pickShot: pickShot),
+         initialChildren: children,
+       );
+
+  static const String name = 'ShareSetupRoute';
+
+  static PageInfo page = PageInfo(
+    name,
+    builder: (data) {
+      final args = data.argsAs<ShareSetupRouteArgs>(
+        orElse: () => const ShareSetupRouteArgs(),
+      );
+      return ShareSetupPage(
+        key: args.key,
+        fix: args.fix,
+        pickShot: args.pickShot,
+      );
+    },
+  );
+}
+
+class ShareSetupRouteArgs {
+  const ShareSetupRouteArgs({this.key, this.fix, this.pickShot});
+
+  final Key? key;
+
+  final HomeSetup? fix;
+
+  final HomeShotPicker? pickShot;
+
+  @override
+  String toString() {
+    return 'ShareSetupRouteArgs{key: $key, fix: $fix, pickShot: $pickShot}';
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! ShareSetupRouteArgs) return false;
+    return key == other.key && fix == other.fix && pickShot == other.pickShot;
+  }
+
+  @override
+  int get hashCode => key.hashCode ^ fix.hashCode ^ pickShot.hashCode;
 }
 
 /// generated route for

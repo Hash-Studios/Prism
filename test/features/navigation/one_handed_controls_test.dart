@@ -13,6 +13,7 @@ import 'package:Prism/features/navigation/views/widgets/bottom_nav_bar.dart';
 import 'package:Prism/features/navigation/views/widgets/prism_bottom_nav.dart';
 import 'package:Prism/features/navigation/views/widgets/prism_fab.dart';
 import 'package:Prism/features/navigation/views/widgets/prism_top_app_bar.dart';
+import 'package:Prism/features/setups/setups_config.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/prism_theme_options.dart';
 import 'package:auto_route/auto_route.dart';
@@ -519,4 +520,31 @@ void main() {
     expect(find.byTooltip('Notifications'), findsOneWidget);
     expect(find.bySemanticsLabel('Your profile'), findsOneWidget);
   });
+
+  for (final bool oneHanded in <bool>[false, true]) {
+    for (final double width in <double>[320, 360, 375, 390]) {
+      _semanticsTest('five tabs with setups on fit at ${width.round()}pt (oneHanded: $oneHanded)', (tester) async {
+        SetupsConfig.debugOverride = true;
+        addTearDown(() => SetupsConfig.debugOverride = null);
+        await _pump(
+          tester,
+          width: width,
+          bloc: _bloc(1),
+          prefs: _prefs(tester, oneHanded: oneHanded),
+        );
+
+        expect(tester.takeException(), isNull);
+        final Rect pill = tester.getRect(find.byType(PrismBottomNav));
+        final Rect create = tester.getRect(find.byType(PrismFab));
+        expect(pill.left, greaterThanOrEqualTo(10));
+        expect(create.right, lessThanOrEqualTo(width - 10));
+        expect(pill.right, lessThanOrEqualTo(create.left));
+        for (final String label in <String>['Home', 'Setups', 'Search', 'Rewards', 'Collections']) {
+          final Finder tab = find.byTooltip(label);
+          expect(tab.hitTestable(), findsOneWidget);
+          expect(tester.getSize(tab).width, greaterThanOrEqualTo(44));
+        }
+      });
+    }
+  }
 }

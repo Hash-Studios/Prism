@@ -5,6 +5,7 @@ import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/firestore/firestore_collections.dart';
 import 'package:Prism/core/firestore/firestore_document.dart';
 import 'package:Prism/core/firestore/firestore_runtime.dart';
+import 'package:Prism/core/router/app_router.dart';
 import 'package:Prism/core/router/deep_link_dispatcher.dart';
 import 'package:Prism/core/router/notification_route_mapper.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
@@ -17,6 +18,7 @@ import 'package:Prism/features/admin_review/views/widgets/reject_reason_sheet.da
 import 'package:Prism/features/folders/data/repositories/public_folders_repository_impl.dart';
 import 'package:Prism/features/folders/domain/entities/public_folder_entity.dart';
 import 'package:Prism/features/folders/views/widgets/folder_cover.dart';
+import 'package:Prism/features/setups/data/setups_repository.dart';
 import 'package:Prism/features/wall_comments/data/wall_comments_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
@@ -283,6 +285,28 @@ class GenericReportCard extends StatefulWidget {
 class _GenericReportCardState extends State<GenericReportCard> {
   bool _busy = false;
 
+  /// Rejects a setup that is live, with a reason for its creator, then closes the report.
+  Future<void> _takeSetupDown() {
+    final GenericReportCard target = widget;
+    final String closeFailed = context.l10n.adminMarkReviewedFailed;
+    return showRejectReasonSheet(
+      context,
+      title: context.l10n.setupsAdminTakeDown,
+      confirmLabel: context.l10n.setupsAdminTakeDown,
+      onSubmit: (String reason, RejectReason? _) async {
+        await getIt<SetupsRepository>().review(target.targetDocId, reason: reason);
+        if (mounted) return _markReviewed();
+        // The card left the list while the setup was taken down. The setup is down, so only the report is left to close.
+        try {
+          await target.repository.markContentReportReviewed(target.report.id);
+        } catch (e, st) {
+          logger.e('mark report failed', tag: 'AdminReview', error: e, stackTrace: st);
+          toasts.error(closeFailed);
+        }
+      },
+    );
+  }
+
   Future<void> _markReviewed() async {
     final OptimisticAdminQueue? queue = widget.optimisticQueue;
     if (queue != null) {
@@ -353,15 +377,28 @@ class _GenericReportCardState extends State<GenericReportCard> {
             value: widget.reporterUid.isEmpty ? context.l10n.adminUnknown : widget.reporterUid,
           ),
           const SizedBox(height: PrismSpace.xxs),
-          Align(
-            alignment: Alignment.centerRight,
-            child: PrismButton(
-              label: context.l10n.adminMarkReviewed,
-              variant: PrismButtonVariant.tonal,
-              size: PrismButtonSize.compact,
-              loading: _busy,
-              onPressed: _markReviewed,
-            ),
+          Wrap(
+            alignment: WrapAlignment.end,
+            spacing: PrismSpace.xs,
+            runSpacing: PrismSpace.xs,
+            children: <Widget>[
+              if (widget.contentType == 'homeSetup') ...<Widget>[
+                PrismButton(
+                  label: context.l10n.setupsAdminOpen,
+                  variant: PrismButtonVariant.ghost,
+                  size: PrismButtonSize.compact,
+                  onPressed: () => unawaited(context.router.push(HomeSetupRoute(setupId: widget.targetDocId))),
+                ),
+                ModerationDangerButton(label: context.l10n.setupsAdminTakeDown, onPressed: _takeSetupDown),
+              ],
+              PrismButton(
+                label: context.l10n.adminMarkReviewed,
+                variant: PrismButtonVariant.tonal,
+                size: PrismButtonSize.compact,
+                loading: _busy,
+                onPressed: _markReviewed,
+              ),
+            ],
           ),
         ],
       ),

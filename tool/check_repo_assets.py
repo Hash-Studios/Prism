@@ -8,6 +8,9 @@ import sys
 
 
 MAX_FILE_BYTES = 1024 * 1024
+# Generated text grows with every message, and one file holds both Portuguese catalogs.
+MAX_L10N_BYTES = 2 * 1024 * 1024
+L10N_DIR = b'lib/l10n/generated/'
 RELEASE_SUFFIXES = (b'.apk', b'.aab', b'.ipa')
 
 
@@ -28,8 +31,9 @@ def main() -> int:
             continue
 
         reasons = []
-        if file_stat.st_size > MAX_FILE_BYTES:
-            reasons.append(f'{file_stat.st_size} bytes exceeds {MAX_FILE_BYTES} bytes')
+        limit = MAX_L10N_BYTES if path.startswith(L10N_DIR) else MAX_FILE_BYTES
+        if file_stat.st_size > limit:
+            reasons.append(f'{file_stat.st_size} bytes exceeds {limit} bytes')
         if path.lower().endswith(RELEASE_SUFFIXES):
             reasons.append('mobile release artifact must not be tracked')
         if reasons:
@@ -41,7 +45,7 @@ def main() -> int:
         print(f'Found {len(offenders)} tracked file(s) outside the repository asset policy.', file=sys.stderr)
         return 1
 
-    print(f'Repository asset check passed. Tracked regular files are at most {MAX_FILE_BYTES} bytes.')
+    print(f'Repository asset check passed. Tracked regular files are within their size limits.')
     return 0
 
 

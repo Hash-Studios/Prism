@@ -105,7 +105,7 @@ Future<PageRouteInfo?> routeForPageLink(
     DeepLinkPageTarget.place => PlaceRoute(source: intent.source),
     DeepLinkPageTarget.uploadInput => _inputRoute(DeepLinkInputWorkflow.uploadWall),
     DeepLinkPageTarget.editWallInput => _inputRoute(DeepLinkInputWorkflow.editWall),
-    DeepLinkPageTarget.review => ReviewRoute(),
+    DeepLinkPageTarget.review => ReviewRoute(showSetups: query['tab'] == 'setups'),
     DeepLinkPageTarget.theme => const ThemeViewRoute(),
     DeepLinkPageTarget.notifications => const NotificationRoute(),
     DeepLinkPageTarget.collectionView => CollectionViewRoute(
@@ -413,7 +413,7 @@ PageRouteInfo _searchRoute(Map<String, String> query) {
     pendingSearch.value = null;
     pendingSearch.value = (query: fields.query, filters: filters);
   }
-  return const DashboardRoute(
+  return DashboardRoute(
     children: <PageRouteInfo>[
       SearchTabRoute(children: <PageRouteInfo>[SearchRoute()]),
     ],

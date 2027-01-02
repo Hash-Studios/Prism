@@ -27,7 +27,8 @@ final class UserLinkIntent extends DeepLinkActionEntity {
   final String profileIdentifier;
 }
 
-/// A legacy shared setup link. Setups were removed; the app opens Home instead.
+/// A shared setup link of an old build. Those setups are not in the app; it opens the Setups tab, or Home while setups
+/// are off.
 final class SetupLinkIntent extends DeepLinkActionEntity {
   const SetupLinkIntent({required super.rawUri});
 }

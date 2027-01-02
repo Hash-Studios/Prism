@@ -44,6 +44,9 @@ import 'package:Prism/features/public_profile/views/widgets/profile_parts.dart';
 import 'package:Prism/features/public_profile/views/widgets/user_profile_loader.dart';
 import 'package:Prism/features/rewards/views/widgets/rank_progress_card.dart';
 import 'package:Prism/features/session/domain/repositories/session_repository.dart';
+import 'package:Prism/features/setups/data/setups_repository.dart';
+import 'package:Prism/features/setups/setups_config.dart';
+import 'package:Prism/features/setups/views/widgets/setup_lists.dart';
 import 'package:Prism/features/user_blocks/domain/repositories/user_block_repository.dart';
 import 'package:Prism/features/user_blocks/user_block_actions.dart';
 import 'package:Prism/features/user_blocks/views/blocked_user_profile_shell.dart';
@@ -1219,6 +1222,17 @@ class _ProfileChildState extends State<_ProfileChild> {
                 ownProfile: ownProfile,
               ),
             ),
+            if (SetupsConfig.enabled)
+              SliverToBoxAdapter(
+                child: SetupsRailSection(
+                  key: ValueKey<String>('setups:${widget.viewerKey}:${_profile.id}'),
+                  title: context.l10n.setupsTitle,
+                  surface: 'profile',
+                  load: () async => (await getIt<SetupsRepository>().list(creatorUid: _profile.id, limit: 12)).setups,
+                  onSeeAll: () =>
+                      context.router.push(SetupShelfRoute(title: context.l10n.setupsTitle, creatorUid: _profile.id)),
+                ),
+              ),
             UserProfileLoader(
               key: ValueKey<String>('${widget.viewerKey}:${_profile.id}'),
               userId: _profile.id,

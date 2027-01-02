@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Prism Setups</title>
+<meta name="claude:search" content="Clickable prototype of Setups in the Prism wallpaper app: browse and explore iPhone and Android home screens, copy one step by step, and share your own. Fifteen working phones, all app themes.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Google+Sans+Flex:opsz,wght,ROND@6..144,200..900,100&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,300..700,0..1,0&icon_names=/*ICONS*/&display=block">
+<style>
+/* Layout: rows of live phones, one row for each thing a person does. */
+/*FACES*/
+:root { color-scheme: light; --ui-bg: #E7E7EE; --ui-ink: #17171F; --ui-ink2: #55555F; --ui-line: #D3D3DE; --ui-fill: #D9D9E4; --ui-acc: #5444D8; --ui-bezel: #FBFBFD; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --ui-bg: #1B1B22; --ui-ink: #F1F1F6; --ui-ink2: #A9A9B8; --ui-line: #3A3A47; --ui-fill: #2E2E39; --ui-acc: #A89EFF; --ui-bezel: #0C0C10; color-scheme: dark; } }
+:root[data-theme="dark"] { --ui-bg: #1B1B22; --ui-ink: #F1F1F6; --ui-ink2: #A9A9B8; --ui-line: #3A3A47; --ui-fill: #2E2E39; --ui-acc: #A89EFF; --ui-bezel: #0C0C10; color-scheme: dark; }
+[hidden] { display: none !important; }
+/*SYSTEM*/
+/*WALLS*/
+/* text styles, the same names as PrismTextStyles */
+.t-display { font: var(--display-w) var(--display-s)/var(--display-l) var(--display-f); letter-spacing: var(--display-k); } .t-screenTitle { font: var(--screenTitle-w) var(--screenTitle-s)/var(--screenTitle-l) var(--screenTitle-f); letter-spacing: var(--screenTitle-k); } .t-sheetTitle { font: var(--sheetTitle-w) var(--sheetTitle-s)/var(--sheetTitle-l) var(--sheetTitle-f); letter-spacing: var(--sheetTitle-k); } .t-sectionTitle { font: var(--sectionTitle-w) var(--sectionTitle-s)/var(--sectionTitle-l) var(--sectionTitle-f); letter-spacing: var(--sectionTitle-k); } .t-cardTitle { font: var(--cardTitle-w) var(--cardTitle-s)/var(--cardTitle-l) var(--cardTitle-f); letter-spacing: var(--cardTitle-k); } .t-rowTitle { font: var(--rowTitle-w) var(--rowTitle-s)/var(--rowTitle-l) var(--rowTitle-f); letter-spacing: var(--rowTitle-k); } .t-body { font: var(--body-w) var(--body-s)/var(--body-l) var(--body-f); letter-spacing: var(--body-k); } .t-caption { font: var(--caption-w) var(--caption-s)/var(--caption-l) var(--caption-f); letter-spacing: var(--caption-k); } .t-eyebrow { font: var(--eyebrow-w) var(--eyebrow-s)/var(--eyebrow-l) var(--eyebrow-f); letter-spacing: var(--eyebrow-k); text-transform: var(--caps); } .t-numeral { font: var(--numeral-w) var(--numeral-s)/var(--numeral-l) var(--numeral-f); letter-spacing: var(--numeral-k); }
+.act { position: absolute; inset: auto 0 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 28px 16px 34px; background: linear-gradient(transparent, var(--bg) 34%); } .act .p-ib { width: 56px; height: 56px; border-radius: 28px !important; background: var(--card) !important; }
+/*STYLE*/
+</style></head>
+<body>
+<header id="bar" class="gut"><h1>Prism Setups</h1><nav aria-label="Sections"><a href="#browse">Browse</a><a href="#open">Copy</a><a href="#share">Share</a><a href="#around">Rest of the app</a></nav>
+<label for="dev">Your phone <select id="dev"><option value="ios">iPhone</option><option value="and">Android</option></select></label><label for="theme">Theme <select id="theme"></select></label></header>
+<main id="board" class="gut"></main>
+<script>
+/*SCRIPT*/
+</script>
+</body></html>

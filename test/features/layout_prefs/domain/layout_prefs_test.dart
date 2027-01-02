@@ -1,8 +1,19 @@
+import 'package:Prism/core/firestore/firestore_collections.dart';
+import 'package:Prism/core/persistence/data_sources/settings_local_data_source.dart';
+import 'package:Prism/core/state/app_state.dart' as app_state;
+import 'package:Prism/features/layout_prefs/data/layout_prefs_store.dart';
 import 'package:Prism/features/layout_prefs/domain/entities/layout_prefs.dart';
 import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.dart';
+import 'package:Prism/features/setups/setups_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../support/fake_firestore_client.dart';
+import '../../../support/in_memory_local_store.dart';
+import '../../../support/profile_user_fixture.dart';
+
 void main() {
+  _setupsTabTests();
+
   test('fromMap repairs missing or wrongly typed tab lists', () {
     for (final raw in <Map<Object?, Object?>>[
       {},
@@ -152,5 +163,167 @@ void main() {
     expect(WallGridDensity.compact.larger, WallGridDensity.comfortable);
     expect(WallGridDensity.large.larger, isNull);
     expect(WallGridDensity.compact.smaller, isNull);
+  });
+}
+
+void _setupsTabTests() {
+  group('the Setups tab', () {
+    tearDown(() => SetupsConfig.debugOverride = null);
+
+    test('joins next to Home when it is switched on, and the default stays the default', () {
+      const LayoutPrefs prefs = LayoutPrefs();
+      expect(prefs.toLayoutMap()['tabs'], isNot(contains('setups')));
+      SetupsConfig.debugOverride = true;
+      expect(prefs.availableTabs, <NavTab>[
+        NavTab.home,
+        NavTab.setups,
+        NavTab.search,
+        NavTab.rewards,
+        NavTab.collection,
+      ]);
+      expect(prefs.isDefaultLayout, isTrue);
+    });
+
+    test('keeps the place the user gives it, and a copy from an older build still has it', () {
+      SetupsConfig.debugOverride = true;
+      final LayoutPrefs moved = const LayoutPrefs().withTabMoved(1, 4);
+      expect(moved.availableTabs.last, NavTab.setups);
+      expect(LayoutPrefs.fromMap(moved.toLayoutMap()), moved);
+      final LayoutPrefs older = LayoutPrefs.fromMap(<String, Object>{
+        'tabs': <String>['collection', 'home', 'search', 'rewards'],
+      });
+      expect(older.availableTabs.take(3), <NavTab>[NavTab.collection, NavTab.home, NavTab.setups]);
+    });
+
+    test('does not count for the three tabs that must stay while it is off', () {
+      SetupsConfig.debugOverride = true;
+      final LayoutPrefs two = const LayoutPrefs()
+          .withTabVisible(NavTab.search, visible: false)
+          .withTabVisible(NavTab.rewards, visible: false);
+      expect(two.visibleTabs, hasLength(3));
+      final Map<String, Object> saved = two.toLayoutMap();
+      SetupsConfig.debugOverride = false;
+      expect(LayoutPrefs.fromMap(saved).visibleTabs, hasLength(3));
+      expect(two.visibleTabs, hasLength(3), reason: 'the switch can go off while the app runs');
+      expect(two.hiddenInOrder, <NavTab>[NavTab.search]);
+      SetupsConfig.debugOverride = true;
+      expect(two.hiddenInOrder, <NavTab>[NavTab.search, NavTab.rewards]);
+    });
+
+    test('sync with its own upload keeps the hidden Setups tab while Setups is switched off', () async {
+      app_state.prismUser = profileUser();
+      addTearDown(() => app_state.prismUser = profileUser(id: '', loggedIn: false));
+      final SettingsLocalDataSource device = SettingsLocalDataSource(InMemoryLocalStore());
+      final FakeFirestoreClient firestore = FakeFirestoreClient();
+      firestore.docs[FirebaseCollections.usersV2] = <String, Map<String, dynamic>>{'u1': <String, dynamic>{}};
+      LayoutPrefsStore newStore() => LayoutPrefsStore(device, firestore);
+      SetupsConfig.debugOverride = true;
+      final LayoutPrefsStore layout = newStore();
+      await layout.update(layout.value.withTabMoved(1, 4).withTabVisible(NavTab.setups, visible: false));
+      SetupsConfig.debugOverride = false;
+      await layout.update(layout.value.copyWith(density: WallGridDensity.large));
+      await layout.flushPendingPush();
+
+      final LayoutPrefsStore restarted = newStore();
+      await restarted.syncWithAccount('u1');
+
+      SetupsConfig.debugOverride = true;
+      expect(restarted.value.availableTabs.last, NavTab.setups);
+      expect(restarted.value.hiddenInOrder, <NavTab>[NavTab.setups]);
+      expect(newStore().value, restarted.value);
+    });
+
+    test('a newer account copy written while it is off keeps its place and hidden state on this device', () async {
+      app_state.prismUser = profileUser();
+      addTearDown(() => app_state.prismUser = profileUser(id: '', loggedIn: false));
+      final FakeFirestoreClient firestore = FakeFirestoreClient();
+      final LayoutPrefsStore layout = LayoutPrefsStore(SettingsLocalDataSource(InMemoryLocalStore()), firestore);
+      SetupsConfig.debugOverride = true;
+      await layout.update(layout.value.withTabMoved(1, 4).withTabVisible(NavTab.setups, visible: false));
+      SetupsConfig.debugOverride = false;
+      firestore.docs[FirebaseCollections.usersV2] = <String, Map<String, dynamic>>{
+        'u1': <String, dynamic>{
+          'layoutPrefs': <String, Object>{
+            ...const LayoutPrefs(density: WallGridDensity.large).toLayoutMap(),
+            'changedAt': DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch,
+          },
+        },
+      };
+      await layout.syncWithAccount('u1');
+      SetupsConfig.debugOverride = true;
+      expect(layout.value.density, WallGridDensity.large);
+      expect(layout.value.availableTabs.last, NavTab.setups);
+      expect(layout.value.hiddenInOrder, <NavTab>[NavTab.setups]);
+    });
+
+    test('another account does not get the place and hidden state from the account before it', () async {
+      app_state.prismUser = profileUser();
+      addTearDown(() => app_state.prismUser = profileUser(id: '', loggedIn: false));
+      final FakeFirestoreClient firestore = FakeFirestoreClient();
+      final LayoutPrefsStore layout = LayoutPrefsStore(SettingsLocalDataSource(InMemoryLocalStore()), firestore);
+      SetupsConfig.debugOverride = true;
+      await layout.update(layout.value.withTabMoved(1, 4).withTabVisible(NavTab.setups, visible: false));
+      await layout.flushPendingPush();
+      SetupsConfig.debugOverride = false;
+      final Map<String, Object> copy = const LayoutPrefs(density: WallGridDensity.large).toLayoutMap();
+      SetupsConfig.debugOverride = true;
+      firestore.docs[FirebaseCollections.usersV2] = <String, Map<String, dynamic>>{
+        'u2': <String, dynamic>{
+          'layoutPrefs': <String, Object>{
+            ...copy,
+            'changedAt': DateTime.now().add(const Duration(days: 1)).millisecondsSinceEpoch,
+          },
+        },
+      };
+      app_state.prismUser = profileUser(id: 'u2');
+      await layout.syncWithAccount('u2');
+      expect(layout.value.density, WallGridDensity.large);
+      expect(layout.value.availableTabs.take(2), <NavTab>[NavTab.home, NavTab.setups]);
+      expect(layout.value.hiddenInOrder, isEmpty);
+    });
+
+    test('off shows the same tab whatever was hidden first, and the account keeps both choices', () {
+      for (final List<NavTab> order in <List<NavTab>>[
+        <NavTab>[NavTab.search, NavTab.rewards],
+        <NavTab>[NavTab.rewards, NavTab.search],
+      ]) {
+        SetupsConfig.debugOverride = true;
+        final LayoutPrefs two = order.fold(
+          const LayoutPrefs(),
+          (LayoutPrefs prefs, NavTab tab) => prefs.withTabVisible(tab, visible: false),
+        );
+        SetupsConfig.debugOverride = false;
+        expect(two.hiddenInOrder, <NavTab>[NavTab.search]);
+        expect(two.toLayoutMap()['hidden'], <String>['search', 'rewards']);
+      }
+    });
+
+    test('showing a tab while it is off does not hide another one', () {
+      SetupsConfig.debugOverride = true;
+      final LayoutPrefs two = const LayoutPrefs()
+          .withTabVisible(NavTab.search, visible: false)
+          .withTabVisible(NavTab.rewards, visible: false);
+      SetupsConfig.debugOverride = false;
+      expect(two.visibleTabs, contains(NavTab.rewards));
+      expect(two.withTabVisible(NavTab.search, visible: true).visibleTabs, LayoutPrefs.defaultTabOrder);
+    });
+
+    test('keeps its place and stays hidden through a change made while it is off', () {
+      SetupsConfig.debugOverride = true;
+      final LayoutPrefs before = const LayoutPrefs().withTabMoved(1, 4).withTabVisible(NavTab.setups, visible: false);
+      SetupsConfig.debugOverride = false;
+      final LayoutPrefs changed = before.withTabMoved(1, 0);
+      expect(changed.toLayoutMap()['tabs'], isNot(contains('setups')), reason: 'the account copy');
+      final LayoutPrefs restored = LayoutPrefs.fromMap(changed.toDeviceMap());
+      SetupsConfig.debugOverride = true;
+      expect(restored.availableTabs, <NavTab>[
+        NavTab.search,
+        NavTab.home,
+        NavTab.rewards,
+        NavTab.collection,
+        NavTab.setups,
+      ]);
+      expect(restored.hiddenInOrder, <NavTab>[NavTab.setups]);
+    });
   });
 }

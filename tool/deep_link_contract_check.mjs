@@ -57,7 +57,8 @@ const routerPaths = [...router.matchAll(/\b(?:AutoRoute|RedirectRoute|CustomRout
 // DeepLinkParser reads prism://share-in itself. No web link opens it, so it has no catalog example.
 const parserOnlyPaths = new Set(['/share-in']);
 for (const routePath of routerPaths) {
-  if (parserOnlyPaths.has(routePath)) continue;
+  // Home screen setups open from inside the app only. A web link to one needs a Worker page first.
+  if (parserOnlyPaths.has(routePath) || routePath.startsWith('/setups/')) continue;
   const routeParts = routePath.split('/').filter(Boolean);
   const hasExample = examplePaths.some((example) => {
     const parts = example.split('/').filter(Boolean);

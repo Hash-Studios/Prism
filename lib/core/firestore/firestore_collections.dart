@@ -32,6 +32,10 @@ class FirebaseCollections {
   static const String wallRequests = 'wallRequests';
   static const String moods = 'moods';
   static const String desktopSubmissions = 'desktopSubmissions';
+  static const String homeSetups = 'homeSetups';
+
+  /// `usersv2/{uid}/savedSetups`, one doc for each home screen setup the user saved.
+  static String savedSetups(String uid) => '$usersV2/$uid/savedSetups';
 
   /// `folders/{folderId}/items`, one doc per saved wall.
   static String wallComments(String wallId) => '$walls/$wallId/comments';

@@ -1,9 +1,21 @@
 import 'package:Prism/features/personalized_feed/domain/entities/home_feed_chip.dart';
+import 'package:Prism/features/setups/setups_config.dart';
 import 'package:flutter/foundation.dart';
 
 /// The bottom bar destinations. The order here is the dashboard's route order, which never changes; [LayoutPrefs]
 /// only changes the order the bar draws them in.
-enum NavTab { home, search, rewards, collection }
+enum NavTab {
+  home,
+  search,
+  rewards,
+  collection,
+  setups;
+
+  /// False for a tab that is switched off for everyone. The bar, the More entry and the settings leave it out.
+  bool get isAvailable => this != setups || SetupsConfig.enabled;
+
+  static Iterable<NavTab> get available => values.where((tab) => tab.isAvailable);
+}
 
 /// How big the tiles of every wallpaper grid are. [minColumns] is the phone count, and [tileWidth] adds a column for
 /// each extra width step on a tablet or in landscape.
@@ -30,12 +42,12 @@ enum WallGridDensity {
 /// The user's layout of the app: the bottom bar, the wallpaper grid, the place of the profile and notifications
 /// controls, and the Home feed tab to open on.
 ///
-/// Every value is legal: [tabOrder] holds each [NavTab] once, [hiddenTabs] never holds [NavTab.home], and at least
-/// [minVisibleTabs] tabs stay visible. [LayoutPrefs.fromMap] repairs a stored copy that breaks a rule.
+/// Every value is legal: [tabOrder] holds each [NavTab] once and [hiddenTabs] never holds [NavTab.home].
+/// [LayoutPrefs.fromMap] repairs a stored copy that breaks a rule. [visibleTabs] always has [minVisibleTabs] or more.
 @immutable
 class LayoutPrefs {
   const LayoutPrefs({
-    this.tabOrder = NavTab.values,
+    this.tabOrder = defaultTabOrder,
     this.hiddenTabs = const <NavTab>{},
     this.density = WallGridDensity.comfortable,
     this.feedTab = HomeFeedChip.forYou,
@@ -45,6 +57,10 @@ class LayoutPrefs {
 
   static const int minVisibleTabs = 3;
 
+  /// Setups is not in it: [availableTabs] puts it next to Home while it is on.
+  static const List<NavTab> defaultTabOrder = <NavTab>[NavTab.home, NavTab.search, NavTab.rewards, NavTab.collection];
+
+  /// The order the user chose. It names Setups only after the user moved a tab while Setups was on.
   final List<NavTab> tabOrder;
   final Set<NavTab> hiddenTabs;
   final WallGridDensity density;
@@ -58,17 +74,37 @@ class LayoutPrefs {
   /// The Home feed tab the user saw last. It stays on this device and does not sync.
   final HomeFeedChip feedTab;
 
-  List<NavTab> get visibleTabs => tabOrder.where((tab) => !hiddenTabs.contains(tab)).toList(growable: false);
+  /// The tabs that exist now, in bar order. Setups joins next to Home until the user moves it.
+  List<NavTab> get availableTabs => <NavTab>[
+    for (final NavTab tab in tabOrder) ...<NavTab>[
+      if (tab.isAvailable) tab,
+      if (tab == NavTab.home && NavTab.setups.isAvailable && !tabOrder.contains(NavTab.setups)) NavTab.setups,
+    ],
+  ];
+
+  List<NavTab> get visibleTabs {
+    final Set<NavTab> hidden = _hiddenNow;
+    return availableTabs.where((tab) => !hidden.contains(tab)).toList(growable: false);
+  }
+
+  /// [hiddenTabs] in bar order, less the last ones when a tab that was switched off for everyone leaves too few in the bar.
+  Set<NavTab> get _hiddenNow {
+    final Set<NavTab> hidden = availableTabs.where(hiddenTabs.contains).toSet();
+    while (hidden.isNotEmpty && availableTabs.length - hidden.length < minVisibleTabs) {
+      hidden.remove(hidden.last);
+    }
+    return hidden;
+  }
 
   /// Hidden tabs in bar order, for the More entry.
-  List<NavTab> get hiddenInOrder => tabOrder.where(hiddenTabs.contains).toList(growable: false);
+  List<NavTab> get hiddenInOrder => availableTabs.where(_hiddenNow.contains).toList(growable: false);
 
   bool canHide(NavTab tab) => tab != NavTab.home && !hiddenTabs.contains(tab) && visibleTabs.length > minVisibleTabs;
 
   /// The bar, grid and controls parts equal the defaults. [feedTab] is not a setting, so it does not count.
   bool get isDefaultLayout =>
-      listEquals(tabOrder, NavTab.values) &&
-      hiddenTabs.isEmpty &&
+      listEquals(availableTabs, const LayoutPrefs().availableTabs) &&
+      hiddenInOrder.isEmpty &&
       density == WallGridDensity.comfortable &&
       !oneHanded &&
       followingRow;
@@ -76,17 +112,35 @@ class LayoutPrefs {
   /// [tab] shown or hidden. A change that breaks a rule returns this object unchanged.
   LayoutPrefs withTabVisible(NavTab tab, {required bool visible}) {
     if (visible) {
-      return hiddenTabs.contains(tab) ? copyWith(hiddenTabs: {...hiddenTabs}..remove(tab)) : this;
+      if (!hiddenTabs.contains(tab)) return this;
+      // A hidden tab that is in the bar now, because too few were left, stays there.
+      final Set<NavTab> hidden = _hiddenNow;
+      return copyWith(hiddenTabs: hiddenTabs.where((t) => t != tab && (!t.isAvailable || hidden.contains(t))).toSet());
     }
     return canHide(tab) ? copyWith(hiddenTabs: {...hiddenTabs, tab}) : this;
   }
 
-  /// The tab at [from] moved to [to], both indexes into [tabOrder] after the move, as in a list reorder.
+  /// The tab at [from] moved to [to], both indexes into [availableTabs] after the move, as in a list reorder.
   LayoutPrefs withTabMoved(int from, int to) {
-    if (from == to || from < 0 || to < 0 || from >= tabOrder.length || to >= tabOrder.length) return this;
-    final List<NavTab> order = [...tabOrder];
+    final List<NavTab> order = availableTabs;
+    if (from == to || from < 0 || to < 0 || from >= order.length || to >= order.length) return this;
     order.insert(to, order.removeAt(from));
+    // A tab that is switched off keeps its place, for when it is back.
+    for (final (int i, NavTab tab) in tabOrder.indexed) {
+      if (!tab.isAvailable) order.insert(i.clamp(0, order.length), tab);
+    }
     return copyWith(tabOrder: order);
+  }
+
+  /// This account copy with the place and hidden state of Setups from the [device] copy, when it does not name Setups. A
+  /// device writes such a copy while Setups is switched off, so it says nothing about that tab.
+  LayoutPrefs withSetupsOf(LayoutPrefs device) {
+    if (tabOrder.contains(NavTab.setups)) return this;
+    final int at = device.tabOrder.indexOf(NavTab.setups);
+    return copyWith(
+      tabOrder: at < 0 ? null : ([...tabOrder]..insert(at.clamp(0, tabOrder.length), NavTab.setups)),
+      hiddenTabs: device.hiddenTabs.contains(NavTab.setups) ? {...hiddenTabs, NavTab.setups} : null,
+    );
   }
 
   /// The bar, grid and controls back to the defaults. The feed tab stays.
@@ -108,10 +162,22 @@ class LayoutPrefs {
     followingRow: followingRow ?? this.followingRow,
   );
 
+  /// [toLayoutMap] for this device. It also keeps the place of a tab that is switched off now.
+  Map<String, Object> toDeviceMap() => <String, Object>{
+    ...toLayoutMap(),
+    'tabs': [for (final NavTab tab in tabOrder) tab.name],
+    'hidden': [for (final NavTab tab in hiddenTabs) tab.name],
+  };
+
   /// The synced part: `{tabs, hidden, density}`, plus `oneHanded: true` when it is on. The store adds `changedAt`.
   Map<String, Object> toLayoutMap() => <String, Object>{
-    'tabs': [for (final NavTab tab in tabOrder) tab.name],
-    'hidden': [for (final NavTab tab in hiddenInOrder) tab.name],
+    // Only the available tabs, so the account copy names Setups only once it is on, after the rules accept it.
+    'tabs': [for (final NavTab tab in availableTabs) tab.name],
+    // The user's choices, also one that shows now because too few tabs are left.
+    'hidden': [
+      for (final NavTab tab in availableTabs)
+        if (hiddenTabs.contains(tab)) tab.name,
+    ],
     'density': density.name,
     // Written only when on, so builds without the rules change still accept an off copy.
     if (oneHanded) 'oneHanded': true,
@@ -119,20 +185,16 @@ class LayoutPrefs {
     if (!followingRow) 'followingRow': false,
   };
 
-  /// Reads [toLayoutMap] output over [feedTab]. Unknown names are dropped, missing tabs are added at the end, and a
-  /// hidden set that breaks a rule shows tabs again until the rules hold.
+  /// Reads [toLayoutMap] output over [feedTab]. Unknown names are dropped and missing tabs are added at the end.
   factory LayoutPrefs.fromMap(Map<Object?, Object?> raw, {HomeFeedChip feedTab = HomeFeedChip.forYou}) {
     List<NavTab> names(Object? value) => value is List
         ? value.map((name) => NavTab.values.asNameMap()[name]).whereType<NavTab>().toSet().toList()
         : <NavTab>[];
     final List<NavTab> order = names(raw['tabs']);
-    for (final NavTab tab in NavTab.values) {
+    for (final NavTab tab in defaultTabOrder) {
       if (!order.contains(tab)) order.add(tab);
     }
     final List<NavTab> hidden = names(raw['hidden'])..remove(NavTab.home);
-    while (NavTab.values.length - hidden.length < minVisibleTabs) {
-      hidden.removeLast();
-    }
     return LayoutPrefs(
       tabOrder: List<NavTab>.unmodifiable(order),
       hiddenTabs: Set<NavTab>.unmodifiable(hidden),

@@ -149,8 +149,8 @@ service cloud.firestore {
       return p is map
         && p.keys().hasOnly(['tabs', 'hidden', 'density', 'oneHanded', 'followingRow', 'changedAt'])
         && p.keys().hasAll(['tabs', 'hidden', 'density', 'changedAt'])
-        && p.tabs is list && p.tabs.size() <= 8 && p.tabs.hasOnly(['home', 'search', 'rewards', 'collection'])
-        && p.hidden is list && p.hidden.size() <= 8 && p.hidden.hasOnly(['search', 'rewards', 'collection'])
+        && p.tabs is list && p.tabs.size() <= 8 && p.tabs.hasOnly(['home', 'search', 'rewards', 'collection', 'setups'])
+        && p.hidden is list && p.hidden.size() <= 8 && p.hidden.hasOnly(['search', 'rewards', 'collection', 'setups'])
         && p.density in ['compact', 'comfortable', 'large']
         && (!('oneHanded' in p) || p.oneHanded is bool)
         && (!('followingRow' in p) || p.followingRow is bool)
@@ -532,6 +532,12 @@ service cloud.firestore {
         allow read, create, update, delete: if isOwner(userId) || isConfiguredAdmin();
       }
 
+      // Home screen setups the user saved. setHomeSetupSaved writes them, so the count on the setup stays right.
+      match /savedSetups/{docId} {
+        allow read: if isOwner(userId);
+        allow write: if false;
+      }
+
       // Walls the user set or downloaded, so they come back on a new phone. The thumbnail is the only link:
       // no original URL, and no signed link. The client keeps at most 500 and deletes the oldest; deleteAccount
       // removes the rest.
@@ -769,6 +775,15 @@ service cloud.firestore {
     // their own submissions and admins read the review queue.
     match /desktopSubmissions/{submissionId} {
       allow read: if isConfiguredAdmin() || (isSignedIn() && resource.data.creatorUid == request.auth.uid);
+      allow write: if false;
+    }
+
+    // Home screen setups (functions/src/homeSetups.ts). Only the callables write them. Everyone reads an approved one,
+    // so a list must filter on state == 'approved'. The creator also reads their own, and admins read the queue.
+    // resource == null matches a setup that was removed, so a saved one reads as missing and not as an error.
+    match /homeSetups/{setupId} {
+      allow read: if resource == null || resource.data.state == 'approved' || isConfiguredAdmin()
+          || (isSignedIn() && resource.data.creatorUid == request.auth.uid);
       allow write: if false;
     }
 

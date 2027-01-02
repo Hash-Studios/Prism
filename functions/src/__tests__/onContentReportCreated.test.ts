@@ -147,6 +147,16 @@ test("3 trusted reporters hide a wall request, with the reason recorded", async 
   assert.equal(store.get("walls/w1")?.review, true);
 });
 
+test("3 trusted reporters take a home setup back to review", async (t) => {
+  const setupReport = (reporterUid: string) => report(reporterUid, {contentType: "homeSetup", targetFirestoreDocId: "s1"});
+  const reports = {r1: setupReport("a"), r2: setupReport("b"), r3: setupReport("c")};
+  const {store} = setup(t, reports, {a: 30, b: 30, c: 30});
+  store.set("homeSetups/s1", {state: "approved"});
+  await fire("r3", reports.r3);
+  assert.equal(store.get("homeSetups/s1")?.state, "pending");
+  assert.equal(store.get("homeSetups/s1")?.heldForReview, true);
+});
+
 test("2 trusted reporters do not hide a wall request", async (t) => {
   const requestReport = (reporterUid: string) => report(reporterUid, {contentType: "wallRequest", targetFirestoreDocId: "q1"});
   const reports = {r1: requestReport("a"), r2: requestReport("b")};

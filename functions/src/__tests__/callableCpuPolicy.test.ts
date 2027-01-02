@@ -13,7 +13,7 @@ interface Endpoint {
 // These handlers require admin authority on every authorized path. Creator/owner alternatives are user callables.
 const ADMIN_ONLY = new Set([
   "createPromoCode", "getWallResubmissionContext", "rollbackPlaceArea", "listPromoCodes", "listWallMetadataEdits",
-  "registerReviewLiveActivity", "rejectWallForReview", "revertWallMetadata", "reviewDesktopSubmission",
+  "registerReviewLiveActivity", "rejectWallForReview", "revertWallMetadata", "reviewDesktopSubmission", "reviewHomeSetup",
   "runStudioBatch", "setCommentHidden", "setDropTitle", "setEditorsChoice", "setFolderDiscoveryHidden",
   "setFolderHidden", "setPromoCodeDisabled", "setWallRequestHidden", "undoWallRejection",
 ]);

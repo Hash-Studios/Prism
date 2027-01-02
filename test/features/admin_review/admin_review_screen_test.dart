@@ -12,11 +12,15 @@ import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
 import 'package:Prism/features/admin_review/data/admin_moderation_repository.dart';
 import 'package:Prism/features/admin_review/views/pages/admin_review_screen.dart';
+import 'package:Prism/features/admin_review/views/widgets/report_cards.dart';
 import 'package:Prism/features/admin_review/views/widgets/desktop_submission_card.dart';
 import 'package:Prism/features/admin_review/views/widgets/moderation_bits.dart';
 import 'package:Prism/features/desktop_submission/desktop_submission.dart';
 import 'package:Prism/features/editors_choice/biz/editors_choice_cubit.dart';
 import 'package:Prism/features/editors_choice/domain/editors_choice_repository.dart';
+import 'package:Prism/features/setups/data/setups_repository.dart';
+import 'package:Prism/features/setups/domain/home_setup.dart';
+import 'package:Prism/features/setups/setups_config.dart';
 import 'package:Prism/features/wall_comments/data/wall_comments_repository.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -26,6 +30,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/fake_app_analytics.dart';
 import '../../support/fake_firestore_client.dart';
+import '../setups/setup_fixtures.dart';
 import 'fake_desktop_submissions.dart';
 
 class _FakeAdminReviewRepository extends AdminModerationRepository {
@@ -246,10 +251,53 @@ void main() {
       ..email = app_constants.adminEmails.first
       ..loggedIn = true;
     app_state.prismUser = adminUser;
+    // Setups are on for every admin. Only the tests of that tab need its repository.
+    SetupsConfig.debugOverride = false;
   });
+  tearDown(() => SetupsConfig.debugOverride = null);
 
   tearDown(() {
     app_state.prismUser = originalUser;
+  });
+
+  testWidgets('the Setups tab shows a waiting setup, approves it and sends a reason with a rejection', (tester) async {
+    SetupsConfig.debugOverride = true;
+    mockToasts(tester);
+    final _FakeSetupsRepository setups = _FakeSetupsRepository();
+    await tester.pumpWidget(
+      app(
+        AdminReviewScreen(
+          repository: _FakeAdminReviewRepository(),
+          desktopRepository: FakeDesktopSubmissionRepository(),
+          setupsRepository: setups,
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.ensureVisible(find.text('Setups'));
+    await tester.tap(find.text('Setups'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('Night Harvest'), findsOneWidget);
+    expect(find.text('KWGT, Clock'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Approve'));
+    await tester.pump();
+    await tester.tap(find.text('Approve'));
+    await tester.pump();
+    expect(setups.reviews, <(String, String?)>[('s1', null)]);
+
+    await tester.tap(find.text('Reject'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.enterText(find.byType(TextField), 'Blur your calendar.');
+    await tester.pump();
+    await tester.tap(find.text('Reject').last);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(setups.reviews.last, ('s1', 'Blur your calendar.'));
   });
 
   testWidgets('the Desktop tab counts queued desktop versions and opens their card', (WidgetTester tester) async {
@@ -743,6 +791,59 @@ void main() {
     expect(repository.reviewedReports, <String>['report-u']);
     await tester.pump(const Duration(seconds: 2));
   });
+
+  for (final bool fails in <bool>[false, true])
+    testWidgets(
+      'taking a setup down ${fails ? 'says that its report did not close' : 'closes its report'} after the card left the list',
+      (tester) async {
+        final List<String> messages = mockToasts(tester);
+        final Completer<void> gate = Completer<void>();
+        final _FakeSetupsRepository setups = _FakeSetupsRepository()..gate = gate.future;
+        getIt.registerSingleton<SetupsRepository>(setups);
+        addTearDown(() => getIt.unregister<SetupsRepository>());
+        final _FakeAdminReviewRepository repository = _FakeAdminReviewRepository();
+        if (fails) repository.markReviewedAction = () async => throw StateError('offline');
+        final ValueNotifier<bool> listed = ValueNotifier<bool>(true);
+        addTearDown(listed.dispose);
+        await tester.pumpWidget(
+          app(
+            Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: listed,
+                builder: (_, bool show, _) => show
+                    ? GenericReportCard(
+                        report: const FirestoreDocument('report-s', <String, dynamic>{}),
+                        contentType: 'homeSetup',
+                        targetDocId: 's1',
+                        reason: 'Spam',
+                        reporterUid: 'reporter-1',
+                        timeStr: '',
+                        repository: repository,
+                      )
+                    : const SizedBox(),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Take down'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'Blur your calendar.');
+        await tester.pump();
+        await tester.tap(find.text('Take down').last);
+        await tester.pump();
+        expect(setups.reviews, <(String, String?)>[('s1', 'Blur your calendar.')]);
+
+        listed.value = false;
+        await tester.pump();
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(repository.reviewedReports, fails ? isEmpty : <String>['report-s']);
+        expect(messages, fails ? hasLength(1) : isEmpty);
+        expect(find.byType(TextField), findsNothing, reason: 'the sheet closed, so it did not show a failure');
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 2));
+      },
+    );
 
   testWidgets('optimistic approval keeps the right wall hidden when an earlier row is removed', (
     WidgetTester tester,
@@ -1713,5 +1814,20 @@ class _StreamingFirestoreClient extends FakeFirestoreClient {
       );
     }
     return Stream<List<T>>.value(<T>[]);
+  }
+}
+
+class _FakeSetupsRepository extends Fake implements SetupsRepository {
+  final List<(String, String?)> reviews = <(String, String?)>[];
+  Future<void>? gate;
+
+  @override
+  Stream<List<HomeSetup>> watchReviewQueue() =>
+      Stream<List<HomeSetup>>.value(<HomeSetup>[setupOf('s1', setupDoc(state: 'pending'))]);
+
+  @override
+  Future<void> review(String setupId, {String? reason}) async {
+    reviews.add((setupId, reason));
+    await gate;
   }
 }

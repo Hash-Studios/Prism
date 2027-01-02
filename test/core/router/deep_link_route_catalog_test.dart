@@ -352,6 +352,13 @@ void main() {
       'ClockPreviewRoute',
       'ReviewPhotoPreviewRoute',
       'ShareInRoute',
+      // Opened from the Setups tab, the Create sheet and Your uploads. No link names one setup yet.
+      'SetupsTabRoute',
+      'SetupsExploreRoute',
+      'SetupShelfRoute',
+      'HomeSetupRoute',
+      'SetupStepsRoute',
+      'ShareSetupRoute',
     });
 
     DailyMomentConfig.enabledOverride = true;
@@ -359,7 +366,7 @@ void main() {
     expect(moment, isA<DailyMomentRoute>());
     reachablePages.addAll(_routeNames(moment!));
     final Set<String> appPages = _appRouteNames(AppRouter().routes)..remove('SplashWidgetRoute');
-    expect(appPages, hasLength(71));
+    expect(appPages, hasLength(77));
     expect(appPages, containsAll(<String>['CreatorStatsRoute', 'DailyMomentRoute', 'WeeklyChallengeRoute']));
     expect(
       appPages.difference(reachablePages),

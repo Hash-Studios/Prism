@@ -17043,4 +17043,673 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get coreCoinCoinPackRefund => 'Münzpaket erstattet';
+
+  @override
+  String get setupsTitle => 'Setups';
+
+  @override
+  String get setupsExplore => 'Entdecken';
+
+  @override
+  String get setupsSort => 'Sortieren';
+
+  @override
+  String get setupsSortNewest => 'Neueste';
+
+  @override
+  String get setupsSortSaved => 'Am häufigsten gespeichert';
+
+  @override
+  String get setupsPhone => 'Smartphone';
+
+  @override
+  String get setupsPhoneTitle => 'Setups zeigen für';
+
+  @override
+  String get setupsPlatformIphone => 'iPhone';
+
+  @override
+  String get setupsPlatformAndroid => 'Android';
+
+  @override
+  String get setupsPlatformAll => 'Alle Smartphones';
+
+  @override
+  String get setupsStyle => 'Stil';
+
+  @override
+  String get setupsStyleMinimal => 'Minimalistisch';
+
+  @override
+  String get setupsStyleDark => 'Dunkel';
+
+  @override
+  String get setupsStyleSoft => 'Sanft';
+
+  @override
+  String get setupsStyleColourful => 'Farbenfroh';
+
+  @override
+  String get setupsStyleTextOnly => 'Nur Text';
+
+  @override
+  String get setupsStyleWidgets => 'Viele Widgets';
+
+  @override
+  String get setupsStylePick => 'Stil, höchstens zwei';
+
+  @override
+  String get setupsIcons => 'Symbole';
+
+  @override
+  String get setupsIconsDefault => 'Standardsymbole';
+
+  @override
+  String get setupsIconsDark => 'Dunkle Symbole';
+
+  @override
+  String get setupsIconsClear => 'Transparente Symbole';
+
+  @override
+  String get setupsIconsTinted => 'Getönte Symbole';
+
+  @override
+  String get setupsIconsShortcuts => 'Symbole aus Kurzbefehle';
+
+  @override
+  String get setupsIconsThemed => 'Designsymbole';
+
+  @override
+  String get setupsIconsNone => 'App-Namen ohne Symbole';
+
+  @override
+  String get setupsIconsHintIphone => 'Suchen oder Namen eingeben';
+
+  @override
+  String get setupsIconsHintAndroid => 'Name des Symbolpakets';
+
+  @override
+  String get setupsColour => 'Farbe';
+
+  @override
+  String get setupsApps => 'Beliebte Apps';
+
+  @override
+  String get setupsWidget => 'Widget';
+
+  @override
+  String get setupsWidgets => 'Widgets';
+
+  @override
+  String get setupsLauncher => 'Launcher';
+
+  @override
+  String get setupsWallpaper => 'Hintergrundbild';
+
+  @override
+  String get setupsWallpapers => 'Hintergrundbilder';
+
+  @override
+  String get setupsSearchHint => 'App, Symbolpaket, Name oder Ersteller';
+
+  @override
+  String get setupsSearchEmptyTitle => 'Keine Setups gefunden';
+
+  @override
+  String get setupsSearchEmptyBody => 'Versuche es mit einem App-Namen wie KWGT oder einem Ersteller.';
+
+  @override
+  String get setupsLoadError => 'Setups wurden nicht geladen';
+
+  @override
+  String get setupsEmptyTitle => 'Hier gibt es noch keine Setups';
+
+  @override
+  String get setupsEmptyBody => 'Teile deinen Home-Bildschirm und mach den Anfang.';
+
+  @override
+  String setupsEmptyPhoneBody(String phone) {
+    return 'Für $phone hat noch niemand so etwas geteilt.';
+  }
+
+  @override
+  String get setupsShowAllPhones => 'Alle Smartphones zeigen';
+
+  @override
+  String get setupsWeek => 'Setup der Woche';
+
+  @override
+  String setupsWeekLabel(String name, String creator) {
+    return 'Setup der Woche: $name von $creator';
+  }
+
+  @override
+  String setupsTileLabel(String name, String creator, String phone) {
+    return '$name von $creator, $phone';
+  }
+
+  @override
+  String setupsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count Setups', one: '$count Setup');
+    return '$_temp0';
+  }
+
+  @override
+  String setupsSaves(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString-mal gespeichert',
+      one: '$countString-mal gespeichert',
+      zero: 'Noch nicht gespeichert',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String setupsSave(String name) {
+    return '$name speichern';
+  }
+
+  @override
+  String setupsUnsave(String name) {
+    return '$name aus Gespeichert entfernen';
+  }
+
+  @override
+  String get setupsSaveSignIn => 'Melde dich an, um Setups zu speichern';
+
+  @override
+  String get setupsSaveError => 'Das wurde nicht gespeichert. Versuche es erneut.';
+
+  @override
+  String get setupsGoneTitle => 'Dieses Setup gibt es nicht mehr';
+
+  @override
+  String get setupsGoneBody => 'Vielleicht wurde es vom Ersteller entfernt.';
+
+  @override
+  String get setupsReport => 'Setup melden';
+
+  @override
+  String setupsBlock(String name) {
+    return '$name blockieren';
+  }
+
+  @override
+  String get setupsGet => 'Dieses Setup nachbauen';
+
+  @override
+  String get setupsUseWallpaper => 'Hintergrundbild verwenden';
+
+  @override
+  String get setupsParts => 'Das steckt drin';
+
+  @override
+  String setupsSimilarForPhone(String phone) {
+    return 'Ähnlich, für $phone';
+  }
+
+  @override
+  String get setupsHome => 'Home';
+
+  @override
+  String get setupsLock => 'Sperre';
+
+  @override
+  String get setupsHomeScreen => 'Home-Bildschirm';
+
+  @override
+  String get setupsLockScreen => 'Sperrbildschirm';
+
+  @override
+  String setupsOpenFull(String screen) {
+    return '$screen, in voller Größe öffnen';
+  }
+
+  @override
+  String setupsMadeOn(String phone) {
+    return 'Erstellt auf $phone';
+  }
+
+  @override
+  String setupsMadeFor(String phone) {
+    return 'Für $phone gemacht';
+  }
+
+  @override
+  String setupsOtherPhoneWallpaper(String phone) {
+    return 'Das Hintergrundbild funktioniert auf deinem Smartphone. Für den Rest brauchst du $phone.';
+  }
+
+  @override
+  String setupsOtherPhoneNothing(String phone) {
+    return 'Diese Teile brauchen $phone. Unten findest du Setups für dein Smartphone.';
+  }
+
+  @override
+  String get setupsAppStore => 'App Store';
+
+  @override
+  String get setupsGooglePlay => 'Google Play';
+
+  @override
+  String setupsBuiltIn(String part) {
+    return '$part, auf dem Smartphone vorhanden';
+  }
+
+  @override
+  String setupsInStore(String part, String store) {
+    return '$part, bei $store';
+  }
+
+  @override
+  String get setupsStoreError => 'Der Store wurde nicht geöffnet. Suche dort nach der App.';
+
+  @override
+  String get setupsWallOnPrism => 'Hintergrundbild auf Prism';
+
+  @override
+  String setupsWallBy(String creator) {
+    return 'Hintergrundbild von $creator';
+  }
+
+  @override
+  String get setupsWallOther => 'Ein anderes Hintergrundbild';
+
+  @override
+  String get setupsWallNotOnPrism => 'Nicht auf Prism';
+
+  @override
+  String get setupsWithWallpaper => 'Setups mit diesem Hintergrundbild';
+
+  @override
+  String get setupsGetTheLook => 'So geht der Look';
+
+  @override
+  String setupsFinish(String name) {
+    return '$name fertigstellen';
+  }
+
+  @override
+  String setupsStepsDone(int done, int total) {
+    return '$done von $total Schritten erledigt';
+  }
+
+  @override
+  String setupsStepsDoneBody(int done, int total) {
+    return '$done von $total Schritten erledigt. Du kannst jederzeit zurückkommen.';
+  }
+
+  @override
+  String get setupsAllDone => 'Alle Schritte sind erledigt.';
+
+  @override
+  String get setupsProgress => 'Fortschritt beim Setup';
+
+  @override
+  String setupsMarkDone(String step) {
+    return 'Als erledigt markieren: $step';
+  }
+
+  @override
+  String setupsMarkNotDone(String step) {
+    return 'Als nicht erledigt markieren: $step';
+  }
+
+  @override
+  String get setupsStepWallpaper => 'Hintergrundbild einstellen';
+
+  @override
+  String setupsStepWallpaperHow(String name) {
+    return 'Öffne $name und verwende es für Home- und Sperrbildschirm.';
+  }
+
+  @override
+  String get setupsOpenWallpaper => 'Hintergrundbild öffnen';
+
+  @override
+  String setupsStepLauncher(String name) {
+    return '$name installieren';
+  }
+
+  @override
+  String get setupsStepLauncherHow => 'Wähle sie danach in den Einstellungen als Start-App.';
+
+  @override
+  String setupsStepIcons(String name) {
+    return 'Symbole ändern: $name';
+  }
+
+  @override
+  String get setupsStepIconsIphoneHow =>
+      'Halte eine leere Stelle gedrückt, tippe auf „Bearbeiten“ und dann auf „Anpassen“. Wähle dort diesen Look.';
+
+  @override
+  String get setupsStepShortcutsHow =>
+      'Erstelle in der App „Kurzbefehle“ für jede App einen Kurzbefehl und lege ihn mit einem Bild auf den Home-Bildschirm.';
+
+  @override
+  String get setupsStepIconsAndroidHow =>
+      'Öffne die Einstellungen für Hintergrund und Stil auf deinem Smartphone oder im Launcher und schalte es dort ein.';
+
+  @override
+  String get setupsStepIconPackHow => 'Installiere das Symbolpaket und wähle es dann in den Launcher-Einstellungen.';
+
+  @override
+  String setupsStepWidget(String name) {
+    return 'Widget hinzufügen: $name';
+  }
+
+  @override
+  String get setupsStepWidgetStoreHow =>
+      'Installiere die App, erstelle dort das Widget und platziere es auf dem Home-Bildschirm.';
+
+  @override
+  String get setupsStepWidgetIphoneHow =>
+      'Halte eine leere Stelle gedrückt, tippe auf „Bearbeiten“, dann auf „Widget hinzufügen“ und suche danach.';
+
+  @override
+  String get setupsStepWidgetAndroidHow =>
+      'Halte eine leere Stelle gedrückt, tippe auf „Widgets“ und ziehe es auf den Startbildschirm.';
+
+  @override
+  String get setupsOpenAppStore => 'App Store öffnen';
+
+  @override
+  String get setupsOpenGooglePlay => 'Google Play öffnen';
+
+  @override
+  String get setupsDoneTitle => 'Das ist der Look';
+
+  @override
+  String get setupsDoneBody => 'Etwas geändert? Zeig anderen deine Version.';
+
+  @override
+  String get setupsCreate => 'Setup';
+
+  @override
+  String get setupsCreateBody => 'Dein Home-Bildschirm und was darauf ist';
+
+  @override
+  String get setupsShareTitle => 'Dein Setup teilen';
+
+  @override
+  String get setupsFixTitle => 'Dein Setup korrigieren';
+
+  @override
+  String setupsStepOf(int step, int total) {
+    return 'Schritt $step von $total';
+  }
+
+  @override
+  String get setupsNext => 'Weiter';
+
+  @override
+  String get setupsSend => 'Zur Prüfung senden';
+
+  @override
+  String get setupsScreensTitle => 'Füge deine Bildschirme hinzu';
+
+  @override
+  String get setupsScreensHide =>
+      'Tippe auf alles, was du verbergen willst. Es wird unkenntlich gemacht, bevor es jemand sieht.';
+
+  @override
+  String get setupsScreensIphone =>
+      'Mach zuerst einen Screenshot vom Home-Bildschirm. Drücke Seitentaste und Lauter-Taste.';
+
+  @override
+  String get setupsScreensAndroid => 'Mach zuerst einen Screenshot vom Startbildschirm. Drücke Ein/Aus und Leiser.';
+
+  @override
+  String get setupsScreensPrivacy =>
+      'Deine Screenshots bleiben auf diesem Smartphone, bis du sie sendest. Was du unkenntlich machst, wird nur verschwommen gesendet.';
+
+  @override
+  String get setupsChooseScreenshot => 'Screenshot auswählen';
+
+  @override
+  String get setupsOptional => 'Freiwillig';
+
+  @override
+  String get setupsAddHome => 'Home-Bildschirm hinzufügen';
+
+  @override
+  String get setupsAddLock => 'Sperrbildschirm hinzufügen, freiwillig';
+
+  @override
+  String get setupsReplaceHome => 'Bild vom Home-Bildschirm ändern';
+
+  @override
+  String get setupsReplaceLock => 'Bild vom Sperrbildschirm ändern';
+
+  @override
+  String get setupsRemoveLock => 'Sperrbildschirm entfernen';
+
+  @override
+  String setupsHideSquare(int row, int column) {
+    return 'Zeile $row, Spalte $column unkenntlich machen';
+  }
+
+  @override
+  String setupsHideWidget(int number) {
+    return 'Widget $number unkenntlich machen';
+  }
+
+  @override
+  String get setupsPartsTitle => 'Was steckt drin?';
+
+  @override
+  String get setupsPartsBody => 'Mit dieser Liste bauen andere dein Setup nach.';
+
+  @override
+  String get setupsWallGuess => 'Dein letztes Hintergrundbild von Prism. Zum Ändern tippen.';
+
+  @override
+  String get setupsWallPick => 'Wähle das aus deinem Screenshot. Diese hast du eingestellt oder heruntergeladen.';
+
+  @override
+  String get setupsWallNoHistory =>
+      'Stelle in Prism ein Hintergrundbild ein oder lade eins herunter, dann kannst du es hier wählen.';
+
+  @override
+  String setupsWallNumber(int number) {
+    return 'Hintergrundbild $number';
+  }
+
+  @override
+  String get setupsAddLauncher => 'Launcher hinzufügen';
+
+  @override
+  String get setupsLauncherHint => 'Name des Launchers';
+
+  @override
+  String get setupsAddIcons => 'Symbole hinzufügen';
+
+  @override
+  String get setupsAddWidget => 'Widget hinzufügen';
+
+  @override
+  String get setupsWidgetHint => 'Von welcher App ist es?';
+
+  @override
+  String setupsWidgetsFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Prism sieht $count Widgets in deinem Screenshot. Von welchen Apps sind sie?',
+      one: 'Prism sieht $count Widget in deinem Screenshot. Von welcher App ist es?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String setupsRemovePart(String name) {
+    return '$name entfernen';
+  }
+
+  @override
+  String setupsUseName(String name) {
+    return '„$name“ verwenden';
+  }
+
+  @override
+  String get setupsOnPhone => 'Auf dem Smartphone vorhanden';
+
+  @override
+  String get setupsFromStore => 'Aus dem App-Store';
+
+  @override
+  String get setupsNameTitle => 'Gib ihm einen Namen';
+
+  @override
+  String get setupsNameBody => 'Setups findet man über Name, Stil und verwendete Apps.';
+
+  @override
+  String get setupsName => 'Name';
+
+  @override
+  String get setupsNameHint => 'Abendpost';
+
+  @override
+  String get setupsNote => 'Tipp zum Nachbauen (freiwillig)';
+
+  @override
+  String get setupsNoteFact => 'Tipp';
+
+  @override
+  String get setupsNoteHint => 'Lass die zweite Seite leer';
+
+  @override
+  String get setupsReviewNote =>
+      'Jedes Setup wird von einem Menschen geprüft. Die Entscheidung bekommst du als Nachricht in Prism.';
+
+  @override
+  String setupsSentTitle(String name) {
+    return '$name wird geprüft';
+  }
+
+  @override
+  String get setupsSentBody => 'Die Entscheidung bekommst du als Nachricht in Prism.';
+
+  @override
+  String get setupsSeeUploads => 'Deine Uploads ansehen';
+
+  @override
+  String get setupsLeaveTitle => 'Ohne Senden verlassen?';
+
+  @override
+  String get setupsLeaveBody => 'Was du hier hinzugefügt hast, wird nicht gespeichert.';
+
+  @override
+  String get setupsLeave => 'Verlassen';
+
+  @override
+  String get setupsErrorNotPhone => 'Das ist kein Smartphone-Screenshot im Hochformat. Wähle einen anderen.';
+
+  @override
+  String get setupsErrorTooSmall => 'Das Bild ist zu klein. Wähle den Original-Screenshot.';
+
+  @override
+  String get setupsErrorUnreadable => 'Prism konnte das Bild nicht öffnen. Wähle ein anderes.';
+
+  @override
+  String get setupsErrorText => 'Ein Name oder Tipp enthält ein nicht erlaubtes Wort. Ändere es und sende erneut.';
+
+  @override
+  String get setupsErrorTooMany => 'Du hast 5 Setups in Prüfung. Warte auf eins oder zieh eins zurück.';
+
+  @override
+  String get setupsErrorDaily => 'Du hast das heutige Upload-Limit erreicht. Versuche es morgen wieder.';
+
+  @override
+  String get setupsErrorWallGone => 'Dieses Hintergrundbild gibt es nicht mehr auf Prism. Wähle ein anderes.';
+
+  @override
+  String get setupsErrorSend => 'Dein Setup wurde nicht gesendet. Prüfe deine Verbindung und versuche es erneut.';
+
+  @override
+  String get setupsMineEmptyTitle => 'Du hast noch kein Setup geteilt';
+
+  @override
+  String get setupsMineEmptyBody => 'Teile eins und verfolge die Prüfung hier.';
+
+  @override
+  String get setupsNeedsChange => 'Änderung nötig';
+
+  @override
+  String get setupsLive => 'Online';
+
+  @override
+  String get setupsReviewWait => 'Wir schreiben dir, wenn es online ist.';
+
+  @override
+  String get setupsFix => 'Korrigieren';
+
+  @override
+  String get setupsWithdraw => 'Zurückziehen';
+
+  @override
+  String get setupsDelete => 'Löschen';
+
+  @override
+  String setupsWithdrawTitle(String name) {
+    return '$name zurückziehen?';
+  }
+
+  @override
+  String setupsDeleteTitle(String name) {
+    return '$name löschen?';
+  }
+
+  @override
+  String get setupsDeleteBody =>
+      'Das Setup und seine Screenshots werden entfernt. Das lässt sich nicht rückgängig machen.';
+
+  @override
+  String get setupsDeleteError => 'Das Setup ist noch da. Prüfe deine Verbindung und versuche es erneut.';
+
+  @override
+  String get setupsSavedEmptyTitle => 'Keine Setups gespeichert';
+
+  @override
+  String get setupsSavedEmptyBody => 'Tippe bei einem Setup auf das Herz, um es hier zu behalten.';
+
+  @override
+  String get setupsBrowse => 'Setups ansehen';
+
+  @override
+  String get setupsContentType => 'Setup';
+
+  @override
+  String get setupsAdminEmpty => 'Neue Setups warten hier auf deine Entscheidung.';
+
+  @override
+  String get setupsAdminApproved => 'Setup genehmigt';
+
+  @override
+  String get setupsAdminReject => 'Setup ablehnen';
+
+  @override
+  String get setupsAdminTakeDown => 'Entfernen';
+
+  @override
+  String get setupsAdminOpen => 'Setup öffnen';
+
+  @override
+  String get notifPushSetupApprovedTitle => 'Dein Setup ist online';
+
+  @override
+  String notifPushSetupApprovedBody(String setupName) {
+    return '„$setupName“ ist jetzt in Setups zu finden.';
+  }
+
+  @override
+  String notifPushSetupRejectedTitle(String setupName) {
+    return '„$setupName“ braucht eine Änderung';
+  }
 }

@@ -16925,4 +16925,668 @@ class AppLocalizationsHi extends AppLocalizations {
 
   @override
   String get coreCoinCoinPackRefund => 'सिक्का पैक रिफ़ंड';
+
+  @override
+  String get setupsTitle => 'सेटअप';
+
+  @override
+  String get setupsExplore => 'एक्सप्लोर करें';
+
+  @override
+  String get setupsSort => 'क्रम बदलें';
+
+  @override
+  String get setupsSortNewest => 'सबसे नए';
+
+  @override
+  String get setupsSortSaved => 'सबसे ज़्यादा सेव किए गए';
+
+  @override
+  String get setupsPhone => 'फ़ोन';
+
+  @override
+  String get setupsPhoneTitle => 'इनके सेटअप दिखाएं';
+
+  @override
+  String get setupsPlatformIphone => 'iPhone';
+
+  @override
+  String get setupsPlatformAndroid => 'Android';
+
+  @override
+  String get setupsPlatformAll => 'सभी फ़ोन';
+
+  @override
+  String get setupsStyle => 'स्टाइल';
+
+  @override
+  String get setupsStyleMinimal => 'कम से कम चीज़ें';
+
+  @override
+  String get setupsStyleDark => 'गहरे रंग';
+
+  @override
+  String get setupsStyleSoft => 'हल्के रंग';
+
+  @override
+  String get setupsStyleColourful => 'रंगीन';
+
+  @override
+  String get setupsStyleTextOnly => 'सिर्फ़ टेक्स्ट';
+
+  @override
+  String get setupsStyleWidgets => 'ढेर सारे विजेट';
+
+  @override
+  String get setupsStylePick => 'स्टाइल, ज़्यादा से ज़्यादा दो';
+
+  @override
+  String get setupsIcons => 'आइकॉन';
+
+  @override
+  String get setupsIconsDefault => 'डिफ़ॉल्ट आइकॉन';
+
+  @override
+  String get setupsIconsDark => 'गहरे आइकॉन';
+
+  @override
+  String get setupsIconsClear => 'पारदर्शी आइकॉन';
+
+  @override
+  String get setupsIconsTinted => 'रंगे हुए आइकॉन';
+
+  @override
+  String get setupsIconsShortcuts => 'शॉर्टकट वाले आइकॉन';
+
+  @override
+  String get setupsIconsThemed => 'थीम वाले आइकॉन';
+
+  @override
+  String get setupsIconsNone => 'ऐप के नाम, आइकॉन नहीं';
+
+  @override
+  String get setupsIconsHintIphone => 'खोजें या नाम लिखें';
+
+  @override
+  String get setupsIconsHintAndroid => 'आइकॉन पैक का नाम';
+
+  @override
+  String get setupsColour => 'रंग';
+
+  @override
+  String get setupsApps => 'लोग ये ऐप इस्तेमाल करते हैं';
+
+  @override
+  String get setupsWidget => 'विजेट';
+
+  @override
+  String get setupsWidgets => 'विजेट';
+
+  @override
+  String get setupsLauncher => 'लॉन्चर';
+
+  @override
+  String get setupsWallpaper => 'वॉलपेपर';
+
+  @override
+  String get setupsWallpapers => 'वॉलपेपर';
+
+  @override
+  String get setupsSearchHint => 'ऐप, आइकॉन पैक, नाम या क्रिएटर';
+
+  @override
+  String get setupsSearchEmptyTitle => 'कोई सेटअप नहीं मिला';
+
+  @override
+  String get setupsSearchEmptyBody => 'KWGT जैसे किसी ऐप या किसी क्रिएटर का नाम आज़माएं।';
+
+  @override
+  String get setupsLoadError => 'सेटअप लोड नहीं हुए';
+
+  @override
+  String get setupsEmptyTitle => 'यहां अभी कोई सेटअप नहीं है';
+
+  @override
+  String get setupsEmptyBody => 'अपनी होम स्क्रीन शेयर करें और शुरुआत करें।';
+
+  @override
+  String setupsEmptyPhoneBody(String phone) {
+    return '$phone के लिए अभी किसी ने ऐसा सेटअप शेयर नहीं किया है।';
+  }
+
+  @override
+  String get setupsShowAllPhones => 'सभी फ़ोन दिखाएं';
+
+  @override
+  String get setupsWeek => 'हफ़्ते का सेटअप';
+
+  @override
+  String setupsWeekLabel(String name, String creator) {
+    return 'हफ़्ते का सेटअप: $creator का $name';
+  }
+
+  @override
+  String setupsTileLabel(String name, String creator, String phone) {
+    return '$creator का $name, $phone';
+  }
+
+  @override
+  String setupsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(count, locale: localeName, other: '$count सेटअप', one: '$count सेटअप');
+    return '$_temp0';
+  }
+
+  @override
+  String setupsSaves(int count) {
+    final intl.NumberFormat countNumberFormat = intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString बार सेव किया गया',
+      one: '$countString बार सेव किया गया',
+      zero: 'अभी किसी ने सेव नहीं किया',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String setupsSave(String name) {
+    return '$name सेव करें';
+  }
+
+  @override
+  String setupsUnsave(String name) {
+    return '$name को सेव की गई चीज़ों से हटाएं';
+  }
+
+  @override
+  String get setupsSaveSignIn => 'सेटअप सेव करने के लिए साइन इन करें';
+
+  @override
+  String get setupsSaveError => 'यह सेव नहीं हुआ। फिर कोशिश करें।';
+
+  @override
+  String get setupsGoneTitle => 'यह सेटअप अब नहीं है';
+
+  @override
+  String get setupsGoneBody => 'शायद इसके क्रिएटर ने इसे हटा दिया है।';
+
+  @override
+  String get setupsReport => 'सेटअप की शिकायत करें';
+
+  @override
+  String setupsBlock(String name) {
+    return '$name को ब्लॉक करें';
+  }
+
+  @override
+  String get setupsGet => 'यह सेटअप पाएं';
+
+  @override
+  String get setupsUseWallpaper => 'वॉलपेपर इस्तेमाल करें';
+
+  @override
+  String get setupsParts => 'इसमें क्या है';
+
+  @override
+  String setupsSimilarForPhone(String phone) {
+    return '$phone के लिए ऐसे ही सेटअप';
+  }
+
+  @override
+  String get setupsHome => 'होम';
+
+  @override
+  String get setupsLock => 'लॉक';
+
+  @override
+  String get setupsHomeScreen => 'होम स्क्रीन';
+
+  @override
+  String get setupsLockScreen => 'लॉक स्क्रीन';
+
+  @override
+  String setupsOpenFull(String screen) {
+    return '$screen, पूरे साइज़ में खोलें';
+  }
+
+  @override
+  String setupsMadeOn(String phone) {
+    return '$phone पर बनाया गया';
+  }
+
+  @override
+  String setupsMadeFor(String phone) {
+    return '$phone के लिए बनाया गया';
+  }
+
+  @override
+  String setupsOtherPhoneWallpaper(String phone) {
+    return 'वॉलपेपर आपके फ़ोन पर चलेगा। बाकी चीज़ों के लिए $phone चाहिए।';
+  }
+
+  @override
+  String setupsOtherPhoneNothing(String phone) {
+    return 'इन चीज़ों के लिए $phone चाहिए। आपके फ़ोन पर चलने वाले सेटअप नीचे हैं।';
+  }
+
+  @override
+  String get setupsAppStore => 'App Store';
+
+  @override
+  String get setupsGooglePlay => 'Google Play';
+
+  @override
+  String setupsBuiltIn(String part) {
+    return '$part, फ़ोन के साथ आता है';
+  }
+
+  @override
+  String setupsInStore(String part, String store) {
+    return '$part, $store पर';
+  }
+
+  @override
+  String get setupsStoreError => 'स्टोर नहीं खुला। ऐप को वहां खोजें।';
+
+  @override
+  String get setupsWallOnPrism => 'Prism पर वॉलपेपर';
+
+  @override
+  String setupsWallBy(String creator) {
+    return '$creator का वॉलपेपर';
+  }
+
+  @override
+  String get setupsWallOther => 'कोई और वॉलपेपर';
+
+  @override
+  String get setupsWallNotOnPrism => 'Prism पर नहीं है';
+
+  @override
+  String get setupsWithWallpaper => 'इस वॉलपेपर वाले सेटअप';
+
+  @override
+  String get setupsGetTheLook => 'यह लुक पाएं';
+
+  @override
+  String setupsFinish(String name) {
+    return '$name पूरा करें';
+  }
+
+  @override
+  String setupsStepsDone(int done, int total) {
+    return '$total में से $done चरण पूरे';
+  }
+
+  @override
+  String setupsStepsDoneBody(int done, int total) {
+    return '$total में से $done चरण पूरे। आप बाद में वापस आ सकते हैं।';
+  }
+
+  @override
+  String get setupsAllDone => 'सभी चरण पूरे हो गए।';
+
+  @override
+  String get setupsProgress => 'सेटअप की प्रगति';
+
+  @override
+  String setupsMarkDone(String step) {
+    return 'पूरा हुआ मार्क करें: $step';
+  }
+
+  @override
+  String setupsMarkNotDone(String step) {
+    return 'अधूरा मार्क करें: $step';
+  }
+
+  @override
+  String get setupsStepWallpaper => 'वॉलपेपर सेट करें';
+
+  @override
+  String setupsStepWallpaperHow(String name) {
+    return '$name खोलें और उसे होम और लॉक स्क्रीन पर लगाएं।';
+  }
+
+  @override
+  String get setupsOpenWallpaper => 'वॉलपेपर खोलें';
+
+  @override
+  String setupsStepLauncher(String name) {
+    return '$name इंस्टॉल करें';
+  }
+
+  @override
+  String get setupsStepLauncherHow => 'फिर सेटिंग में इसे अपना होम ऐप चुनें।';
+
+  @override
+  String setupsStepIcons(String name) {
+    return 'अपने आइकॉन बदलें: $name';
+  }
+
+  @override
+  String get setupsStepIconsIphoneHow =>
+      'खाली जगह को दबाकर रखें, \'संपादित करें\' और फिर \'कस्टमाइज़ करें\' पर टैप करें। वहां यह लुक चुनें।';
+
+  @override
+  String get setupsStepShortcutsHow =>
+      'शॉर्टकट ऐप में हर ऐप के लिए एक शॉर्टकट बनाएं और उसे तस्वीर के साथ होम स्क्रीन पर जोड़ें।';
+
+  @override
+  String get setupsStepIconsAndroidHow =>
+      'अपने फ़ोन या लॉन्चर की वॉलपेपर और स्टाइल सेटिंग खोलें और इसे वहां चालू करें।';
+
+  @override
+  String get setupsStepIconPackHow => 'आइकॉन पैक इंस्टॉल करें, फिर अपने लॉन्चर की सेटिंग में उसे चुनें।';
+
+  @override
+  String setupsStepWidget(String name) {
+    return 'विजेट जोड़ें: $name';
+  }
+
+  @override
+  String get setupsStepWidgetStoreHow => 'ऐप इंस्टॉल करें, वहां विजेट बनाएं, फिर उसे होम स्क्रीन पर लगाएं।';
+
+  @override
+  String get setupsStepWidgetIphoneHow =>
+      'खाली जगह को दबाकर रखें, \'संपादित करें\' और फिर \'विजेट जोड़ें\' पर टैप करें, और इसे खोजें।';
+
+  @override
+  String get setupsStepWidgetAndroidHow =>
+      'खाली जगह को दबाकर रखें, \'विजेट\' पर टैप करें, फिर उसे होम स्क्रीन पर खींचें।';
+
+  @override
+  String get setupsOpenAppStore => 'App Store खोलें';
+
+  @override
+  String get setupsOpenGooglePlay => 'Google Play खोलें';
+
+  @override
+  String get setupsDoneTitle => 'यही है वह लुक';
+
+  @override
+  String get setupsDoneBody => 'कुछ बदला? लोगों को अपना सेटअप दिखाएं।';
+
+  @override
+  String get setupsCreate => 'सेटअप';
+
+  @override
+  String get setupsCreateBody => 'आपकी होम स्क्रीन और उस पर मौजूद चीज़ें';
+
+  @override
+  String get setupsShareTitle => 'अपना सेटअप शेयर करें';
+
+  @override
+  String get setupsFixTitle => 'अपना सेटअप ठीक करें';
+
+  @override
+  String setupsStepOf(int step, int total) {
+    return '$total में से चरण $step';
+  }
+
+  @override
+  String get setupsNext => 'आगे';
+
+  @override
+  String get setupsSend => 'समीक्षा के लिए भेजें';
+
+  @override
+  String get setupsScreensTitle => 'अपनी स्क्रीन जोड़ें';
+
+  @override
+  String get setupsScreensHide => 'जो छिपाना है उस पर टैप करें। किसी के देखने से पहले वह धुंधला हो जाता है।';
+
+  @override
+  String get setupsScreensIphone =>
+      'पहले अपनी होम स्क्रीन का स्क्रीनशॉट लें। साइड बटन और वॉल्यूम बढ़ाने वाला बटन दबाएं।';
+
+  @override
+  String get setupsScreensAndroid => 'पहले अपनी होम स्क्रीन का स्क्रीनशॉट लें। पावर और वॉल्यूम घटाने वाला बटन दबाएं।';
+
+  @override
+  String get setupsScreensPrivacy =>
+      'स्क्रीनशॉट भेजने तक इसी फ़ोन पर रहते हैं। धुंधले किए गए हिस्से सिर्फ़ धुंधले ही भेजे जाते हैं।';
+
+  @override
+  String get setupsChooseScreenshot => 'स्क्रीनशॉट चुनें';
+
+  @override
+  String get setupsOptional => 'ज़रूरी नहीं';
+
+  @override
+  String get setupsAddHome => 'अपनी होम स्क्रीन जोड़ें';
+
+  @override
+  String get setupsAddLock => 'अपनी लॉक स्क्रीन जोड़ें, ज़रूरी नहीं';
+
+  @override
+  String get setupsReplaceHome => 'होम स्क्रीन की तस्वीर बदलें';
+
+  @override
+  String get setupsReplaceLock => 'लॉक स्क्रीन की तस्वीर बदलें';
+
+  @override
+  String get setupsRemoveLock => 'लॉक स्क्रीन हटाएं';
+
+  @override
+  String setupsHideSquare(int row, int column) {
+    return 'पंक्ति $row, कॉलम $column को धुंधला करें';
+  }
+
+  @override
+  String setupsHideWidget(int number) {
+    return 'विजेट $number को धुंधला करें';
+  }
+
+  @override
+  String get setupsPartsTitle => 'इसमें क्या है?';
+
+  @override
+  String get setupsPartsBody => 'लोग इसी सूची से आपका सेटअप बनाते हैं।';
+
+  @override
+  String get setupsWallGuess => 'Prism से आपका पिछला वॉलपेपर। बदलने के लिए टैप करें।';
+
+  @override
+  String get setupsWallPick => 'अपने स्क्रीनशॉट वाला वॉलपेपर चुनें। ये वे हैं जो आपने लगाए या डाउनलोड किए।';
+
+  @override
+  String get setupsWallNoHistory => 'Prism में कोई वॉलपेपर लगाएं या डाउनलोड करें, फिर उसे यहां चुन सकेंगे।';
+
+  @override
+  String setupsWallNumber(int number) {
+    return 'वॉलपेपर $number';
+  }
+
+  @override
+  String get setupsAddLauncher => 'अपना लॉन्चर जोड़ें';
+
+  @override
+  String get setupsLauncherHint => 'लॉन्चर का नाम';
+
+  @override
+  String get setupsAddIcons => 'अपने आइकॉन जोड़ें';
+
+  @override
+  String get setupsAddWidget => 'विजेट जोड़ें';
+
+  @override
+  String get setupsWidgetHint => 'यह किस ऐप का है?';
+
+  @override
+  String setupsWidgetsFound(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Prism को आपके स्क्रीनशॉट में $count विजेट दिखे। ये किन ऐप के हैं?',
+      one: 'Prism को आपके स्क्रीनशॉट में $count विजेट दिखा। यह किस ऐप का है?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String setupsRemovePart(String name) {
+    return '$name हटाएं';
+  }
+
+  @override
+  String setupsUseName(String name) {
+    return '\"$name\" इस्तेमाल करें';
+  }
+
+  @override
+  String get setupsOnPhone => 'फ़ोन के साथ आता है';
+
+  @override
+  String get setupsFromStore => 'ऐप स्टोर से';
+
+  @override
+  String get setupsNameTitle => 'इसे नाम दें';
+
+  @override
+  String get setupsNameBody => 'लोग नाम, स्टाइल और इस्तेमाल किए गए ऐप से सेटअप खोजते हैं।';
+
+  @override
+  String get setupsName => 'नाम';
+
+  @override
+  String get setupsNameHint => 'शाम की चिट्ठी';
+
+  @override
+  String get setupsNote => 'इसे बनाने वालों के लिए सुझाव (ज़रूरी नहीं)';
+
+  @override
+  String get setupsNoteFact => 'सुझाव';
+
+  @override
+  String get setupsNoteHint => 'दूसरा पेज खाली रखें';
+
+  @override
+  String get setupsReviewNote => 'हर सेटअप को एक व्यक्ति देखता है। फ़ैसला आपको Prism में मैसेज से मिलेगा।';
+
+  @override
+  String setupsSentTitle(String name) {
+    return '$name की समीक्षा हो रही है';
+  }
+
+  @override
+  String get setupsSentBody => 'फ़ैसला आपको Prism में मैसेज से मिलेगा।';
+
+  @override
+  String get setupsSeeUploads => 'अपने अपलोड देखें';
+
+  @override
+  String get setupsLeaveTitle => 'भेजे बिना जाना है?';
+
+  @override
+  String get setupsLeaveBody => 'यहां जोड़ी गई चीज़ें सेव नहीं होंगी।';
+
+  @override
+  String get setupsLeave => 'जाएं';
+
+  @override
+  String get setupsErrorNotPhone => 'यह फ़ोन का सीधा स्क्रीनशॉट नहीं है। कोई दूसरा चुनें।';
+
+  @override
+  String get setupsErrorTooSmall => 'यह तस्वीर बहुत छोटी है। असली स्क्रीनशॉट चुनें।';
+
+  @override
+  String get setupsErrorUnreadable => 'Prism वह तस्वीर नहीं खोल सका। कोई दूसरी चुनें।';
+
+  @override
+  String get setupsErrorText => 'किसी नाम या सुझाव में ऐसा शब्द है जिसकी अनुमति नहीं है। उसे बदलकर फिर भेजें।';
+
+  @override
+  String get setupsErrorTooMany => 'आपके 5 सेटअप की समीक्षा हो रही है। किसी एक का इंतज़ार करें या उसे वापस लें।';
+
+  @override
+  String get setupsErrorDaily => 'आज की अपलोड सीमा पूरी हो गई। कल फिर कोशिश करें।';
+
+  @override
+  String get setupsErrorWallGone => 'वह वॉलपेपर अब Prism पर नहीं है। कोई दूसरा चुनें।';
+
+  @override
+  String get setupsErrorSend => 'आपका सेटअप नहीं भेजा गया। अपना कनेक्शन देखें और फिर कोशिश करें।';
+
+  @override
+  String get setupsMineEmptyTitle => 'आपने कोई सेटअप शेयर नहीं किया है';
+
+  @override
+  String get setupsMineEmptyBody => 'एक शेयर करें और उसकी समीक्षा यहां देखें।';
+
+  @override
+  String get setupsNeedsChange => 'बदलाव चाहिए';
+
+  @override
+  String get setupsLive => 'लाइव';
+
+  @override
+  String get setupsReviewWait => 'लाइव होने पर हम आपको मैसेज करेंगे।';
+
+  @override
+  String get setupsFix => 'ठीक करें';
+
+  @override
+  String get setupsWithdraw => 'वापस लें';
+
+  @override
+  String get setupsDelete => 'मिटाएं';
+
+  @override
+  String setupsWithdrawTitle(String name) {
+    return '$name को वापस लेना है?';
+  }
+
+  @override
+  String setupsDeleteTitle(String name) {
+    return '$name को मिटाना है?';
+  }
+
+  @override
+  String get setupsDeleteBody => 'इससे सेटअप और उसके स्क्रीनशॉट हट जाएंगे। इसे वापस नहीं लाया जा सकता।';
+
+  @override
+  String get setupsDeleteError => 'सेटअप अभी भी मौजूद है। अपना कनेक्शन देखें और फिर कोशिश करें।';
+
+  @override
+  String get setupsSavedEmptyTitle => 'कोई सेटअप सेव नहीं है';
+
+  @override
+  String get setupsSavedEmptyBody => 'किसी सेटअप को यहां रखने के लिए उसके दिल पर टैप करें।';
+
+  @override
+  String get setupsBrowse => 'सेटअप देखें';
+
+  @override
+  String get setupsContentType => 'सेटअप';
+
+  @override
+  String get setupsAdminEmpty => 'नए सेटअप यहां आपके फ़ैसले का इंतज़ार करते हैं।';
+
+  @override
+  String get setupsAdminApproved => 'सेटअप मंज़ूर हुआ';
+
+  @override
+  String get setupsAdminReject => 'सेटअप नामंज़ूर करें';
+
+  @override
+  String get setupsAdminTakeDown => 'हटाएं';
+
+  @override
+  String get setupsAdminOpen => 'सेटअप खोलें';
+
+  @override
+  String get notifPushSetupApprovedTitle => 'आपका सेटअप लाइव है';
+
+  @override
+  String notifPushSetupApprovedBody(String setupName) {
+    return 'लोग अब सेटअप में \"$setupName\" को खोज सकते हैं।';
+  }
+
+  @override
+  String notifPushSetupRejectedTitle(String setupName) {
+    return '\"$setupName\" में बदलाव चाहिए';
+  }
 }

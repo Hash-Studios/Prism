@@ -421,6 +421,7 @@ enums:
       - search
       - streak
       - collection
+      - setups
   - name: wall_grid_density
     dart_type: WallGridDensity
     import: package:Prism/features/layout_prefs/domain/entities/layout_prefs.dart
@@ -4483,6 +4484,62 @@ events:
       - name: variant_count
         key: variant_count
         type: int
+  - id: setup_opened
+    fields:
+      - name: setup_id
+        key: setup_id
+        type: string
+      - name: platform
+        key: platform
+        type: string
+      - name: surface
+        key: surface
+        type: string
+  - id: setup_saved
+    fields:
+      - name: setup_id
+        key: setup_id
+        type: string
+      - name: saved
+        key: saved
+        type: bool
+      - name: surface
+        key: surface
+        type: string
+  - id: setups_filtered
+    fields:
+      - name: kind
+        key: kind
+        type: string
+      - name: value
+        key: value
+        type: string
+  - id: setup_step_changed
+    fields:
+      - name: setup_id
+        key: setup_id
+        type: string
+      - name: step
+        key: step
+        type: string
+      - name: done
+        key: done
+        type: bool
+      - name: finished
+        key: finished
+        type: bool
+  - id: setup_share_action
+    fields:
+      - name: action
+        key: action
+        type: string
+      - name: step
+        key: step
+        type: int
+      - name: reason
+        key: reason
+        type: string
+        required: false
   - id: desktop_upload_started
     fields:
       - name: wall_id

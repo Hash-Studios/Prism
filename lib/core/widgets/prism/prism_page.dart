@@ -1,8 +1,10 @@
 import 'package:Prism/core/motion/prism_motion.dart';
+import 'package:Prism/core/utils/edge_to_edge_overlay_style.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:prism_design/prism_design.dart';
 
 /// The header of every page: an optional back button, a large title and trailing actions.
@@ -194,49 +196,55 @@ class _PrismPageState extends State<PrismPage> {
     final ColorScheme cs = Theme.of(context).colorScheme;
     final Widget body = _buildBody();
     _hasBuilt = true;
-    return Scaffold(
-      backgroundColor: cs.surface,
-      resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,
-      bottomNavigationBar: widget.bottomBar == null
-          ? null
-          : Padding(
-              padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-              // A hairline on top separates the pinned action from the content that scrolls under it.
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: cs.onSurface.withValues(alpha: 0.08))),
-                ),
-                child: SafeArea(
-                  minimum: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.md),
-                  child: PrismMaxWidth(maxWidth: widget.maxContentWidth, child: widget.bottomBar!),
+    // A page over an image leaves a light clock behind. Every page says which clock its own surface needs.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: edgeToEdgeOverlayStyle(
+        statusBarIconBrightness: cs.brightness == Brightness.dark ? Brightness.light : Brightness.dark,
+      ),
+      child: Scaffold(
+        backgroundColor: cs.surface,
+        resizeToAvoidBottomInset: widget.resizeToAvoidBottomInset,
+        bottomNavigationBar: widget.bottomBar == null
+            ? null
+            : Padding(
+                padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+                // A hairline on top separates the pinned action from the content that scrolls under it.
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(top: BorderSide(color: cs.onSurface.withValues(alpha: 0.08))),
+                  ),
+                  child: SafeArea(
+                    minimum: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xs, PrismSpace.page, PrismSpace.md),
+                    child: PrismMaxWidth(maxWidth: widget.maxContentWidth, child: widget.bottomBar!),
+                  ),
                 ),
               ),
+        body: SafeArea(
+          bottom: false,
+          child: PrismMaxWidth(
+            maxWidth: widget.maxContentWidth,
+            child: Column(
+              children: <Widget>[
+                PrismHeader(
+                  title: widget.title,
+                  showBack: widget.showBack,
+                  onBack: widget.onBack,
+                  actions: widget.actions,
+                  titleWidget: widget.titleWidget,
+                ),
+                if (widget.headerBottom != null) widget.headerBottom!,
+                ValueListenableBuilder<bool>(
+                  valueListenable: _scrolled,
+                  child: Divider(height: 1, color: cs.onSurface.withValues(alpha: 0.08)),
+                  builder: (BuildContext context, bool scrolled, Widget? child) => AnimatedOpacity(
+                    opacity: scrolled ? 1 : 0,
+                    duration: context.motion(PrismDurations.fast),
+                    child: child,
+                  ),
+                ),
+                Expanded(child: body),
+              ],
             ),
-      body: SafeArea(
-        bottom: false,
-        child: PrismMaxWidth(
-          maxWidth: widget.maxContentWidth,
-          child: Column(
-            children: <Widget>[
-              PrismHeader(
-                title: widget.title,
-                showBack: widget.showBack,
-                onBack: widget.onBack,
-                actions: widget.actions,
-                titleWidget: widget.titleWidget,
-              ),
-              if (widget.headerBottom != null) widget.headerBottom!,
-              ValueListenableBuilder<bool>(
-                valueListenable: _scrolled,
-                child: Divider(height: 1, color: cs.onSurface.withValues(alpha: 0.08)),
-                builder: (BuildContext context, bool scrolled, Widget? child) => AnimatedOpacity(
-                  opacity: scrolled ? 1 : 0,
-                  duration: context.motion(PrismDurations.fast),
-                  child: child,
-                ),
-              ),
-              Expanded(child: body),
-            ],
           ),
         ),
       ),

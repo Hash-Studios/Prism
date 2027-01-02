@@ -53,7 +53,7 @@ function fake(t: TestContext, options: Options = {}) {
   const log: string[] = [];
   const userRef = {
     path: "usersv2/u1",
-    collection: (name: string) => ({path: `usersv2/u1/${name}`}),
+    collection: (name: string) => ({path: `usersv2/u1/${name}`, get: async () => ({docs: []})}),
     get: async () => ({data: () => ({email: options.email ?? "sam@example.com"})}),
     set: async () => {
       log.push("anonymize");
@@ -302,6 +302,8 @@ test("account deletion removes the creator's desktop submissions before the prof
   assert.ok(log.includes("query:desktopSubmissions.creatorUid==u1"));
   assert.ok(log.includes("delete:desktopSubmissions/d1"));
   assert.ok(log.indexOf("delete:desktopSubmissions/d1") < log.indexOf("anonymize"));
+  assert.ok(log.includes("query:homeSetups.creatorUid==u1"));
+  assert.ok(log.indexOf("delete:homeSetups/d1") >= 0 && log.indexOf("delete:homeSetups/d1") < log.indexOf("anonymize"));
   assert.ok(log.indexOf("barrier:creatorDeletionState/u1") < log.indexOf("query:desktopSubmissions.creatorUid==u1"));
 });
 

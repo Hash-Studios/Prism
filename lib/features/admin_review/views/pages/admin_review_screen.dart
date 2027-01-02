@@ -19,11 +19,15 @@ import 'package:Prism/features/admin_review/views/widgets/moderation_card.dart';
 import 'package:Prism/features/admin_review/views/widgets/notification_sender_tab.dart';
 import 'package:Prism/features/admin_review/views/widgets/reject_reason_sheet.dart';
 import 'package:Prism/features/admin_review/views/widgets/report_cards.dart';
+import 'package:Prism/features/admin_review/views/widgets/setup_review_queue.dart';
 import 'package:Prism/features/admin_review/views/widgets/wall_resubmission_notice.dart';
 import 'package:Prism/features/desktop_submission/desktop_submission.dart';
 import 'package:Prism/features/editors_choice/biz/editors_choice_cubit.dart';
 import 'package:Prism/features/editors_choice/domain/editors_choice_repository.dart';
 import 'package:Prism/features/place/place_config.dart';
+import 'package:Prism/features/setups/data/setups_repository.dart';
+import 'package:Prism/features/setups/domain/home_setup.dart';
+import 'package:Prism/features/setups/setups_config.dart';
 import 'package:Prism/features/wallpaper_upload/biz/wall_release.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/logger/logger.dart';
@@ -36,10 +40,17 @@ import 'package:rxdart/rxdart.dart';
 
 @RoutePage()
 class AdminReviewScreen extends StatefulWidget {
-  const AdminReviewScreen({super.key, this.repository, this.desktopRepository, this.scheduleThumbnailPrecache});
+  const AdminReviewScreen({
+    super.key,
+    this.repository,
+    this.desktopRepository,
+    this.setupsRepository,
+    this.scheduleThumbnailPrecache,
+  });
 
   final AdminModerationRepository? repository;
   final DesktopSubmissionRepository? desktopRepository;
+  final SetupsRepository? setupsRepository;
   @visibleForTesting
   final void Function(void Function(Duration))? scheduleThumbnailPrecache;
 
@@ -53,6 +64,12 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
   late TabController _controller;
   late final AdminModerationRepository _repository;
   late final DesktopSubmissionRepository _desktopRepository;
+
+  /// Null while setups are off, and then the tab is not there.
+  late final SetupsRepository? _setupsRepository = SetupsConfig.enabled
+      ? widget.setupsRepository ?? getIt<SetupsRepository>()
+      : null;
+  late Stream<List<HomeSetup>> _setupsStream;
   final OptimisticAdminQueue _wallQueue = OptimisticAdminQueue();
   final OptimisticAdminQueue _reportQueue = OptimisticAdminQueue();
   final ValueNotifier<Set<String>> _hiddenDesktopIds = ValueNotifier<Set<String>>(const <String>{});
@@ -70,7 +87,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
   final Map<String, RejectReasonDraft> _reportRejectionDrafts = {};
   EditorsChoiceCubit? _picks;
 
-  static const List<String> _tabNames = <String>['walls', 'reports', 'desktop', 'notifications'];
+  static const List<String> _tabNames = <String>['walls', 'reports', 'desktop', 'notifications', 'setups'];
   int _lastTabIndex = 0;
 
   @override
@@ -80,7 +97,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
     _desktopRepository = widget.desktopRepository ?? getIt<DesktopSubmissionRepository>();
     _detachPendingWallsOverlay = _repository.attachPendingWallsOverlay(_wallQueue.applyToWalls);
     _badgeListenable = Listenable.merge(<Listenable>[_wallQueue, _reportQueue, _hiddenDesktopIds]);
-    _controller = TabController(length: 4, vsync: this)
+    _controller = TabController(length: _setupsRepository == null ? 4 : 5, vsync: this)
       ..addListener(() {
         if (!_controller.indexIsChanging && _controller.index != _lastTabIndex) {
           _lastTabIndex = _controller.index;
@@ -117,6 +134,9 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
         })
         .shareReplay(maxSize: 1);
     _desktopQueueStream = _desktopRepository.watchReviewQueue().shareReplay(maxSize: 1);
+    _setupsStream = (_setupsRepository?.watchReviewQueue() ?? const Stream<List<HomeSetup>>.empty()).shareReplay(
+      maxSize: 1,
+    );
     _liveListsStream =
         Rx.combineLatest3<
           List<FirestoreDocument>,
@@ -235,6 +255,7 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
                   withCount(context.l10n.adminReports, counts?.$2),
                   withCount(context.l10n.adminDesktop, counts?.$3),
                   context.l10n.adminNotifications,
+                  context.l10n.setupsTitle,
                 ];
                 return PrismPage(
                   title: context.l10n.adminTitle,
@@ -267,12 +288,15 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
                   ],
                   headerBottom: Padding(
                     padding: const EdgeInsets.fromLTRB(PrismSpace.page, PrismSpace.xxs, PrismSpace.page, PrismSpace.sm),
-                    child: PrismSegmented<int>(
-                      values: const <int>[0, 1, 2, 3],
-                      selected: _controller.index,
-                      labelOf: (int i) => labels[i],
-                      onChanged: _controller.animateTo,
-                    ),
+                    // Five labels do not fit side by side on a phone, so they scroll.
+                    child: _controller.length > 4
+                        ? PrismTabBar(controller: _controller, tabs: <Widget>[for (final String l in labels) Text(l)])
+                        : PrismSegmented<int>(
+                            values: const <int>[0, 1, 2, 3],
+                            selected: _controller.index,
+                            labelOf: (int i) => labels[i],
+                            onChanged: _controller.animateTo,
+                          ),
                   ),
                   body: child!,
                 );
@@ -289,6 +313,8 @@ class _AdminReviewScreenState extends State<AdminReviewScreen> with SingleTicker
                     rejectionDrafts: _desktopRejectionDrafts,
                   ),
                   const NotificationSenderTab(),
+                  if (_setupsRepository case final SetupsRepository setups)
+                    SetupReviewQueue(repository: setups, stream: _setupsStream, onRetry: _retryStreams),
                 ],
               ),
             );
