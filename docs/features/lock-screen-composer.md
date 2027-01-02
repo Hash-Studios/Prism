@@ -19,6 +19,11 @@
 - Deploy Cloud Functions (`functions/src/wallSpatial.ts`) before enabling `lock_screen_composer_enabled` in Remote Config.
 - Older wallpaper documents without `spatial.clockProfile` still work. The client evaluates the cached R2 depth map locally when present and degrades cleanly to local readability when offline or when no depth map exists.
 
+## Before the flag goes on
+
+- Desktop category on iOS: Save stores the desktop wall, so composer edits from the phone preview are not in it. Hide the composer there, or save the composed phone picture.
+- `lsc_commit_completed` is sent when Set or Save starts, so it also counts a cancelled or failed one. Send it after success, or rename it.
+
 ## Limits
 
 - `spatial.clockProfile` describes one iPhone clock on the uncropped wall. The client uses it only there. Android and other crops wait for the depth map.

@@ -3394,7 +3394,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     // A readability fix or a composer edit saves a screen-size copy, made from the variation or the authorized original.
     DownloadVariant? variantWith(List<ReadabilityFix> fixes, ComposedSave? composed) {
       if ((fixes.isEmpty && composed == null) || desktop != null) return variant;
-      final Size screenPixels = _screenPixels(context);
+      final Size screenPixels = composed?.frame ?? _screenPixels(context);
       final WallpaperPlacement placement = WallpaperPlacement(fixes: fixes);
       Future<String> fix(String path) async {
         if (composed == null) return (await PlacedWallpaper.render(path, placement, screenPixels, lossless: true)).path;

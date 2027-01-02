@@ -311,6 +311,10 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('Save to Photos gets the edits, and a free account can save the standard shade', (tester) async {
+    tester.view
+      ..physicalSize = const Size(393, 852)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     ComposedSave? composed;
     await pump(
       tester,
@@ -605,6 +609,66 @@ void main() {
     await until(tester, () => results.isNotEmpty, 'Set finishes');
     expect(applied, isEmpty);
     expect(results.single?.placed, isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('closing the preview cancels a Set that still waits for an edit', (tester) async {
+    app_state.prismUser = profileUser(premium: true);
+    addTearDown(() => app_state.prismUser = app_constants.createGuestPrismUser());
+    await pump(
+      tester,
+      Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => pushClockPreview(context, link: _wall, file: true),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lock screen'));
+    await tester.pumpAndSettle();
+    await until(tester, ready, 'the wall is checked');
+    await compose(tester);
+    LockScreenComposerBloc.useIsolate = true;
+    bloc.add(const LockScreenComposerEvent.resetTapped());
+    await tester.tap(find.byKey(_setKey));
+    await tester.tap(find.byTooltip('Close preview'));
+    for (int i = 0; i < 20; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 5));
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(ClockOverlay), findsNothing);
+    expect(client.requests, isEmpty);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('the icons tip waits while there are lock edits, because a fix would drop them', (tester) async {
+    ReadabilityTips.budget = const Duration(minutes: 1);
+    ReadabilityTips.analyzer = (_, {required platform, textColors = const <ReadabilityZone, Color>{}}) =>
+        const <ReadabilityZone, ReadabilityResult>{
+          ReadabilityZone.icons: ReadabilityResult(
+            zone: ReadabilityZone.icons,
+            lowContrastShare: 0,
+            edgeShare: 0.9,
+            fix: ReadabilityFixKind.blur,
+          ),
+        };
+    addTearDown(() {
+      ReadabilityTips.budget = const Duration(seconds: 2);
+      ReadabilityTips.analyzer = analyzeReadability;
+    });
+    final Finder tip = find.byKey(const ValueKey<String>('readability-chip-icons'));
+    // Its own file, so no cached analysis of an earlier test counts.
+    await openLockSet(tester, SetScreenRequest(url: _copy(), onApplyFixes: place));
+    await compose(tester);
+    await tester.tap(find.text('Home screen'));
+    await tester.pumpAndSettle();
+    expect(tip, findsNothing);
+
+    bloc.add(const LockScreenComposerEvent.resetTapped());
+    await until(tester, () => tip.evaluate().isNotEmpty, 'the tip shows once the edits are gone');
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('a release after Reset ends the comparison', (tester) async {

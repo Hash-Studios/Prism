@@ -846,6 +846,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
     if (composer == null || !_composes) return null;
     return ComposedSave(
       placement: _composedPlacement(composer.state.transform),
+      frame: SetWallpaperFlow.screenPixels(context),
       confirm: () async {
         if (!await _settleDepthShade(composer)) return null;
         composer.add(const LockScreenComposerEvent.commitRecorded(commitType: 'save_photos'));
@@ -861,6 +862,8 @@ class _ClockOverlayState extends State<ClockOverlay> {
     // The 3D view can end by itself, when its depth map turns out to be flat.
     if (_duo || (_spatial && _effectiveSpatialMapUrl != null) || !_canFix) return null;
     if (_composerEnabled && _mode == ClockPreviewMode.lock) return null;
+    // A fix makes a new picture, and the composer starts again on it. The tip waits, so no edit is lost.
+    if (_composerEnabled && _composerReady && !_composerBloc!.state.transform.isIdentity) return null;
     final ReadabilityZone zone = _mode == ClockPreviewMode.lock ? ReadabilityZone.clock : ReadabilityZone.icons;
     final ReadabilityResult? result = _readability?[zone];
     if (result == null || !result.busy || _fixes.any((fix) => fix.zone == zone)) return null;
@@ -1181,7 +1184,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
     final WallpaperTarget target = _target;
     PlacedWallpaper? composed;
     if (composer != null && _composes) {
-      if (!await _settleDepthShade(composer) || !mounted) return;
+      if (!await _settleDepthShade(composer) || !mounted || _completed) return;
       final ComposerTransform transform = composer.state.transform;
       if (!transform.isIdentity) {
         composed = await _renderComposed(transform);

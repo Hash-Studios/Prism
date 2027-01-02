@@ -46,6 +46,7 @@ class _FixedCopyRepository implements WallpaperPositionRepository {
   final Directory directory;
   int renders = 0;
   final List<String> inputs = <String>[];
+  final List<Size> sizes = <Size>[];
 
   @override
   Future<PlacementSource> load(String url) async {
@@ -65,6 +66,7 @@ class _FixedCopyRepository implements WallpaperPositionRepository {
     Size outputSize, {
     bool lossless = false,
   }) async {
+    sizes.add(outputSize);
     final folder = Directory('${directory.path}/fixed-${renders++}')..createSync();
     return File('assets/images/prism.webp').copySync('${folder.path}/fixed.webp');
   }
@@ -192,6 +194,26 @@ void main() {
       });
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+    testWidgets('a composed Save has the shape of the preview, also on a tablet on its side', (tester) async {
+      final repository = _FixedCopyRepository(offlineAssets.directory);
+      getIt.registerSingleton<WallpaperPositionRepository>(repository);
+      final overlay = await openPreview(tester, _wallhaven());
+      final save =
+          overlay.saveAction!(
+                'Save',
+                const <ReadabilityFix>[],
+                ComposedSave(
+                  placement: const WallpaperPlacement(topScrimStrength: 0.28),
+                  frame: const Size(1024, 768),
+                  confirm: () async => null,
+                ),
+              )
+              as DownloadButton;
+      await tester.runAsync(() => save.variant!.prepareAuthorized!('unused'));
+      expect(repository.sizes.single, const Size(1024, 768));
+      expect(save.variant!.key, 'lsc_0_0_100_28_wide');
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
     testWidgets('a fixed Save discards only the folder it rendered, never its source', (tester) async {
       getIt.registerSingleton<WallpaperPositionRepository>(_FixedCopyRepository(offlineAssets.directory));
       final overlay = await openPreview(tester, _wallhaven());
@@ -273,7 +295,9 @@ void main() {
           overlay.saveAction!(
                 'Save',
                 const <ReadabilityFix>[],
-                placement == null ? null : ComposedSave(placement: placement, confirm: () async => placement),
+                placement == null
+                    ? null
+                    : ComposedSave(placement: placement, frame: const Size(393, 852), confirm: () async => placement),
               )
               as DownloadButton;
 
