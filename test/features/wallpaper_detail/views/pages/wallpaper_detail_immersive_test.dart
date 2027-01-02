@@ -301,6 +301,58 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('tapping a 220 point tall landscape wall on iOS enters full screen without overflowing', (tester) async {
+    const FeedItemEntity wide = FeedItemEntity.prism(
+      id: 'wide',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'wide',
+          source: WallpaperSource.prism,
+          fullUrl: 'https://example.com/wide.jpg',
+          thumbnailUrl: 'https://example.com/wide-thumb.jpg',
+          width: 2560,
+          height: 1080,
+        ),
+      ),
+    );
+    blocWalls.add(wide);
+    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(top: 47, bottom: 34);
+    await pumpDetail(tester, feed: <FeedItemEntity>[wide], open: wide);
+
+    await tester.tapAt(tester.getCenter(_card));
+    for (int i = 0; i < 16; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.takeException(), isNull, reason: 'frame $i');
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(LockPreviewLayer), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('full-screen try-on never passes a Prism original URL as its thumbnail', (tester) async {
+    const String original = 'https://example.com/private-original.jpg';
+    const FeedItemEntity legacy = FeedItemEntity.prism(
+      id: 'legacy',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'legacy',
+          source: WallpaperSource.prism,
+          fullUrl: original,
+          thumbnailUrl: original,
+        ),
+      ),
+    );
+    blocWalls.add(legacy);
+    await pumpDetail(tester, feed: <FeedItemEntity>[legacy], open: legacy);
+
+    await tapWall(tester);
+    final LockScreenTryOn tryOn = tester.widget<LockScreenTryOn>(find.byType(LockScreenTryOn));
+    expect(tryOn.thumbnailUrl, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('the end of a pinch, a feed swipe or a page drag is not a tap', (tester) async {
     final FeedItemEntity a = _prism('a');
     final FeedItemEntity b = _prism('b');
@@ -733,7 +785,7 @@ void main() {
     final FeedItemEntity a = _prism('a');
     blocWalls.add(a);
     await pumpDetail(tester, feed: <FeedItemEntity>[a], open: a);
-    final SemanticsFinder wall = find.semantics.byLabel(RegExp('^Wallpaper'));
+    final SemanticsFinder wall = find.semantics.byLabel('Wallpaper');
 
     expect(find.semantics.byAction(SemanticsAction.customAction), isNotNull);
     tester.semantics.customAction(wall, const CustomSemanticsAction(label: 'Hide controls'));

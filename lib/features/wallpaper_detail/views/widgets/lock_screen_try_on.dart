@@ -49,32 +49,53 @@ class _LockScreenTryOnState extends State<LockScreenTryOn> {
     super.dispose();
   }
 
-  void _stop() {
-    _generation++;
+  void _detach() {
     final ImageStreamListener? listener = _listener;
     if (listener != null) _stream?.removeListener(listener);
     _stream = null;
     _listener = null;
   }
 
+  void _stop() {
+    _generation++;
+    _detach();
+  }
+
   /// Reads the grid's own thumbnail, which is already on the phone, at 32 px wide.
   void _sample() {
     _stop();
-    if (!isValidNetworkUrl(widget.thumbnailUrl)) return;
+    if (!isValidNetworkUrl(widget.thumbnailUrl)) {
+      _text = PrismColors.onPrimary;
+      return;
+    }
     final int generation = _generation;
+    bool samplingSync = true;
     final ImageStream stream = ResizeImage(
       CachedNetworkImageProvider(widget.thumbnailUrl, cacheManager: PrismImageCache.instance),
       width: 32,
     ).resolve(ImageConfiguration.empty);
     final ImageStreamListener listener = ImageStreamListener(
-      (ImageInfo info, _) => unawaited(_read(info, generation)),
+      (ImageInfo info, _) {
+        _detach();
+        unawaited(_read(info, generation));
+      },
       // White over the shade stays.
-      onError: (Object error, StackTrace? stackTrace) =>
-          logger.w('LockScreenTryOn: no thumbnail to read', error: error, stackTrace: stackTrace),
+      onError: (Object error, StackTrace? stackTrace) {
+        _detach();
+        if (generation == _generation && _text != PrismColors.onPrimary) {
+          if (samplingSync) {
+            _text = PrismColors.onPrimary;
+          } else if (mounted) {
+            setState(() => _text = PrismColors.onPrimary);
+          }
+        }
+        logger.w('LockScreenTryOn: no thumbnail to read', error: error, stackTrace: stackTrace);
+      },
     );
     _stream = stream;
     _listener = listener;
     stream.addListener(listener);
+    samplingSync = false;
   }
 
   Future<void> _read(ImageInfo info, int generation) async {

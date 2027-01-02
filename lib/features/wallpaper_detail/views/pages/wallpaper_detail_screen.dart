@@ -1016,7 +1016,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
 
   /// The scroll offset past which the solid header takes over.
   double get _headerOffset =>
-      max(0, _cardTop(_cardShown) + _cardShown.height - _statusInset(context) - _chromeSize - _chromeInset);
+      max(0, _cardTopShown + _cardShown.height - _statusInset(context) - _chromeSize - _chromeInset);
 
   /// The swatches fade out as the card scrolls up and are gone when the solid header takes over, so the header's
   /// thumbnail never arrives over them, however fast the page moves. Follows the scroll, so it needs no reduce motion
@@ -1025,9 +1025,11 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     animation: Listenable.merge(<Listenable>[_scroll, _shapeMorph]),
     child: child,
     builder: (context, child) {
-      final double opacity = _scroll.hasClients
-          ? ((_headerOffset - _scroll.offset) / _swatchTarget).clamp(0.0, 1.0)
-          : 1;
+      final double offset = _scroll.hasClients ? _scroll.offset : 0;
+      final double headerAt = _headerOffset;
+      final double opacity = headerAt <= 0
+          ? (offset > 0 ? 0.0 : 1.0)
+          : ((headerAt - offset) / min(_swatchTarget, headerAt)).clamp(0.0, 1.0);
       return IgnorePointer(
         ignoring: opacity == 0,
         child: Opacity(key: const ValueKey<String>('detail-swatches'), opacity: opacity, child: child),
@@ -1885,9 +1887,13 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       child: SingleChildScrollView(
         child: Column(
           children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(_cardInset, _cardTop(_cardShown), _cardInset, 0),
-              child: _shapedCard(_withHero(image)),
+            AnimatedBuilder(
+              animation: _shapeMorph,
+              child: _withHero(image),
+              builder: (context, child) => Padding(
+                padding: EdgeInsets.fromLTRB(_cardInset, _cardTopShown, _cardInset, 0),
+                child: SizedBox.fromSize(size: _cardShown, child: child),
+              ),
             ),
             _panelColumn(_buildPendingDetails()),
           ],
@@ -2010,12 +2016,19 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                   opacity: header ? 0 : 1,
                   duration: context.motion(PrismDurations.fast),
                   curve: PrismCurves.enter,
-                  child: _chromeButton(
-                    icon: PrismIcons.smartphone,
-                    iconSize: 18,
-                    label: context.l10n.accountPreview,
-                    tooltip: context.l10n.wallpaperPreviewOnScreen,
-                    onPressed: onClock,
+                  child: Builder(
+                    builder: (context) {
+                      final double previewRoom = card.width - 2 * _chromeInset - _chromeSize - PrismSpace.xs;
+                      final bool showLabel = previewRoom >= 72;
+                      return _chromeButton(
+                        icon: PrismIcons.smartphone,
+                        iconSize: 18,
+                        label: showLabel ? context.l10n.accountPreview : null,
+                        tooltip: context.l10n.wallpaperPreviewOnScreen,
+                        maxWidth: showLabel ? previewRoom : null,
+                        onPressed: onClock,
+                      );
+                    },
                   ),
                 ),
               ),
@@ -2087,31 +2100,38 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     required VoidCallback onPressed,
     double iconSize = 22,
     String? label,
+    double? maxWidth,
   }) {
     final Color scrim = Theme.of(context).colorScheme.scrim.withValues(alpha: 0.55);
     if (label != null) {
       // A labelled pill says what it does. The tooltip keeps the longer name for a long press; a screen reader hears
       // it once, as the label.
+      final Widget button = TextButton.icon(
+        onPressed: onPressed,
+        icon: Icon(icon, size: iconSize),
+        label: Text(label, semanticsLabel: tooltip, maxLines: 1, overflow: TextOverflow.ellipsis),
+        style: TextButton.styleFrom(
+          backgroundColor: scrim,
+          foregroundColor: PrismColors.onPrimary,
+          textStyle: PrismTextStyles.rowTitle(context),
+          minimumSize: const Size.square(_chromeSize),
+          padding: const EdgeInsetsDirectional.only(start: PrismSpace.sm, end: PrismSpace.md),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          shape: const StadiumBorder(),
+        ),
+      );
       return PressScale(
         child: Tooltip(
           message: tooltip,
           excludeFromSemantics: true,
           child: MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.5,
-            child: TextButton.icon(
-              onPressed: onPressed,
-              icon: Icon(icon, size: iconSize),
-              label: Text(label, semanticsLabel: tooltip, maxLines: 1),
-              style: TextButton.styleFrom(
-                backgroundColor: scrim,
-                foregroundColor: PrismColors.onPrimary,
-                textStyle: PrismTextStyles.rowTitle(context),
-                minimumSize: const Size.square(_chromeSize),
-                padding: const EdgeInsetsDirectional.only(start: PrismSpace.sm, end: PrismSpace.md),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: const StadiumBorder(),
-              ),
-            ),
+            child: maxWidth == null
+                ? button
+                : ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxWidth),
+                    child: button,
+                  ),
           ),
         ),
       );
@@ -2138,13 +2158,17 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   Widget _withHero(Widget image) {
     final Animation<double> immersion = _Immersion.maybeOf(context)?.progress ?? kAlwaysDismissedAnimation;
     return AnimatedBuilder(
-      animation: immersion,
+      animation: Listenable.merge(<Listenable>[immersion, _shapeMorph]),
       child: image,
       builder: (context, image) {
         // Immersive, the card loses its corners as it fills the screen.
         final double radius = lerpDouble(_cardRadius, 0, immersion.value)!;
         // A card that reaches the top of the screen is round at the bottom only.
-        final double topRadius = _reachesEdges(_cardTarget?.width ?? 0) ? 0 : radius;
+        final Size? from = _morphFrom;
+        final double topTo = _reachesEdges(_cardTarget?.width ?? 0) ? 0 : radius;
+        final double topRadius = from == null
+            ? topTo
+            : lerpDouble(_reachesEdges(from.width) ? 0 : radius, topTo, PrismCurves.move.transform(_shapeMorph.value))!;
         if (widget.heroTag == null) {
           return ClipRRect(
             borderRadius: BorderRadius.vertical(top: Radius.circular(topRadius), bottom: Radius.circular(radius)),
@@ -2252,10 +2276,10 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         final Size shownCard = _cardShown;
         // The status-bar icons sit about half way down the inset. The card is under them from when its top edge
         // passes them until its bottom edge does. These thresholds follow the visible card through its morph.
-        final double cardTop = _cardTop(shownCard);
+        final double cardTop = _cardTopShown;
         _imageStatusStart = cardTop - statusInset / 2;
         _imageStatusEnd = cardTop + shownCard.height - statusInset / 2;
-        _imageBehindStatusBar = _scroll.hasClients && _imageUnderStatusBar(_scroll.offset);
+        _imageBehindStatusBar = _imageUnderStatusBar(_scroll.hasClients ? _scroll.offset : 0);
         _headerShown = _headerOver();
         final chromeBackground = _imageBehindStatusBar && !_headerShown
             ? (state.paletteLoading ? theme.primaryColor : state.accent ?? theme.scaffoldBackgroundColor)
@@ -2302,7 +2326,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                     slivers: [
                       // Immersive, the card grows to the whole screen.
                       AnimatedBuilder(
-                        animation: progress,
+                        animation: Listenable.merge(<Listenable>[progress, _shapeMorph]),
                         child: _buildImageBody(
                           context,
                           state.paletteLoading,
@@ -2313,7 +2337,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                           padding: EdgeInsets.lerp(
                             EdgeInsets.fromLTRB(
                               safePadding.left + _cardInset,
-                              _cardTop(card),
+                              _cardTopShown,
                               safePadding.right + _cardInset,
                               0,
                             ),
@@ -2323,12 +2347,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                           sliver: SliverToBoxAdapter(
                             child: Align(
                               alignment: Alignment.topCenter,
-                              child: AnimatedBuilder(
-                                animation: _shapeMorph,
-                                child: body,
-                                builder: (context, body) =>
-                                    SizedBox.fromSize(size: Size.lerp(_cardShown, screen, progress.value), child: body),
-                              ),
+                              child: SizedBox.fromSize(size: Size.lerp(_cardShown, screen, progress.value), child: body),
                             ),
                           ),
                         ),
@@ -2608,7 +2627,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   Widget _feedSwipeOverlay(_FeedStep feed, Size card) {
     final EdgeInsets padding = MediaQuery.paddingOf(context);
     final double start = padding.left + _cardInset + max(0, (_availableCardWidth(context) - card.width) / 2);
-    final Rect cardRect = Rect.fromLTWH(start, _cardTop(card), card.width, card.height);
+    final Rect cardRect = Rect.fromLTWH(start, _cardTopShown, card.width, card.height);
     final Rect screen = Offset.zero & MediaQuery.sizeOf(context);
     final Animation<double> progress = _Immersion.maybeOf(context)?.progress ?? kAlwaysDismissedAnimation;
     // Over the card, or the whole screen while immersive. Positioned in its own Stack so it can follow the card.
@@ -2719,6 +2738,15 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     return Size(min(size.width, maxWidth), size.height);
   }
 
+  /// The card's top offset as it currently renders, easing smoothly across narrow/edge-to-edge morphs and staying
+  /// fixed while a new target is deferred during a Hero flight.
+  double get _cardTopShown {
+    final Size? from = _morphFrom;
+    final Size target = _cardTarget!;
+    if (from == null) return _cardTop(target);
+    return lerpDouble(_cardTop(from), _cardTop(target), PrismCurves.move.transform(_shapeMorph.value))!;
+  }
+
   void _setCardTarget(Size target) {
     final Size? previous = _cardTarget;
     if (previous == target) {
@@ -2758,15 +2786,6 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         ..duration = PrismDurations.base
         ..forward(from: 0);
     }
-  }
-
-  /// The card box at its shown size. The page under it follows as the card eases to its new shape.
-  Widget _shapedCard(Widget child) {
-    return AnimatedBuilder(
-      animation: _shapeMorph,
-      builder: (context, child) => SizedBox.fromSize(size: _cardShown, child: child),
-      child: child,
-    );
   }
 
   /// Placeholders in the shape of the actions and summary while Prism confirms the wallpaper, so nothing jumps when
@@ -4353,7 +4372,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       builder: (context, child) => immersion.progress.value == 0
           ? const SizedBox.shrink()
           : Opacity(opacity: immersion.progress.value, child: child),
-      child: LockScreenTryOn(thumbnailUrl: state.entity.thumbnailUrl, tint: state.tint),
+      child: LockScreenTryOn(thumbnailUrl: WallpaperDisplaySource.of(state.entity).thumbnail, tint: state.tint),
     );
   }
 

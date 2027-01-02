@@ -288,4 +288,25 @@ void main() {
     expect(_aspect(card(tester)), closeTo(16 / 9, 0.01));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('loading state updates top padding when morphing from narrow to edge-to-edge', (tester) async {
+    tester.view.physicalSize = const Size(400, 500);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 47);
+    addTearDown(tester.view.reset);
+    final Directory directory = (await tester.runAsync(() => Directory.systemTemp.createTemp('detail-load-morph-')))!;
+    addTearDown(() => tester.runAsync(() => directory.delete(recursive: true)));
+    final File file = (await tester.runAsync(() => _writePng(directory, 160, 90)))!;
+    await pumpDetail(tester, initial: const WallpaperDetailLoading(), localFile: file);
+    expect(tester.getRect(find.byType(WallpaperDetailHero)).top, 47);
+
+    for (var i = 0; i < 100 && _aspect(card(tester)) < 1; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(tester.getRect(find.byType(WallpaperDetailHero)).width, closeTo(400, 0.5));
+    expect(tester.getRect(find.byType(WallpaperDetailHero)).top, 0);
+  });
 }

@@ -134,8 +134,8 @@ class CircularMenuButton extends StatelessWidget {
   /// The bare look of the glass action bar, as on the current app.
   Widget _flatButton(BuildContext context, FlatMenuButtons flat) {
     final EdgeInsets space = padding ?? flat.padding;
-    final Widget icon = Padding(
-      padding: space,
+    Widget iconWith(EdgeInsetsGeometry iconPadding) => Padding(
+      padding: iconPadding,
       child: IconTheme(
         data: IconThemeData(color: Theme.of(context).colorScheme.secondary, size: flat.iconSize),
         child: child,
@@ -149,12 +149,22 @@ class CircularMenuButton extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              icon,
-              Transform.translate(offset: Offset(-space.right / 2, 0), child: _costBadge(context, cost)),
+              iconWith(
+                EdgeInsetsDirectional.only(
+                  start: space.left,
+                  top: space.top,
+                  bottom: space.bottom,
+                  end: space.right / 2,
+                ),
+              ),
+              Padding(
+                padding: EdgeInsetsDirectional.only(end: space.right / 2),
+                child: _costBadge(context, cost),
+              ),
             ],
           )
         else
-          icon,
+          iconWith(space),
         Positioned.fill(
           child: AnimatedSwitcher(
             duration: context.motion(PrismDurations.fast),

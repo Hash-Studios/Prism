@@ -163,4 +163,36 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('a flat priced button keeps its cost badge inside bounds in both LTR and RTL', (tester) async {
+    for (final TextDirection direction in TextDirection.values) {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Directionality(
+            textDirection: direction,
+            child: const Center(
+              child: FlatMenuButtons(
+                iconSize: 24,
+                padding: EdgeInsets.all(13),
+                child: CircularMenuButton(label: 'Edit', cost: 25, isLoading: false, child: Icon(PrismIcons.edit)),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final Rect buttonRect = tester.getRect(find.byType(CircularMenuButton));
+      final Rect iconRect = tester.getRect(find.byIcon(PrismIcons.edit));
+      final Rect costRect = tester.getRect(find.text('25'));
+      expect(costRect.left, greaterThanOrEqualTo(buttonRect.left), reason: '$direction left');
+      expect(costRect.right, lessThanOrEqualTo(buttonRect.right), reason: '$direction right');
+      if (direction == TextDirection.ltr) {
+        expect(costRect.left, greaterThan(iconRect.right), reason: 'LTR trailing');
+      } else {
+        expect(costRect.right, lessThan(iconRect.left), reason: 'RTL trailing');
+      }
+    }
+  });
 }

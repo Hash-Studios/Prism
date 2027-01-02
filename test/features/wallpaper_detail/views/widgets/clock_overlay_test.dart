@@ -2280,8 +2280,8 @@ void main() {
       expect(tester.getRect(fill), Rect.fromLTWH(0, 0, screen.width, screen.height * 0.4));
       final LinearGradient gradient =
           (tester.widget<DecoratedBox>(fill).decoration as BoxDecoration).gradient! as LinearGradient;
-      // Black at 0.25 (0x40), clear by 40% down.
-      expect(gradient.colors, const <Color>[Color(0x40000000), Color(0x00000000)]);
+      final Color scrim = Theme.of(tester.element(fill)).colorScheme.scrim;
+      expect(gradient.colors, <Color>[scrim.withValues(alpha: 0.25), scrim.withValues(alpha: 0)]);
 
       await tester.tap(find.text(_homeSegment()));
       await tester.pumpAndSettle();

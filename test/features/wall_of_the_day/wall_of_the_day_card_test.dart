@@ -537,5 +537,79 @@ void main() {
       expect(creator.left, greaterThanOrEqualTo(card.left));
       expect(creator.right, lessThanOrEqualTo(card.right - 96));
     });
+
+    testWidgets('RTL does not stack the Past picks pill on top of the Wall of the day tag', (tester) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final bloc = _MockWotdBloc();
+      when(() => bloc.state).thenReturn(WotdState.initial().copyWith(status: LoadStatus.success, entity: _wall));
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
+          home: StackRouterScope(
+            controller: router,
+            stateHash: 0,
+            child: BlocProvider<WotdBloc>.value(
+              value: bloc,
+              child: const Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(width: 328, height: 158, child: WallOfTheDayCard()),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final Rect tagRect = tester.getRect(find.byType(PrismTag));
+      final Rect pillRect = tester.getRect(pill);
+      expect(tagRect.overlaps(pillRect), isFalse);
+    });
+
+    for (final Locale locale in const <Locale>[Locale('de'), Locale('hi')]) {
+      for (final double textScale in const <double>[1, 1.5, 2]) {
+        testWidgets('${locale.languageCode} at ${textScale}x on a 320 wide phone keeps tag and pill inside and clear', (
+          tester,
+        ) async {
+          tester.view.physicalSize = const Size(320, 640);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          final bloc = _MockWotdBloc();
+          when(() => bloc.state).thenReturn(WotdState.initial().copyWith(status: LoadStatus.success, entity: _wall));
+          await tester.pumpWidget(
+            MaterialApp(
+              locale: locale,
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+                child: child!,
+              ),
+              home: StackRouterScope(
+                controller: router,
+                stateHash: 0,
+                child: BlocProvider<WotdBloc>.value(
+                  value: bloc,
+                  child: const Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(width: 288, height: 138, child: WallOfTheDayCard()),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          final Rect cardRect = tester.getRect(find.byType(WallOfTheDayCard));
+          final Rect tagRect = tester.getRect(find.byType(PrismTag));
+          final Rect pillRect = tester.getRect(pill);
+          expect(tester.takeException(), isNull);
+          expect(pillRect.left, greaterThanOrEqualTo(cardRect.left));
+          expect(pillRect.right, lessThanOrEqualTo(cardRect.right));
+          expect(tagRect.right, lessThanOrEqualTo(pillRect.left));
+        });
+      }
+    }
   });
 }

@@ -354,6 +354,150 @@ void main() {
     });
   }
 
+  testWidgets('at rest before any scroll, status icons follow an edge-to-edge card and stay on page for a narrow card', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      state: _loaded('parent').copyWith(accent: Colors.black),
+      theme: ThemeData(brightness: Brightness.light, scaffoldBackgroundColor: Colors.white),
+    );
+    AnnotatedRegion<SystemUiOverlayStyle> overlay() => tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+      find
+          .descendant(
+            of: find.byType(WallpaperDetailScreen),
+            matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+          )
+          .first,
+    );
+    expect(overlay().value.statusBarIconBrightness, Brightness.light);
+
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+    final tabletBloc = _DetailBloc();
+    whenListen(
+      tabletBloc,
+      const Stream<WallpaperDetailState>.empty(),
+      initialState: _loaded('tablet').copyWith(accent: Colors.black),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: favouriteTestBuilder,
+        theme: ThemeData(brightness: Brightness.light, scaffoldBackgroundColor: Colors.white),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WallpaperDetailBloc>.value(
+          value: tabletBloc,
+          child: WallpaperDetailScreen(entity: _item('tablet')),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(overlay().value.statusBarIconBrightness, Brightness.dark);
+  });
+
+  testWidgets('color swatches remain opaque and tappable at rest when header offset is below swatch height', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 47);
+    addTearDown(tester.view.reset);
+    const FeedItemEntity banner = PexelsFeedItem(
+      id: 'banner',
+      wallpaper: PexelsWallpaper(
+        core: WallpaperCore(
+          id: 'banner',
+          source: WallpaperSource.pexels,
+          fullUrl: '',
+          thumbnailUrl: '',
+          width: 4000,
+          height: 500,
+        ),
+      ),
+    );
+    final bloc = _DetailBloc();
+    whenListen(
+      bloc,
+      const Stream<WallpaperDetailState>.empty(),
+      initialState: const WallpaperDetailLoaded(
+        entity: banner,
+        paletteLoading: false,
+        recommendations: RecommendationState.exhausted(),
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: favouriteTestBuilder,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WallpaperDetailBloc>.value(
+          value: bloc,
+          child: const WallpaperDetailScreen(entity: banner),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final Opacity swatches = tester.widget<Opacity>(find.byKey(const ValueKey<String>('detail-swatches')));
+    expect(swatches.opacity, 1);
+    expect(find.bySemanticsLabel('Original wallpaper colors').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('a very short window does not overflow the Preview chrome button', (tester) async {
+    tester.view.physicalSize = const Size(390, 120);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(top: 47);
+    addTearDown(tester.view.reset);
+    final bloc = _DetailBloc();
+    whenListen(bloc, const Stream<WallpaperDetailState>.empty(), initialState: _loaded('short'));
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: favouriteTestBuilder,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WallpaperDetailBloc>.value(
+          value: bloc,
+          child: WallpaperDetailScreen(entity: _item('short')),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Back and Preview do not overlap on a landscape phone in German at large text', (tester) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(left: 47, right: 47);
+    addTearDown(tester.view.reset);
+    final bloc = _DetailBloc();
+    whenListen(bloc, const Stream<WallpaperDetailState>.empty(), initialState: _loaded('landscape'));
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('de'),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: favouriteTestBuilder(context, child),
+        ),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: BlocProvider<WallpaperDetailBloc>.value(
+          value: bloc,
+          child: WallpaperDetailScreen(entity: _item('landscape')),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final Rect back = tester.getRect(find.byKey(const ValueKey<String>('detail-card-back')));
+    final Rect preview = tester.getRect(find.byKey(const ValueKey<String>('detail-clock')));
+    expect(tester.takeException(), isNull);
+    expect(back.right, lessThanOrEqualTo(preview.left));
+  });
+
   testWidgets('a nested detail pop restores the exact feed, scroll offset and hero tags', (tester) async {
     final nav = GlobalKey<NavigatorState>();
     final parent = await pump(tester, navigatorKey: nav);

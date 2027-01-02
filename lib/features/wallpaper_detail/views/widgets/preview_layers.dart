@@ -222,6 +222,7 @@ class LockPreviewLayer extends StatelessWidget {
     final String clock = DateFormat(use24Hour ? 'HH:mm' : 'h:mm', context.l10n.localeName).format(time);
     final Widget layer = LayoutBuilder(
       builder: (context, constraints) {
+        if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) return const SizedBox.shrink();
         final double scale = _layerScale(context, constraints);
         final double inset = _statusBarInset(context, scale);
         if (defaultTargetPlatform == TargetPlatform.iOS) {
@@ -240,63 +241,70 @@ class LockPreviewLayer extends StatelessWidget {
               child: Icon(icon, size: button * 0.44, color: Colors.white),
             ),
           );
+          final double topPad = math.min(inset + IosLockLayout.top * scale, constraints.maxHeight);
           return BackdropGroup(
             child: Stack(
               fit: StackFit.expand,
               children: <Widget>[
-                Align(
-                  alignment: Alignment.topCenter,
+                Positioned.fill(
                   child: Padding(
-                    padding: EdgeInsets.only(top: inset + IosLockLayout.top * scale),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          DateFormat.MMMMEEEEd(context.l10n.localeName).format(time),
-                          style: TextStyle(
-                            color: textColor,
-                            fontFamily: 'CupertinoSystemText',
-                            fontSize: IosLockLayout.dateSize * scale,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          clock,
-                          style: TextStyle(
-                            color: textColor,
-                            fontFamily: 'CupertinoSystemDisplay',
-                            fontSize: IosLockLayout.clockSize * scale,
-                            fontWeight: FontWeight.w700,
-                            height: IosLockLayout.clockLineHeight,
-                          ),
-                        ),
-                        SizedBox(height: IosLockLayout.gap * scale),
-                        Row(
+                    padding: EdgeInsets.only(top: topPad),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.topCenter,
+                        child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: <Widget>[
-                            for (final IconData icon in const <IconData>[
-                              PrismIcons.wbSunny,
-                              PrismIcons.directionsWalk,
-                              PrismIcons.batteryFull,
-                            ])
-                              Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 6 * scale),
-                                child: DecoratedBox(
-                                  decoration: ShapeDecoration(
-                                    color: textColor.withValues(alpha: 0.16),
-                                    shape: CircleBorder(
-                                      side: BorderSide(color: textColor.withValues(alpha: 0.28), width: 1.5 * scale),
+                            Text(
+                              DateFormat.MMMMEEEEd(context.l10n.localeName).format(time),
+                              style: TextStyle(
+                                color: textColor,
+                                fontFamily: 'CupertinoSystemText',
+                                fontSize: IosLockLayout.dateSize * scale,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              clock,
+                              style: TextStyle(
+                                color: textColor,
+                                fontFamily: 'CupertinoSystemDisplay',
+                                fontSize: IosLockLayout.clockSize * scale,
+                                fontWeight: FontWeight.w700,
+                                height: IosLockLayout.clockLineHeight,
+                              ),
+                            ),
+                            SizedBox(height: IosLockLayout.gap * scale),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                for (final IconData icon in const <IconData>[
+                                  PrismIcons.wbSunny,
+                                  PrismIcons.directionsWalk,
+                                  PrismIcons.batteryFull,
+                                ])
+                                  Padding(
+                                    padding: EdgeInsets.symmetric(horizontal: 6 * scale),
+                                    child: DecoratedBox(
+                                      decoration: ShapeDecoration(
+                                        color: textColor.withValues(alpha: 0.16),
+                                        shape: CircleBorder(
+                                          side: BorderSide(color: textColor.withValues(alpha: 0.28), width: 1.5 * scale),
+                                        ),
+                                      ),
+                                      child: SizedBox.square(
+                                        dimension: widget,
+                                        child: Icon(icon, size: widget * 0.42, color: textColor.withValues(alpha: 0.9)),
+                                      ),
                                     ),
                                   ),
-                                  child: SizedBox.square(
-                                    dimension: widget,
-                                    child: Icon(icon, size: widget * 0.42, color: textColor.withValues(alpha: 0.9)),
-                                  ),
-                                ),
-                              ),
+                              ],
+                            ),
                           ],
                         ),
-                      ],
+                      ),
                     ),
                   ),
                 ),

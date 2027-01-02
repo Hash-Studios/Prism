@@ -250,7 +250,7 @@ void main() {
       expect(target(tester, 'Edit'), const Size.square(24));
     });
 
-    testWidgets('a price under the icon does not change the button size', (tester) async {
+    testWidgets('a price sits on the icon line and keeps the button height', (tester) async {
       await pumpRow(
         tester,
         const FlatMenuButtons(
@@ -260,12 +260,15 @@ void main() {
         ),
       );
       expect(find.text('25'), findsOneWidget);
-      expect(target(tester, 'Edit'), const Size.square(50));
+      final Size size = target(tester, 'Edit');
+      expect(size.height, 50);
+      expect(size.width, greaterThan(50));
       final Rect buttonRect = tester.getRect(find.byType(CircularMenuButton));
       final Rect iconRect = tester.getRect(find.byIcon(PrismIcons.edit));
       final Rect costRect = tester.getRect(find.text('25'));
-      expect(costRect.bottom, lessThanOrEqualTo(buttonRect.bottom + 0.5));
-      expect(costRect.top, greaterThanOrEqualTo(iconRect.bottom - 1));
+      expect(costRect.left, greaterThan(iconRect.right));
+      expect(costRect.right, lessThanOrEqualTo(buttonRect.right));
+      expect(costRect.center.dy, closeTo(iconRect.center.dy, 1));
     });
 
     testWidgets('large text, long languages and prices move Set to a second line and keep every icon full size', (

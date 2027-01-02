@@ -188,47 +188,59 @@ class _WotdCardContent extends StatelessWidget {
       decodeBox: decodeBox,
       errorBuilder: (context, retry) => _WotdImageError(wallId: entity.wallId, retry: retry),
     );
-    final Widget card = Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        FeedHeroCard(
-          image: heroTag == null || context.reduceMotion
-              ? image
-              : Hero(tag: heroTag, createRectTween: wallpaperHeroRectTween, child: image),
-          semanticLabel: photographer.isEmpty
-              ? context.l10n.wallpaperWotdTitle
-              : context.l10n.wallpaperWotdByPhotographer(photographer),
-          title: photographer.isEmpty ? null : context.l10n.wallpaperWotdByline(photographer),
-          textEndInset: _dotsRoom,
-          // The tag shares the top line with the pill, so large text shortens the tag and never runs under the pill.
-          tag: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: cardHeight > 0
-                  ? max(0, cardHeight / feedCarouselAspect - _pillWidth(context) - _pillEnd - 2 * PrismSpace.sm)
-                  : double.infinity,
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(PrismRadius.pill),
-              child: ColoredBox(
-                color: cs.surfaceContainerHigh,
-                child: PrismTag(label: context.l10n.wallpaperWotdTitle, maxLines: 1),
+    final Widget card = LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double cardWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : cardHeight > 0
+            ? cardHeight / feedCarouselAspect
+            : double.infinity;
+        final double maxPillWidth = cardWidth.isFinite
+            ? max(48.0, cardWidth - _pillEnd - PrismSpace.sm)
+            : double.infinity;
+        final double pillWidth = min(max(48.0, _pillWidth(context)), maxPillWidth);
+        final double maxTagWidth = cardWidth.isFinite
+            ? max(0.0, cardWidth - pillWidth - _pillEnd - 2 * PrismSpace.sm)
+            : double.infinity;
+        return Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            FeedHeroCard(
+              image: heroTag == null || context.reduceMotion
+                  ? image
+                  : Hero(tag: heroTag, createRectTween: wallpaperHeroRectTween, child: image),
+              semanticLabel: photographer.isEmpty
+                  ? context.l10n.wallpaperWotdTitle
+                  : context.l10n.wallpaperWotdByPhotographer(photographer),
+              title: photographer.isEmpty ? null : context.l10n.wallpaperWotdByline(photographer),
+              textEndInset: _dotsRoom,
+              // The tag shares the top line with the pill, so large text shortens the tag and never runs under the pill.
+              tag: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxTagWidth),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(PrismRadius.pill),
+                  child: ColoredBox(
+                    color: cs.surfaceContainerHigh,
+                    child: PrismTag(label: context.l10n.wallpaperWotdTitle, maxLines: 1),
+                  ),
+                ),
               ),
+              onTap: () {
+                PrismHaptics.tap();
+                _openWallpaper(context, heroTag);
+              },
             ),
-          ),
-          onTap: () {
-            PrismHaptics.tap();
-            _openWallpaper(context, heroTag);
-          },
-        ),
-        // A sibling of the card, not a child, so the card's own semantics do not swallow it.
-        // Top end, level with the "Wall of the day" tag, so it clears the page dots and the image retry button, which
-        // share the bottom end corner.
-        PositionedDirectional(
-          top: _pillTop,
-          end: _pillEnd,
-          child: _PastPicksPill(onTap: () => _openArchive(context)),
-        ),
-      ],
+            // A sibling of the card, not a child, so the card's own semantics do not swallow it.
+            // Physical right matches FeedHeroCard's physical left tag and FeedCarousel's physical right dots,
+            // so RTL never stacks the pill on top of the tag.
+            Positioned(
+              top: _pillTop,
+              right: _pillEnd,
+              child: _PastPicksPill(maxWidth: maxPillWidth, onTap: () => _openArchive(context)),
+            ),
+          ],
+        );
+      },
     );
     return item == null ? card : WallpaperQuickActionRegion(item: item, child: card);
   }
@@ -322,9 +334,10 @@ double _pillWidth(BuildContext context) {
 
 /// Opens the archive of earlier picks. A 36 point translucent tinted pill on the image inside a 48 point tap target.
 class _PastPicksPill extends StatelessWidget {
-  const _PastPicksPill({required this.onTap});
+  const _PastPicksPill({required this.onTap, this.maxWidth = double.infinity});
 
   final VoidCallback onTap;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -340,7 +353,7 @@ class _PastPicksPill extends StatelessWidget {
         onTap: onTap,
         child: PressScale(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            constraints: BoxConstraints(minWidth: 48, minHeight: 48, maxWidth: maxWidth),
             child: Center(
               widthFactor: 1,
               heightFactor: 1,
@@ -360,7 +373,14 @@ class _PastPicksPill extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          Text(context.l10n.wallpaperWotdPastPicks, maxLines: 1, style: _pillLabelStyle(context)),
+                          Flexible(
+                            child: Text(
+                              context.l10n.wallpaperWotdPastPicks,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _pillLabelStyle(context),
+                            ),
+                          ),
                           const SizedBox(width: 2),
                           const Icon(PrismIcons.chevronRight, size: 18, color: PrismColors.onPrimary),
                         ],
