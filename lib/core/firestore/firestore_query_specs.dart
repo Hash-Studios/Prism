@@ -141,7 +141,10 @@ class _MemoizedKey {
     if (value is List) return _ListCopy(<Object?>[for (final Object? item in value) _copy(item)]);
     if (value is Map) {
       return _MapCopy(<Object?>[
-        for (final MapEntry<Object?, Object?> entry in value.entries) ...<Object?>[entry.key, _copy(entry.value)],
+        for (final MapEntry<Object?, Object?> entry in value.entries) ...<Object?>[
+          _copy(entry.key),
+          _copy(entry.value),
+        ],
       ]);
     }
     if (_isImmutable(value)) return value;

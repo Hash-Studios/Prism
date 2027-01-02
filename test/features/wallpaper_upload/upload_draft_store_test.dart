@@ -31,6 +31,16 @@ class _StuckRecordStore extends DurableJsonStore {
   }
 }
 
+/// Whether [directory] can be listed. Root can list it whatever its permissions are.
+bool _canList(Directory directory) {
+  try {
+    directory.listSync();
+    return true;
+  } on FileSystemException {
+    return false;
+  }
+}
+
 void main() {
   late Directory root;
   late Directory recordsDirectory;
@@ -237,6 +247,10 @@ void main() {
     // Write and enter, but no list.
     Process.runSync('chmod', <String>['300', recordsDirectory.path]);
     addTearDown(() => Process.runSync('chmod', <String>['700', recordsDirectory.path]));
+    if (_canList(recordsDirectory)) {
+      markTestSkipped('this user, such as root, can list every directory');
+      return;
+    }
     await expectLater(save('draft-2'), throwsA(isA<FileSystemException>()));
 
     expect(File(photos.single.path).existsSync(), isTrue);

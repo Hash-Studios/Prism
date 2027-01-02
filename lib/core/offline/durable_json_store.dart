@@ -18,6 +18,9 @@ class DurableJsonRecord {
 /// What the feed cache needs to know about one record to choose what to evict. Times are in microseconds.
 typedef FeedEvictionMeta = ({int cachedAt, int valueBytes, int fileBytes, int modified});
 
+/// The usable feed records by key, and the size and modified time of every other `.json` file by its record ID.
+typedef FeedEvictionScan = ({Map<String, FeedEvictionMeta> records, Map<String, (int fileBytes, int modified)> others});
+
 typedef _PendingRecord = (String key, String id, Map<String, Object?> value, int temporaryId, int? maxValueBytes);
 typedef _EncodedRecord = (String key, String id, Uint8List bytes, int valueBytes, int temporaryId);
 typedef _IsolateReadAllRequest = (String dirPath, int maxRecords, int maxStoreBytes);
@@ -140,13 +143,10 @@ class DurableJsonStore {
 
   /// Scans all `.json` records in a worker isolate and extracts only [FeedEvictionMeta] for keys starting
   /// with [keyPrefix], avoiding transferring megabytes of snapshot payloads across the isolate boundary.
-  Future<Map<String, FeedEvictionMeta>> readFeedEvictionMetadata({
-    required String keyPrefix,
-    required int maxValueBytes,
-  }) async {
+  Future<FeedEvictionScan> readFeedEvictionMetadata({required String keyPrefix, required int maxValueBytes}) async {
     await _writeTail;
     final directory = await _directory();
-    if (!await directory.exists()) return <String, FeedEvictionMeta>{};
+    if (!await directory.exists()) return (records: <String, FeedEvictionMeta>{}, others: <String, (int, int)>{});
     return compute(_readFeedEvictionMetaInIsolate, (
       directory.path,
       _maxRecords,
@@ -679,10 +679,12 @@ class DurableJsonStore {
     return records;
   }
 
-  static Map<String, FeedEvictionMeta> _readFeedEvictionMetaInIsolate(_IsolateFeedMetaRequest request) {
+  static FeedEvictionScan _readFeedEvictionMetaInIsolate(_IsolateFeedMetaRequest request) {
     final (String dirPath, int maxRecs, int maxBytes, String keyPrefix, int maxValueBytes) = request;
     final Directory directory = Directory(dirPath);
-    if (!directory.existsSync()) return <String, FeedEvictionMeta>{};
+    final Map<String, FeedEvictionMeta> meta = <String, FeedEvictionMeta>{};
+    final Map<String, (int, int)> others = <String, (int, int)>{};
+    if (!directory.existsSync()) return (records: meta, others: others);
     final List<File> files = <File>[];
     var scanned = 0;
     // A failed listing must reach the caller. An empty result would look like an empty store.
@@ -692,22 +694,22 @@ class DurableJsonStore {
         files.add(entity);
       }
     }
-    if (files.isEmpty) return <String, FeedEvictionMeta>{};
     files.sort((left, right) => path.basename(left.path).compareTo(path.basename(right.path)));
-    final Map<String, FeedEvictionMeta> meta = <String, FeedEvictionMeta>{};
     var totalReadBytes = 0;
     for (final File file in files) {
       if (totalReadBytes >= maxBytes) break;
+      final String basename = path.basenameWithoutExtension(file.path);
       try {
         // Taken before the read, so a file replaced during it does not match its own entry later.
         final FileStat stat = file.statSync();
         final int fileBytes = stat.size;
         final int modified = stat.modified.microsecondsSinceEpoch;
+        // Stays here unless the file turns out to be a usable record, or could not be checked this time.
+        others[basename] = (fileBytes, modified);
         if (fileBytes > maxRecordBytes) continue;
         final Uint8List rawBytes = file.readAsBytesSync();
         final List<int>? jsonBytes = _decodePayloadBytes(rawBytes);
         if (jsonBytes == null) continue;
-        final String basename = path.basenameWithoutExtension(file.path);
         final (String key, int cachedAtMicros, int valueBytes)? fast = _tryParseFeedMetaHeader(
           jsonBytes,
           expectedRecordId: basename,
@@ -715,6 +717,7 @@ class DurableJsonStore {
           maxValueBytes: maxValueBytes,
         );
         if (fast != null) {
+          others.remove(basename);
           if (totalReadBytes + rawBytes.length > maxBytes) continue;
           totalReadBytes += rawBytes.length;
           if (!meta.containsKey(fast.$1)) {
@@ -729,7 +732,10 @@ class DurableJsonStore {
         }
         final String key = decoded['key'] as String;
         if (_recordId(key) != basename) continue;
-        if (totalReadBytes + rawBytes.length > maxBytes) continue;
+        if (totalReadBytes + rawBytes.length > maxBytes) {
+          others.remove(basename);
+          continue;
+        }
         totalReadBytes += rawBytes.length;
         if (!key.startsWith(keyPrefix) || meta.containsKey(key)) continue;
         final int valueBytes = _valueBytesFromFileSize(key, jsonBytes.length);
@@ -739,6 +745,7 @@ class DurableJsonStore {
         if (ttlHours != null && ttlHours is! num) continue;
         final DateTime? cachedAt = DateTime.tryParse(val['cachedAtUtc']?.toString() ?? '')?.toUtc();
         if (cachedAt == null) continue;
+        others.remove(basename);
         meta[key] = (
           cachedAt: cachedAt.microsecondsSinceEpoch,
           valueBytes: valueBytes,
@@ -748,10 +755,11 @@ class DurableJsonStore {
       } on FormatException {
         continue;
       } on FileSystemException {
+        others.remove(basename);
         continue;
       }
     }
-    return meta;
+    return (records: meta, others: others);
   }
 
   /// Fast header-only extractor for standard `FeedCacheLocalDataSource` envelopes:

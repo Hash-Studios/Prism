@@ -77,6 +77,23 @@ void main() {
       ),
     );
 
+    final List<Object?> mapKey = <Object?>['x'];
+    expectFollowsChange(
+      spec(
+        cursor: <Object?>[
+          <Object?, Object?>{mapKey: 1},
+        ],
+      ),
+      () => mapKey[0] = 'y',
+      () => spec(
+        cursor: <Object?>[
+          <Object?, Object?>{
+            <Object?>['y']: 1,
+          },
+        ],
+      ),
+    );
+
     final List<FirestoreOrderBy> orderBy = <FirestoreOrderBy>[const FirestoreOrderBy(field: 'createdAt')];
     expectFollowsChange(
       spec(orderBy: orderBy),

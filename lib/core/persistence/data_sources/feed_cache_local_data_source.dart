@@ -37,6 +37,9 @@ class FeedCacheLocalDataSource {
   final DurableJsonStore _store;
   final LazyFileCache _legacyCache;
   final Map<String, _FeedCacheRecord> _records = <String, _FeedCacheRecord>{};
+
+  /// Files in the store that hold no usable record. The index names them too, or each start would rescan because of them.
+  final Map<String, (int fileBytes, int modified)> _otherFiles = <String, (int, int)>{};
   final LinkedHashMap<String, FeedSnapshot> _memoryCache = LinkedHashMap<String, FeedSnapshot>();
   int _totalRecordBytes = 0;
   bool _evictionIndexLoaded = false;
@@ -84,7 +87,6 @@ class FeedCacheLocalDataSource {
             await _recordWrite(key, snapshot.cachedAtUtc, bytes);
             _cachePut(key, snapshot);
             await _evictOverBudget();
-            _evictionIndexDirty = true;
             return _cloneSnapshot(snapshot);
           }
         }
@@ -109,13 +111,13 @@ class FeedCacheLocalDataSource {
       await _recordWrite(key, cachedAtUtc, bytes);
       _cachePut(key, FeedSnapshot(payload: safePayload, cachedAtUtc: cachedAtUtc, ttlHours: ttlHours));
       await _evictOverBudget();
-      _evictionIndexDirty = true;
     });
   }
 
   Future<void> clearAllFeedCaches() => _serialize(() async {
     _memoryCache.clear();
     _records.clear();
+    _otherFiles.clear();
     _totalRecordBytes = 0;
     _evictionIndexLoaded = true;
     _evictionIndexDirty = false;
@@ -171,12 +173,15 @@ class FeedCacheLocalDataSource {
       ),
     );
     _evictionIndexLoaded = true;
-    await _evictOverBudget();
     _evictionIndexDirty = true;
+    await _evictOverBudget();
   }
 
-  void _useEvictionMeta(Map<String, FeedEvictionMeta> stored) {
-    for (final MapEntry<String, FeedEvictionMeta> entry in stored.entries) {
+  void _useEvictionMeta(FeedEvictionScan stored) {
+    _otherFiles
+      ..clear()
+      ..addAll(stored.others);
+    for (final MapEntry<String, FeedEvictionMeta> entry in stored.records.entries) {
       final FeedEvictionMeta meta = entry.value;
       final DateTime cachedAt = DateTime.fromMicrosecondsSinceEpoch(meta.cachedAt, isUtc: true);
       _putRecord(
@@ -191,7 +196,7 @@ class FeedCacheLocalDataSource {
   Future<bool> _tryLoadPersistedEvictionIndex() async {
     try {
       final Directory dir = await _store.resolveDirectory();
-      final Map<String, FeedEvictionMeta>? saved = await compute(
+      final FeedEvictionScan? saved = await compute(
         _readMatchingEvictionIndex,
         dir.path,
         debugLabel: 'feedCache.readIndex',
@@ -204,17 +209,26 @@ class FeedCacheLocalDataSource {
     }
   }
 
-  /// Reads the saved index in a worker isolate. Returns null unless it names every record on disk, each with the size
-  /// and modified time it has now.
-  static Map<String, FeedEvictionMeta>? _readMatchingEvictionIndex(String directoryPath) {
+  /// Reads the saved index in a worker isolate. Returns null unless it names every `.json` file on disk, each with the
+  /// size and modified time it has now.
+  static FeedEvictionScan? _readMatchingEvictionIndex(String directoryPath) {
     final File indexFile = File(path.join(directoryPath, _evictionIndexFileName));
     if (!indexFile.existsSync()) return null;
     final Object? decoded = jsonDecode(indexFile.readAsStringSync());
     if (decoded is! Map<String, dynamic> || decoded['v'] != _evictionIndexVersion) return null;
     final Object? rawEntries = decoded['e'];
-    if (rawEntries is! Map<String, dynamic>) return null;
+    final Object? rawOthers = decoded['o'];
+    if (rawEntries is! Map<String, dynamic> || rawOthers is! Map<String, dynamic>) return null;
     final Map<String, FeedEvictionMeta> entries = <String, FeedEvictionMeta>{};
-    final Map<String, (int, int)> expectedFiles = <String, (int, int)>{};
+    final Map<String, (int, int)> others = <String, (int, int)>{};
+    for (final MapEntry<String, dynamic> entry in rawOthers.entries) {
+      if (entry.value case [final int fileBytes, final int modified]) {
+        others[entry.key] = (fileBytes, modified);
+      } else {
+        return null;
+      }
+    }
+    final Map<String, (int, int)> expectedFiles = <String, (int, int)>{...others};
     for (final MapEntry<String, dynamic> entry in rawEntries.entries) {
       if (!entry.key.startsWith(PersistenceKeys.cacheFeedPrefix)) return null;
       if (entry.value case [
@@ -235,7 +249,7 @@ class FeedCacheLocalDataSource {
       final (int, int)? expected = expectedFiles.remove(path.basenameWithoutExtension(entity.path));
       if (expected != (stat.size, stat.modified.microsecondsSinceEpoch)) return null;
     }
-    return expectedFiles.isEmpty ? entries : null;
+    return expectedFiles.isEmpty ? (records: entries, others: others) : null;
   }
 
   Future<void> _persistEvictionIndex() async {
@@ -247,7 +261,11 @@ class FeedCacheLocalDataSource {
           if (entry.value.file case (final int fileBytes, final int modified))
             entry.key: <int>[entry.value.cachedAtUtc.microsecondsSinceEpoch, entry.value.bytes, fileBytes, modified],
       };
-      final String encoded = jsonEncode(<String, Object?>{'v': _evictionIndexVersion, 'e': entries});
+      final Map<String, Object?> others = <String, Object?>{
+        for (final MapEntry<String, (int, int)> entry in _otherFiles.entries)
+          entry.key: <int>[entry.value.$1, entry.value.$2],
+      };
+      final String encoded = jsonEncode(<String, Object?>{'v': _evictionIndexVersion, 'e': entries, 'o': others});
       await File(path.join(dir.path, _evictionIndexFileName)).writeAsString(encoded);
     } catch (_) {
       // Best effort: the next start rebuilds the index from the records.
@@ -262,6 +280,8 @@ class FeedCacheLocalDataSource {
       // The snapshot is saved. Only the index goes without this record.
     }
     _putRecord(key, _FeedCacheRecord(cachedAtUtc: cachedAtUtc, bytes: bytes, file: file));
+    _otherFiles.remove(DurableJsonStore.recordIdOf(key));
+    _evictionIndexDirty = true;
   }
 
   void _putRecord(String key, _FeedCacheRecord record) {
@@ -307,6 +327,7 @@ class FeedCacheLocalDataSource {
       }
       _memoryCache.remove(key);
     }
+    _evictionIndexDirty = true;
     if (deleteError != null) {
       Error.throwWithStackTrace(deleteError, deleteStack!);
     }
