@@ -1139,3 +1139,8 @@ test("conditional callables reject malformed revision inputs", async (t) => {
     await assert.rejects(listWeeklyChallenges.run({data: {kind: "open", ifRevision}} as never), /Invalid revision/);
   }
 });
+
+test("the challenge scheduler has time and memory for the wall of the day picker and two push retries", () => {
+  assert.equal(scheduleWeeklyChallenges.__endpoint.timeoutSeconds, 300);
+  assert.equal(scheduleWeeklyChallenges.__endpoint.availableMemoryMb, 512);
+});
