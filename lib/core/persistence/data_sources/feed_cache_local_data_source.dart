@@ -38,7 +38,7 @@ class FeedCacheLocalDataSource {
   final LinkedHashMap<String, FeedSnapshot> _memoryCache = LinkedHashMap<String, FeedSnapshot>();
   int _totalRecordBytes = 0;
   bool _evictionIndexLoaded = false;
-  bool _persistIndexScheduled = false;
+  bool _evictionIndexDirty = false;
   DateTime? _lastCachedAtUtc;
   Future<void>? _loading;
   Future<void> _mutationTail = Future<void>.value();
@@ -82,7 +82,7 @@ class FeedCacheLocalDataSource {
             _putRecord(key, _FeedCacheRecord(cachedAtUtc: snapshot.cachedAtUtc, bytes: bytes));
             _cachePut(key, snapshot);
             await _evictOverBudget();
-            _schedulePersistEvictionIndex();
+            _evictionIndexDirty = true;
             return _cloneSnapshot(snapshot);
           }
         }
@@ -107,7 +107,7 @@ class FeedCacheLocalDataSource {
       _putRecord(key, _FeedCacheRecord(cachedAtUtc: cachedAtUtc, bytes: bytes));
       _cachePut(key, FeedSnapshot(payload: safePayload, cachedAtUtc: cachedAtUtc, ttlHours: ttlHours));
       await _evictOverBudget();
-      _schedulePersistEvictionIndex();
+      _evictionIndexDirty = true;
     });
   }
 
@@ -116,13 +116,24 @@ class FeedCacheLocalDataSource {
     _records.clear();
     _totalRecordBytes = 0;
     _evictionIndexLoaded = true;
+    _evictionIndexDirty = false;
     _loading = null;
     await Future.wait(<Future<void>>[_store.clear(), _legacyCache.clearPrefix(PersistenceKeys.cacheFeedPrefix)]);
   });
 
   Future<T> _serialize<T>(Future<T> Function() action) {
     _inFlightMutations++;
-    final Future<T> result = _mutationTail.then((_) => action());
+    final Future<T> result = _mutationTail.then((_) async {
+      try {
+        return await action();
+      } finally {
+        // The last queued action saves the index, inside the queue, so no write outlives its caller or overlaps another.
+        if (_evictionIndexDirty && _inFlightMutations == 1) {
+          _evictionIndexDirty = false;
+          await _persistEvictionIndex();
+        }
+      }
+    });
     _mutationTail = result.then<void>(
       (_) {
         _inFlightMutations--;
@@ -166,7 +177,7 @@ class FeedCacheLocalDataSource {
     }
     _evictionIndexLoaded = true;
     await _evictOverBudget();
-    _schedulePersistEvictionIndex();
+    _evictionIndexDirty = true;
   }
 
   (int fileCount, int totalFileBytes, int checksum)? _directoryFingerprintSync(Directory dir) {
@@ -229,15 +240,6 @@ class FeedCacheLocalDataSource {
     } catch (_) {
       return false;
     }
-  }
-
-  void _schedulePersistEvictionIndex() {
-    if (_persistIndexScheduled) return;
-    _persistIndexScheduled = true;
-    scheduleMicrotask(() {
-      _persistIndexScheduled = false;
-      unawaited(_persistEvictionIndex());
-    });
   }
 
   Future<void> _persistEvictionIndex() async {

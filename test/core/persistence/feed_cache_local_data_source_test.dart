@@ -256,4 +256,44 @@ void main() {
     expect(await cache.read(source: 'prism', scope: 'big_0'), isNull);
     expect(await cache.read(source: 'prism', scope: 'big_9'), isNotNull);
   });
+
+  Set<String> savedIndexKeys(Directory directory) {
+    final File index = File('${directory.path}/.feed_eviction.idx');
+    final Map<String, dynamic> decoded = jsonDecode(index.readAsStringSync()) as Map<String, dynamic>;
+    return (decoded['e'] as Map<String, dynamic>).keys.toSet();
+  }
+
+  test('a finished write leaves no index write running behind it', () async {
+    final Directory durableDir = Directory('${dir.path}/index_settled');
+    final FeedCacheLocalDataSource cache = FeedCacheLocalDataSource(
+      store: DurableJsonStore('feed_cache', directory: durableDir),
+    );
+
+    for (var i = 0; i < 5; i++) {
+      await cache.write(source: 'prism', scope: 's$i', payload: <String, Object?>{'i': i}, ttlHours: 6);
+      expect(savedIndexKeys(durableDir), <String>{
+        for (var saved = 0; saved <= i; saved++) PersistenceKeys.cacheFeed('prism', 's$saved'),
+      });
+    }
+    durableDir.deleteSync(recursive: true);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(durableDir.existsSync(), isFalse);
+  });
+
+  test('queued writes save one complete index, also when the last queued action is a read', () async {
+    final Directory durableDir = Directory('${dir.path}/index_burst');
+    final FeedCacheLocalDataSource cache = FeedCacheLocalDataSource(
+      store: DurableJsonStore('feed_cache', directory: durableDir),
+    );
+
+    await Future.wait(<Future<void>>[
+      for (var i = 0; i < 12; i++)
+        cache.write(source: 'prism', scope: 's$i', payload: <String, Object?>{'i': i}, ttlHours: 6),
+      cache.read(source: 'prism', scope: 'missing'),
+    ]);
+
+    expect(savedIndexKeys(durableDir), <String>{
+      for (var i = 0; i < 12; i++) PersistenceKeys.cacheFeed('prism', 's$i'),
+    });
+  });
 }
