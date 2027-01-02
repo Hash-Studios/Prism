@@ -57,8 +57,8 @@ Everything below must ship together as the v3.0.0 release. This is the minimum v
 |---|------|-----|--------|
 | C1 | [x] **New tiers: Free / Pro (₹99/mo, $3.99/mo) / Lifetime (₹1,999, $29.99)** | Replace current confusing entitlements with simple 2-tier + lifetime | Medium |
 | C2 | [x] **Annual Pro option** | ₹999/yr ($39.99/yr) — 2 months free | Low |
-| C3 | [x] **Pro bypasses coins** | Downloads, AI (30/day), filters, premium collections — all free for Pro | Medium |
-| C4 | [x] **Pro gets 50 coins/day** | Bonus coins for extras (AI beyond 30, future tipping) | Low |
+| C3 | [x] **Pro bypasses coins** | Downloads, filters, premium collections — all free for Pro. AI wallpapers cost Pro half the coins | Medium |
+| C4 | [x] **Pro gets a free daily spin** | 20 to 100 bonus coins for extras such as AI wallpapers | Low |
 | C5 | [x] **New paywall screen** | Show clear Free vs Pro comparison, contextual upsell after 3+ ad watches | Medium |
 | C6 | [ ] **7-day free trial** | Lower barrier to Pro conversion | Low |
 | C7 | [x] **Regional pricing via RevenueCat** | India ₹99, US $3.99, EU €3.99, etc. | Low |
