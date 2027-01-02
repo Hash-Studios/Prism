@@ -201,7 +201,7 @@ const retentionBlocks = [
 const economyV2Rules = [
   {
     title: "Few ads, with fixed limits",
-    body: "Rewarded ads are opt-in (+10 coins, with 2x and 3x Coin Doubler events). We may also test a few other ads on some signed-in free accounts, with fixed limits on how often. Prism Pro has none of these test ads.",
+    body: "Rewarded ads are opt-in (20 coins for the first one each UTC day, then 10, with 2x and 3x Coin Doubler events). We may also test a few other ads on some signed-in free accounts, with fixed limits on how often. Prism Pro has none of these test ads.",
   },
   {
     title: "Server-owned fairness",

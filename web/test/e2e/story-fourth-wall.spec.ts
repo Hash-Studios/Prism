@@ -90,6 +90,7 @@ test.describe("fourth wallpaper cliff story", () => {
     expect(mainText).not.toMatch(/never (return|c[ao]me back)/i);
     // The app can show capped test ads to some free accounts (ad_experiment_policy.dart).
     expect(mainText).not.toMatch(/zero (banner|interstitial)|only ads in Prism|banner-free|completely opt-in|no forced ad/i);
+    expect(mainText).toContain("20 coins for the first one each UTC day, then 10");
     expect(mainText).toContain("We may also test a few other ads on some signed-in free accounts");
     // India kept its own prices, so its column must not be labelled as PPP.
     await expect(main.getByRole("columnheader", { name: "India" })).toHaveText("India price");
