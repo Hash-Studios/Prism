@@ -31,8 +31,10 @@ class CiWorkflowTest(unittest.TestCase):
         cls.jobs = cls.ci['jobs']
         cls.filters = yaml_data(cls.jobs['changes']['steps'][0]['with']['filters'])
 
-    def outputs(self, path):
-        return {name: str(matches(path, patterns)).lower() for name, patterns in self.filters.items()}
+    def outputs(self, path, pubspec_native='false'):
+        result = {name: str(matches(path, patterns)).lower() for name, patterns in self.filters.items()}
+        result['pubspec_native'] = pubspec_native
+        return result
 
     def test_non_app_changes_do_not_schedule_flutter_suite(self):
         for path in ('docs/development/example.md', 'web/app/page.tsx', 'functions/src/index.ts',
@@ -56,12 +58,88 @@ class CiWorkflowTest(unittest.TestCase):
             'ios/README.md': (False, False),
             'packages/cloud_functions/pubspec.yaml': (True, True),
             'pigeons/cloud_functions.dart': (True, True),
+            'pubspec.yaml': (False, False),
             'pubspec.lock': (True, True),
         }
         for path, expected in cases.items():
             with self.subTest(path=path):
                 outputs = self.outputs(path)
                 self.assertEqual(tuple(scheduled(self.jobs[name], outputs) for name in ('android', 'ios')), expected)
+        for pubspec_native, expected in (('true', (True, True)), ('false', (False, False))):
+            with self.subTest(pubspec_native=pubspec_native):
+                outputs = self.outputs('pubspec.yaml', pubspec_native=pubspec_native)
+                self.assertEqual(tuple(scheduled(self.jobs[name], outputs) for name in ('android', 'ios')), expected)
+
+    def test_pubspec_native_check_only_skips_version_line_edits(self):
+        if shutil.which('jq') is None:
+            self.skipTest('jq is not installed')
+        step = next(step for step in self.jobs['changes']['steps'] if step.get('id') == 'pubspec')
+        self.assertEqual(self.jobs['changes']['outputs']['pubspec_native'], '${{ steps.pubspec.outputs.native }}')
+        self.assertNotIn('${{', step['run'])
+        cases = (
+            ('version_only', [[{'filename': 'pubspec.yaml',
+                                'patch': '@@ -12,7 +12,7 @@\n-version: 3.44.0+390\n+version: 3.44.0+391\n'}]],
+             0, 'native=false'),
+            ('other_file_only', [[{'filename': 'CHANGELOG.md', 'patch': '@@ -1 +1 @@\n+notes\n'}]],
+             0, 'native=false'),
+            ('multi_page_version_only',
+             [[{'filename': 'CHANGELOG.md', 'patch': '@@ -1 +1 @@\n+notes\n'}],
+              [{'filename': 'pubspec.yaml',
+                'patch': '@@ -12,7 +12,7 @@\n-version: 3.44.0+390\n+version: 3.44.0+391\n'}]],
+             0, 'native=false'),
+            ('multi_page_config_edit',
+             [[{'filename': 'CHANGELOG.md', 'patch': '@@ -1 +1 @@\n+notes\n'}],
+              [{'filename': 'pubspec.yaml',
+                'patch': '@@ -134,3 +134,2 @@\n-  enable-swift-package-manager: false\n'}]],
+             0, 'native=true'),
+            ('config_edit', [[{'filename': 'pubspec.yaml',
+                               'patch': '@@ -134,3 +134,2 @@\n-  enable-swift-package-manager: false\n'}]],
+             0, 'native=true'),
+            ('mixed_version_and_dep', [[{'filename': 'pubspec.yaml',
+                                         'patch': '@@ -1 +1 @@\n-version: 1.0.0+1\n+version: 1.0.0+2\n+  foo: ^1.0.0\n'}]],
+             0, 'native=true'),
+            ('missing_patch', [[{'filename': 'pubspec.yaml'}]],
+             0, 'native=true'),
+            ('empty_patch', [[{'filename': 'pubspec.yaml', 'patch': ''}]],
+             0, 'native=true'),
+            ('renamed_away', [[{'filename': 'pubspec.bak', 'previous_filename': 'pubspec.yaml',
+                                'patch': '@@ -1 +1 @@\n-version: 1.0.0+1\n+version: 1.0.0+2\n'}]],
+             0, 'native=true'),
+            ('api_failure', [[]], 1, 'native=true'),
+            ('empty_output', None, 0, 'native=true'),
+        )
+        for name, pages, exit_code, expected in cases:
+            with self.subTest(case=name), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory)
+                gh = work / 'gh'
+                gh.write_text('''#!/usr/bin/env python3
+import json, os, subprocess, sys
+code = int(os.environ['FAKE_CODE'])
+payload = os.environ['FAKE_PAYLOAD']
+if payload == 'EMPTY':
+    sys.exit(code)
+jq_filter = sys.argv[sys.argv.index('--jq') + 1]
+for page in json.loads(payload):
+    result = subprocess.run(['jq', jq_filter], input=json.dumps(page), text=True, check=True)
+    if result.returncode != 0:
+        sys.exit(result.returncode)
+sys.exit(code)
+''')
+                gh.chmod(0o755)
+                output_file = work / 'github_output'
+                output_file.write_text('')
+                env = {
+                    **os.environ,
+                    'PATH': str(work) + os.pathsep + os.environ['PATH'],
+                    'GITHUB_OUTPUT': str(output_file),
+                    'FILES': 'repos/owner/repo/pulls/1/files?per_page=100',
+                    'FAKE_CODE': str(exit_code),
+                    'FAKE_PAYLOAD': 'EMPTY' if pages is None else json.dumps(pages),
+                }
+                completed = subprocess.run(['bash', '-eo', 'pipefail', '-c', step['run']],
+                                           env=env, capture_output=True, text=True)
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+                self.assertEqual(output_file.read_text().strip(), expected)
 
     def test_notification_contract_has_one_owner_for_mixed_and_backend_only_changes(self):
         for path, expected in (('functions/src/notifications.ts', True),
