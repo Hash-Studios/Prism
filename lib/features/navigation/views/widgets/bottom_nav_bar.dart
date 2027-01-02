@@ -13,6 +13,7 @@ import 'package:Prism/l10n/l10n.dart';
 import 'package:Prism/theme/app_tokens.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_floating_bottom_bar/flutter_floating_bottom_bar.dart' as floating;
 
 /// The bar's default offset, the pill height, and a gap.
@@ -109,7 +110,15 @@ class _BottomBarState extends State<BottomBar> {
     final ScrollMetrics metrics = notification.metrics;
     if (metrics.axis != Axis.vertical) return false;
     final bool deep = metrics.pixels > 2 * metrics.viewportDimension;
-    if (deep != _deep.value) _deep.value = deep;
+    if (SchedulerBinding.instance.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      // A list that springs back after a tablet turns starts to scroll while it is laid out. The button may not rebuild
+      // there.
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _deep.value = deep;
+      });
+    } else {
+      _deep.value = deep;
+    }
     return false;
   }
 

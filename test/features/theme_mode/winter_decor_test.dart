@@ -69,6 +69,39 @@ void main() {
   setUp(() => AnalyticsRuntime.instance = FakeAppAnalytics());
   tearDown(AnalyticsRuntime.reset);
 
+  testWidgets('a list that springs back while it is laid out throws nothing and still scrolls', (tester) async {
+    // Home bounces. Past its end, as after a tablet turns, its list starts to scroll in layout, where nothing may
+    // rebuild. One error there also broke the scroll position for every later frame.
+    final ScrollController controller = ScrollController(initialScrollOffset: 9000);
+    addTearDown(controller.dispose);
+    final List<Object> errors = <Object>[];
+    Future<void> settle() async {
+      for (int frame = 0; frame < 90; frame++) {
+        if (tester.takeException() case final Object error) errors.add(error);
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    await tester.pumpWidget(
+      _winterApp(
+        kDarkTheme11,
+        child: ListView(
+          controller: controller,
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          children: List<Widget>.generate(40, (int i) => SizedBox(height: 80, child: Text('row $i'))),
+        ),
+      ),
+    );
+    await settle();
+    expect(errors, isEmpty);
+    expect(controller.offset, closeTo(controller.position.maxScrollExtent, 1));
+
+    controller.jumpTo(0);
+    await settle();
+    expect(errors, isEmpty);
+    expect(find.text('row 0'), findsOneWidget);
+  });
+
   testWidgets('snow paints on the Winter dark theme', (tester) async {
     await tester.pumpWidget(_winterApp(kDarkTheme11));
     await tester.pump(const Duration(milliseconds: 100));
@@ -245,6 +278,82 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     expect(tester.hasRunningAnimations, isTrue);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('scroll start and end during layout start and stop the clock cleanly', (tester) async {
+    bool sendEndInLayout = false;
+    bool sendStartInLayout = true;
+    await tester.pumpWidget(
+      _winterApp(
+        kDarkTheme11,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final FixedScrollMetrics metrics = FixedScrollMetrics(
+              minScrollExtent: 0,
+              maxScrollExtent: 100,
+              pixels: 10,
+              viewportDimension: constraints.maxHeight,
+              axisDirection: AxisDirection.down,
+              devicePixelRatio: 1,
+            );
+            if (sendStartInLayout) {
+              sendStartInLayout = false;
+              ScrollStartNotification(metrics: metrics, context: context).dispatch(context);
+            } else if (sendEndInLayout) {
+              sendEndInLayout = false;
+              ScrollEndNotification(metrics: metrics, context: context).dispatch(context);
+            }
+            return const SizedBox.expand();
+          },
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(tester.hasRunningAnimations, isFalse);
+
+    sendEndInLayout = true;
+    tester.view.physicalSize = const Size(800, 700);
+    addTearDown(tester.view.reset);
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    expect(tester.hasRunningAnimations, isTrue);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('turning Winter off mid-scroll keeps the clock stopped and dispose mid-scroll throws nothing', (
+    tester,
+  ) async {
+    await tester.pumpWidget(_winterApp(kDarkTheme11));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.hasRunningAnimations, isTrue);
+
+    // Start scrolling, then turn off Winter theme, then end scroll -> clock must stay off.
+    final TestGesture gesture = await tester.startGesture(tester.getCenter(find.byType(ListView)));
+    await gesture.moveBy(const Offset(0, -150));
+    await tester.pump();
+    expect(tester.hasRunningAnimations, isFalse);
+
+    await tester.pumpWidget(_winterApp(kDarkTheme));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.hasRunningAnimations, isFalse);
+
+    // Turn Winter back on -> clock resumes.
+    await tester.pumpWidget(_winterApp(kDarkTheme11));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.hasRunningAnimations, isTrue);
+
+    // Dispose mid-scroll throws nothing.
+    final TestGesture second = await tester.startGesture(tester.getCenter(find.byType(ListView)));
+    await second.moveBy(const Offset(0, -150));
+    await tester.pump();
+    expect(tester.hasRunningAnimations, isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await second.up();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the New Year greeting shows on 31 December and fades after its visible time', (tester) async {
