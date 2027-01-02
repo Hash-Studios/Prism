@@ -200,8 +200,8 @@ const retentionBlocks = [
 
 const economyV2Rules = [
   {
-    title: "Zero banner ads and zero interstitials",
-    body: "The only ads in Prism are opt-in rewarded ads (+10 coins, with 2x and 3x Coin Doubler events). You watch an ad only when you choose to.",
+    title: "Few ads, with fixed limits",
+    body: "Rewarded ads are opt-in (+10 coins, with 2x and 3x Coin Doubler events). We may also test a few other ads on some signed-in free accounts, with fixed limits on how often. Prism Pro has none of these test ads.",
   },
   {
     title: "Server-owned fairness",
@@ -243,7 +243,7 @@ const pricingRows = [
 
 const fairRules = [
   "Let people browse before signing in.",
-  "Keep ads completely opt-in and never put banners over the art.",
+  "Keep ads few and limited, and never put banners over the art.",
   "Show every price before the user commits.",
   "Give free users a real daily experience, not a locked showroom.",
   "Charge for abundance, speed, and premium formats, not to stop annoying the user.",
@@ -494,7 +494,7 @@ export default function FourthWallpaperCliffStoryPage() {
 
           <section aria-labelledby="economy-v2-heading" className="mt-16 border-t border-neutral-200 pt-12 dark:border-white/10">
             <h2 id="economy-v2-heading" className={h2Class}>
-              Economy v2: server-owned, banner-free, and still one step too harsh
+              Economy v2: server-owned, light on ads, and still one step too harsh
             </h2>
             <p className={`mt-6 ${bodyClass}`}>
               In a wallpaper app, the artwork is the hero. Covering 4K photography and illustrations with banner ads or
@@ -598,7 +598,7 @@ export default function FourthWallpaperCliffStoryPage() {
                     UTC day.
                   </p>
                   <p className={bodyClass}>
-                    No forced ad. No countdown dark pattern. No &quot;invite 3 friends to unlock.&quot;
+                    No ad to watch first. No countdown dark pattern. No &quot;invite 3 friends to unlock.&quot;
                   </p>
                   <p className={bodyClass}>
                     This single change aligned our retention goal with our monetization goal:
@@ -745,8 +745,8 @@ export default function FourthWallpaperCliffStoryPage() {
             </h2>
             <div className="mt-6 space-y-5">
               <p className={bodyClass}>
-                Prism is at v3.43.1 today. We are still a small independent team, the code is still open-source, and we
-                are still watching every cohort closely.
+                As of December 2026, Prism is at v3.43.1. We are still a small independent team, the code is still
+                open-source, and we are still watching every cohort closely.
               </p>
               <p className={bodyClass}>
                 I do not have a hockey-stick MRR chart to wave around at the end of this post. What we have is a product
