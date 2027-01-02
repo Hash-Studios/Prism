@@ -1837,7 +1837,7 @@ void main() {
     final Rect dots = tester.getRect(find.byType(FeedCarouselDots));
     expect(card.left, 16);
     expect(card.width, 568);
-    expect(card.height, closeTo(340.8, 0.01));
+    expect(card.height, closeTo(272.64, 0.01));
     expect(dots.top, greaterThanOrEqualTo(card.top));
     expect(dots.bottom, lessThanOrEqualTo(card.bottom));
   });
@@ -2075,9 +2075,9 @@ void main() {
         find.descendant(of: find.byType(CarouselSlider), matching: find.byType(PrismImageTile)),
       );
 
-      // 600 px wide at a pixel ratio of 1, so the page is 568 px wide and 0.6 as tall: 340.8 px.
+      // 600 px wide at a pixel ratio of 1, so the page is 568 px wide and 0.48 as tall: 272.64 px.
       expect(tiles, isNotEmpty);
-      expect(tiles.map((tile) => tile.memCacheHeight), everyElement(341));
+      expect(tiles.map((tile) => tile.memCacheHeight), everyElement(273));
     });
   });
 
@@ -2108,16 +2108,16 @@ void main() {
     final Finder bone = find.descendant(of: find.byType(PrismSkeleton), matching: find.byType(PrismBone));
     expect(tester.getRect(bone).left, 16);
     expect(tester.getSize(bone).width, 568);
-    expect(tester.getSize(bone).height, closeTo(340.8, 0.01));
+    expect(tester.getSize(bone).height, closeTo(272.64, 0.01));
   });
 
   for (final viewport in <({String name, Size size, double cardWidth, double cardHeight})>[
-    (name: 'narrow phone', size: const Size(320, 480), cardWidth: 288, cardHeight: 172.8),
+    (name: 'narrow phone', size: const Size(320, 480), cardWidth: 288, cardHeight: 138.24),
     (
       name: 'Android emulator',
       size: const Size(1080 / 2.625, 2400 / 2.625),
       cardWidth: 379.428571,
-      cardHeight: 227.657143,
+      cardHeight: 182.125714,
     ),
   ]) {
     for (final bool emptyMedia in <bool>[true, false]) {

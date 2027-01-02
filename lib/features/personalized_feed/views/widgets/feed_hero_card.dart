@@ -44,67 +44,71 @@ class FeedHeroCard extends StatelessWidget {
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: ExcludeSemantics(
-            child: ClipRRect(
-              borderRadius: radius,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  image,
-                  // The scrim and text never take a tap, so the image's own controls (retry) still work.
-                  if (heading != null || support != null)
-                    IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: const <double>[0.4, 1],
-                            colors: <Color>[Colors.transparent, Colors.black.withValues(alpha: 0.6)],
+            // The card has a fixed height, so larger text would push the title up under the tag.
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.5,
+              child: ClipRRect(
+                borderRadius: radius,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    image,
+                    // The scrim and text never take a tap, so the image's own controls (retry) still work.
+                    if (heading != null || support != null)
+                      IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              stops: const <double>[0.4, 1],
+                              colors: <Color>[Colors.transparent, Colors.black.withValues(alpha: 0.6)],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  if (heading != null || support != null)
-                    Positioned(
-                      left: PrismSpace.md,
-                      right: PrismSpace.md + textEndInset,
-                      bottom: PrismSpace.md,
-                      child: IgnorePointer(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            if (heading != null)
-                              Text(
-                                heading,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: PrismTextStyles.cardTitle(context).copyWith(color: Colors.white),
-                              ),
-                            if (support != null)
-                              Text(
-                                support,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: PrismTextStyles.body(
-                                  context,
-                                ).copyWith(color: Colors.white.withValues(alpha: 0.85)),
-                              ),
-                          ],
+                    if (heading != null || support != null)
+                      Positioned(
+                        left: PrismSpace.md,
+                        right: PrismSpace.md + textEndInset,
+                        bottom: PrismSpace.md,
+                        child: IgnorePointer(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              if (heading != null)
+                                Text(
+                                  heading,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: PrismTextStyles.cardTitle(context).copyWith(color: Colors.white),
+                                ),
+                              if (support != null)
+                                Text(
+                                  support,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: PrismTextStyles.body(
+                                    context,
+                                  ).copyWith(color: Colors.white.withValues(alpha: 0.85)),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (tag != null) Positioned(left: PrismSpace.sm, top: PrismSpace.sm, child: tag!),
+                    if (badge != null) Positioned(right: PrismSpace.sm, top: PrismSpace.sm, child: badge!),
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: radius,
+                          border: Border.all(color: (dark ? Colors.white : Colors.black).withValues(alpha: 0.08)),
                         ),
                       ),
                     ),
-                  if (tag != null) Positioned(left: PrismSpace.sm, top: PrismSpace.sm, child: tag!),
-                  if (badge != null) Positioned(right: PrismSpace.sm, top: PrismSpace.sm, child: badge!),
-                  IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: radius,
-                        border: Border.all(color: (dark ? Colors.white : Colors.black).withValues(alpha: 0.08)),
-                      ),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

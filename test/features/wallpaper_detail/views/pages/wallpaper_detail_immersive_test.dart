@@ -24,6 +24,8 @@ import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_state.
 import 'package:Prism/features/wallpaper_detail/domain/entities/recommendation_state.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_detail_screen.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_feed.dart';
+import 'package:Prism/features/wallpaper_detail/views/widgets/lock_screen_try_on.dart';
+import 'package:Prism/features/wallpaper_detail/views/widgets/preview_layers.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter/material.dart';
@@ -260,6 +262,92 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('full screen shows the wall on the lock screen, on the next wall too, and a pinch clears it', (
+    tester,
+  ) async {
+    final FeedItemEntity a = _prism('a');
+    final FeedItemEntity b = _prism('b');
+    blocWalls.addAll(<FeedItemEntity>[a, b]);
+    await pumpDetail(tester, feed: <FeedItemEntity>[a, b], open: a);
+    expect(find.byType(LockPreviewLayer), findsNothing);
+
+    await tapWall(tester);
+    expect(find.byType(LockPreviewLayer), findsOneWidget);
+    double shown() => tester
+        .widget<AnimatedOpacity>(
+          find.ancestor(of: find.byType(LockScreenTryOn), matching: find.byType(AnimatedOpacity)).first,
+        )
+        .opacity;
+    expect(shown(), 1);
+
+    final Offset centre = tester.getCenter(_card);
+    final TestGesture first = await tester.startGesture(centre - const Offset(30, 0), pointer: 1);
+    final TestGesture second = await tester.startGesture(centre + const Offset(30, 0), pointer: 2);
+    await second.moveBy(const Offset(60, 0));
+    await tester.pump();
+    expect(shown(), 0);
+    await first.up();
+    await second.up();
+    await tester.pumpAndSettle();
+    expect(shown(), 1);
+
+    await tester.drag(_card, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(_cardId(tester), 'b');
+    expect(find.byType(LockPreviewLayer), findsOneWidget);
+
+    await tapWall(tester);
+    expect(find.byType(LockPreviewLayer), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('tapping a 220 point tall landscape wall on iOS enters full screen without overflowing', (tester) async {
+    const FeedItemEntity wide = FeedItemEntity.prism(
+      id: 'wide',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(
+          id: 'wide',
+          source: WallpaperSource.prism,
+          fullUrl: 'https://example.com/wide.jpg',
+          thumbnailUrl: 'https://example.com/wide-thumb.jpg',
+          width: 2560,
+          height: 1080,
+        ),
+      ),
+    );
+    blocWalls.add(wide);
+    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(top: 47, bottom: 34);
+    await pumpDetail(tester, feed: <FeedItemEntity>[wide], open: wide);
+
+    await tester.tapAt(tester.getCenter(_card));
+    for (int i = 0; i < 16; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(tester.takeException(), isNull, reason: 'frame $i');
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(LockPreviewLayer), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('full-screen try-on never passes a Prism original URL as its thumbnail', (tester) async {
+    const String original = 'https://example.com/private-original.jpg';
+    const FeedItemEntity legacy = FeedItemEntity.prism(
+      id: 'legacy',
+      wallpaper: PrismWallpaper(
+        core: WallpaperCore(id: 'legacy', source: WallpaperSource.prism, fullUrl: original, thumbnailUrl: original),
+      ),
+    );
+    blocWalls.add(legacy);
+    await pumpDetail(tester, feed: <FeedItemEntity>[legacy], open: legacy);
+
+    await tapWall(tester);
+    final LockScreenTryOn tryOn = tester.widget<LockScreenTryOn>(find.byType(LockScreenTryOn));
+    expect(tryOn.thumbnailUrl, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('the end of a pinch, a feed swipe or a page drag is not a tap', (tester) async {
     final FeedItemEntity a = _prism('a');
     final FeedItemEntity b = _prism('b');
@@ -269,7 +357,7 @@ void main() {
       tester,
       feed: <FeedItemEntity>[a, b],
       open: a,
-      size: const Size(390, 480),
+      size: const Size(390, 400),
     );
     final Offset centre = tester.getCenter(_card);
 
@@ -332,7 +420,7 @@ void main() {
   testWidgets('a scrolled detail returns to its wall before immersive pinch zoom', (tester) async {
     final FeedItemEntity a = _prism('a');
     blocWalls.add(a);
-    await pumpDetail(tester, feed: <FeedItemEntity>[a], open: a, size: const Size(390, 480));
+    await pumpDetail(tester, feed: <FeedItemEntity>[a], open: a, size: const Size(390, 400));
 
     await tester.drag(_card, const Offset(0, -120));
     await tester.pumpAndSettle();
@@ -662,13 +750,13 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('the first wall shows "Tap to hide controls" once, then never again', (tester) async {
+  testWidgets('the first wall shows "Tap to see it on your lock screen" once, then never again', (tester) async {
     await settings.set('wallpaper_detail.immersive_hint_shown', false);
     final FeedItemEntity a = _prism('a');
     blocWalls.addAll(<FeedItemEntity>[a, a]);
     double hint() => tester
         .widget<AnimatedOpacity>(
-          find.ancestor(of: find.text('Tap to hide controls'), matching: find.byType(AnimatedOpacity)),
+          find.ancestor(of: find.text('Tap to see it on your lock screen'), matching: find.byType(AnimatedOpacity)),
         )
         .opacity;
 
@@ -692,7 +780,7 @@ void main() {
     final FeedItemEntity a = _prism('a');
     blocWalls.add(a);
     await pumpDetail(tester, feed: <FeedItemEntity>[a], open: a);
-    final SemanticsFinder wall = find.semantics.byLabel(RegExp('^Wallpaper'));
+    final SemanticsFinder wall = find.semantics.byLabel('Wallpaper');
 
     expect(find.semantics.byAction(SemanticsAction.customAction), isNotNull);
     tester.semantics.customAction(wall, const CustomSemanticsAction(label: 'Hide controls'));

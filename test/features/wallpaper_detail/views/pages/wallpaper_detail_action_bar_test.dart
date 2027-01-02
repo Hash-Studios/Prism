@@ -1194,7 +1194,8 @@ void main() {
     );
     final Rect bar = tester.getRect(find.byType(WallpaperActionBar));
     expect(bar.top, card.bottom);
-    expect(left(find.byType(FavouriteWallpaperButton)), card.left);
+    // The card spans the screen. The bar keeps 4 points at its start, so the heart lines up with the rows under it.
+    expect(left(find.byType(FavouriteWallpaperButton)), card.left + 4);
     expect(tester.getRect(primary).right, bar.right - 8);
   }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS, TargetPlatform.android}));
 

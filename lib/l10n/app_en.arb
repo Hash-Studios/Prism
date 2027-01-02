@@ -8630,7 +8630,7 @@
   "@wallpaperImageSemanticLabel": {
     "description": "Accessibility label for the wallpaper image."
   },
-  "wallpaperImmersiveHint": "Tap to hide controls",
+  "wallpaperImmersiveHint": "Tap to see it on your lock screen",
   "@wallpaperImmersiveHint": {
     "description": "Small hint shown once on the wallpaper detail screen. A tap on the wallpaper hides every button and the system bars."
   },
@@ -9066,6 +9066,10 @@
   "wallpaperLoadingWallpaper": "Loading wallpaper",
   "@wallpaperLoadingWallpaper": {
     "description": "Loading status shown while wallpaper details are being loaded."
+  },
+  "wallpaperSharpOnScreen": "Sharp on your screen",
+  "@wallpaperSharpOnScreen": {
+    "description": "Under the wallpaper title, after its size in pixels, when the image fills this phone without being enlarged."
   },
   "wallpaperLowResolutionScreen": "Low resolution for your screen",
   "@wallpaperLowResolutionScreen": {

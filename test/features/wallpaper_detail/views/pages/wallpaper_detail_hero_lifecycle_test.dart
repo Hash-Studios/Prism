@@ -227,11 +227,11 @@ void main() {
       return rect;
     }
 
-    // The flying card widens its corners from the tile's 20 toward the detail card's 28.
+    // The flying card widens its bottom corners from the tile's 20 toward the detail card's 28. The top ones go square.
     double flightRadius() =>
         (tester.widget<ClipRRect>(find.ancestor(of: flyingImage, matching: find.byType(ClipRRect)).first).borderRadius
                 as BorderRadius)
-            .topLeft
+            .bottomLeft
             .x;
 
     await tester.pump(const Duration(milliseconds: 40));
@@ -242,7 +242,7 @@ void main() {
     expect(beforeRadius, inExclusiveRange(PrismRadius.tile, PrismRadius.card));
     // The whole page grows with the flight while Prism confirms the wallpaper in the background.
     final actionsBefore = tester.getRect(find.byType(WallpaperActionBar));
-    expect(actionsBefore.top, closeTo(before.top + before.width * 528 / 392, 0.5));
+    expect(actionsBefore.top, closeTo(before.top + before.width * 496 / 400, 0.5));
     expect(actionsBefore.top, lessThanOrEqualTo(before.bottom + 0.5));
     final pixels = find.descendant(of: flyingImage, matching: find.byType(RawImage));
     bool hasDecodedImage() => tester.widgetList<RawImage>(pixels).any((image) => image.image != null);
@@ -265,7 +265,7 @@ void main() {
     expect(after.width, lessThan(400));
     expect(flightRadius(), inExclusiveRange(beforeRadius, PrismRadius.card));
     final actions = tester.getRect(find.byType(WallpaperActionBar));
-    expect(actions.top, closeTo(after.top + after.width * 528 / 392, 0.5));
+    expect(actions.top, closeTo(after.top + after.width * 496 / 400, 0.5));
     expect(actions.top, lessThanOrEqualTo(after.bottom + 0.5));
     final flightFade = tester.widget<FadeTransition>(
       find.ancestor(of: flyingImage, matching: find.byType(FadeTransition)).first,
@@ -273,10 +273,10 @@ void main() {
     expect(flightFade.opacity.value, 1, reason: 'The flight must not fade out after canonical hydration.');
     await tester.pumpAndSettle();
     expect(tester.state(destination), same(heroState));
-    expect(tester.getSize(destination), const Size(392, 528));
+    expect(tester.getSize(destination), const Size(400, 496));
     expect(
       tester.widget<ClipRRect>(find.descendant(of: destination, matching: find.byType(ClipRRect)).first).borderRadius,
-      const BorderRadius.all(Radius.circular(PrismRadius.card)),
+      const BorderRadius.vertical(bottom: Radius.circular(PrismRadius.card)),
     );
     verifyNever(() => prism.fetchCanonicalByDocumentId(any()));
   });

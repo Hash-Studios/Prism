@@ -8616,7 +8616,7 @@
   "@wallpaperImageSemanticLabel": {
     "description": "Accessibility label for the wallpaper image."
   },
-  "wallpaperImmersiveHint": "Ketuk untuk menyembunyikan kontrol",
+  "wallpaperImmersiveHint": "Ketuk untuk melihatnya di layar kunci Anda",
   "@wallpaperImmersiveHint": {
     "description": "Small hint shown once on the wallpaper detail screen. A tap on the wallpaper hides every button and the system bars."
   },
@@ -9053,6 +9053,7 @@
   "@wallpaperLoadingWallpaper": {
     "description": "Loading status shown while wallpaper details are being loaded."
   },
+  "wallpaperSharpOnScreen": "Tajam di layar Anda",
   "wallpaperLowResolutionScreen": "Resolusi terlalu rendah untuk layar Anda",
   "@wallpaperLowResolutionScreen": {
     "description": "Wallpaper title or recommendation text: wallpaperLowResolutionScreen."

@@ -222,6 +222,36 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final bool loaded in <bool>[true, false]) {
+    testWidgets('a wall in a colour group leaves the lock screen hint for a plain wall, variants loaded: $loaded', (
+      tester,
+    ) async {
+      const String hintKey = 'wallpaper_detail.immersive_hint_shown';
+      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      await settings.set(hintKey, false);
+      final Finder hint = find.ancestor(
+        of: find.text('Tap to see it on your lock screen'),
+        matching: find.byType(AnimatedOpacity),
+      );
+      Future<void> open(FeedItemEntity wall, {VariantGroup? variants}) => pumpFeed(
+        tester,
+        feed: <FeedItemEntity>[wall],
+        open: wall,
+        states: <WallpaperDetailState>[_state(entity: wall, variants: variants)],
+      );
+
+      await open(_entity(_v0), variants: loaded ? _group : null);
+      expect(tester.widget<AnimatedOpacity>(hint.first).opacity, 0, reason: 'a tap here shows the next colour');
+      expect(settings.get<bool>(hintKey, defaultValue: false), isFalse);
+
+      await tester.pumpWidget(const SizedBox());
+      await open(_plain('plain'));
+      expect(tester.widget<AnimatedOpacity>(hint.first).opacity, 1);
+      expect(settings.get<bool>(hintKey, defaultValue: false), isTrue);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('shows one dot per variant with its label', (tester) async {
     await pumpDetail(tester, _state(entity: _entity(_v0), variants: _group));
 

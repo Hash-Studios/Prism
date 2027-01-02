@@ -9417,7 +9417,7 @@ class AppLocalizationsEs extends AppLocalizations {
   String get wallpaperImageSemanticLabel => 'Fondo de pantalla';
 
   @override
-  String get wallpaperImmersiveHint => 'Toca para ocultar los controles';
+  String get wallpaperImmersiveHint => 'Toca para verlo en tu pantalla de bloqueo';
 
   @override
   String get wallpaperInsufficientCoins => 'No tienes suficientes monedas. Gana monedas en Recompensas.';
@@ -9726,6 +9726,9 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get wallpaperLoadingWallpaper => 'Cargando fondo de pantalla';
+
+  @override
+  String get wallpaperSharpOnScreen => 'Nítido en tu pantalla';
 
   @override
   String get wallpaperLowResolutionScreen => 'Resolución baja para tu pantalla';

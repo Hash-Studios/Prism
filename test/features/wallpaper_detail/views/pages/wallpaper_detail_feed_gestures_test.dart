@@ -122,7 +122,7 @@ void main() {
     final FeedItemEntity a = _prism('a');
     final FeedItemEntity b = _prism('b');
     blocWalls.addAll(<FeedItemEntity>[a, b]);
-    await _pumpScreen(tester, feed: <FeedItemEntity>[a, b], open: a, size: const Size(390, 480));
+    await _pumpScreen(tester, feed: <FeedItemEntity>[a, b], open: a, size: const Size(390, 400));
     final ScrollController scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
 
     await tester.drag(find.byType(WallpaperQuickActionRegion).first, const Offset(0, -280));

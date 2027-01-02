@@ -51,6 +51,8 @@ class WallpaperActionBar extends StatelessWidget {
                 child: FlatMenuButtons(
                   iconSize: 24,
                   padding: const EdgeInsets.all(13),
+                  // A second icon action means a fuller row, often with two prices.
+                  costBeside: secondary.isEmpty,
                   child: Wrap(
                     alignment: WrapAlignment.spaceBetween,
                     crossAxisAlignment: WrapCrossAlignment.center,

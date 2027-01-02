@@ -8355,7 +8355,7 @@
   "@wallpaperImageSemanticLabel": {
     "description": "Accessibility label for the wallpaper image."
   },
-  "wallpaperImmersiveHint": "Tippen, um Steuerelemente auszublenden",
+  "wallpaperImmersiveHint": "Tippen, um es auf deinem Sperrbildschirm zu sehen",
   "@wallpaperImmersiveHint": {
     "description": "Small hint shown once on the wallpaper detail screen. A tap on the wallpaper hides every button and the system bars."
   },
@@ -8792,6 +8792,7 @@
   "@wallpaperLoadingWallpaper": {
     "description": "Loading status shown while wallpaper details are being loaded."
   },
+  "wallpaperSharpOnScreen": "Scharf auf deinem Bildschirm",
   "wallpaperLowResolutionScreen": "Niedrige Auflösung für deinen Bildschirm",
   "@wallpaperLowResolutionScreen": {
     "description": "Wallpaper title or recommendation text: wallpaperLowResolutionScreen."

@@ -58,11 +58,16 @@ int _carouselColumns(BuildContext context) {
   return duoLandscape ? math.max(2, columns) : columns;
 }
 
+/// Height over width of a carousel page. Low enough that a phone shows part of the second row of walls.
+const double feedCarouselAspect = 0.48;
+
 /// Height of one carousel page: the page is as wide as the carousel divided by its columns, less the
-/// [PrismFeedLayout.gridPadding] margin on both sides, and 0.6 times as tall as it is wide. It is 0 while the screen is
+/// [PrismFeedLayout.gridPadding] margin on both sides, and [feedCarouselAspect] times as tall as it is wide. It is 0 while the screen is
 /// narrower than the margins, as on the zero-size first frame on Android.
-double feedCarouselCardHeight(BuildContext context) =>
-    math.max(0, (_carouselWidth(context) / _carouselColumns(context) - PrismFeedLayout.gridPadding.horizontal) * 0.6);
+double feedCarouselCardHeight(BuildContext context) => math.max(
+  0,
+  (_carouselWidth(context) / _carouselColumns(context) - PrismFeedLayout.gridPadding.horizontal) * feedCarouselAspect,
+);
 
 /// True when [seasonCards] placed after [otherPages] stay more than [columns] pages from the Wrapped card at
 /// [wrappedIndex] in both directions of the loop. A swipe can show partial cards at both viewport edges.

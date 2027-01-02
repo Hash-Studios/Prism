@@ -363,7 +363,7 @@ void main() {
     });
   });
 
-  testWidgets('a page is the screen less a 16 px margin each side, 0.6 times as tall, with rounded corners', (
+  testWidgets('a page is the screen less a 16 px margin each side, 0.48 times as tall, with rounded corners', (
     tester,
   ) async {
     await pumpCarousel(tester, <PrismFeedItem>[_wall('a'), _wall('b')]);
@@ -371,7 +371,7 @@ void main() {
     final Rect card = tester.getRect(find.byType(FeedHeroCard).first);
     expect(card.left, 16);
     expect(card.width, 368);
-    expect(card.height, closeTo(220.8, 0.01));
+    expect(card.height, closeTo(176.64, 0.01));
     final ClipRRect clip = tester.widget<ClipRRect>(
       find.descendant(of: find.byType(FeedHeroCard), matching: find.byType(ClipRRect)).first,
     );
@@ -392,7 +392,7 @@ void main() {
     final Rect secondCard = tester.getRect(find.byType(FeedHeroCard).at(1));
     final Rect dots = tester.getRect(find.byType(FeedCarouselDots));
     expect(carousel.width, 951 - 84);
-    expect(carousel.height, closeTo(((951 - 84) / 2 - 32) * 0.6, 0.01));
+    expect(carousel.height, closeTo(((951 - 84) / 2 - 32) * 0.48, 0.01));
     expect(card.width, closeTo(carousel.width / 2 - 32, 0.01));
     expect(secondCard.left, closeTo(card.right + 32, 0.01));
     expect(secondCard.right, lessThanOrEqualTo(carousel.right));
@@ -430,7 +430,7 @@ void main() {
     final Rect railDots = tester.getRect(find.byType(FeedCarouselDots));
     final double railCardHeight = railCarousel.height;
     expect(railCarousel.width, size.width - 84);
-    expect(railCardHeight, closeTo(((size.width - 84) / 2 - 32) * 0.6, 0.01));
+    expect(railCardHeight, closeTo(((size.width - 84) / 2 - 32) * 0.48, 0.01));
     expect(railDots.right, closeTo(railCarousel.width / 2 - 28, 0.01));
 
     tester.view
@@ -444,7 +444,7 @@ void main() {
     final Rect widerRailSecondCard = tester.getRect(find.byType(FeedHeroCard).at(1));
     final Rect widerRailDots = tester.getRect(find.byType(FeedCarouselDots));
     expect(widerRailCarousel.width, size.width - 100);
-    expect(widerRailCarousel.height, closeTo(((size.width - 100) / 2 - 32) * 0.6, 0.01));
+    expect(widerRailCarousel.height, closeTo(((size.width - 100) / 2 - 32) * 0.48, 0.01));
     expect(widerRailCard.width, closeTo(widerRailCarousel.width / 2 - 32, 0.01));
     expect(widerRailSecondCard.left, closeTo(widerRailCard.right + 32, 0.01));
     expect(widerRailSecondCard.right, lessThanOrEqualTo(widerRailCarousel.right));

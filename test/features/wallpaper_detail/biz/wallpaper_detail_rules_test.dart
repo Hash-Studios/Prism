@@ -92,6 +92,15 @@ void main() {
     });
   });
 
+  test('isSharpOnScreen promises sharpness only when nothing is enlarged', () {
+    const screen = Size(1080, 2400);
+    expect(isSharpOnScreen(_prism(w: 1080, h: 2400).wallpaperCore, screen), isTrue);
+    expect(isSharpOnScreen(_prism(w: 1080, h: 2399).wallpaperCore, screen), isFalse);
+    expect(isSharpOnScreen(_prism(w: 3840, h: 2160).wallpaperCore, screen), isFalse, reason: 'a wide wall is cropped');
+    expect(isSharpOnScreen(_prism().wallpaperCore, screen), isFalse, reason: 'an unknown size promises nothing');
+    expect(isSharpOnScreen(_prism(w: 1080, h: 2400).wallpaperCore, Size.zero), isFalse);
+  });
+
   group('isLandscapeWallpaper and wallpaperResolutionNotes', () {
     const screen = Size(1080, 2400);
 

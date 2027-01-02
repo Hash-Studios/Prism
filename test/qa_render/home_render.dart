@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:Prism/auth/user_model.dart';
 import 'package:Prism/core/analytics/analytics_runtime.dart';
+import 'package:Prism/core/cache/prism_full_image_cache.dart';
+import 'package:Prism/core/cache/prism_image_cache.dart';
 import 'package:Prism/core/constants/app_constants.dart' as app_constants;
 import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/persistence/data_sources/favorites_local_data_source.dart';
@@ -21,6 +23,7 @@ import 'package:Prism/core/wallpaper/wallpaper_core.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/prism_sheet.dart';
+import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/drops/domain/entities/drop_entity.dart';
 import 'package:Prism/features/drops/domain/repositories/drops_repository.dart';
@@ -100,7 +103,7 @@ PrismWallpaper _wall(int n, {bool boosted = false, bool premium = false}) {
       id: 'qa$n',
       source: WallpaperSource.prism,
       fullUrl: photo,
-      thumbnailUrl: photo,
+      thumbnailUrl: '$photo?thumb',
       authorName: 'Creator $n',
       authorEmail: 'creator$n@example.com',
       category: 'Nature',
@@ -217,6 +220,8 @@ class _Home {
   Future<void> pump() async {
     shot.configureView();
     QaPhotoCache.install();
+    PrismFullImageCache.testOverride = PrismImageCache.testOverride;
+    ProgressiveWallpaperImage.offlineCopyOverride = (_) async => null;
     AnalyticsRuntime.instance = FakeAppAnalytics();
     app_state.prismUser = _signedInUser();
     _stubData();
@@ -248,7 +253,7 @@ class _Home {
         entity: WallOfTheDayEntity(
           wallId: 'qa-wotd',
           url: photoUrl('l01.jpg'),
-          thumbnailUrl: photoUrl('l01.jpg'),
+          thumbnailUrl: '${photoUrl('l01.jpg')}?thumb',
           photographer: 'Maya Chen',
         ),
       ),
@@ -331,6 +336,8 @@ class _Home {
     await tester.pump(const Duration(seconds: 11));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
     QaPhotoCache.uninstall();
+    PrismFullImageCache.testOverride = null;
+    ProgressiveWallpaperImage.offlineCopyOverride = null;
     AnalyticsRuntime.reset();
     app_state.prismUser = app_constants.createGuestPrismUser();
     await getIt.reset();

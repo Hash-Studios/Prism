@@ -9295,7 +9295,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get wallpaperImageSemanticLabel => 'Wallpaper';
 
   @override
-  String get wallpaperImmersiveHint => 'Tap to hide controls';
+  String get wallpaperImmersiveHint => 'Tap to see it on your lock screen';
 
   @override
   String get wallpaperInsufficientCoins => 'Not enough coins. Earn coins in Rewards.';
@@ -9596,6 +9596,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get wallpaperLoadingWallpaper => 'Loading wallpaper';
+
+  @override
+  String get wallpaperSharpOnScreen => 'Sharp on your screen';
 
   @override
   String get wallpaperLowResolutionScreen => 'Low resolution for your screen';

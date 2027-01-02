@@ -9433,7 +9433,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get wallpaperImageSemanticLabel => 'Hintergrundbild';
 
   @override
-  String get wallpaperImmersiveHint => 'Tippen, um Steuerelemente auszublenden';
+  String get wallpaperImmersiveHint => 'Tippen, um es auf deinem Sperrbildschirm zu sehen';
 
   @override
   String get wallpaperInsufficientCoins => 'Nicht genug Coins. Verdiene Coins bei „Belohnungen“.';
@@ -9745,6 +9745,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get wallpaperLoadingWallpaper => 'Hintergrundbild wird geladen';
+
+  @override
+  String get wallpaperSharpOnScreen => 'Scharf auf deinem Bildschirm';
 
   @override
   String get wallpaperLowResolutionScreen => 'Niedrige Auflösung für deinen Bildschirm';

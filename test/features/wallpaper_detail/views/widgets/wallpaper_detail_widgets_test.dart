@@ -268,6 +268,31 @@ void main() {
       expect(costRect.top, greaterThanOrEqualTo(iconRect.bottom - 1));
     });
 
+    testWidgets('the edit price sits beside its icon, or under it when Download shares the row', (tester) async {
+      const WallpaperBarAction edit = WallpaperBarAction(
+        label: 'Edit',
+        child: CircularMenuButton(label: 'Edit', cost: 25, isLoading: false, child: Icon(PrismIcons.edit)),
+      );
+      const WallpaperBarAction download = WallpaperBarAction(
+        label: 'Download',
+        child: CircularMenuButton(label: 'Download', isLoading: false, child: Icon(PrismIcons.download)),
+      );
+      for (final bool shared in <bool>[false, true]) {
+        await pumpRow(
+          tester,
+          WallpaperActionBar(
+            primary: const WallpaperBarAction(label: 'Set', child: SizedBox(width: 100, height: 44)),
+            secondary: <WallpaperBarAction>[if (shared) download],
+            actions: const <WallpaperBarAction>[edit],
+          ),
+        );
+        final Rect icon = tester.getRect(find.byIcon(PrismIcons.edit));
+        final Rect price = tester.getRect(find.text('25'));
+        expect(price.left, shared ? lessThan(icon.right) : greaterThanOrEqualTo(icon.right));
+        expect(price.top, shared ? greaterThanOrEqualTo(icon.bottom - 1) : lessThan(icon.bottom - 1));
+      }
+    });
+
     testWidgets('large text, long languages and prices move Set to a second line and keep every icon full size', (
       tester,
     ) async {

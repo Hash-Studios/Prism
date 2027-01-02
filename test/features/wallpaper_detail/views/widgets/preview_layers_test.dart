@@ -376,4 +376,24 @@ void main() {
     await tester.pumpWidget(_host(LockPreviewLayer(textColor: Colors.white, now: now)));
     expect(find.text('15:07'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('iOS lock layer does not overflow a 220 point landscape card or a short window', (tester) async {
+    await pumpOnPhoneScreen(
+      tester,
+      LockPreviewLayer(textColor: Colors.white, now: now),
+      frame: const Size(390, 220),
+      viewport: const Size(390, 844),
+      statusBar: 47,
+    );
+    expect(tester.takeException(), isNull);
+
+    await pumpOnPhoneScreen(
+      tester,
+      LockPreviewLayer(textColor: Colors.white, now: now),
+      frame: const Size(390, 240),
+      viewport: const Size(390, 240),
+      statusBar: 47,
+    );
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

@@ -132,9 +132,11 @@ void main() {
     bool idOnly = false,
     WallpaperDetailState? initial,
     Size viewport = const Size(400, 800),
+    FakeViewPadding padding = FakeViewPadding.zero,
   }) async {
     tester.view.physicalSize = viewport;
     tester.view.devicePixelRatio = 1;
+    tester.view.padding = padding;
     addTearDown(tester.view.reset);
     final states = StreamController<WallpaperDetailState>();
     final bloc = _DetailBloc();
@@ -337,7 +339,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
-    expect(_card(tester).height, inExclusiveRange(_card(tester).width * 9 / 16, 528));
+    expect(_card(tester).height, inExclusiveRange(_card(tester).width * 9 / 16, 496));
     final gesture = await tester.startGesture(const Offset(1, 300));
     await gesture.moveBy(const Offset(70, 0));
     await tester.pump();
@@ -396,11 +398,86 @@ void main() {
         expect(tester.getRect(overlay), shown, reason: 'semantic bounds must match the displayed card at frame $frame');
         final drag = find.descendant(of: overlay, matching: find.byType(GestureDetector));
         expect(tester.getRect(drag), shown, reason: 'swipe hit bounds must match the displayed card at frame $frame');
-        if (frame == 1) expect(_card(tester).height, inExclusiveRange(shrinking ? 528 : 396, opened.height));
+        if (frame == 1) expect(_card(tester).height, inExclusiveRange(shrinking ? 496 : 372, opened.height));
       }
       await tester.pump(const Duration(milliseconds: 400));
-      expect(_card(tester).height, shrinking ? 528 : 396);
+      expect(_card(tester).height, shrinking ? 496 : 372);
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('narrow-to-edge-to-edge load during Hero flight keeps card top aligned until flight lands', (
+    tester,
+  ) async {
+    final (:states, :router) = await open(
+      tester,
+      idOnly: true,
+      initial: const WallpaperDetailLoading(),
+      viewport: const Size(400, 500),
+      padding: const FakeViewPadding(top: 47),
+    );
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(router.detail!.animation!.status, AnimationStatus.forward);
+    final flight = find.byElementPredicate(
+      (element) => element.widget is FadeTransition && ModalRoute.of(element) == null,
+    );
+    expect(flight, findsOneWidget);
+
+    // A 16:9 landscape wall spans the full 400 width so its target top is 0, behind the status bar.
+    states.add(_loaded(_wall(width: 1600, height: 900)));
+    await tester.pump();
+    await tester.pump();
+    final Finder outer = flight.first;
+    while (router.detail!.animation!.isAnimating) {
+      final Rect art = tester.getRect(outer);
+      final Rect card = tester.getRect(find.byType(WallpaperDetailHero));
+      expect(
+        art.top,
+        closeTo(card.top, 0.01),
+        reason: 'deferred narrow-to-edge-to-edge shape must not jump card top mid-flight',
+      );
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(tester.getRect(find.byType(WallpaperDetailHero)).top, 47);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(WallpaperDetailHero)).top, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('canonical-loading feed swipe overlay matches card top while morphing from narrow to edge-to-edge', (
+    tester,
+  ) async {
+    final (:router, states: _) = await open(
+      tester,
+      useFeed: true,
+      initial: const WallpaperDetailLoading(),
+      viewport: const Size(400, 500),
+      padding: const FakeViewPadding(top: 47),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(router.detail!.animation!.isCompleted, isTrue);
+    final overlay = find.byWidgetPredicate(
+      (widget) =>
+          widget is Positioned &&
+          widget.child is Semantics &&
+          (widget.child as Semantics).properties.label == 'Wallpaper',
+    );
+    expect(overlay, findsOneWidget);
+    expect(tester.getRect(find.byType(WallpaperDetailHero)).top, 47);
+
+    // Tall portrait viewport makes the same 9:16 wall morph from narrow (width 263.5, top 47) to edge-to-edge (width 400, top 0).
+    tester.view.physicalSize = const Size(400, 800);
+    await tester.pump();
+    await tester.pump();
+    for (var frame = 0; frame < 6; frame++) {
+      await tester.pump(const Duration(milliseconds: 40));
+      final shown = tester.getRect(find.byType(WallpaperDetailHero));
+      expect(tester.getRect(overlay), shown, reason: 'swipe overlay must match displayed card at frame $frame');
+    }
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(tester.getRect(find.byType(WallpaperDetailHero)).top, 0);
+    expect(tester.getRect(overlay), tester.getRect(find.byType(WallpaperDetailHero)));
+  });
 }

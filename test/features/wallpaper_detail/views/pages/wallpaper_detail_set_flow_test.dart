@@ -474,7 +474,7 @@ void main() {
     final chip = tester.getRect(find.byType(MakeItLiveChip));
     expect(chip.bottom, lessThanOrEqualTo(image.bottom));
     expect(chip.top, greaterThan(image.top));
-    expect(image.height, closeTo(852 * 0.66, 0.01));
+    expect(image.height, closeTo(852 * 0.62, 0.01));
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
   testWidgets('wide safe areas inset the inline actions, and a tall wall gets a centred card instead of a strip', (
@@ -502,7 +502,7 @@ void main() {
       find.byWidgetPredicate((widget) => widget is Semantics && widget.properties.label == 'Wallpaper'),
     );
     // A 9:16 wall in landscape keeps a portrait card, at most 0.85 as wide as it is tall, centred in the safe area.
-    expect(card.height, closeTo(390 * 0.66, 0.01));
+    expect(card.height, closeTo(390 * 0.62, 0.01));
     expect(card.width, closeTo(card.height * 0.85, 0.01));
     expect(card.center.dx, closeTo(844 / 2, 0.01));
     expect(tester.getRect(find.byTooltip('Back')).topLeft, card.topLeft + const Offset(12, 12));

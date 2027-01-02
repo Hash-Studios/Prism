@@ -9617,7 +9617,7 @@ class AppLocalizationsPt extends AppLocalizations {
   String get wallpaperImageSemanticLabel => 'Papel de parede';
 
   @override
-  String get wallpaperImmersiveHint => 'Toque para ocultar os controles';
+  String get wallpaperImmersiveHint => 'Toque para ver na sua tela de bloqueio';
 
   @override
   String get wallpaperInsufficientCoins => 'Não há moedas suficientes. Ganhe moedas em recompensas.';
@@ -9925,6 +9925,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get wallpaperLoadingWallpaper => 'Carregando papel de parede';
+
+  @override
+  String get wallpaperSharpOnScreen => 'Nítido na sua tela';
 
   @override
   String get wallpaperLowResolutionScreen => 'Baixa resolução para sua tela';
@@ -26864,7 +26867,7 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
   String get wallpaperImageSemanticLabel => 'Papel de parede';
 
   @override
-  String get wallpaperImmersiveHint => 'Toque para ocultar os controles';
+  String get wallpaperImmersiveHint => 'Toque para ver na sua tela de bloqueio';
 
   @override
   String get wallpaperInsufficientCoins => 'Não há moedas suficientes. Ganhe moedas em recompensas.';
@@ -27172,6 +27175,9 @@ class AppLocalizationsPtBr extends AppLocalizationsPt {
 
   @override
   String get wallpaperLoadingWallpaper => 'Carregando papel de parede';
+
+  @override
+  String get wallpaperSharpOnScreen => 'Nítido na sua tela';
 
   @override
   String get wallpaperLowResolutionScreen => 'Baixa resolução para sua tela';
