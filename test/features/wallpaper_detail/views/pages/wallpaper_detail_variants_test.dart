@@ -15,10 +15,10 @@ import 'package:Prism/core/wallpaper/wallpaper_display_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_source.dart';
 import 'package:Prism/core/wallpaper/wallpaper_variants.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_button.dart';
-import 'package:Prism/core/widgets/progressive_wallpaper_image.dart';
 import 'package:Prism/features/ads/views/widgets/download_button.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_quick_actions.dart';
+import 'package:Prism/features/hints/data/feature_hints.dart';
 import 'package:Prism/features/hints/domain/feature_hint.dart';
 import 'package:Prism/features/hints/views/feature_hint.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_bloc.dart';
@@ -29,6 +29,7 @@ import 'package:Prism/features/wallpaper_detail/domain/entities/recommendation_s
 import 'package:Prism/features/wallpaper_detail/domain/entities/variant_group.dart';
 import 'package:Prism/features/wallpaper_detail/views/pages/wallpaper_detail_screen.dart';
 import 'package:Prism/features/wallpaper_detail/views/wallpaper_feed.dart';
+import 'package:Prism/features/wallpaper_detail/views/widgets/lock_screen_try_on.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/variant_dots.dart';
 import 'package:Prism/l10n/l10n.dart';
 import 'package:auto_route/auto_route.dart';
@@ -222,35 +223,21 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  for (final bool loaded in <bool>[true, false]) {
-    testWidgets('a wall in a colour group leaves the lock screen hint for a plain wall, variants loaded: $loaded', (
+  testWidgets('a wall with variants gets the lock screen hint too', (tester) async {
+    await getIt<SettingsLocalDataSource>().set('wallpaper_detail.immersive_hint_shown', false);
+    await pumpFeed(
       tester,
-    ) async {
-      const String hintKey = 'wallpaper_detail.immersive_hint_shown';
-      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
-      await settings.set(hintKey, false);
-      final Finder hint = find.ancestor(
-        of: find.text('Tap to see it on your lock screen'),
-        matching: find.byType(AnimatedOpacity),
-      );
-      Future<void> open(FeedItemEntity wall, {VariantGroup? variants}) => pumpFeed(
-        tester,
-        feed: <FeedItemEntity>[wall],
-        open: wall,
-        states: <WallpaperDetailState>[_state(entity: wall, variants: variants)],
-      );
-
-      await open(_entity(_v0), variants: loaded ? _group : null);
-      expect(tester.widget<AnimatedOpacity>(hint.first).opacity, 0, reason: 'a tap here shows the next colour');
-      expect(settings.get<bool>(hintKey, defaultValue: false), isFalse);
-
-      await tester.pumpWidget(const SizedBox());
-      await open(_plain('plain'));
-      expect(tester.widget<AnimatedOpacity>(hint.first).opacity, 1);
-      expect(settings.get<bool>(hintKey, defaultValue: false), isTrue);
-      await tester.pumpWidget(const SizedBox());
-    });
-  }
+      feed: [_entity(_v0)],
+      open: _entity(_v0),
+      states: [_state(entity: _entity(_v0), variants: _group)],
+    );
+    final Finder hint = find.ancestor(
+      of: find.text('Tap to see it on your lock screen'),
+      matching: find.byType(AnimatedOpacity),
+    );
+    expect(tester.widget<AnimatedOpacity>(hint.first).opacity, 1);
+    await tester.pumpWidget(const SizedBox());
+  });
 
   testWidgets('shows one dot per variant with its label', (tester) async {
     await pumpDetail(tester, _state(entity: _entity(_v0), variants: _group));
@@ -300,31 +287,29 @@ void main() {
     verify(() => bloc.add(const SelectVariant(index: 2))).called(1);
   });
 
-  testWidgets('a tap on the wall selects the next variant', (tester) async {
-    final _MockWallpaperDetailBloc bloc = await pumpDetail(tester, _state(entity: _entity(_v0), variants: _group));
+  for (final bool variants in <bool>[false, true]) {
+    testWidgets('a tap opens the wall on the lock screen, with variants: $variants', (tester) async {
+      final FeedItemEntity wall = variants ? _entity(_v0) : _plain('solo');
+      await pumpFeed(
+        tester,
+        feed: [wall],
+        open: wall,
+        states: [_state(entity: wall, variants: variants ? _group : null)],
+      );
+      expect(_controlsShown(tester), isTrue);
 
-    await tester.tapAt(tester.getCenter(find.byType(ProgressiveWallpaperImage).first));
-    await tester.pump();
+      await tester.tapAt(tester.getCenter(_card));
+      await tester.pumpAndSettle();
+      expect(_controlsShown(tester), isFalse);
+      expect(find.byType(LockScreenTryOn), findsOneWidget);
 
-    verify(() => bloc.add(const SelectVariant(index: 1))).called(1);
-  });
-
-  testWidgets('a wall with no variants keeps the immersive tap', (tester) async {
-    final FeedItemEntity solo = _plain('solo');
-    await pumpFeed(
-      tester,
-      feed: [solo],
-      open: solo,
-      states: [_state(entity: solo)],
-    );
-    expect(_controlsShown(tester), isTrue);
-
-    await tester.tapAt(tester.getCenter(_card));
-    await tester.pumpAndSettle();
-
-    verifyNever(() => createdBlocs.first.add(any(that: isA<SelectVariant>())));
-    expect(_controlsShown(tester), isFalse);
-  });
+      await tester.tapAt(tester.getCenter(_card));
+      await tester.pumpAndSettle();
+      expect(_controlsShown(tester), isTrue);
+      verifyNever(() => createdBlocs.first.add(any(that: isA<SelectVariant>())));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('Download and Set use the selected variant', (tester) async {
     await pumpDetail(tester, _state(entity: _entity(_v1), variants: _group));
@@ -510,8 +495,8 @@ void main() {
 
     await tester.tapAt(tester.getCenter(_card));
     await tester.pumpAndSettle();
-    verify(() => createdBlocs.first.add(const SelectVariant(index: 1))).called(1);
-    expect(_controlsShown(tester), isTrue);
+    expect(_controlsShown(tester), isFalse);
+    verifyNever(() => createdBlocs.first.add(any(that: isA<SelectVariant>())));
 
     await tester.pumpWidget(const SizedBox());
     semantics.dispose();
@@ -589,5 +574,175 @@ void main() {
     expect(tester.takeException(), isNull);
     verifyNever(() => router.push(any(that: isA<UploadWallRoute>())));
     expect(toastCalls.map((call) => call.arguments['msg']), contains('Something went wrong. Try again.'));
+  });
+
+  FeatureHints installReadyHints() {
+    final Map<String, Object?> store = <String, Object?>{};
+    final FeatureHints previous = FeatureHints.instance;
+    final FeatureHints hints = FeatureHints(
+      read: <T>(String key, T defaultValue) => (store.containsKey(key) ? store[key] : defaultValue) as T,
+      write: (String key, Object? value) async {
+        if (value == null) {
+          store.remove(key);
+        } else {
+          store[key] = value;
+        }
+      },
+      clock: () => DateTime(2027, 1, 2, 12),
+      session: () => 5,
+      userId: () => 'u1',
+      remoteConfig: (_) => '',
+      openSheets: () => 0,
+    );
+    FeatureHints.instance = hints;
+    hints.attach();
+    addTearDown(() {
+      hints.dispose();
+      FeatureHints.instance = previous;
+    });
+    return hints;
+  }
+
+  testWidgets('tapping into full screen before dots settle does not show the variant dots hint over the lock screen', (
+    tester,
+  ) async {
+    final FeatureHints hints = installReadyHints();
+    tester.view.physicalSize = _device;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    blocStates.add(_state(entity: _entity(_v0), variants: _group));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => WallpaperDetailScreen(
+            entity: _entity(_v0),
+            feed: _feedOf(context, [_entity(_v0)]),
+            heroTag: 'tile-0',
+          ).wrappedRoute(context),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.tapAt(tester.getCenter(_card));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Tap a dot to see this wallpaper in another colour.'), findsNothing);
+    expect(hints.record(HintId.variantDots).shownAt, isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('swiping in full screen to a variant wall still shows the variant dots hint after exiting full screen', (
+    tester,
+  ) async {
+    final FeatureHints hints = installReadyHints();
+    final FeedItemEntity plain = _plain('plain');
+    await pumpFeed(
+      tester,
+      feed: [plain, _entity(_v0)],
+      open: plain,
+      states: [
+        _state(entity: plain),
+        _state(entity: _entity(_v0), variants: _group),
+      ],
+    );
+    await tester.tapAt(tester.getCenter(_card));
+    await tester.pumpAndSettle();
+    expect(_controlsShown(tester), isFalse);
+
+    await tester.drag(_card, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Tap a dot to see this wallpaper in another colour.'), findsNothing);
+
+    await tester.tapAt(tester.getCenter(_card));
+    await tester.pumpAndSettle();
+    await tester.pump(FeatureHint.settle + const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(find.text('Tap a dot to see this wallpaper in another colour.'), findsOneWidget);
+    expect(hints.record(HintId.variantDots).shownAt, isNotNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the variant dots hint waits until the one-time lock screen hint hides', (tester) async {
+    installReadyHints();
+    await getIt<SettingsLocalDataSource>().set('wallpaper_detail.immersive_hint_shown', false);
+    tester.view.physicalSize = _device;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    blocStates.add(_state(entity: _entity(_v0), variants: _group));
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => WallpaperDetailScreen(
+            entity: _entity(_v0),
+            feed: _feedOf(context, [_entity(_v0)]),
+            heroTag: 'tile-0',
+          ).wrappedRoute(context),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(FeatureHint.settle + const Duration(milliseconds: 100));
+    final Finder lockHint = find.ancestor(
+      of: find.text('Tap to see it on your lock screen'),
+      matching: find.byType(AnimatedOpacity),
+    );
+    expect(tester.widget<AnimatedOpacity>(lockHint.first).opacity, 1);
+    expect(find.text('Tap a dot to see this wallpaper in another colour.'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(FeatureHint.settle + const Duration(milliseconds: 100));
+    await tester.pumpAndSettle();
+    expect(find.text('Tap a dot to see this wallpaper in another colour.'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the one-time lock screen hint does not show when already in full screen', (tester) async {
+    await getIt<SettingsLocalDataSource>().set('wallpaper_detail.immersive_hint_shown', false);
+    final StreamController<WallpaperDetailState> states = StreamController<WallpaperDetailState>.broadcast();
+    addTearDown(states.close);
+    await getIt.unregister<WallpaperDetailBloc>();
+    getIt.registerFactory<WallpaperDetailBloc>(() {
+      final _MockWallpaperDetailBloc bloc = _MockWallpaperDetailBloc();
+      whenListen(bloc, states.stream, initialState: const WallpaperDetailInitial());
+      return bloc;
+    });
+    tester.view.physicalSize = _device;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(
+          builder: (context) => WallpaperDetailScreen(
+            entity: _entity(_v0),
+            feed: _feedOf(context, [_entity(_v0)]),
+            heroTag: 'tile-0',
+          ).wrappedRoute(context),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tapAt(tester.getCenter(_card));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_controlsShown(tester), isFalse);
+
+    states.add(_state(entity: _entity(_v0), variants: _group));
+    await tester.pump();
+    await tester.pump();
+    final Finder lockHint = find.ancestor(
+      of: find.text('Tap to see it on your lock screen'),
+      matching: find.byType(AnimatedOpacity),
+    );
+    expect(tester.widget<AnimatedOpacity>(lockHint.first).opacity, 0);
+    await tester.pumpWidget(const SizedBox());
   });
 }
