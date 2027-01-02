@@ -2347,7 +2347,10 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                           sliver: SliverToBoxAdapter(
                             child: Align(
                               alignment: Alignment.topCenter,
-                              child: SizedBox.fromSize(size: Size.lerp(_cardShown, screen, progress.value), child: body),
+                              child: SizedBox.fromSize(
+                                size: Size.lerp(_cardShown, screen, progress.value),
+                                child: body,
+                              ),
                             ),
                           ),
                         ),

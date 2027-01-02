@@ -354,48 +354,49 @@ void main() {
     });
   }
 
-  testWidgets('at rest before any scroll, status icons follow an edge-to-edge card and stay on page for a narrow card', (
-    tester,
-  ) async {
-    await pump(
-      tester,
-      state: _loaded('parent').copyWith(accent: Colors.black),
-      theme: ThemeData(brightness: Brightness.light, scaffoldBackgroundColor: Colors.white),
-    );
-    AnnotatedRegion<SystemUiOverlayStyle> overlay() => tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
-      find
-          .descendant(
-            of: find.byType(WallpaperDetailScreen),
-            matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
-          )
-          .first,
-    );
-    expect(overlay().value.statusBarIconBrightness, Brightness.light);
-
-    tester.view.physicalSize = const Size(1024, 768);
-    tester.view.devicePixelRatio = 1;
-    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
-    final tabletBloc = _DetailBloc();
-    whenListen(
-      tabletBloc,
-      const Stream<WallpaperDetailState>.empty(),
-      initialState: _loaded('tablet').copyWith(accent: Colors.black),
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        builder: favouriteTestBuilder,
+  testWidgets(
+    'at rest before any scroll, status icons follow an edge-to-edge card and stay on page for a narrow card',
+    (tester) async {
+      await pump(
+        tester,
+        state: _loaded('parent').copyWith(accent: Colors.black),
         theme: ThemeData(brightness: Brightness.light, scaffoldBackgroundColor: Colors.white),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: BlocProvider<WallpaperDetailBloc>.value(
-          value: tabletBloc,
-          child: WallpaperDetailScreen(entity: _item('tablet')),
+      );
+      AnnotatedRegion<SystemUiOverlayStyle> overlay() => tester.widget<AnnotatedRegion<SystemUiOverlayStyle>>(
+        find
+            .descendant(
+              of: find.byType(WallpaperDetailScreen),
+              matching: find.byType(AnnotatedRegion<SystemUiOverlayStyle>),
+            )
+            .first,
+      );
+      expect(overlay().value.statusBarIconBrightness, Brightness.light);
+
+      tester.view.physicalSize = const Size(1024, 768);
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+      final tabletBloc = _DetailBloc();
+      whenListen(
+        tabletBloc,
+        const Stream<WallpaperDetailState>.empty(),
+        initialState: _loaded('tablet').copyWith(accent: Colors.black),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: favouriteTestBuilder,
+          theme: ThemeData(brightness: Brightness.light, scaffoldBackgroundColor: Colors.white),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: BlocProvider<WallpaperDetailBloc>.value(
+            value: tabletBloc,
+            child: WallpaperDetailScreen(entity: _item('tablet')),
+          ),
         ),
-      ),
-    );
-    await tester.pump();
-    expect(overlay().value.statusBarIconBrightness, Brightness.dark);
-  });
+      );
+      await tester.pump();
+      expect(overlay().value.statusBarIconBrightness, Brightness.dark);
+    },
+  );
 
   testWidgets('color swatches remain opaque and tappable at rest when header offset is below swatch height', (
     tester,

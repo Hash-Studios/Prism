@@ -213,9 +213,13 @@ void main() {
     if (homeRender) print('\nQA_RENDER results\n${results.join('\n')}');
   });
 
-  void scene(String name, Future<void> Function(_Journey journey) body) {
+  void scene(
+    String name,
+    Future<void> Function(_Journey journey) body, {
+    TargetPlatform platform = TargetPlatform.iOS,
+  }) {
     testWidgets(name, skip: !homeRender, (WidgetTester tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      debugDefaultTargetPlatformOverride = platform;
       final _Journey journey = _Journey(tester);
       try {
         journey.setUp();
@@ -241,6 +245,15 @@ void main() {
       await j.shot.settle(frames: 12, frameMs: 50);
     });
   }
+  // Android has one button more in the action row (Download), and no iOS lock screen widgets.
+  for (final int n in <int>[0, 6, 12]) {
+    scene('14-android-detail-${n + 1}', (_Journey j) => j.detail(n), platform: TargetPlatform.android);
+  }
+  scene('15-android-full-screen', (_Journey j) async {
+    await j.detail(0);
+    await j.tester.tapAt(const Offset(195, 300));
+    await j.shot.settle(frames: 12, frameMs: 50);
+  }, platform: TargetPlatform.android);
   scene('11-detail-similar', (_Journey j) async {
     await j.detail(0);
     await j.shot.scrollBy(-420);

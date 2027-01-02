@@ -291,7 +291,10 @@ class LockPreviewLayer extends StatelessWidget {
                                       decoration: ShapeDecoration(
                                         color: textColor.withValues(alpha: 0.16),
                                         shape: CircleBorder(
-                                          side: BorderSide(color: textColor.withValues(alpha: 0.28), width: 1.5 * scale),
+                                          side: BorderSide(
+                                            color: textColor.withValues(alpha: 0.28),
+                                            width: 1.5 * scale,
+                                          ),
                                         ),
                                       ),
                                       child: SizedBox.square(

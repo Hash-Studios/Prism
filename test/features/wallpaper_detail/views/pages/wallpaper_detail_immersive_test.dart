@@ -336,12 +336,7 @@ void main() {
     const FeedItemEntity legacy = FeedItemEntity.prism(
       id: 'legacy',
       wallpaper: PrismWallpaper(
-        core: WallpaperCore(
-          id: 'legacy',
-          source: WallpaperSource.prism,
-          fullUrl: original,
-          thumbnailUrl: original,
-        ),
+        core: WallpaperCore(id: 'legacy', source: WallpaperSource.prism, fullUrl: original, thumbnailUrl: original),
       ),
     );
     blocWalls.add(legacy);

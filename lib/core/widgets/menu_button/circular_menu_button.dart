@@ -7,12 +7,22 @@ import 'package:flutter/material.dart';
 /// theme ink with [CircularMenuButton.padding] around it. A row can set its own [iconSize] and [padding]; a button's
 /// own padding still wins.
 class FlatMenuButtons extends InheritedWidget {
-  const FlatMenuButtons({super.key, this.iconSize = 20, this.padding = const EdgeInsets.all(17), required super.child});
+  const FlatMenuButtons({
+    super.key,
+    this.iconSize = 20,
+    this.padding = const EdgeInsets.all(17),
+    this.costBeside = false,
+    required super.child,
+  });
 
   final double iconSize;
 
   /// Space around each icon whose button sets no padding of its own.
   final EdgeInsets padding;
+
+  /// Shows a price beside its icon, which makes the button wider. Only for a row with room to spare. Else the price
+  /// sits under the icon and the button keeps its size.
+  final bool costBeside;
 
   static FlatMenuButtons? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<FlatMenuButtons>();
@@ -20,7 +30,8 @@ class FlatMenuButtons extends InheritedWidget {
   static bool of(BuildContext context) => maybeOf(context) != null;
 
   @override
-  bool updateShouldNotify(FlatMenuButtons oldWidget) => iconSize != oldWidget.iconSize || padding != oldWidget.padding;
+  bool updateShouldNotify(FlatMenuButtons oldWidget) =>
+      iconSize != oldWidget.iconSize || padding != oldWidget.padding || costBeside != oldWidget.costBeside;
 }
 
 /// Shared skeleton for the round action buttons of the wallpaper detail screen: a 48 point neutral circle around
@@ -55,7 +66,7 @@ class CircularMenuButton extends StatelessWidget {
   /// Short visible label under the circle.
   final String? caption;
 
-  /// Coins the tap spends, shown small by the icon.
+  /// Coins the tap spends, shown small under the icon, or beside it (see [FlatMenuButtons.costBeside]).
   final int? cost;
 
   /// For a button that sits on a wallpaper: a dark translucent circle and a white icon on every theme.
@@ -144,8 +155,7 @@ class CircularMenuButton extends StatelessWidget {
     final Widget button = Stack(
       clipBehavior: Clip.none,
       children: <Widget>[
-        // The price reads on the icon's own line, as one thing with it.
-        if (cost case final int cost when !isLoading)
+        if (cost case final int cost when !isLoading && flat.costBeside)
           Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -165,6 +175,13 @@ class CircularMenuButton extends StatelessWidget {
           )
         else
           iconWith(space),
+        if (cost case final int cost when !isLoading && !flat.costBeside)
+          PositionedDirectional(
+            start: 0,
+            end: 0,
+            bottom: 0,
+            child: FittedBox(fit: BoxFit.scaleDown, child: _costBadge(context, cost)),
+          ),
         Positioned.fill(
           child: AnimatedSwitcher(
             duration: context.motion(PrismDurations.fast),

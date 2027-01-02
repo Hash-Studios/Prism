@@ -176,6 +176,7 @@ void main() {
               child: FlatMenuButtons(
                 iconSize: 24,
                 padding: EdgeInsets.all(13),
+                costBeside: true,
                 child: CircularMenuButton(label: 'Edit', cost: 25, isLoading: false, child: Icon(PrismIcons.edit)),
               ),
             ),
