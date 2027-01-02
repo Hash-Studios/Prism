@@ -11,6 +11,7 @@ import {
   humanSize,
   isStudioWall,
   processCandidate,
+  processStudioCandidate,
   renderWallpaper,
   STUDIO_THUMB_QUALITY,
   type StudioProcessDeps,
@@ -798,4 +799,144 @@ test("renderWallpaper encodes thumbnails with mozjpeg for smaller JPEGs without 
     .jpeg({quality: STUDIO_THUMB_QUALITY, mozjpeg: false}).toBuffer();
   assert.ok(rendered.thumb.length < baselineThumb.length,
     `expected mozjpeg thumb (${rendered.thumb.length}) < baseline (${baselineThumb.length})`);
+});
+
+async function setupTwoCandidates(t: TestContext, opts: {
+  failFirstPublish?: () => Promise<void> | void;
+  delayPublishMs?: number;
+} = {}) {
+  const candA = `${RUN}-0`;
+  const candB = `${RUN}-1`;
+  const pathA = `studioRuns/${RUN}/candidates/${candA}`;
+  const pathB = `studioRuns/${RUN}/candidates/${candB}`;
+  const imgA = await gradientPng(1440, 3200, true);
+  const imgB = await gradientPng(1440, 3200, false);
+  const store = installFakeDb(t, {
+    "studioConfig/current": {generationEnabled: true, identity: IDENTITY},
+    [pathA]: candidate({index: 0}),
+    [pathB]: candidate({index: 1, subjectId: "horizon"}),
+  });
+
+  // Hold both candidates at the end of their thumbnail upload so they call publish together.
+  const thumbs = new Set<string>();
+  let releaseThumbs!: () => void;
+  const bothThumbs = new Promise<void>((resolve) => {
+    releaseThumbs = resolve;
+  });
+  let releaseDeletes!: () => void;
+  const deletesOpen = new Promise<void>((resolve) => {
+    releaseDeletes = resolve;
+  });
+  let thumbsDone = false;
+
+  t.mock.method(globalThis, "fetch", async (rawUrl: string | URL | Request, init: RequestInit = {}) => {
+    const url = String(rawUrl);
+    const method = init.method ?? "GET";
+    if (method === "POST" && url === `${BASE}/api/ai/studio/generations`) {
+      const body = JSON.parse(String(init.body)) as {id: string};
+      const key = `ai/studio/raw/${body.id}.png`;
+      return Response.json({
+        id: body.id, imageUrl: `https://prismwalls.com/api/ai/studio/assets/${key}`, key,
+        width: 1440, height: 3200, contentType: "image/png", bytes: imgA.length,
+        model: "fal-ai/model-v2", provider: "fal", seed: 42, costUsd: 0.04,
+      });
+    }
+    if (method === "GET" && url === `${BASE}/api/ai/studio/assets/ai/studio/raw/${candA}.png`) {
+      return new Response(new Uint8Array(imgA));
+    }
+    if (method === "GET" && url === `${BASE}/api/ai/studio/assets/ai/studio/raw/${candB}.png`) {
+      return new Response(new Uint8Array(imgB));
+    }
+    const asset = url.replace(`${BASE}/api/ai/studio/assets/`, "");
+    if (method === "PUT") {
+      if (asset === `ai/studio/thumb_${candA}.jpg` || asset === `ai/studio/thumb_${candB}.jpg`) {
+        thumbs.add(asset);
+        if (thumbs.size === 2) {
+          thumbsDone = true;
+          releaseThumbs();
+        }
+        await bothThumbs;
+      }
+      return Response.json({key: asset, url: `https://prismwalls.com/api/ai/assets/${asset}`});
+    }
+    if (method === "DELETE") {
+      await deletesOpen;
+      return Response.json({deleted: true});
+    }
+    throw new Error(`unexpected fetch ${method} ${url}`);
+  });
+
+  const fakeRunTransaction = db.runTransaction.bind(db);
+  let open = 0;
+  let maxOpen = 0;
+  let publishAttempts = 0;
+  t.mock.method(db, "runTransaction", async (cb: Parameters<typeof db.runTransaction>[0]) => {
+    if (!thumbsDone) return fakeRunTransaction(cb);
+    const attempt = ++publishAttempts;
+    if (attempt <= 2) {
+      open++;
+      maxOpen = Math.max(maxOpen, open);
+    }
+    try {
+      if (attempt <= 2 && opts.delayPublishMs) {
+        await new Promise((resolve) => setTimeout(resolve, opts.delayPublishMs));
+      }
+      if (attempt === 1 && opts.failFirstPublish) {
+        await opts.failFirstPublish();
+      }
+      return await fakeRunTransaction(cb);
+    } finally {
+      if (attempt <= 2) open--;
+      if (attempt === 2) releaseDeletes();
+    }
+  });
+
+  const deps: StudioProcessDeps = {
+    worker: {base: BASE, secret: "test-secret"},
+    annotate: async () => CLEAN,
+    depth: async () => {
+      throw new Error("depth check down");
+    },
+    rng: seededRng(1),
+    nowMs: Date.now,
+  };
+  return {
+    store,
+    candA: () => store.get(pathA) as Doc,
+    candB: () => store.get(pathB) as Doc,
+    maxOpen: () => maxOpen,
+    runBoth: () => Promise.allSettled([processCandidate(RUN, candA, deps), processCandidate(RUN, candB, deps)]),
+  };
+}
+
+test("two candidates publishing together run one publish transaction at a time", async (t) => {
+  const ctx = await setupTwoCandidates(t, {delayPublishMs: 25});
+  const outcomes = await ctx.runBoth();
+  assert.deepEqual(outcomes.map((o) => o.status), ["fulfilled", "fulfilled"]);
+  assert.equal(ctx.maxOpen(), 1);
+  assert.equal(ctx.candA().status, "pending_review");
+  assert.equal(ctx.candB().status, "pending_review");
+  assert.equal(walls(ctx.store).length, 2);
+});
+
+test("a failed publish does not block or fail the next candidate in the queue", async (t) => {
+  const ctx = await setupTwoCandidates(t, {
+    delayPublishMs: 25,
+    failFirstPublish: () => {
+      throw new Error("publish boom");
+    },
+  });
+  const outcomes = await ctx.runBoth();
+  assert.equal(outcomes.filter((o) => o.status === "rejected").length, 1);
+  assert.equal(outcomes.filter((o) => o.status === "fulfilled").length, 1);
+  const rejected = outcomes.find((o) => o.status === "rejected");
+  assert.ok(rejected && rejected.status === "rejected");
+  assert.match(String(rejected.reason), /publish boom/);
+  const states = [ctx.candA().status, ctx.candB().status].sort();
+  assert.deepEqual(states, ["pending_review", "queued"]);
+  assert.equal(walls(ctx.store).length, 1);
+});
+
+test("processStudioCandidate uses a single instance so publishes share one queue", () => {
+  assert.equal(processStudioCandidate.__endpoint.maxInstances, 1);
 });
