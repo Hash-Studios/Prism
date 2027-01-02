@@ -3,29 +3,25 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:Prism/theme/contrast.dart';
-import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 
 /// The black shade iOS draws behind white lock screen text: this strong at the top, and gone at [lockShadeHeight] of the
 /// screen.
 const double lockShadeAlpha = 0.25;
 const double lockShadeHeight = 0.4;
 
-/// Where the date and the clock are on the lock screen mock, as fractions of the screen. Measured on the real screens.
-ui.Rect get _clockText => defaultTargetPlatform == TargetPlatform.iOS
-    ? const ui.Rect.fromLTRB(0.22, 0.09, 0.78, 0.24)
-    : const ui.Rect.fromLTRB(0.24, 0.17, 0.76, 0.33);
+/// A full screen of [size] and where the lock screen date and clock are on it, both in logical points.
+typedef LockClockArea = ({ui.Size size, ui.Rect text});
 
 /// Black or white text, whichever reads on the top third of [image], where the clock sits.
 /// Pass a small decode, about 32 px wide: the colour is the average of its top rows.
 ///
 /// With a [tint] the top third is measured as the preview shows it, under a hue blend of that colour.
-/// With a [viewport] the wall is measured as `BoxFit.cover` shows it on a screen of that shape, and only where the lock
-/// screen date and clock are. White text also gets [lockShadeAlpha] behind it, so it may sit on a slightly brighter
-/// wall than black text may sit on a darker one.
-Future<ui.Color> textColorForTopThird(ui.Image image, {ui.Color? tint, ui.Size? viewport}) async {
+/// With a [screen] the wall is measured as `BoxFit.cover` shows it there, and only in [LockClockArea.text], where the lock
+/// screen date and clock are. White text also gets the [lockShadeAlpha] shade, so that counts for it.
+Future<ui.Color> textColorForTopThird(ui.Image image, {ui.Color? tint, LockClockArea? screen}) async {
   final ui.Image shown = tint == null ? image : await _withHue(image, tint);
   try {
-    return await _readableOn(shown, viewport);
+    return await _readableOn(shown, screen);
   } finally {
     if (!identical(shown, image)) shown.dispose();
   }
@@ -43,32 +39,35 @@ Future<ui.Image> _withHue(ui.Image image, ui.Color tint) async {
   }
 }
 
-/// The pixels of [image] behind the clock on a screen of shape [viewport]. The whole top third without one.
-({int left, int top, int right, int bottom}) _behindClock(ui.Image image, ui.Size? viewport) {
-  final int width = image.width;
-  final int height = image.height;
-  if (viewport == null || viewport.isEmpty) {
-    return (left: 0, top: 0, right: width, bottom: (height / 3).ceil().clamp(1, height));
+/// Pixel range `[start, end)` for a continuous `[a, b]` interval on an axis of length [limit].
+({int start, int end}) _band(double a, double b, int limit) {
+  final int start = a.round();
+  final int end = b.round();
+  if (end > start) {
+    final int clampedStart = start.clamp(0, limit - 1);
+    return (start: clampedStart, end: end.clamp(clampedStart + 1, limit));
   }
-  final double scale = math.max(viewport.width / width, viewport.height / height);
-  final ui.Size shown = viewport / scale;
-  final ui.Rect clock = _clockText;
-  int x(double share) => ((width - shown.width) / 2 + share * shown.width).round();
-  int y(double share) => ((height - shown.height) / 2 + share * shown.height).round();
-  final int left = x(clock.left).clamp(0, width - 1);
-  final int top = y(clock.top).clamp(0, height - 1);
-  return (
-    left: left,
-    top: top,
-    right: x(clock.right).clamp(left + 1, width),
-    bottom: y(clock.bottom).clamp(top + 1, height),
-  );
+  final int pixel = ((a + b) / 2).floor().clamp(0, limit - 1);
+  return (start: pixel, end: pixel + 1);
 }
 
-Future<ui.Color> _readableOn(ui.Image image, ui.Size? viewport) async {
+/// The pixels of [image] behind the clock of [screen]. The whole top third without one.
+({int left, int top, int right, int bottom}) _behindClock(ui.Image image, LockClockArea? screen) {
+  final int width = image.width;
+  final int height = image.height;
+  if (screen == null) return (left: 0, top: 0, right: width, bottom: (height / 3).ceil().clamp(1, height));
+  final double scale = math.max(screen.size.width / width, screen.size.height / height);
+  final double left = (width - screen.size.width / scale) / 2;
+  final double top = (height - screen.size.height / scale) / 2;
+  final ({int start, int end}) cols = _band(left + screen.text.left / scale, left + screen.text.right / scale, width);
+  final ({int start, int end}) rows = _band(top + screen.text.top / scale, top + screen.text.bottom / scale, height);
+  return (left: cols.start, top: rows.start, right: cols.end, bottom: rows.end);
+}
+
+Future<ui.Color> _readableOn(ui.Image image, LockClockArea? screen) async {
   final ByteData? data = await image.toByteData();
   if (data == null || image.width == 0 || image.height == 0) return const ui.Color(0xFFFFFFFF);
-  final ({int left, int top, int right, int bottom}) area = _behindClock(image, viewport);
+  final ({int left, int top, int right, int bottom}) area = _behindClock(image, screen);
   double red = 0;
   double green = 0;
   double blue = 0;
@@ -87,10 +86,11 @@ Future<ui.Color> _readableOn(ui.Image image, ui.Size? viewport) async {
     (green / pixels).round(),
     (blue / pixels).round(),
   );
-  if (viewport == null || viewport.isEmpty) return onColor(wall);
+  if (screen == null) return onColor(wall);
   const ui.Color black = ui.Color(0xFF000000);
   const ui.Color white = ui.Color(0xFFFFFFFF);
-  final double shade = lockShadeAlpha * (1 - _clockText.center.dy / lockShadeHeight);
+  final double depth = screen.text.center.dy / screen.size.height / lockShadeHeight;
+  final double shade = lockShadeAlpha * (1 - depth).clamp(0.0, 1.0);
   final ui.Color shaded = ui.Color.alphaBlend(black.withValues(alpha: shade), wall);
   return contrastRatio(black, wall) > contrastRatio(white, shaded) ? black : white;
 }

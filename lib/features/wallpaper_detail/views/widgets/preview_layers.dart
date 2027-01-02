@@ -209,6 +209,24 @@ class LockShade extends StatelessWidget {
   }
 }
 
+/// Where [LockPreviewLayer] draws the date and the clock on a whole screen of [size] under a [statusBar] this tall. It
+/// follows the layout below, so a test holds the two together.
+LockClockArea lockClockArea(Size size, double statusBar) {
+  final bool ios = defaultTargetPlatform == TargetPlatform.iOS;
+  final double third = math.max(0.0, size.height - statusBar) / 3;
+  final double androidClock = math.min(72, third * 0.48) * _robotoLine;
+  // The date line, then the clock on iOS. The clock, a gap of 5, then the date on Android.
+  final double height = ios
+      ? IosLockLayout.dateSize * 1.2 + IosLockLayout.clockSize * IosLockLayout.clockLineHeight
+      : androidClock + 5 + 20 * _robotoLine;
+  final double top = ios ? statusBar + IosLockLayout.top : statusBar + math.max(0.0, third - height) / 2;
+  final double width = math.min(size.width, ios ? 220 : 200);
+  return (size: size, text: Rect.fromLTWH((size.width - width) / 2, top, width, height));
+}
+
+/// The line height of Roboto, as a share of the font size.
+const double _robotoLine = 1.17;
+
 /// The clock and date of a lock screen, drawn over a wallpaper. It fills the space it gets.
 /// On iOS it also draws a row of lock screen widgets and the flashlight and camera buttons.
 class LockPreviewLayer extends StatelessWidget {

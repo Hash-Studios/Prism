@@ -31,14 +31,15 @@ class _LockScreenTryOnState extends State<LockScreenTryOn> {
   ImageStreamListener? _listener;
   int _generation = 0;
 
-  /// The full screen the wall covers. Its shape decides which part of the wall is behind the clock.
-  Size? _screen;
+  /// The full screen the wall covers, and where the clock is on it.
+  LockClockArea? _screen;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final Size screen = MediaQuery.sizeOf(context);
-    if (screen == _screen) return;
+    final Size size = MediaQuery.sizeOf(context);
+    final LockClockArea? screen = size.isEmpty ? null : lockClockArea(size, MediaQuery.viewPaddingOf(context).top);
+    if (screen == _screen && _generation > 0) return;
     _screen = screen;
     _sample();
   }
@@ -107,7 +108,7 @@ class _LockScreenTryOnState extends State<LockScreenTryOn> {
   Future<void> _read(ImageInfo info, int generation) async {
     final ui.Image image = info.image;
     try {
-      final Color color = await textColorForTopThird(image, tint: widget.tint, viewport: _screen);
+      final Color color = await textColorForTopThird(image, tint: widget.tint, screen: _screen);
       if (mounted && generation == _generation && color != _text) setState(() => _text = color);
     } finally {
       info.dispose();

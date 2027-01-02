@@ -630,11 +630,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
 
   Future<void> _applySample(ui.Image image, int generation) async {
     try {
-      final Color color = await textColorForTopThird(
-        image,
-        tint: _tint,
-        viewport: mounted ? View.of(context).physicalSize : null,
-      );
+      final Color color = await textColorForTopThird(image, tint: _tint);
       if (mounted && generation == _inputGeneration) {
         setState(() => _textColor = color);
         unawaited(_checkReadability(generation, color));
@@ -1388,7 +1384,7 @@ class _ClockOverlayState extends State<ClockOverlay> {
             curve: PrismCurves.enter,
             child: const Align(
               alignment: Alignment.topCenter,
-              child: FractionallySizedBox(heightFactor: lockShadeHeight, widthFactor: 1, child: LockShade()),
+              child: FractionallySizedBox(heightFactor: 0.4, widthFactor: 1, child: LockShade()),
             ),
           ),
         ),
