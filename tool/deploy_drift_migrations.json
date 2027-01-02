@@ -37,7 +37,8 @@
   "functions/src/scripts/backfillUsernameLower.ts": {
     "npm": "migrate:username-lower",
     "pr": "#369",
-    "note": "2026-12-11: the 10 flagged users were deleted-account tombstones, which the script now skips. Dry run: changed=0 of 55,758. Done, no apply needed."
+    "done": "2027-01-01T11:11:42Z",
+    "note": "2026-12-11: the 10 flagged users were deleted-account tombstones, which the script now skips. Dry run: changed=0 of 55,758. Done, no apply needed. Re-checked 2027-01-01 (after #932 merged 2026-12-11T15:49:01Z): changed=0 of 56,154."
   },
   "functions/src/scripts/backfillWallAuthors.ts": {
     "npm": "migrate:wall-authors",
@@ -112,7 +113,8 @@
   "functions/src/scripts/qualifyFavouriteKeys.ts": {
     "npm": "migrate:favourite-keys",
     "pr": "#843",
-    "note": "2026-12-11: --apply with owner OK moved 28,680 docs (22,348 Wallhaven, 6,332 Pexels), 0 failed, in 2 passes (Mac 7,712; us-central1 VM 20,968). Dry run after: toMove=0, 28,807 keyed of 103,822. Done; #524 closed."
+    "done": "2027-01-01T11:11:45Z",
+    "note": "2026-12-11: --apply with owner OK moved 28,680 docs (22,348 Wallhaven, 6,332 Pexels), 0 failed, in 2 passes (Mac 7,712; us-central1 VM 20,968). Dry run after: toMove=0, 28,807 keyed of 103,822. Done; #524 closed. Re-checked 2027-01-01 (after #932 merged 2026-12-11T15:49:01Z): toMove=0, 28,892 keyed of 104,113. Run one last check after obsoleteVersion passes 3.25.0 and validFavourite in firestore.rules removes the raw-ID fallback."
   },
   "functions/src/scripts/reserveDrop.ts": {
     "npm": "drops:reserve",

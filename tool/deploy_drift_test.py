@@ -337,6 +337,10 @@ class CompareRemoteConfigTest(unittest.TestCase):
 
 
 class MigrationItemsTest(unittest.TestCase):
+    DONE_TIME = '2026-11-09T14:48:21Z'
+    DONE_TS = datetime(2026, 11, 9, 14, 48, 21, tzinfo=timezone.utc).timestamp()
+    NOW_TS = DONE_TS + HOUR
+
     def test_every_script_is_unknown_and_notes_come_from_the_dict(self):
         notes = {'src/a.ts': {'npm': 'npm run migrate:a', 'pr': '#880', 'note': 'Backfills walls.'}}
         items = deploy_drift.migration_items(['src/a.ts', 'src/b.ts'], notes)
@@ -348,6 +352,55 @@ class MigrationItemsTest(unittest.TestCase):
         ])
         for item in items:
             self.assertTrue(item.reason.startswith('ask the owner'))
+
+    def test_done_and_unchanged_is_in_sync_and_left_out_of_plan(self):
+        notes = {'src/a.ts': {'npm': 'migrate:a', 'pr': '#880', 'done': self.DONE_TIME, 'note': 'Done.'}}
+        items = deploy_drift.migration_items(
+            ['src/a.ts'], notes, code_times={'src/a.ts': self.DONE_TS - HOUR}, now=self.NOW_TS)
+        self.assertEqual(summary(items), [
+            (MIGRATION, 'src/a.ts', IN_SYNC, 'migrate:a', 'done 2026-11-09 14:48 UTC', 'Done.', ['#880']),
+        ])
+        self.assertEqual(deploy_drift.build_plan(items, 'p'), [])
+
+    def test_script_changed_after_done_returns_to_plan(self):
+        notes = {'src/a.ts': {'npm': 'migrate:a', 'pr': '#880', 'done': self.DONE_TIME, 'note': 'Done.'}}
+        items = deploy_drift.migration_items(
+            ['src/a.ts'], notes, code_times={'src/a.ts': self.DONE_TS + 60},
+            prs_since=prs_900, now=self.NOW_TS)
+        self.assertEqual(summary(items), [
+            (MIGRATION, 'src/a.ts', UNKNOWN, 'code landed 2026-11-09 14:49 UTC', 'done 2026-11-09 14:48 UTC',
+             'ask the owner. script changed after done 2026-11-09 14:48 UTC. Done.', ['#900']),
+        ])
+        plan = deploy_drift.build_plan(items, 'p')
+        self.assertEqual([i['name'] for s in plan for i in s['items']], ['src/a.ts'])
+
+    def test_broken_or_future_done_timestamp_stays_in_plan(self):
+        bad_values = [
+            '2026-11-09',
+            '2026-11-09T14:48:21',
+            'not-a-timestamp',
+            '',
+            None,
+            12345,
+            '2026-11-09T16:48:21Z',
+        ]
+        for value in bad_values:
+            with self.subTest(done=value):
+                notes = {'src/a.ts': {'npm': 'migrate:a', 'pr': '#880', 'done': value, 'note': 'Done.'}}
+                items = deploy_drift.migration_items(
+                    ['src/a.ts'], notes, code_times={'src/a.ts': self.DONE_TS - HOUR}, now=self.NOW_TS)
+                self.assertEqual(items[0].status, UNKNOWN)
+                self.assertTrue(items[0].reason.startswith('ask the owner.'))
+                plan = deploy_drift.build_plan(items, 'p')
+                self.assertEqual([i['name'] for s in plan for i in s['items']], ['src/a.ts'])
+
+    def test_done_without_history_stays_in_plan(self):
+        notes = {'src/a.ts': {'npm': 'migrate:a', 'pr': '#880', 'done': self.DONE_TIME, 'note': 'Done.'}}
+        items = deploy_drift.migration_items(['src/a.ts'], notes, code_times={}, now=self.NOW_TS)
+        self.assertEqual(items[0].status, UNKNOWN)
+        self.assertIn('migration history is not available', items[0].reason)
+        plan = deploy_drift.build_plan(items, 'p')
+        self.assertEqual([i['name'] for s in plan for i in s['items']], ['src/a.ts'])
 
 
 class BuildPlanTest(unittest.TestCase):
@@ -679,6 +732,57 @@ final b = _read('not_remote_config');
         self.assertEqual([(i.kind, i.status) for i in items if i.kind == FUNCTION], [(FUNCTION, UNKNOWN)])
         self.assertEqual(len(errors), 1)
         self.assertNotIn('SECRET', json.dumps([asdict(i) for i in items]) + str(errors))
+
+    def test_done_migration_tracks_imported_file_changes_and_fails_closed(self):
+        mocks = self.prepare_collection()
+        script = 'functions/src/scripts/backfill.ts'
+        helper = 'functions/src/helper.ts'
+        self.write(script, "import {fn} from '../helper';\nexport const run = () => fn();")
+        self.write(helper, 'export const fn = () => 1;')
+        self.write('notes.json', json.dumps({script: {'npm': 'migrate:b', 'pr': '#880', 'done': '2026-11-09T14:48:21Z', 'note': 'Done.'}}))
+        mocks['apply_scripts'].return_value = [script]
+        history = mocks['History'].return_value
+        history.prs_since.return_value = ['#950']
+
+        # Unchanged script and import stay in sync and out of the plan.
+        history.landed.side_effect = lambda paths: DEPLOYED - HOUR
+        items, errors = deploy_drift.collect('p')
+        mig = [i for i in items if i.kind == MIGRATION]
+        self.assertEqual(errors, [])
+        self.assertEqual([(i.name, i.status) for i in mig], [(script, IN_SYNC)])
+        self.assertEqual(deploy_drift.build_plan(items, 'p'), [])
+
+        # A change in an imported file after done brings the migration back into the plan.
+        history.landed.side_effect = lambda paths: DEPLOYED + HOUR if helper in paths else DEPLOYED - HOUR
+        items, errors = deploy_drift.collect('p')
+        mig = [i for i in items if i.kind == MIGRATION]
+        self.assertEqual(errors, [])
+        self.assertEqual([(i.name, i.status, i.prs) for i in mig], [(script, UNKNOWN, ['#950'])])
+        self.assertIn('script changed after done', mig[0].reason)
+        self.assertEqual([i['name'] for s in deploy_drift.build_plan(items, 'p') for i in s['items']], [script])
+
+        # Uncommitted edits to the imported file keep it unknown and in the plan.
+        history.landed.side_effect = lambda paths: DEPLOYED - HOUR
+        with patch.object(deploy_drift, 'git', return_value=helper + '\n'):
+            items, _ = deploy_drift.collect('p')
+        mig = [i for i in items if i.kind == MIGRATION]
+        self.assertEqual([(i.name, i.status) for i in mig], [(script, UNKNOWN)])
+        self.assertIn('source differs from HEAD', mig[0].reason)
+
+        # Unresolvable dynamic import keeps it unknown and in the plan.
+        self.write(script, 'const m = import(computePath());')
+        items, _ = deploy_drift.collect('p')
+        mig = [i for i in items if i.kind == MIGRATION]
+        self.assertEqual([(i.name, i.status) for i in mig], [(script, UNKNOWN)])
+        self.assertIn('dynamic import could not be resolved', mig[0].reason)
+
+        # Missing history keeps it unknown and in the plan.
+        self.write(script, "import {fn} from '../helper';\nexport const run = () => fn();")
+        mocks['History'].side_effect = deploy_drift.DriftError('no git')
+        items, _ = deploy_drift.collect('p')
+        mig = [i for i in items if i.kind == MIGRATION]
+        self.assertEqual([(i.name, i.status) for i in mig], [(script, UNKNOWN)])
+        self.assertIn('migration history is not available', mig[0].reason)
 
 
 class SafeReadsTest(unittest.TestCase):
