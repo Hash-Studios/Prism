@@ -320,7 +320,10 @@ void main() {
       // At rest the card runs up behind the status bar, so the icons sit on the wall.
       // Once the card scrolls past back, the icons sit on the solid header in the page colour.
       double fade() => tester.widget<AnimatedOpacity>(find.byKey(const ValueKey<String>('detail-header'))).opacity;
-      final Brightness onWall = lightFeed ? Brightness.light : Brightness.dark;
+      // White on the shade, also on this bright wall.
+      const Brightness onWall = Brightness.light;
+      double shade() =>
+          tester.widget<AnimatedOpacity>(find.byKey(const ValueKey<String>('detail-status-shade'))).opacity;
       final Brightness onPage = lightFeed ? Brightness.dark : Brightness.light;
       const headerAt = 47 + 56;
       final cardHeight = tester.getRect(find.byType(ShakeOnce)).height;
@@ -329,7 +332,9 @@ void main() {
       await tester.pump();
       final imageStyle = overlay();
       expect(imageStyle.value.statusBarIconBrightness, onWall);
+      expect(imageStyle.value.systemNavigationBarIconBrightness, onPage, reason: 'the bottom bar sits on the page');
       expect(fade(), 0);
+      expect(shade(), 1);
 
       scroll.jumpTo(cardHeight - headerAt - 1);
       await tester.pump();
@@ -339,6 +344,7 @@ void main() {
       // The rest of the card is under the solid header now, so the icons follow the page.
       expect(overlay().value.statusBarIconBrightness, onPage);
       expect(fade(), 1);
+      expect(shade(), 0);
       scroll.jumpTo(cardHeight + 1);
       await tester.pump();
       final feedStyle = overlay();
@@ -353,6 +359,23 @@ void main() {
       expect(fade(), 0);
     });
   }
+
+  testWidgets('white status icons keep 3:1 contrast on a white wall', (tester) async {
+    await pump(tester);
+    final Finder shade = find.byKey(const ValueKey<String>('detail-status-shade'));
+    final LinearGradient gradient =
+        (tester.widget<DecoratedBox>(find.descendant(of: shade, matching: find.byType(DecoratedBox))).decoration
+                    as BoxDecoration)
+                .gradient!
+            as LinearGradient;
+    // The icons are in the middle of the 47 point status bar.
+    final double depth = 47 / 2 / tester.getSize(shade).height;
+    final Color behind = Color.alphaBlend(
+      Color.lerp(gradient.colors.first, gradient.colors.last, depth)!,
+      const Color(0xFFFFFFFF),
+    );
+    expect(contrastRatio(const Color(0xFFFFFFFF), behind), greaterThanOrEqualTo(3));
+  });
 
   testWidgets(
     'at rest before any scroll, status icons follow an edge-to-edge card and stay on page for a narrow card',

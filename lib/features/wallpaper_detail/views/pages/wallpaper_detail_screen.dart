@@ -900,6 +900,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   static const double _cardInset = 0;
   static const double _cardRadius = PrismRadius.lg;
 
+  /// Strong enough that white status icons keep 3:1 on a white wall.
+  static const double _statusShadeAlpha = 0.65;
+
   /// A tall card stops at this share of the screen, so the actions and the next wallpapers show on the first screen.
   static const double _maxCardShare = 0.62;
 
@@ -2286,12 +2289,15 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         _imageStatusEnd = cardTop + shownCard.height - statusInset / 2;
         _imageBehindStatusBar = _imageUnderStatusBar(_scroll.hasClients ? _scroll.offset : 0);
         _headerShown = _headerOver();
-        final chromeBackground = _imageBehindStatusBar && !_headerShown
-            ? (state.paletteLoading ? theme.primaryColor : state.accent ?? theme.scaffoldBackgroundColor)
-            : theme.scaffoldBackgroundColor;
+        final Brightness onPage = onColor(theme.scaffoldBackgroundColor) == Colors.black
+            ? Brightness.dark
+            : Brightness.light;
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: edgeToEdgeOverlayStyle(
-            statusBarIconBrightness: onColor(chromeBackground) == Colors.black ? Brightness.dark : Brightness.light,
+            // Over the wall the icons are white on a shade. No single colour reads on a wall that is light on one side
+            // and dark on the other. The navigation bar always sits on the page.
+            statusBarIconBrightness: _imageBehindStatusBar && !_headerShown ? Brightness.light : onPage,
+            systemNavigationBarIconBrightness: onPage,
           ),
           child: child!,
         );
@@ -2508,6 +2514,38 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             ),
             if (canonicalLoading && feed != null)
               AnimatedBuilder(animation: _shapeMorph, builder: (context, _) => _feedSwipeOverlay(feed, _cardShown)),
+            // It stays at the top while the wall scrolls under it, and goes when the icons leave the wall.
+            AnimatedBuilder(
+              animation: _shapeMorph,
+              builder: (context, _) => Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: statusInset * 1.6,
+                child: _hiddenWhenImmersive(
+                  IgnorePointer(
+                    child: AnimatedOpacity(
+                      key: const ValueKey<String>('detail-status-shade'),
+                      opacity: _imageBehindStatusBar && !_headerShown ? 1 : 0,
+                      duration: context.motion(PrismDurations.fast),
+                      curve: PrismCurves.enter,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: <Color>[
+                              theme.colorScheme.scrim.withValues(alpha: _statusShadeAlpha),
+                              theme.colorScheme.scrim.withValues(alpha: 0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
             // A solid bar under the status bar once the card has scrolled away, so nothing draws over the actions.
             AnimatedBuilder(
               animation: _shapeMorph,
