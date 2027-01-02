@@ -402,6 +402,13 @@ class MigrationItemsTest(unittest.TestCase):
         plan = deploy_drift.build_plan(items, 'p')
         self.assertEqual([i['name'] for s in plan for i in s['items']], ['src/a.ts'])
 
+    def test_done_stays_in_plan_for_a_same_second_change_and_an_unusable_date(self):
+        for done, landed in (('2026-12-11T11:27:00.5Z', deploy_drift.parse_time('2026-12-11T11:27:00Z').timestamp()),
+                             ('0001-01-01T00:00:00+23:59', 1)):
+            with self.subTest(done=done):
+                items = deploy_drift.migration_items(['a.ts'], {'a.ts': {'done': done}}, {'a.ts': landed})
+                self.assertEqual(items[0].status, deploy_drift.UNKNOWN)
+
 
 class BuildPlanTest(unittest.TestCase):
     def test_steps_follow_release_order_and_skip_in_sync_items(self):

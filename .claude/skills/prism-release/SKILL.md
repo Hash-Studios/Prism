@@ -198,13 +198,16 @@ owner asks: some are operator commands, some run for over an hour, and `backfill
 run. Ask the owner first for a paid or long script even when it changed. Never copy the list from an earlier release. Run one last dry run of `qualifyFavouriteKeys` after
 `obsoleteVersion` passes `3.25.0` and the rules without the raw-ID fallback in `validFavourite` are live, not only
 merged. The npm names are in `functions/package.json`; without one, use
-`npm run build && node lib/scripts/<name>.js`:
+`npm run build && node lib/scripts/<name>.js`. `backfillSmartWallKeys` also needs the public preview URL in the shell,
+from the `functions/.env` that `make functions-env` wrote (run it in `functions/`):
+`export R2_PREVIEW_BASE_URL="$(sed -n 's/^R2_PREVIEW_BASE_URL=//p' .env | tr -d "\"'")"`.
 ```sh
 cd functions
 GOOGLE_CLOUD_PROJECT=prism-wallpapers npm run migrate:<name>      # dry run: "scanned=N changed=M applied=false"
 ```
 Read the dry-run output. Re-run with `-- --apply` only after the human approves that migration. Never chain dry
-run and apply in one unattended step. The script name is the same for both, only `-- --apply` differs.
+run and apply in one unattended step. The script name is the same for both, only `-- --apply` differs (`--apply` alone
+after a direct `node` command).
 
 Before any `--apply`, check which functions fire on the written collection (for example `onFollowCreated` fires
 on every `usersv2` update) and confirm they do nothing harmful, such as sending a push. After the apply, re-run

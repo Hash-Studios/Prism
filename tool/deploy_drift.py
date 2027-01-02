@@ -302,6 +302,10 @@ def _parse_done_time(value, now):
         return None, 'invalid done timestamp'
     if parsed.tzinfo is None:
         return None, 'invalid done timestamp'
+    try:
+        parsed = parsed.astimezone(timezone.utc)
+    except OverflowError:
+        return None, 'invalid done timestamp'
     if parsed.timestamp() > now:
         return None, 'done timestamp is in the future'
     return parsed, ''
@@ -332,8 +336,9 @@ def migration_items(scripts, notes, code_times=None, prs_since=None, reasons=Non
             items.append(DriftItem(MIGRATION, script, master, f'done {_iso(done_at)}',
                                    UNKNOWN, f'ask the owner. {why}. {detail}', prs))
             continue
-        if landed > done_at.timestamp():
-            changed_prs = prs_since(script, done_at.timestamp()) if prs_since else []
+        # Git times have whole seconds, so a change in the same second as `done` counts as later.
+        if landed >= int(done_at.timestamp()):
+            changed_prs = prs_since(script, int(done_at.timestamp()) - 1) if prs_since else []
             items.append(DriftItem(MIGRATION, script, f'code landed {_iso(landed)}', f'done {_iso(done_at)}',
                                    UNKNOWN, f'ask the owner. script changed after done {_iso(done_at)}. {detail}',
                                    changed_prs))
