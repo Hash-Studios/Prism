@@ -21,7 +21,7 @@
 
 ## Rollout (live since 2027-01-02)
 
-Both switches are on. Remote Config gives `true` to Android and iOS builds 3.42.0 or later, the first with the owned-wall label fix, and `false` to older builds. To stop sales, set `flags.creatorWallsEnabled` to `false` first.
+Both switches are on. Remote Config gives `true` to Android and iOS builds 3.42.0 or later, the first with the owned-wall label fix, and `false` to older builds. To stop sales, set `flags.creatorWallsEnabled` to `false` first. Each function instance caches the switch for a minute, so sales can continue for up to a minute, or longer while config reads fail. One refused purchase does not prove that every instance has the new value.
 
 - Server switch `economyConfig/current.flags.creatorWallsEnabled`. App switch Remote Config `creator_premium_walls_enabled`.
 - The refund query needs the ascending collection-group index on `creatorWallUnlocks.pendingRefundKey`.
