@@ -165,8 +165,6 @@ class _AppIcon extends StatelessWidget {
   }
 }
 
-/// The clock and date of a lock screen, drawn over a wallpaper. It fills the space it gets.
-/// On iOS it also draws a row of lock screen widgets and the flashlight and camera buttons.
 /// The iOS lock preview's layout at full size, in logical points. The Set screen reads it to keep its readability tip
 /// under the widget row.
 // ignore: avoid_classes_with_only_static_members
@@ -207,6 +205,8 @@ class LockShade extends StatelessWidget {
   }
 }
 
+/// The clock and date of a lock screen, drawn over a wallpaper. It fills the space it gets.
+/// On iOS it also draws a row of lock screen widgets and the flashlight and camera buttons.
 class LockPreviewLayer extends StatelessWidget {
   const LockPreviewLayer({super.key, required this.textColor, this.now});
 

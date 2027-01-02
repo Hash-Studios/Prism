@@ -92,7 +92,7 @@ const Map<String, Map<String, int>> baseline = <String, Map<String, int>>{
     'lib/features/user_search/views/widgets/search_discovery_sections.dart': 2,
     'lib/features/wallpaper_detail/views/pages/wallpaper_detail_screen.dart': 3,
     'lib/features/wallpaper_detail/views/pages/wallpaper_filter_screen.dart': 2,
-    'lib/features/wallpaper_detail/views/widgets/clock_overlay.dart': 3,
+    'lib/features/wallpaper_detail/views/widgets/clock_overlay.dart': 1,
     'lib/features/wallpaper_detail/views/widgets/crop_frame_view.dart': 6,
     'lib/features/wallpaper_detail/views/widgets/make_it_live_button.dart': 3,
     'lib/features/wallpaper_detail/views/widgets/preview_layers.dart': 39,

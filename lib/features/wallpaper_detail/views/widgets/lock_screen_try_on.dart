@@ -8,6 +8,7 @@ import 'package:Prism/features/wallpaper_detail/views/widgets/preview_layers.dar
 import 'package:Prism/logger/logger.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:prism_design/prism_design.dart';
 
 /// The user's lock screen over a full-screen wall: the clock and date, in black or white, whichever reads on the top
 /// of [thumbnailUrl]. A swipe to the next wall then tries that one on. A picture only: it takes no touches and a
@@ -25,7 +26,7 @@ class LockScreenTryOn extends StatefulWidget {
 }
 
 class _LockScreenTryOnState extends State<LockScreenTryOn> {
-  Color _text = Colors.white;
+  Color _text = PrismColors.onPrimary;
   ImageStream? _stream;
   ImageStreamListener? _listener;
   int _generation = 0;
@@ -92,7 +93,7 @@ class _LockScreenTryOnState extends State<LockScreenTryOn> {
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          if (_text == Colors.white)
+          if (_text == PrismColors.onPrimary)
             const Align(
               alignment: Alignment.topCenter,
               child: FractionallySizedBox(heightFactor: 0.4, widthFactor: 1, child: LockShade()),
