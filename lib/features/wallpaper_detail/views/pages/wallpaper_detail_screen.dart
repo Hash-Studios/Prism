@@ -204,10 +204,9 @@ class WallpaperDetailScreen extends StatefulWidget implements AutoRouteWrapper {
   /// Warms one colour variant's thumbnail so switching is instant without downloading full previews for every variant.
   /// Tests replace it.
   @visibleForTesting
-  static Future<void> Function(BuildContext context, WallpaperDisplaySource display) precacheVariant = (
-    BuildContext context,
-    WallpaperDisplaySource display,
-  ) => precacheWallpaperDisplay(context, display, includeFull: false);
+  static Future<void> Function(BuildContext context, WallpaperDisplaySource display) precacheVariant =
+      (BuildContext context, WallpaperDisplaySource display) =>
+          precacheWallpaperDisplay(context, display, includeFull: false);
 
   // One bloc per route: a shared bloc showed the last wallpaper while the new one loaded.
   @override
@@ -3043,8 +3042,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             if (!await requireSignedInAction(context) || !context.mounted) return;
             PrismHaptics.impact();
             final String copiedMessage = context.l10n.wallpaperDetailColorCodeCopied;
-            Clipboard.setData(ClipboardData(text: '#${color.rgbHex.toUpperCase()}'))
-                .then((_) => toasts.color(color, message: copiedMessage));
+            Clipboard.setData(
+              ClipboardData(text: '#${color.rgbHex.toUpperCase()}'),
+            ).then((_) => toasts.color(color, message: copiedMessage));
           },
         ),
     ];
@@ -3893,8 +3893,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   Future<void> _metadataHistory(BuildContext context, PrismWallpaper wall) async {
     final WallpaperDetailBloc bloc = context.read<WallpaperDetailBloc>();
     final String docId = wall.firestoreDocumentId!;
-    final bool? changed = await Navigator.of(context)
-        .push<bool>(MaterialPageRoute<bool>(builder: (_) => WallMetadataHistoryPage(wallDocId: docId)));
+    final bool? changed = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute<bool>(builder: (_) => WallMetadataHistoryPage(wallDocId: docId)));
     if (changed == true && !bloc.isClosed) bloc.add(RefreshWallMetadata(wallDocId: docId));
   }
 
@@ -3999,8 +4000,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             ),
           ),
         ),
-      if (entity case PrismFeedItem(:final wallpaper)
-          when _canEditMetadata(wallpaper) && !(state.variants?.isFull ?? false))
+      if (entity case PrismFeedItem(
+        :final wallpaper,
+      ) when _canEditMetadata(wallpaper) && !(state.variants?.isFull ?? false))
         padded(
           Align(
             alignment: AlignmentDirectional.centerStart,
@@ -4039,8 +4041,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             ),
           ),
         ),
-      if (entity case PrismFeedItem(:final wallpaper)
-          when wallpaper.review == true && wallpaper.firestoreDocumentId != null && app_state.isAdminUser())
+      if (entity case PrismFeedItem(
+        :final wallpaper,
+      ) when wallpaper.review == true && wallpaper.firestoreDocumentId != null && app_state.isAdminUser())
         padded(
           Align(
             alignment: AlignmentDirectional.centerStart,

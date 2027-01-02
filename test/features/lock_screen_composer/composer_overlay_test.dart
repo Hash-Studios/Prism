@@ -787,9 +787,9 @@ void main() {
       ('wall_tint-ff8800-lsc_0_-20_100_0 (1)', true),
       ('wall_read-clock-dim', true),
     ]) {
-      final String path = File(_copy())
-          .renameSync('${Directory.systemTemp.createTempSync('named_').path}/$name.webp')
-          .path;
+      final String path = File(
+        _copy(),
+      ).renameSync('${Directory.systemTemp.createTempSync('named_').path}/$name.webp').path;
       addTearDown(() => File(path).parent.deleteSync(recursive: true));
       tester.view
         ..physicalSize = const Size(393, 852)
