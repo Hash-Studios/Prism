@@ -880,7 +880,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   static const double _sheetHPad = PrismSpace.md;
 
   /// The wallpaper is a card just under the status bar: a small side gap and large corners.
-  static const double _cardInset = PrismSpace.xxs;
+  static const double _cardInset = 0;
   static const double _cardRadius = PrismRadius.lg;
 
   /// A tall card stops at this share of the screen, so the actions and the next wallpapers show on the first screen.
@@ -999,7 +999,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   bool _headerOver() => _scroll.hasClients && _scroll.offset > _headerOffset;
 
   /// The scroll offset past which the solid header takes over.
-  double get _headerOffset => _cardShown.height - _chromeSize - _chromeInset;
+  double get _headerOffset =>
+      max(0, _cardTop(_cardShown) + _cardShown.height - _statusInset(context) - _chromeSize - _chromeInset);
 
   /// The swatches fade out as the card scrolls up and are gone when the solid header takes over, so the header's
   /// thumbnail never arrives over them, however fast the page moves. Follows the scroll, so it needs no reduce motion
@@ -1772,7 +1773,14 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     );
   }
 
-  /// The top of the card: just under the status bar.
+  /// Whether a card this wide spans the screen. It then also runs up behind the status bar, as the wall will on the
+  /// phone. A narrower card (a tablet, a landscape phone) keeps its four corners and starts under the bar.
+  bool _reachesEdges(double cardWidth) => cardWidth >= MediaQuery.sizeOf(context).width - 0.5;
+
+  /// The top of a card of size [card] on the page.
+  double _cardTop(Size card) => _reachesEdges(card.width) ? 0 : _statusInset(context);
+
+  /// The height of the status bar. Back and the preview button start under it.
   double _statusInset(BuildContext context) => app_state.notchSize ?? MediaQuery.paddingOf(context).top;
 
   @override
@@ -1862,7 +1870,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         child: Column(
           children: [
             Padding(
-              padding: EdgeInsets.fromLTRB(_cardInset, _statusInset(context), _cardInset, 0),
+              padding: EdgeInsets.fromLTRB(_cardInset, _cardTop(_cardShown), _cardInset, 0),
               child: _shapedCard(_withHero(image)),
             ),
             _panelColumn(_buildPendingDetails()),
@@ -2119,10 +2127,17 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       builder: (context, image) {
         // Immersive, the card loses its corners as it fills the screen.
         final double radius = lerpDouble(_cardRadius, 0, immersion.value)!;
-        if (widget.heroTag == null) return ClipRRect(borderRadius: BorderRadius.circular(radius), child: image);
+        // A card that reaches the top of the screen is round at the bottom only.
+        final double topRadius = _reachesEdges(_cardTarget?.width ?? 0) ? 0 : radius;
+        if (widget.heroTag == null) {
+          return ClipRRect(
+            borderRadius: BorderRadius.vertical(top: Radius.circular(topRadius), bottom: Radius.circular(radius)),
+            child: image,
+          );
+        }
         return HeroMode(
           enabled: !context.reduceMotion,
-          child: WallpaperDetailHero(key: _cardHeroKey, tag: widget.heroTag!, radius: radius, image: image!),
+          child: WallpaperDetailHero(key: _cardHeroKey, tag: widget.heroTag!, radius: radius, topRadius: topRadius, image: image!),
         );
       },
     );
@@ -2215,8 +2230,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
         final Size shownCard = _cardShown;
         // The status-bar icons sit about half way down the inset. The card is under them from when its top edge
         // passes them until its bottom edge does. These thresholds follow the visible card through its morph.
-        _imageStatusStart = statusInset / 2;
-        _imageStatusEnd = shownCard.height + statusInset / 2;
+        final double cardTop = _cardTop(shownCard);
+        _imageStatusStart = cardTop - statusInset / 2;
+        _imageStatusEnd = cardTop + shownCard.height - statusInset / 2;
         _imageBehindStatusBar = _scroll.hasClients && _imageUnderStatusBar(_scroll.offset);
         _headerShown = _headerOver();
         final chromeBackground = _imageBehindStatusBar && !_headerShown
@@ -2275,7 +2291,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                           padding: EdgeInsets.lerp(
                             EdgeInsets.fromLTRB(
                               safePadding.left + _cardInset,
-                              statusInset,
+                              _cardTop(card),
                               safePadding.right + _cardInset,
                               0,
                             ),
@@ -2444,7 +2460,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
             if (canonicalLoading && feed != null)
               AnimatedBuilder(
                 animation: _shapeMorph,
-                builder: (context, _) => _feedSwipeOverlay(feed, _cardShown, statusInset),
+                builder: (context, _) => _feedSwipeOverlay(feed, _cardShown),
               ),
             // A solid bar under the status bar once the card has scrolled away, so nothing draws over the actions.
             AnimatedBuilder(
@@ -2570,10 +2586,10 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
     );
   }
 
-  Widget _feedSwipeOverlay(_FeedStep feed, Size card, double statusInset) {
+  Widget _feedSwipeOverlay(_FeedStep feed, Size card) {
     final EdgeInsets padding = MediaQuery.paddingOf(context);
     final double start = padding.left + _cardInset + max(0, (_availableCardWidth(context) - card.width) / 2);
-    final Rect cardRect = Rect.fromLTWH(start, statusInset, card.width, card.height);
+    final Rect cardRect = Rect.fromLTWH(start, _cardTop(card), card.width, card.height);
     final Rect screen = Offset.zero & MediaQuery.sizeOf(context);
     final Animation<double> progress = _Immersion.maybeOf(context)?.progress ?? kAlwaysDismissedAnimation;
     // Over the card, or the whole screen while immersive. Positioned in its own Stack so it can follow the card.
@@ -2648,7 +2664,9 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
       min(_availableCardWidth(context), PrismLayout.panelWidth),
       maxHeight * max(ratio, _widestCardAspect),
     );
-    return Size(cardWidth, min(cardWidth / ratio, maxHeight));
+    // A card behind the status bar is that much taller, so the part under the bar costs the picture nothing.
+    final double behindBar = _reachesEdges(cardWidth) ? _statusInset(context) : 0;
+    return Size(cardWidth, min(cardWidth / ratio, maxHeight) + behindBar);
   }
 
   static double? _validAspect(double? ratio) => ratio != null && ratio.isFinite && ratio > 0 ? ratio : null;

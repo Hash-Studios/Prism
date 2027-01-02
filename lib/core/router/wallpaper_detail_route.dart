@@ -76,13 +76,19 @@ ImageProvider? _pictureIn(BuildContext hero) {
 /// the tile with the picture, and shrinks it back the same way, as on the Pinterest closeup. Without a flight (reduce
 /// motion, a deep link, a card that changed wallpaper) nothing changes.
 class WallpaperDetailHero extends StatelessWidget {
-  const WallpaperDetailHero({super.key, required this.tag, required this.radius, required this.image});
+  const WallpaperDetailHero({super.key, required this.tag, required this.radius, this.topRadius, required this.image});
 
   final Object tag;
 
   /// Corner radius of the card. A flight widens it from a grid tile's radius.
   final double radius;
+
+  /// The radius of the top corners, when it differs: a card that reaches the top of the screen has none.
+  final double? topRadius;
   final Widget image;
+
+  BorderRadius get _corners =>
+      BorderRadius.vertical(top: Radius.circular(topRadius ?? radius), bottom: Radius.circular(radius));
 
   @override
   Widget build(BuildContext context) {
@@ -118,13 +124,13 @@ class WallpaperDetailHero extends StatelessWidget {
           animation: animation,
           child: picture(),
           builder: (_, child) => ClipRRect(
-            borderRadius: BorderRadius.circular(lerpDouble(PrismRadius.tile, radius, animation.value)!),
+            borderRadius: BorderRadius.lerp(BorderRadius.circular(PrismRadius.tile), _corners, animation.value)!,
             child: child,
           ),
         );
       },
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
+        borderRadius: _corners,
         child: Builder(builder: (_) => picture()),
       ),
     );
