@@ -1758,7 +1758,8 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
   void _maybeShowImmersiveHint() {
     if (_hintChecked || !mounted) return;
     _hintChecked = true;
-    if (_Immersion.read(context) == null || !getIt.isRegistered<SettingsLocalDataSource>()) return;
+    final _Immersion? immersion = _Immersion.read(context);
+    if (immersion == null || immersion.on || !getIt.isRegistered<SettingsLocalDataSource>()) return;
     final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
     if (settings.get<bool>(_immersiveHintKey, defaultValue: false)) return;
     unawaited(settings.set(_immersiveHintKey, true));
@@ -2373,6 +2374,7 @@ class _WallpaperDetailScreenState extends State<WallpaperDetailScreen> with Sing
                                           ),
                                           child: FeatureHint(
                                             id: HintId.variantDots,
+                                            enabled: !immersive && !_hintVisible,
                                             child: VariantDots(
                                               group: group,
                                               selected: state.variantIndex,
