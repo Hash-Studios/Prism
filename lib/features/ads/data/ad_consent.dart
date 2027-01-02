@@ -1,10 +1,16 @@
 import 'dart:async';
 
 import 'package:Prism/analytics/analytics_service.dart';
+import 'package:Prism/core/analytics/analytics_session_manager.dart';
 import 'package:Prism/core/analytics/events/events.dart';
 import 'package:Prism/core/analytics/providers/firebase_analytics_provider.dart';
 import 'package:Prism/core/debug/performance_probe.dart';
+import 'package:Prism/core/di/injection.dart';
 import 'package:Prism/core/startup/firebase_init.dart';
+import 'package:Prism/features/first_48h_ritual/biz/first_48h_ritual_cubit.dart';
+import 'package:Prism/features/first_48h_ritual/domain/ritual_schedule.dart';
+import 'package:Prism/features/first_48h_ritual/first_48h_ritual_config.dart';
+import 'package:Prism/features/startup/data/repositories/startup_repository_impl.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +26,12 @@ typedef TrackingRequest = Future<bool> Function();
 
 /// Sets whether SDKs other than ads may use the advertising identifier. Runs once per final ATT answer.
 typedef AdIdentifierConsent = Future<void> Function({required bool allowed});
+
+/// The time until which Prism must not ask for tracking, or null when it may ask now.
+typedef TrackingHoldRead = Future<DateTime?> Function();
+
+/// Tells iOS not to ask on its own until [until]. Returns the answer that iOS already has, or null without one.
+typedef HoldTracking = Future<bool?> Function(DateTime until);
 
 typedef ConsentStatusRead = Future<ConsentStatus> Function();
 typedef PrivacyOptionsStatusRead = Future<PrivacyOptionsRequirementStatus> Function();
@@ -49,6 +61,8 @@ class AdConsent {
     PrivacyOptionsRequired? privacyOptionsRequired,
     ConsentStep? showPrivacyOptions,
     TrackingRequest? requestTracking,
+    TrackingHoldRead? trackingHoldUntil,
+    HoldTracking? holdTracking,
     AdIdentifierConsent? allowAdIdentifiers,
     ConsentStatusRead? consentStatus,
     PrivacyOptionsStatusRead? privacyOptionsStatus,
@@ -61,6 +75,8 @@ class AdConsent {
        _privacyOptionsRequired = privacyOptionsRequired ?? _platformPrivacyOptionsRequired,
        _showPrivacyOptions = showPrivacyOptions ?? _platformShowPrivacyOptions,
        _requestTracking = requestTracking ?? _platformRequestTracking,
+       _trackingHoldUntil = trackingHoldUntil ?? _ritualHoldUntil,
+       _holdTracking = holdTracking ?? _platformHoldTracking,
        _allowAdIdentifiers = allowAdIdentifiers ?? _platformAllowAdIdentifiers,
        _consentStatus = consentStatus ?? ConsentInformation.instance.getConsentStatus,
        _privacyOptionsStatus = privacyOptionsStatus ?? ConsentInformation.instance.getPrivacyOptionsRequirementStatus,
@@ -74,6 +90,8 @@ class AdConsent {
   final PrivacyOptionsRequired _privacyOptionsRequired;
   final ConsentStep _showPrivacyOptions;
   final TrackingRequest _requestTracking;
+  final TrackingHoldRead _trackingHoldUntil;
+  final HoldTracking _holdTracking;
   final AdIdentifierConsent _allowAdIdentifiers;
   final ConsentStatusRead _consentStatus;
   final PrivacyOptionsStatusRead _privacyOptionsStatus;
@@ -176,7 +194,15 @@ class AdConsent {
 
   Future<bool> _askTracking() async {
     try {
-      _trackingAllowed = await _requestTracking().timeout(trackingTimeout);
+      final DateTime? holdUntil = await _trackingHoldUntil();
+      if (holdUntil != null) {
+        // The prompt can have shown before the hold, for example when Remote Config was late on the first launch.
+        final bool? answer = await _holdTracking(holdUntil);
+        if (answer == null) return false;
+        _trackingAllowed = answer;
+      } else {
+        _trackingAllowed = await _requestTracking().timeout(trackingTimeout);
+      }
       _trackingAnswered = true;
       unawaited(_allowAdIdentifiersSafely(_trackingAllowed));
       return true;
@@ -300,13 +326,41 @@ class AdConsent {
 
   static const MethodChannel _trackingChannel = MethodChannel('prism/tracking');
 
+  static Future<DateTime?> _ritualHoldUntil() => ritualHoldUntil(
+    installedAt: AnalyticsSessionManager.instance.firstLaunchAtUtc,
+    remoteConfigSettled: StartupRepositoryImpl.firstBootstrapEnded,
+  );
+
+  @visibleForTesting
+  static Future<DateTime?> ritualHoldUntil({
+    required DateTime? installedAt,
+    required Future<void> remoteConfigSettled,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return null;
+    if (installedAt != null && RitualSchedule.isWithinNewInstall(installedAtUtc: installedAt, now: DateTime.now())) {
+      // The first launch has no Remote Config values yet, so the flag still reads as off.
+      await remoteConfigSettled.timeout(const Duration(seconds: 8), onTimeout: () {});
+    }
+    if (!First48hRitualConfig.enabled || !getIt.isRegistered<First48hRitualCubit>()) return null;
+    return getIt<First48hRitualCubit>().attHoldUntil;
+  }
+
+  static Future<bool?> _platformHoldTracking(DateTime until) async => _finalAnswer(
+    await _trackingChannel.invokeMethod<String>('hold', <String, Object?>{'untilMs': until.millisecondsSinceEpoch}),
+  );
+
+  /// Null while iOS has no final answer.
+  static bool? _finalAnswer(String? status) => switch (status) {
+    'authorized' => true,
+    'denied' || 'restricted' => false,
+    _ => null,
+  };
+
   static Future<bool> _platformRequestTracking() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return true;
     final String? status = await _trackingChannel.invokeMethod<String>('request');
     if (kDebugMode) debugPrint('ATT status: $status');
-    if (status == 'authorized') return true;
-    if (status == 'denied' || status == 'restricted') return false;
-    throw StateError('Tracking permission did not reach a terminal status: $status');
+    return _finalAnswer(status) ?? (throw StateError('Tracking permission did not reach a terminal status: $status'));
   }
 
   static Future<bool> _platformAdIdAllowed() async {

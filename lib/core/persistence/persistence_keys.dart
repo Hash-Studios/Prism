@@ -111,4 +111,7 @@ class PersistenceKeys {
   static const String shortcutsRotationFolder = 'shortcuts.rotation_folder';
   // The iOS intent writes it. Prism only removes it.
   static const String shortcutsShuffleBags = 'shortcuts.shuffle_bags';
+
+  // First-48-Hours Screen Ritual persisted JSON state.
+  static const String first48hRitualState = 'ritual48h.state';
 }

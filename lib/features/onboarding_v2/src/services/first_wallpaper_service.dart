@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:Prism/core/coins/economy_config.dart';
 import 'package:Prism/core/offline/offline_asset_store.dart';
 import 'package:Prism/core/platform/pigeon/prism_media_api.g.dart';
 import 'package:Prism/core/platform/wallpaper_service.dart';
@@ -16,16 +17,21 @@ import 'package:Prism/features/onboarding_v2/src/views/viewmodels/onboarding_wal
 import 'package:Prism/features/wall_of_the_day/domain/repositories/wall_of_the_day_repository.dart';
 import 'package:Prism/logger/logger.dart';
 import 'package:async_wallpaper/async_wallpaper.dart' as aw;
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
 /// What the first wallpaper action did. [target] is the screen set on Android. [errorCode] explains a failure.
 class FirstWallpaperResult {
-  const FirstWallpaperResult({required this.success, this.errorCode, this.target});
+  const FirstWallpaperResult({required this.success, this.errorCode, this.target, this.wallNotFree = false});
 
   final bool success;
   final String? errorCode;
   final WallpaperTarget? target;
+
+  /// The server said that this wall is locked or paid, so a free save never opens it. False when only the free saves
+  /// ran out, and after a network error.
+  final bool wallNotFree;
 }
 
 @lazySingleton
@@ -102,7 +108,8 @@ class FirstWallpaperService {
     }
   }
 
-  static bool _isFree(PrismWallpaper wall) =>
+  /// False for a wall that the server refuses to give away: priced, premium or streak-exclusive.
+  static bool isFreeWall(PrismWallpaper wall) =>
       wall.creatorPrice <= 0 &&
       !wall.isStreakExclusive &&
       !isPremiumWall(app_state.premiumCollections, wall.collections ?? const <String>[]);
@@ -110,7 +117,7 @@ class FirstWallpaperService {
   OnboardingWallpaperVm? _pickRandomValidItem(List<FeedItemEntity> items, {required String sourceCategory}) {
     final valid = <OnboardingWallpaperVm>[];
     for (final item in items) {
-      if (item is PrismFeedItem && !_isFree(item.wallpaper)) continue;
+      if (item is PrismFeedItem && !isFreeWall(item.wallpaper)) continue;
       final (fullUrl, thumbnailUrl) = item.when(
         prism: (_, wall) => (wall.fullUrl, wall.thumbnailUrl),
         wallhaven: (_, wall) => (wall.fullUrl, wall.thumbnailUrl),
@@ -136,7 +143,7 @@ class FirstWallpaperService {
     final wotd = result.data;
     if (!result.isSuccess || wotd == null || (wotd.url.isEmpty && wotd.thumbnailUrl.isEmpty)) return null;
     final wall = wotd.wallpaper;
-    if (wall != null && !_isFree(wall)) return null;
+    if (wall != null && !isFreeWall(wall)) return null;
     return OnboardingWallpaperVm(
       fullUrl: wotd.url,
       thumbnailUrl: wotd.source == WallpaperSource.prism
@@ -184,7 +191,7 @@ class FirstWallpaperService {
           return const FirstWallpaperResult(success: false, errorCode: 'account_changed');
         }
         logger.w('First wallpaper access refused.', tag: 'Onboarding', error: error, stackTrace: stackTrace);
-        return const FirstWallpaperResult(success: false, errorCode: originalUnavailable);
+        return FirstWallpaperResult(success: false, errorCode: originalUnavailable, wallNotFree: _isNotFree(error));
       }
       if (!app_state.prismUser.loggedIn || sessionOwner != app_state.prismUser.id || _originalAccess.ownerId != owner) {
         return const FirstWallpaperResult(success: false, errorCode: 'account_changed');
@@ -240,6 +247,20 @@ class FirstWallpaperService {
     } catch (_) {
       return const FirstWallpaperResult(success: false, errorCode: 'exception');
     }
+  }
+
+  /// The server quotes the premium price only for a premium wall. The standard price means that no free save is left.
+  static bool _isNotFree(Object error) {
+    final EconomySpend spend = EconomyConfig.current.spend;
+    return switch (error) {
+      OriginalAccessCreatorLocked() => true,
+      OriginalAccessInsufficientBalance(:final int requiredCoins) =>
+        requiredCoins == spend.premiumWallpaperDownload && requiredCoins != spend.wallpaperDownload,
+      // A proxy can also answer permission-denied, so the text of functions/src/originalAccess.ts must match.
+      FirebaseFunctionsException(:final String code, :final String? message) =>
+        code == 'permission-denied' && message == 'This original requires a separate entitlement.',
+      _ => false,
+    };
   }
 
   /// Home and lock screens when the device can set both, else the one screen it can set.

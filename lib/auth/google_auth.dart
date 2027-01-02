@@ -24,6 +24,7 @@ import 'package:Prism/core/state/app_state.dart' as app_state;
 import 'package:Prism/data/notifications/notifications.dart';
 import 'package:Prism/env/env.dart';
 import 'package:Prism/features/favourite_walls/data/favourites_sync_service.dart';
+import 'package:Prism/features/first_48h_ritual/biz/first_48h_ritual_cubit.dart';
 import 'package:Prism/features/ios_shortcuts/data/shortcuts_favourites_store.dart';
 import 'package:Prism/features/ios_shortcuts/data/shortcuts_folders_store.dart';
 import 'package:Prism/features/personalized_feed/data/feed_impression_store.dart';
@@ -479,6 +480,14 @@ class GoogleAuth {
         await FirstWallpaperPaywall.disarm(getIt<SettingsLocalDataSource>());
       } catch (e, st) {
         logger.w('Failed to clear the first-wallpaper paywall flag.', tag: 'GoogleAuth', error: e, stackTrace: st);
+      }
+    }
+    // The next account on this phone starts its own ritual.
+    if (session == null && getIt.isRegistered<First48hRitualCubit>()) {
+      try {
+        await getIt<First48hRitualCubit>().reset();
+      } catch (e, st) {
+        logger.w('Failed to reset the first 48 hours ritual.', tag: 'GoogleAuth', error: e, stackTrace: st);
       }
     }
     // The in-memory Firestore read cache holds the old account's docs (balances, unlocks, favourites).

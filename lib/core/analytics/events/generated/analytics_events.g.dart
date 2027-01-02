@@ -11711,3 +11711,216 @@ class CommentInteractionEvent extends AnalyticsEvent {
     };
   }
 }
+
+class RitualQuizStartedEvent extends AnalyticsEvent {
+  const RitualQuizStartedEvent({required this.source});
+
+  final String source;
+
+  @override
+  String get eventName => 'ritual_quiz_started';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'source': source};
+  }
+}
+
+class RitualQuizCompletedEvent extends AnalyticsEvent {
+  const RitualQuizCompletedEvent({
+    required this.durationMs,
+    required this.tasteTags,
+    required this.hasDayNightContrast,
+  });
+
+  final int durationMs;
+  final String tasteTags;
+  final bool hasDayNightContrast;
+
+  @override
+  String get eventName => 'ritual_quiz_completed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'duration_ms': durationMs,
+      'taste_tags': tasteTags,
+      'has_day_night_contrast': hasDayNightContrast ? 1 : 0,
+    };
+  }
+}
+
+class RitualQuizSkippedEvent extends AnalyticsEvent {
+  const RitualQuizSkippedEvent({required this.atRound});
+
+  final int atRound;
+
+  @override
+  String get eventName => 'ritual_quiz_skipped';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'at_round': atRound};
+  }
+}
+
+class RitualFirstPreviewViewedEvent extends AnalyticsEvent {
+  const RitualFirstPreviewViewedEvent({required this.timeFromLaunchMs, required this.previewMode});
+
+  final int timeFromLaunchMs;
+  final String previewMode;
+
+  @override
+  String get eventName => 'ritual_first_preview_viewed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'time_from_launch_ms': timeFromLaunchMs, 'preview_mode': previewMode};
+  }
+}
+
+class RitualFirstSaveCompletedEvent extends AnalyticsEvent {
+  const RitualFirstSaveCompletedEvent({
+    required this.timeFromLaunchMs,
+    required this.matchIndex,
+    required this.applyTarget,
+    required this.saveBucket,
+  });
+
+  final int timeFromLaunchMs;
+  final int matchIndex;
+  final String applyTarget;
+  final String saveBucket;
+
+  @override
+  String get eventName => 'ritual_first_save_completed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{
+      'time_from_launch_ms': timeFromLaunchMs,
+      'match_index': matchIndex,
+      'apply_target': applyTarget,
+      'save_bucket': saveBucket,
+    };
+  }
+}
+
+class RitualSetupCardShownEvent extends AnalyticsEvent {
+  const RitualSetupCardShownEvent({required this.hookType, required this.ritualDay});
+
+  final String hookType;
+  final int ritualDay;
+
+  @override
+  String get eventName => 'ritual_setup_card_shown';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'hook_type': hookType, 'ritual_day': ritualDay};
+  }
+}
+
+class RitualSetupCardActionEvent extends AnalyticsEvent {
+  const RitualSetupCardActionEvent({required this.hookType, required this.outcome, required this.ritualDay});
+
+  final String hookType;
+  final String outcome;
+  final int ritualDay;
+
+  @override
+  String get eventName => 'ritual_setup_card_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'hook_type': hookType, 'outcome': outcome, 'ritual_day': ritualDay};
+  }
+}
+
+class RitualTeaserShownEvent extends AnalyticsEvent {
+  const RitualTeaserShownEvent({required this.leadTimeHours, required this.styleLabel});
+
+  final int leadTimeHours;
+  final String styleLabel;
+
+  @override
+  String get eventName => 'ritual_teaser_shown';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'lead_time_hours': leadTimeHours, 'style_label': styleLabel};
+  }
+}
+
+class RitualPushOptinTappedEvent extends AnalyticsEvent {
+  const RitualPushOptinTappedEvent({required this.osPermissionResult});
+
+  final String osPermissionResult;
+
+  @override
+  String get eventName => 'ritual_push_optin_tapped';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'os_permission_result': osPermissionResult};
+  }
+}
+
+class RitualRevealOpenedEvent extends AnalyticsEvent {
+  const RitualRevealOpenedEvent({required this.ritualDay, required this.entrySource});
+
+  final int ritualDay;
+  final String entrySource;
+
+  @override
+  String get eventName => 'ritual_reveal_opened';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'ritual_day': ritualDay, 'entry_source': entrySource};
+  }
+}
+
+class RitualRevealClaimedEvent extends AnalyticsEvent {
+  const RitualRevealClaimedEvent({required this.ritualDay, required this.saveBucket, required this.streakLength});
+
+  final int ritualDay;
+  final String saveBucket;
+  final int streakLength;
+
+  @override
+  String get eventName => 'ritual_reveal_claimed';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'ritual_day': ritualDay, 'save_bucket': saveBucket, 'streak_length': streakLength};
+  }
+}
+
+class RitualSave4NudgeShownEvent extends AnalyticsEvent {
+  const RitualSave4NudgeShownEvent({required this.pushAlreadyEnabled});
+
+  final bool pushAlreadyEnabled;
+
+  @override
+  String get eventName => 'ritual_save4_nudge_shown';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'push_already_enabled': pushAlreadyEnabled ? 1 : 0};
+  }
+}
+
+class RitualDay2BackupActionEvent extends AnalyticsEvent {
+  const RitualDay2BackupActionEvent({required this.outcome});
+
+  final String outcome;
+
+  @override
+  String get eventName => 'ritual_day2_backup_action';
+
+  @override
+  Map<String, Object?> toWireParameters() {
+    return <String, Object?>{'outcome': outcome};
+  }
+}

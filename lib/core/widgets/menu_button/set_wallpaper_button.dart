@@ -26,6 +26,7 @@ import 'package:Prism/core/widgets/menu_button/prepare_source.dart';
 import 'package:Prism/core/widgets/menu_button/primary_action_pill.dart';
 import 'package:Prism/core/widgets/menu_button/set_wallpaper_choice.dart';
 import 'package:Prism/core/widgets/prism/prism_ui.dart';
+import 'package:Prism/features/first_48h_ritual/views/first_48h_ritual_coordinator.dart';
 import 'package:Prism/features/startup/services/notification_permission_prompt_service.dart';
 import 'package:Prism/features/wallpaper_detail/views/widgets/clock_overlay.dart';
 import 'package:Prism/l10n/l10n.dart';
@@ -151,9 +152,10 @@ class SetWallpaperFlow {
   /// [notes] are short warnings for the Set screen, [entryPoint] names the screen for analytics, and [onMatchAccent]
   /// adds "Match accent" to the success snackbar. [previewTint] is the colour variation [prepareAuthorized] applies
   /// later, so the Set screen can show it now. [onRetrySuccess] runs when a retry from the snackbar worked, because
-  /// this call has already returned the failure by then.
+  /// this call has already returned the failure by then. [onTargetChosen] gets the screen before the set starts.
   ///
-  /// [paywallSource] is for a page without a [SetWallpaperButton]: it opens the paywall after the first wallpaper, now or
+  /// [paywallSource] is for a page without a [SetWallpaperButton]: it opens the ritual on a new install, or else the
+  /// paywall, after the first wallpaper, now or
   /// by a retry. It does not wait for the paywall, so the page never looks busy behind it.
   static Future<WallpaperSetResult?> run(
     BuildContext context, {
@@ -177,6 +179,7 @@ class SetWallpaperFlow {
     bool owned = false,
     VoidCallback? onRetrySuccess,
     String? paywallSource,
+    ValueChanged<WallpaperTarget>? onTargetChosen,
     bool Function()? isActive,
   }) async {
     // The widget that called can be gone after the set, so the paywall uses the page.
@@ -194,9 +197,20 @@ class SetWallpaperFlow {
     bool stillActive() =>
         _isSignedInOwner(owner) && (authorizedOriginalUrl != null || (context.mounted && (isActive?.call() ?? true)));
     if (!stillActive()) return null;
+    WallpaperTarget? chosenTarget;
+    Future<void> startRitualOrOfferPro(String source) async {
+      final bool ritual = await First48hRitualCoordinator.startAfterSave(
+        page,
+        applyTarget: chosenTarget?.name ?? 'unspecified',
+        savedWallpaperId: wallpaperId,
+      );
+      if (ritual || !page.mounted || !sameOwner()) return;
+      await FirstWallpaperPaywall.maybeShow(page, source: source, canPresent: sameOwner);
+    }
+
     void offerPro() {
       if (paywallSource == null || !page.mounted || !sameOwner()) return;
-      unawaited(FirstWallpaperPaywall.maybeShow(page, source: paywallSource, canPresent: sameOwner));
+      unawaited(startRitualOrOfferPro(paywallSource));
     }
 
     void retried() {
@@ -321,6 +335,9 @@ class SetWallpaperFlow {
     // A refresh can replace the button after the original is paid for, also under the pair picker, so what is left uses
     // the page. Before that, [stillActive] stops a set whose button is gone.
     final BuildContext host = page.mounted ? page : context;
+    final WallpaperTarget used = choice.kind == SetChoiceKind.pair ? WallpaperTarget.both : choice.target;
+    chosenTarget = used;
+    onTargetChosen?.call(used);
     if (choice.kind == SetChoiceKind.pair) {
       if (!host.mounted) return null;
       return thenOfferPro(
@@ -1118,6 +1135,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
       source = prepared;
     }
     WallpaperSetResult? result;
+    WallpaperTarget? chosenTarget;
     if (!_isSignedInOwner(owner)) return;
     final OriginalTapPrice? price = _price;
     // A paid set finishes after a refresh replaced this button, so what follows the set uses the page.
@@ -1146,7 +1164,8 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
         onBusy: (busy) {
           if (mounted) setState(() => isLoading = busy);
         },
-        onRetrySuccess: () => unawaited(_afterSet(tap, owner, page)),
+        onTargetChosen: (WallpaperTarget target) => chosenTarget = target,
+        onRetrySuccess: () => unawaited(_afterSet(tap, owner, page, chosenTarget)),
       );
     } catch (e, st) {
       logger.e('Set wallpaper failed', error: e, stackTrace: st);
@@ -1162,7 +1181,7 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
     if (result?.isSuccess ?? false) {
       // _afterSet checks the page before it uses it.
       // ignore: use_build_context_synchronously
-      await _afterSet(tap, owner, page);
+      await _afterSet(tap, owner, page, chosenTarget);
     }
   }
 
@@ -1170,11 +1189,17 @@ class SetWallpaperButtonState extends State<SetWallpaperButton> {
   ///
   /// [SetWallpaperButton.onSet] can remove this button, as it does in a selection bar, and a refresh can replace it
   /// before the set ends, so this needs only [page].
-  Future<void> _afterSet(SetWallpaperButton tap, String owner, BuildContext page) async {
+  Future<void> _afterSet(SetWallpaperButton tap, String owner, BuildContext page, WallpaperTarget? target) async {
     if (!page.mounted || !_isSignedInOwner(owner)) return;
     tap.onSet?.call();
     if (!page.mounted || !_isSignedInOwner(owner)) return;
-    if (await FirstWallpaperPaywall.maybeShow(page, source: 'first_wallpaper_set')) {
+    final bool ritual = await First48hRitualCoordinator.startAfterSave(
+      page,
+      applyTarget: target?.name ?? 'unspecified',
+      savedWallpaperId: tap.wallpaperId,
+    );
+    if (!page.mounted || !_isSignedInOwner(owner)) return;
+    if (ritual || await FirstWallpaperPaywall.maybeShow(page, source: 'first_wallpaper_set')) {
       if (_isSignedInOwner(owner)) {
         unawaited(RatePromptService.instance.maybePrompt(RatePromptTrigger.wallpaperSet, ask: false));
       }

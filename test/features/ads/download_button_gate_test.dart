@@ -37,6 +37,9 @@ import 'package:Prism/features/ads/views/widgets/coin_gate_sheet.dart';
 import 'package:Prism/features/ads/views/widgets/download_button.dart';
 import 'package:Prism/features/category_feed/domain/entities/feed_item_entity.dart';
 import 'package:Prism/features/category_feed/views/widgets/wallpaper_quick_actions.dart';
+import 'package:Prism/features/first_48h_ritual/data/first_48h_ritual_store.dart';
+import 'package:Prism/features/first_48h_ritual/views/ritual_setup_card.dart';
+import 'package:Prism/features/onboarding_v2/src/common/onboarding_v2_keys.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_bloc.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_event.dart';
 import 'package:Prism/features/wallpaper_detail/biz/bloc/wallpaper_detail_state.dart';
@@ -63,6 +66,7 @@ import '../../support/fake_app_analytics.dart';
 import '../../support/favourite_test_scope.dart';
 import '../../support/in_memory_local_store.dart';
 import '../../support/offline_asset_fixture.dart';
+import '../../support/ritual_probe.dart';
 import '../../support/wait_for_real_io.dart';
 
 class _MockWallpaperDetailBloc extends MockBloc<WallpaperDetailEvent, WallpaperDetailState>
@@ -604,6 +608,49 @@ void main() {
     expect(shown, hasLength(1));
     expect(notificationChecks, 1);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  for (final (String name, Duration installAge, bool starts) in <(String, Duration, bool)>[
+    (
+      'the first save on a new install starts the 48 hour ritual, and the paywall waits for the next save',
+      Duration.zero,
+      true,
+    ),
+    ('a save on an old install opens the paywall and no ritual', const Duration(days: 30), false),
+  ]) {
+    testWidgets(name, (tester) async {
+      final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
+      // The settings store outlives a test, so the case before this one can leave its ritual there.
+      await First48hRitualStore(settings).clear();
+      final ritual = registerRitualProbe(settings, installAge: installAge);
+      expect(ritual.state.firstSaveAtUtc, isNull);
+      await settings.set(OnboardingV2Keys.selectedInterests, 'nature,space');
+      await FirstWallpaperPaywall.arm(settings);
+      final List<String> shown = <String>[];
+      FirstWallpaperPaywall.presentOverride = (_, source) async {
+        shown.add(source);
+        return PaywallResultValue.cancelled;
+      };
+      addTearDown(() => FirstWallpaperPaywall.presentOverride = null);
+
+      await pump(tester);
+      await tapSave(tester);
+      expect(find.byType(RitualSetupCard), starts ? findsOneWidget : findsNothing);
+      expect(shown, starts ? isEmpty : hasLength(1));
+      if (!starts) return;
+
+      await tester.tap(find.text('Not now'));
+      await settle(tester);
+      expect(find.byType(RitualSetupCard), findsNothing);
+      expect(ritual.state.firstSavedWallpaperId, isNotEmpty);
+      expect(ritual.state.tasteTags, <String>['nature', 'space']);
+      expect(shown, isEmpty);
+
+      await pump(tester, contentId: 'wall-2', link: 'https://example.com/second.jpg');
+      await tapSave(tester);
+      expect(find.byType(RitualSetupCard), findsNothing);
+      expect(shown, <String>['first_wallpaper_save']);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+  }
 
   testWidgets('DownloadButton stops loading before the first-wallpaper paywall finishes loading', (tester) async {
     final SettingsLocalDataSource settings = getIt<SettingsLocalDataSource>();
