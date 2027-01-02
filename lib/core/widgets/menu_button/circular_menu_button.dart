@@ -55,7 +55,7 @@ class CircularMenuButton extends StatelessWidget {
   /// Short visible label under the circle.
   final String? caption;
 
-  /// Coins the tap spends, shown small under the icon.
+  /// Coins the tap spends, shown small by the icon.
   final int? cost;
 
   /// For a button that sits on a wallpaper: a dark translucent circle and a white icon on every theme.
@@ -133,23 +133,28 @@ class CircularMenuButton extends StatelessWidget {
 
   /// The bare look of the glass action bar, as on the current app.
   Widget _flatButton(BuildContext context, FlatMenuButtons flat) {
+    final EdgeInsets space = padding ?? flat.padding;
+    final Widget icon = Padding(
+      padding: space,
+      child: IconTheme(
+        data: IconThemeData(color: Theme.of(context).colorScheme.secondary, size: flat.iconSize),
+        child: child,
+      ),
+    );
     final Widget button = Stack(
       clipBehavior: Clip.none,
       children: <Widget>[
-        Padding(
-          padding: padding ?? flat.padding,
-          child: IconTheme(
-            data: IconThemeData(color: Theme.of(context).colorScheme.secondary, size: flat.iconSize),
-            child: child,
-          ),
-        ),
+        // The price reads on the icon's own line, as one thing with it.
         if (cost case final int cost when !isLoading)
-          PositionedDirectional(
-            start: 0,
-            end: 0,
-            bottom: 0,
-            child: FittedBox(fit: BoxFit.scaleDown, child: _costBadge(context, cost)),
-          ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              icon,
+              Transform.translate(offset: Offset(-space.right / 2, 0), child: _costBadge(context, cost)),
+            ],
+          )
+        else
+          icon,
         Positioned.fill(
           child: AnimatedSwitcher(
             duration: context.motion(PrismDurations.fast),

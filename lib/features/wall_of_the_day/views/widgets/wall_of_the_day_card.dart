@@ -181,7 +181,7 @@ class _WotdCardContent extends StatelessWidget {
         ? WallpaperDisplaySource(thumbnail: entity.thumbnailUrl, full: '')
         : WallpaperDisplaySource.of(item).forBanner();
     final double cardHeight = feedCarouselCardHeight(context);
-    final Size? decodeBox = cardHeight > 0 ? Size(cardHeight / 0.6, cardHeight) : null;
+    final Size? decodeBox = cardHeight > 0 ? Size(cardHeight / feedCarouselAspect, cardHeight) : null;
     final Widget image = ProgressiveWallpaperImage(
       display: display,
       decodeBox: decodeBox,
